@@ -5,12 +5,14 @@ starting installer/update.ps1, and a real check of a Gemini key for the first-ru
 from __future__ import annotations
 
 import json
+import re
 import logging
 import os
 import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -21,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 VERSION_FILE = ROOT / "version.json"
 UPDATE_SCRIPT = ROOT / "installer" / "update.ps1"
 _CHECK_TTL = 6 * 3600
+_RETRY_TTL = 10 * 60  # a failed check is tried again soon, not in 6 hours
 
 _cache: Dict[str, Any] = {"at": 0.0, "latest": None, "url": None}
 _cache_lock = threading.Lock()
@@ -55,12 +58,43 @@ def is_dev_checkout() -> bool:
     return (ROOT / ".git").exists()
 
 
+def _tag_from_release_url(url: str) -> Optional[str]:
+    """«…/releases/tag/v1.2.3» → «1.2.3»."""
+    m = re.search(r"/releases/tag/v?([0-9][0-9A-Za-z.\-]*)/?$", url or "")
+    return m.group(1) if m else None
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 def _fetch_latest(repo: str) -> tuple[Optional[str], Optional[str]]:
+    """The newest release, read from github.com's «releases/latest» redirect. Not from
+    api.github.com: without sign-in it allows 60 requests an hour per IP, and a friend behind a
+    shared IP (provider, mobile internet, VPN) got 403 there. The API is the fallback."""
+    page = f"https://github.com/{repo}/releases/latest"
+    try:
+        opener = urllib.request.build_opener(_NoRedirect)
+        req = urllib.request.Request(page, method="HEAD", headers={"User-Agent": "studio-momentiv"})
+        try:
+            with opener.open(req, timeout=10) as resp:
+                location = resp.headers.get("Location") or resp.geturl()
+        except urllib.error.HTTPError as e:  # the 302 itself arrives here when redirects are off
+            if e.code not in (301, 302, 303, 307, 308):
+                raise
+            location = e.headers.get("Location") or ""
+        tag = _tag_from_release_url(location)
+        if tag:
+            return tag, location
+        raise ValueError(f"unexpected redirect: {location[:200]!r}")
+    except Exception as e:
+        log.info(f"Update check via github.com failed ({e}); trying the API.")
     req = urllib.request.Request(
         f"https://api.github.com/repos/{repo}/releases/latest",
         headers={"User-Agent": "studio-momentiv", "Accept": "application/vnd.github+json"},
     )
-    with urllib.request.urlopen(req, timeout=4) as resp:
+    with urllib.request.urlopen(req, timeout=10) as resp:
         data = json.loads(resp.read().decode("utf-8"))
     return str(data.get("tag_name", "")).lstrip("vV") or None, data.get("html_url")
 
@@ -70,14 +104,15 @@ def app_info(force: bool = False) -> Dict[str, Any]:
     latest, url = None, None
     if info["repo"]:
         with _cache_lock:
-            fresh = time.time() - _cache["at"] < _CHECK_TTL
+            ttl = _CHECK_TTL if _cache["latest"] else _RETRY_TTL
+            fresh = time.time() - _cache["at"] < ttl
             if fresh and not force:
                 latest, url = _cache["latest"], _cache["url"]
             else:
                 try:
                     latest, url = _fetch_latest(info["repo"])
                 except Exception as e:
-                    log.debug(f"update check failed: {e}")
+                    log.warning(f"Не вдалося перевірити оновлення на GitHub: {e}")
                 _cache.update(at=time.time(), latest=latest, url=url)
     dev = is_dev_checkout()
     return {

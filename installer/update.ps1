@@ -54,19 +54,36 @@ try {
     }
 
     Write-Host "Шукаю нову версію..."
-    $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($info.repo)/releases/latest" -UseBasicParsing -Headers @{ "User-Agent" = "studio-momentiv-updater" }
-    $latest = $rel.tag_name.TrimStart("v")
+    # Номер версії беремо з переадресації github.com/.../releases/latest → .../tag/vX.Y.Z, а не з
+    # api.github.com: той без входу дає лише 60 запитів на годину з однієї IP (у друга була 403).
+    $latest = $null
+    $downloadUrl = $null
+    try {
+        $resp = Invoke-WebRequest -Uri "https://github.com/$($info.repo)/releases/latest" -Method Head -UseBasicParsing -TimeoutSec 30 -Headers @{ "User-Agent" = "studio-momentiv-updater" }
+        $final = $null
+        if ($resp.BaseResponse.ResponseUri) { $final = $resp.BaseResponse.ResponseUri.AbsoluteUri }
+        elseif ($resp.BaseResponse.RequestMessage) { $final = $resp.BaseResponse.RequestMessage.RequestUri.AbsoluteUri }
+        if ($final -match "/releases/tag/v?([0-9][0-9A-Za-z.\-]*)/?$") {
+            $latest = $Matches[1]
+            $downloadUrl = "https://github.com/$($info.repo)/releases/download/v$latest/$($info.asset)"
+        }
+    } catch { }
+    if (-not $latest) {
+        $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/$($info.repo)/releases/latest" -UseBasicParsing -Headers @{ "User-Agent" = "studio-momentiv-updater" }
+        $latest = $rel.tag_name.TrimStart("v")
+        $asset = $rel.assets | Where-Object { $_.name -eq $info.asset } | Select-Object -First 1
+        if (-not $asset) { throw "У релізі $latest немає файлу $($info.asset)." }
+        $downloadUrl = $asset.browser_download_url
+    }
     if ([version]$latest -le [version]$info.version) {
         Write-Host "У тебе вже найновіша версія ($($info.version))." -ForegroundColor Green
     } else {
-        $asset = $rel.assets | Where-Object { $_.name -eq $info.asset } | Select-Object -First 1
-        if (-not $asset) { throw "У релізі $latest немає файлу $($info.asset)." }
 
         Write-Host "Качаю версію $latest..."
         $tmp = Join-Path $env:TEMP ("studio-update-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Force -Path $tmp | Out-Null
         $zip = Join-Path $tmp "update.zip"
-        Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $zip -UseBasicParsing -TimeoutSec 600
+        Invoke-WebRequest -Uri $downloadUrl -OutFile $zip -UseBasicParsing -TimeoutSec 600
         Expand-Archive -Path $zip -DestinationPath (Join-Path $tmp "x") -Force
 
         # Архів може мати одну верхню папку
