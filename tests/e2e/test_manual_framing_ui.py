@@ -152,7 +152,7 @@ def _drag_and_zoom_single_crop(page, studio):
     vx_tab(page, "frame")
     page.locator("#vxHand").wait_for(state="visible", timeout=20000)
     page.wait_for_function("document.querySelector('#vxNote').innerText.includes('слідкує')", timeout=20000)
-    page.locator("#vxFocus").wait_for(state="hidden", timeout=5000)  # one person: no «Кого показувати»
+    page.locator("#vxFocusNone").wait_for(state="visible", timeout=5000)  # one person: «Кого показувати» says it changes nothing
     assert page.locator("#vxHalvesReset").is_disabled()
     ph = page.locator("#vxPhone").bounding_box()
     x, y = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] / 2

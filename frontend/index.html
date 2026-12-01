@@ -852,6 +852,10 @@
                   <div class="vx-gameb" id="vxGameB" title="Частина гри, що йде на телефон. Тягни вліво-вправо."><span>ГРА · тягни вліво-вправо</span></div>
                   <div class="vx-camb" id="vxCamB" title="Рамка вебки. Тягни її або кутики."><span>ВЕБКА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
                 </div>
+              <div class="vx-secsrc" id="vxSecSrc" hidden>
+                <canvas id="vxSecCv" width="640" height="360" aria-label="Цілий кадр"></canvas>
+                <div class="vx-secbx" id="vxSecBx"></div>
+              </div>
               <div class="vx-phone" id="vxPhone" role="button" tabindex="0" aria-label="Попередній вигляд вертикального кліпу. Клік: грати або пауза">
                   <canvas id="vxCanvas" width="360" height="640"></canvas>
                   <div class="vx-hook" id="vxHook" hidden></div>
@@ -876,6 +880,27 @@
                 <div class="vx-film" id="vxTiles"></div>
                 <div class="vx-lane" id="vxLane" hidden></div>
                 <i class="vx-sph" id="vxSph"></i>
+              </div>
+              <div class="vx-sec" id="vxSecEd" hidden>
+                <div class="vx-sechead"><b>Кадр по секундах</b>
+                  <button type="button" class="ed-btn sm" id="vxSecAuto" title="Прибрати всі позначки: кадр сам обирає, кого показувати">Усе авто</button>
+                  <button type="button" class="ed-btn sm" id="vxSecDone">Готово</button></div>
+                <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
+                <div class="vx-lbl" id="vxSecWho"></div>
+                <div class="vx-sectiles" id="vxSecTiles" role="group" aria-label="Кого показувати в цьому відрізку">
+                  <button type="button" data-v="auto"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>Авто</button>
+                  <button type="button" data-v="left"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Лівий</button>
+                  <button type="button" data-v="right"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Правий</button>
+                  <button type="button" data-v="both"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="1" y1="15" x2="17" y2="15" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="9" cy="22" r="3" fill="currentColor"/></svg>Обидва</button>
+                </div>
+                <div class="vx-secrow">
+                  <span class="vx-secfld">Від <button type="button" class="ed-btn sm" data-n="from-" aria-label="Від раніше">‹</button><input id="vxSecFrom" inputmode="decimal" aria-label="Від, секунд"><button type="button" class="ed-btn sm" data-n="from+" aria-label="Від пізніше">›</button></span>
+                  <span class="vx-secfld">до <button type="button" class="ed-btn sm" data-n="to-" aria-label="До раніше">‹</button><input id="vxSecTo" inputmode="decimal" aria-label="До, секунд"><button type="button" class="ed-btn sm" data-n="to+" aria-label="До пізніше">›</button></span>
+                  <button type="button" class="ed-btn sm" id="vxSecSplit" title="Розрізати відрізок у місці, де стоїть червона лінія">Розрізати тут</button>
+                  <button type="button" class="ed-btn sm" id="vxSecDel">Прибрати відрізок</button>
+                </div>
+                <p class="vx-hint" id="vxSecNote"></p>
+                <p class="vx-hint">Тягни білу ручку між відрізками, щоб змінити, до якої секунди хто.</p>
               </div>
               <button type="button" class="vx-big vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
@@ -945,6 +970,7 @@
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати <span id="vxFocusAt"></span></div>
+                  <button type="button" class="ed-btn sm" id="vxSecOpen" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному">Кадр по секундах</button>
                   <p class="vx-hint" id="vxFocusNone" hidden>У цьому кліпі я бачу одну людину, тому вибір нічого не змінить у кадрі. Позначка збережеться й діятиме там, де в кадрі з'являться двоє.</p>
                   <div class="vx-seg" id="vxFocusPick">
                     <button type="button" data-v="auto" title="Кадр сам показує того, хто говорить; говорять обоє: екран навпіл">Хто говорить</button>

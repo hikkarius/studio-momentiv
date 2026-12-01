@@ -92,3 +92,80 @@ def test_focus_hint_only_when_one_person(page, studio, project, monkeypatch):
     page.click("#vxFocusPick button[data-v='right']")  # still saved, shown on the bar
     page.wait_for_function("document.querySelector('#vxTl i.w-right')")
     assert not page.errors
+
+
+def _open_sec(page, studio, monkeypatch, samples):
+    from backend import server
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": samples})
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):
+        f.unlink()
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.click("#vxSecOpen")
+    page.locator("#vxSecEd").wait_for(state="visible")
+
+
+def _seg(page):
+    return page.evaluate("Vertical.state().sec.segs")
+
+
+def test_seconds_panel_select_split_drag_remove(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelectorAll('#vxSecBx .person').length === 2")  # both people have a box
+    assert page.locator("#vxSecBx .crop").count() >= 1  # the yellow rectangle: what the phone shows
+    assert len(_seg(page)) == 1 and _seg(page)[0][2] == "auto"
+    # split at 6 s; the right part goes to «Правий» (a click on the person's box does the same)
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    segs = _seg(page)
+    assert len(segs) == 2 and abs(segs[0][1] - 6) < 0.15
+    page.locator("#vxSecBx .person.right").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert page.evaluate("Vertical.state().sec.marks")[0][1] == "right"
+    # a chip only seeks; the choice does not change
+    page.locator("#vxSecLane .seg").first.click()
+    assert page.evaluate("Vertical.state().sec.marks")[0][1] == "right"
+    assert abs(page.evaluate("Editor.state().time - Editor.state().start")) < 0.3
+    # the right part gets «Обидва» for 3 s more (drag the border = «to» of the first part: 6 → 9 by the field)
+    page.locator("#vxSecLane .seg").first.click()
+    page.fill("#vxSecTo", "9,0")
+    page.locator("#vxSecTo").dispatch_event("change")
+    page.wait_for_function("Math.abs(Vertical.state().sec.segs[0][1] - 9) < 0.05")
+    # drag the white handle back to ~5 s
+    h = page.locator("#vxSecLane .hd").first.bounding_box()
+    lane = page.locator("#vxSecLane").bounding_box()
+    dur = page.evaluate("Vertical.state().sec.segs.slice(-1)[0][1]")
+    page.mouse.move(h["x"] + h["width"] / 2, h["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(lane["x"] + lane["width"] * 5 / dur, h["y"] + 10, steps=6)
+    page.mouse.up()
+    page.wait_for_function("Math.abs(Vertical.state().sec.segs[0][1] - 5) < 0.3")
+    # remove the second part: the first one takes its place
+    page.locator("#vxSecLane .seg").last.click()
+    page.click("#vxSecDel")
+    page.wait_for_function("Vertical.state().sec.segs.length === 1")
+    assert page.evaluate("Vertical.state().sec.marks") == []  # the first part was «Авто»: nothing is marked any more
+    # «Усе авто» and «Готово»
+    page.locator("#vxSecTiles button[data-v='both']").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    page.click("#vxSecAuto")
+    page.wait_for_function("Vertical.state().sec.marks.length === 0")
+    page.click("#vxSecDone")
+    assert page.locator("#vxSecEd").is_hidden()
+    assert not page.errors
+
+
+def test_seconds_panel_old_open_ended_marks_still_work(page, studio, project, monkeypatch):
+    """Marks saved before the panel («from here to the end / the next mark») show up as segments."""
+    keep_first_clip()
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"focus": [[3.0, "left"], [7.0, "both"]]})
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    segs = _seg(page)
+    assert [s[2] for s in segs] == ["auto", "left", "both"]
+    assert abs(segs[1][0] - 3) < 0.05 and abs(segs[2][0] - 7) < 0.05
+    assert not page.errors

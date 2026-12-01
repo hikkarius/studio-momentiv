@@ -200,3 +200,21 @@ def test_plan_endpoint_takes_the_focus_choice_right_away(tmp_path, monkeypatch):
     assert abs(lay["keyframes"][0][1] - RIGHT) < 0.02
     lay = client.get(url, params={"focus": "not json"}).json()["layout"]
     assert abs(lay["keyframes"][0][1] - LEFT) < 0.02
+
+
+def test_a_segment_is_two_marks_and_the_rest_stays_as_it_was():
+    """«Кадр по секундах»: «from 2 to 5 the right one» is the marks [2, right] and [5, auto]; before and after, «Авто»."""
+    s = two_shot(0, 8, TALK, QUIET)  # the left person talks all the time
+    lay = plan(s, 8, focus=[[2.0, "right"], [5.0, "auto"]])
+    assert abs(x_at(lay.keyframes, 1) - LEFT) < 0.02
+    assert abs(x_at(lay.keyframes, 3.5) - RIGHT) < 0.02
+    assert abs(x_at(lay.keyframes, 7) - LEFT) < 0.02
+    # a segment in the middle of another choice: «both» 0..8 with «left» 3..4 inside, then «both» again
+    lay = plan(s, 8, focus=[[0.0, "both"], [3.0, "left"], [4.0, "both"]])
+    assert part_at(lay, 1)["kind"] == "split" and part_at(lay, 3.5)["kind"] == "one" and part_at(lay, 6)["kind"] == "split"
+
+
+def test_people_samples_are_a_small_summary_of_the_faces():
+    from backend.server import _people_samples
+    out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]], [0.25, []]]})
+    assert out == [[0.0, [[0.3, 0.4, 0.07, 0.18]]], [0.25, []]]  # a weak face is left out

@@ -827,6 +827,7 @@ const Vertical = (() => {
   }
   function renderFocus(t) {
     renderHand();
+    renderSec(t);
     const box = $("vxFocus");
     const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
     if (box.hidden === on) box.hidden = !on;
@@ -1197,7 +1198,7 @@ const Vertical = (() => {
     const lkey = JSON.stringify(segs.map((s) => [s.t0.toFixed(2), s.t1.toFixed(2), s.who]));
     if (lane.dataset.key !== lkey) {
       lane.dataset.key = lkey;
-      lane.hidden = !segs.length;
+      lane.hidden = !segs.length || !!st.sec;
       lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}">${WHO_NAMES[s.who]}</span>`).join("");
     }
     const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), st.live, st.opts.stream_look]);
@@ -1242,6 +1243,236 @@ const Vertical = (() => {
     setPlayhead(t, dur);
     ctx.seek(c.start_sec + t);
   }
+  // ─── «Кадр по секундах»: who is shown, second by second ────────────────────
+  // The data stay the marks of opts.focus ([[t, who], ...], each one until the next). A segment is what lies
+  // between two marks (or two cuts the user made); editing a segment writes the marks that give exactly that.
+  const SEC_MIN = 0.3;
+  const r1 = (x) => Math.round(x * 10) / 10;
+  const SEC_NAMES = { auto: "Авто", left: "Лівий", right: "Правий", both: "Обидва" };
+  function normMarks(list) {
+    const sorted = list.map(([t, w]) => [t < SEC_MIN ? 0 : r1(t), w]).sort((a, b) => a[0] - b[0]);
+    const uniq = [];
+    for (const m of sorted) { if (uniq.length && Math.abs(uniq[uniq.length - 1][0] - m[0]) < 0.05) uniq[uniq.length - 1] = m; else uniq.push(m); }
+    const out = [];
+    for (const m of uniq) if (focusAt(out, m[0]) !== m[1]) out.push(m);
+    return out;
+  }
+  /** Marks that show `who` from a to b and leave everything after b as it was. */
+  function paintRange(list, a, b, who, dur) {
+    const after = b < dur - 0.05 ? focusAt(list, b) : null;
+    const keep = list.filter(([t]) => t < a - 0.05 || t > b + 0.05);
+    keep.push([a, who]);
+    if (after !== null) keep.push([b, after]);
+    return normMarks(keep);
+  }
+  /** Segments [{t0, t1, who}] from the marks and the cuts the user made inside one choice. */
+  function secSegs(list, dur, cuts) {
+    const pts = [0];
+    for (const t of [...list.map((m) => m[0]), ...cuts]) if (t > 0.05 && t < dur - 0.05) pts.push(t);
+    pts.sort((a, b) => a - b);
+    const bounds = pts.filter((t, i) => i === 0 || t - pts[i - 1] >= 0.05);
+    return bounds.map((t0, i) => ({ t0, t1: i + 1 < bounds.length ? bounds[i + 1] : dur, who: focusAt(list, t0 + 1e-3) }));
+  }
+  const secDur = () => { const c = ctx.clip(); return c.end_sec - c.start_sec; };
+  const secList = () => (st.opts && st.opts.focus) || [];
+  const secCuts = () => st.secCuts || (st.secCuts = []);
+  function secCurSegs() { return secSegs(secList(), secDur(), secCuts()); }
+  function secSel(segs) {
+    if (st.secSel == null || st.secSel >= segs.length) st.secSel = Math.max(0, segs.findIndex((s) => st.lastT >= s.t0 && st.lastT < s.t1));
+    return segs[st.secSel] ? st.secSel : 0;
+  }
+  function secCommit(list, cuts) {
+    st.secCuts = cuts;
+    st.secKey = "";
+    setFocusList(list);
+  }
+  function secSetWho(i, who) {
+    const segs = secCurSegs(), s = segs[i];
+    if (!s) return;
+    const cuts = secCuts().filter((t) => Math.abs(t - s.t0) > 0.05 && Math.abs(t - s.t1) > 0.05);
+    if (s.t0 > 0.05) cuts.push(s.t0);
+    if (s.t1 < secDur() - 0.05) cuts.push(s.t1);
+    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts);
+  }
+  /** Moves the border between segment i and the next. */
+  function secMoveBorder(i, tNew) {
+    const segs = secCurSegs(), a = segs[i], b = segs[i + 1];
+    if (!a || !b) return;
+    const t = r1(Math.min(b.t1 - SEC_MIN, Math.max(a.t0 + SEC_MIN, tNew)));
+    if (Math.abs(t - a.t1) < 0.05) return;
+    const cuts = secCuts().filter((c) => Math.abs(c - a.t1) > 0.05);
+    cuts.push(t);
+    if (a.who === b.who) { st.secCuts = cuts; st.secKey = ""; return; }
+    secCommit(t > a.t1 ? paintRange(secList(), a.t1, t, a.who, secDur()) : paintRange(secList(), t, a.t1, b.who, secDur()), cuts);
+  }
+  function secSplit(t) {
+    const segs = secCurSegs(), i = segs.findIndex((s) => t > s.t0 + SEC_MIN && t < s.t1 - SEC_MIN);
+    if (i < 0) { ctx.toast("Постав червону лінію всередину відрізка, не ближче ніж за 0,3 с до краю.", true); return; }
+    st.secCuts = [...secCuts(), r1(t)];
+    st.secSel = i + 1;
+    st.secKey = "";
+  }
+  function secRemove(i) {
+    const segs = secCurSegs(), s = segs[i];
+    if (!s || segs.length < 2) return;
+    const who = i > 0 ? segs[i - 1].who : segs[i + 1].who;
+    const cuts = secCuts().filter((t) => t < s.t0 - 0.05 || t > s.t1 + 0.05);
+    st.secSel = Math.max(0, i - 1);
+    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts);
+  }
+  function secOpen(on) {
+    st.sec = on;
+    st.secKey = "";
+    $("vxSecSrc").hidden = !on;
+    $("vxSecEd").hidden = !on;
+    $("vxSecOpen").setAttribute("aria-expanded", String(on));
+    document.querySelector(".vx-screen").classList.toggle("sec", on);
+    $("vxLane").hidden = on || $("vxLane").hidden;
+    if (on) { st.secSel = null; st.secDraw = ""; }
+    else { $("vxLane").dataset.key = ""; stripSync(); }
+  }
+  function renderSec(t) {
+    if (!st.sec) return;
+    if (!st.opts || st.opts.frame !== "auto") { secOpen(false); return; }
+    st.lastT = t;
+    const dur = secDur(), segs = secCurSegs(), sel = secSel(segs);
+    const live = st.secLive;
+    const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
+    $("vxSecLane").querySelector(".ph")?.style.setProperty("left", `${Math.min(100, (t / dur) * 100)}%`);
+    const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.plan && st.plan.layout.two]);
+    if (st.secKey === key) return;
+    st.secKey = key;
+    const lane = $("vxSecLane");
+    lane.innerHTML = shown.map((s, i) => `<button type="button" class="seg w-${s.who}${i === sel ? " sel" : ""}" data-i="${i}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${SEC_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}">${s.t1 - s.t0 > 1.6 ? SEC_NAMES[s.who] : ""}</button>`).join("")
+      + shown.slice(0, -1).map((s, i) => `<i class="hd" data-i="${i}" style="left:${(s.t1 / dur) * 100}%" role="separator" aria-label="Межа між відрізками"></i>`).join("")
+      + `<i class="ph" style="left:${Math.min(100, (t / dur) * 100)}%"></i>`;
+    const s = shown[sel];
+    $("vxSecWho").textContent = `Хто на екрані з ${fmtT(s.t0)} по ${fmtT(s.t1)}`;
+    document.querySelectorAll("#vxSecTiles button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === s.who)));
+    if (!live) {
+      const f = $("vxSecFrom"), to = $("vxSecTo");
+      if (document.activeElement !== f) f.value = fmtT(s.t0);
+      if (document.activeElement !== to) to.value = fmtT(s.t1);
+    }
+    $("vxSecFrom").disabled = sel === 0;
+    $("vxSecTo").disabled = sel === shown.length - 1;
+    $("vxSecDel").disabled = shown.length < 2;
+    $("vxSecNote").textContent = st.plan && !st.plan.layout.two
+      ? "У цьому кліпі я бачу одну людину: вибір запишеться, але змінить кадр лише там, де в кадрі двоє." : "";
+    $("vxSecNote").hidden = !$("vxSecNote").textContent;
+  }
+  /** The crop the phone shows at clip time t, as rectangles in fractions of the source frame (twin of paintFrame). */
+  function cropRects(t, vw, vh) {
+    const plan = st.plan ? st.plan.layout : null;
+    if (!plan) return [];
+    const part = plan.kind === "mix" ? (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]) : null;
+    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
+    const cv = $("vxCanvas"), W = cv.width, H = cv.height;
+    if (lay.kind === "blur") return [[0, 0, 1, 1]];
+    if (lay.kind === "split" && lay.split.length === 2) {
+      return lay.split.map(([cx0, cy0, hf0], k) => {
+        const [ddx, ddy, dz] = st.half[HALF_KEYS[k]] || [0, 0, 1];
+        const cx = cx0 + ddx, cy = cy0 + ddy, hf = Math.max(0.08, hf0 / dz);
+        let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
+        ch = Math.min(ch, cw * (H / 2) / W);
+        const sx = Math.max(0, Math.min(vw - cw, cx * vw - cw / 2)), sy = Math.max(0, Math.min(vh - ch, cy * vh - ch * 0.42));
+        return [sx / vw, sy / vh, cw / vw, ch / vh];
+      });
+    }
+    if (lay.kind === "stream") return [];
+    const [dx, dy, z] = oneOf();
+    const { cw, ch } = oneCrop(vw, vh, z);
+    const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
+    const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
+    return [[sx / vw, sy / vh, cw / vw, ch / vh]];
+  }
+  /** Faces at clip time t from the plan's samples: left to right. */
+  function peopleAt(t) {
+    const list = (st.plan && st.plan.people) || [];
+    let best = null;
+    for (const s of list) if (!best || Math.abs(s[0] - t) < Math.abs(best[0] - t)) best = s;
+    return best && Math.abs(best[0] - t) < 1 ? [...best[1]].sort((a, b) => a[0] - b[0]) : [];
+  }
+  function drawSec() {
+    const v = ctx.video(), cv = $("vxSecCv");
+    if (!v.videoWidth || v.readyState < 2) return;
+    const t = Math.max(0, v.currentTime - ctx.clip().start_sec);
+    const key = `${v.currentTime}|${st.secKey}|${st.plan && st.plan.layout.kind}|${JSON.stringify(st.half)}`;
+    if (st.secDraw === key) return;
+    st.secDraw = key;
+    cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+    const box = (r, cls, label, i) => `<${i == null ? "div" : "button type=\"button\" data-p=\"" + i + "\""} class="${cls}" style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%">${label ? `<span>${label}</span>` : ""}</${i == null ? "div" : "button"}>`;
+    const people = peopleAt(t), two = people.length === 2;
+    const segs = secCurSegs(), s = segs[secSel(segs)];
+    const html = cropRects(t, v.videoWidth, v.videoHeight).map((r) => box(r, "crop")).join("")
+      + people.map(([cx, cy, w, h], i) => {
+        const side = two ? (i === 0 ? "left" : "right") : "one";
+        const r = [Math.max(0, cx - w / 2), Math.max(0, cy - h / 2), w, h];
+        return box(r, `person ${side}${s && s.who === side ? " on" : ""}`, two ? SEC_NAMES[side] : "Людина", two ? side : null).replace("<button", `<button aria-label="${SEC_NAMES[side] || "Людина"}"`);
+      }).join("");
+    $("vxSecBx").innerHTML = html;
+  }
+  function wireSec() {
+    $("vxSecOpen").addEventListener("click", () => secOpen(!st.sec));
+    $("vxSecDone").addEventListener("click", () => { secOpen(false); $("vxSecOpen").focus(); });
+    $("vxSecAuto").addEventListener("click", () => { st.secCuts = []; st.secSel = 0; secCommit([], []); });
+    $("vxSecTiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) secSetWho(secSel(secCurSegs()), b.dataset.v); });
+    $("vxSecBx").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-p]");
+      if (b) secSetWho(secSel(secCurSegs()), b.dataset.p);
+    });
+    $("vxSecSplit").addEventListener("click", () => secSplit(Math.max(0, ctx.video().currentTime - ctx.clip().start_sec)));
+    $("vxSecDel").addEventListener("click", () => secRemove(secSel(secCurSegs())));
+    const lane = $("vxSecLane");
+    const timeAt = (e) => { const r = lane.getBoundingClientRect(); return Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))) * secDur(); };
+    lane.addEventListener("click", (e) => {
+      const b = e.target.closest("button.seg");
+      if (!b) return;
+      const s = secCurSegs()[Number(b.dataset.i)];
+      st.secSel = Number(b.dataset.i);
+      st.secKey = "";
+      ctx.seek(ctx.clip().start_sec + s.t0);  // only goes there: nothing is changed
+    });
+    lane.addEventListener("pointerdown", (e) => {
+      const h = e.target.closest(".hd");
+      if (!h) return;
+      e.preventDefault();
+      st.secLive = { i: Number(h.dataset.i), t: secCurSegs()[Number(h.dataset.i)].t1 };
+      try { h.setPointerCapture(e.pointerId); } catch (_) {}
+    });
+    lane.addEventListener("pointermove", (e) => {
+      if (!st.secLive) return;
+      const segs = secCurSegs(), i = st.secLive.i;
+      st.secLive.t = Math.min(segs[i + 1].t1 - SEC_MIN, Math.max(segs[i].t0 + SEC_MIN, timeAt(e)));
+      st.secKey = "";
+    });
+    const up = () => {
+      const l = st.secLive;
+      if (!l) return;
+      st.secLive = null;
+      secMoveBorder(l.i, l.t);
+      st.secKey = "";
+    };
+    lane.addEventListener("pointerup", up);
+    lane.addEventListener("pointercancel", up);
+    const parse = (s) => { const m = String(s).trim().replace(",", ".").match(/^(?:(\d+):)?(\d+(?:\.\d+)?)$/); return m ? (m[1] ? Number(m[1]) * 60 : 0) + Number(m[2]) : NaN; };
+    const field = (id, which) => $(id).addEventListener("change", () => {
+      const v = parse($(id).value), i = secSel(secCurSegs());
+      if (Number.isNaN(v)) { st.secKey = ""; return; }
+      secMoveBorder(which === "from" ? i - 1 : i, v);
+      st.secKey = "";
+    });
+    field("vxSecFrom", "from");
+    field("vxSecTo", "to");
+    document.querySelector(".vx-secrow").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-n]");
+      if (!b) return;
+      const segs = secCurSegs(), i = secSel(segs), d = b.dataset.n.endsWith("+") ? 0.1 : -0.1;
+      if (b.dataset.n.startsWith("from")) { if (i > 0) secMoveBorder(i - 1, segs[i].t0 + d); }
+      else if (i < segs.length - 1) secMoveBorder(i, segs[i].t1 + d);
+    });
+  }
+
   function wireStrip() {
     const el = $("vxStrip");
     el.addEventListener("pointerdown", (e) => {
@@ -2140,7 +2371,7 @@ const Vertical = (() => {
   function loop() {
     st.raf = 0;
     if ($("edVx").hidden || $("editor").hidden) return;
-    if (st.view === "frame") drawSource(); else draw();
+    if (st.view === "frame") drawSource(); else { draw(); if (st.sec) drawSec(); }
     st.raf = requestAnimationFrame(loop);
   }
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
@@ -2461,6 +2692,9 @@ const Vertical = (() => {
     st.planKey = "";
     st.words = [];
     st.selWord = null;
+    st.secCuts = [];
+    st.secSel = null;
+    if (st.sec) secOpen(false);
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;
     autoStream();
@@ -2655,6 +2889,7 @@ const Vertical = (() => {
     $("vxHookText").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
     // Scrub through the clip under the preview
     wireStrip();
+    wireSec();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
     $("vxWsave").addEventListener("click", () => applyWordEdit("save"));
     $("vxWdel").addEventListener("click", () => applyWordEdit("del"));
@@ -2691,6 +2926,7 @@ const Vertical = (() => {
     return { opts: st.opts, layout: st.plan && st.plan.layout.kind, words: st.words.length, cap: $("vxCap").textContent,
       stream: curSp(), server: st.plan && st.plan.layout.stream, cam: st.stream && st.stream.cam, view: st.view,
       look: st.opts && st.opts.frame === "stream" ? look() : null,
+      sec: { open: !!st.sec, segs: st.opts ? secCurSegs().map((x) => [x.t0, x.t1, x.who]) : [], marks: st.opts ? st.opts.focus : [] },
       strip: { tiles: $("vxTiles").children.length, done: !!st.tilesKey && st.tilesDone === st.tilesKey, lane: [...$("vxLane").children].map((e) => e.textContent), laneHidden: $("vxLane").hidden } };
   }
 
@@ -2700,5 +2936,5 @@ const Vertical = (() => {
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
-  return { attach, onClip, onShow, onHookPane, onTab, state, twin, setListView };
+  return { paintRange, normMarks, secSegs, attach, onClip, onShow, onHookPane, onTab, state, twin, setListView };
 })();

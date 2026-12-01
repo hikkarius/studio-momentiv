@@ -1791,6 +1791,16 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
     return info
 
 
+def _people_samples(faces: Dict[str, Any]) -> List[Any]:
+    """Where the faces are over time, for the «Кадр по секундах» view: [[t, [[cx, cy, w, h], ...]], ...]
+    (fractions of the frame, clip-relative; the same samples «Авто» plans from)."""
+    out = []
+    for t, fs in faces.get("samples") or []:
+        out.append([round(float(t), 2), [[round(float(f[0]), 4), round(float(f[1]), 4), round(float(f[2]), 4), round(float(f[3]), 4)]
+                                         for f in fs if len(f) >= 5 and float(f[4]) >= 0.5]])
+    return out
+
+
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
                       focus: Optional[str] = None, halves: Optional[str] = None):
@@ -1804,6 +1814,7 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
         src = {"w": info["w"], "h": info["h"]}
+        people = []
     else:
         if focus is not None:  # the choice the user just made (its save may still be on the way)
             try:
@@ -1819,8 +1830,9 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
         vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
         src = {"w": faces["w"], "h": faces["h"]}
+        people = _people_samples(faces)
     words = _clip_caption_words(proj, clip, opts)
-    return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words,
+    return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words, "people": people,
             "part": {"n": clip["part"], "label": clip["part_label"], "start": clip["start_sec"], "end": clip["end_sec"]}
             if clip.get("part") else None}
 

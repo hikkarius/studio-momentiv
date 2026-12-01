@@ -1146,3 +1146,41 @@
 #mzSet.off, #mzTracks.off { opacity: .45; }
 .vx-music-badge { position: absolute; top: 8px; right: 8px; z-index: 5; max-width: 80%; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .62); color: #e6c068; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 #vxFocusPick.quiet button:not([aria-pressed="true"]) { opacity: .65; }
+/* «Кадр по секундах»: the whole frame next to the phone, segments of who is shown, the editor under the filmstrip */
+.vx-screen.sec { display: flex; gap: 18px; align-items: center; justify-content: center; }
+.vx-secsrc { position: relative; flex: 0 1 auto; width: min(58cqw, 100cqh * 16 / 9); aspect-ratio: 16 / 9; border-radius: var(--r-md); overflow: hidden; background: var(--ed-screen); }
+.vx-secsrc[hidden] { display: none; }
+.vx-secsrc canvas { width: 100%; height: 100%; display: block; }
+.vx-secbx { position: absolute; inset: 0; pointer-events: none; }
+.vx-secbx .crop { position: absolute; border: 2px solid var(--ed-accent); border-radius: var(--r-sm); box-shadow: 0 0 0 1px rgb(var(--scrim-rgb) / .5); }
+.vx-secbx .person { position: absolute; border: 2px solid var(--white); border-radius: var(--r-sm); pointer-events: auto; cursor: pointer; background: none; padding: 0; color: var(--white); }
+.vx-secbx .person.left { border-color: var(--who-left); }
+.vx-secbx .person.right { border-color: var(--who-right); }
+.vx-secbx .person.on { box-shadow: 0 0 0 2px var(--white); }
+.vx-secbx .person span { position: absolute; left: -2px; top: -22px; padding: 1px 7px; border-radius: var(--r-pill); font: 700 var(--fs-xs) var(--ed-sans); background: var(--who-left); color: var(--white); white-space: nowrap; }
+.vx-secbx .person.right span { background: var(--who-right); }
+.vx-secbx .person.one span { background: var(--ed-sunk); color: var(--ed-muted); }
+.vx-sec { width: min(100%, 640px); flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); }
+.vx-sec[hidden] { display: none; }
+.vx-sechead { display: flex; align-items: center; gap: 8px; }
+.vx-sechead b { flex: 1; font-size: var(--fs-md); }
+.vx-seclane { position: relative; display: flex; height: 34px; border-radius: var(--r-sm); touch-action: none; user-select: none; }
+.vx-seclane .seg { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; border: 0; padding: 0 4px; font: 700 var(--fs-xs) var(--ed-sans); color: var(--white); cursor: pointer; background: var(--ed-sunk); }
+.vx-seclane .seg:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); }
+.vx-seclane .seg:last-of-type { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.vx-seclane .seg.w-auto { background: transparent; color: var(--ed-muted); outline: 1px dashed var(--ed-muted); outline-offset: -2px; }
+.vx-seclane .seg.w-left { background: var(--who-left); }
+.vx-seclane .seg.w-right { background: var(--who-right); }
+.vx-seclane .seg.w-both { background: linear-gradient(90deg, var(--who-left) 50%, var(--who-right) 50%); }
+.vx-seclane .seg.sel { box-shadow: inset 0 0 0 2px var(--white); }
+.vx-seclane .hd { position: absolute; top: -3px; bottom: -3px; width: 12px; margin-left: -6px; cursor: ew-resize; display: grid; place-items: center; touch-action: none; }
+.vx-seclane .hd::after { content: ""; width: 4px; height: 100%; border-radius: 2px; background: var(--white); box-shadow: 0 0 0 1px rgb(var(--scrim-rgb) / .5); }
+.vx-seclane .ph { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--ed-accent); pointer-events: none; }
+.vx-sectiles { display: flex; gap: 6px; }
+.vx-sectiles button { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 4px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: inherit; font: 600 var(--fs-sm) var(--ed-sans); cursor: pointer; }
+.vx-sectiles button svg { width: 16px; height: 26px; }
+.vx-sectiles button[aria-pressed="true"] { background: var(--ed-accent); border-color: var(--ed-accent); color: var(--ed-accent-ink); }
+.vx-secrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.vx-secfld { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-secfld input { width: 64px; text-align: center; font: 500 var(--fs-sm) var(--ed-mono); background: var(--ed-panel); color: inherit; border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 4px; }
+#vxSecOpen { align-self: flex-start; }
