@@ -1821,6 +1821,32 @@ def remove_vertical_template(name: str):
     return {"templates": db.list_vertical_templates()}
 
 
+class CopyTemplateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    move: bool = False  # True = rename (the old name goes away)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v or any(ch in v for ch in '/\\?#%'):
+            raise ValueError("Назва шаблону порожня або має символи / \\ ? # %.")
+        return v
+
+
+@app.post("/api/vertical-templates/{name}/copy")
+def copy_vertical_template(name: str, payload: CopyTemplateRequest):
+    """Duplicates a template under a new name (or renames it with move=true), keeping its stored look as it is."""
+    tpl = next((t for t in db.list_vertical_templates() if t["name"] == name), None)
+    if not tpl:
+        raise HTTPException(status_code=404, detail="Шаблон не знайдено.")
+    if payload.name != name:
+        db.save_vertical_template(payload.name, tpl["opts"])
+        if payload.move:
+            db.delete_vertical_template(name)
+    return {"templates": db.list_vertical_templates()}
+
+
 class ApplyTemplateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     clips: List[int] = Field(default_factory=list, max_length=200)  # empty = every clip «В роботі»

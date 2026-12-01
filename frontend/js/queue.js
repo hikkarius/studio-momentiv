@@ -641,12 +641,15 @@ const Queue = (() => {
 
   function init() {
     const list = $("queueList");
-    list.addEventListener("click", (e) => {
+    list.addEventListener("click", async (e) => {
       const b = e.target.closest("button");
       if (!b) return;
       if (b.classList.contains("vc-dots")) { e.stopPropagation(); Home.toggleMenu(b.closest(".q-item")); return; }
       Home.closeMenus();
-      if (b.dataset.remove) remove(b.dataset.remove);
+      if (b.dataset.remove) {
+        if (!(await askConfirm("Прибрати це відео з черги?", { ok: "Прибрати", danger: true }))) return;
+        remove(b.dataset.remove);
+      }
       else if (b.dataset.retry) retry(b.dataset.retry);
       else if (b.dataset.armCancel) armCancel(b.dataset.armCancel);
       else if (b.dataset.cancel) { armedCancel = ""; cancel(b.dataset.cancel); }

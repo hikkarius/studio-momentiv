@@ -39,6 +39,56 @@ const Settings = (() => {
     if (name === "ai") { showHardware(); loadModels(); if (keyState === "unknown" && view && view.gemini_key.set) checkSavedKey(); }
     if (name === "about") showAbout();
     if (name === "safe") loadBackups();
+    if (name === "tpl") loadTpl();
+  }
+
+  // ── «Шаблони»: list, rename, copy, delete (every delete asks first) ───────
+
+  let tpls = [];
+  let tplRename = "";
+  async function tplApi(url, method = "GET", body) {
+    const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    if (!res.ok) { showToast(await errorText(res), "error"); return false; }
+    tpls = (await res.json()).templates || [];
+    return true;
+  }
+  async function loadTpl() { if (await tplApi("/api/vertical-templates")) renderTpl(); }
+  function renderTpl() {
+    const box = $("tplMgr");
+    if (!tpls.length) { box.innerHTML = `<p class="set-note">Ще жодного. У кроці 2 налаштуй кліп і натисни «Шаблони» під відео.</p>`; return; }
+    box.innerHTML = tpls.map((t) => {
+      const n = escapeHtml(t.name), o = t.opts || {};
+      const chips = [o.frame ? (o.frame === "auto" ? "Авто" : "Весь кадр") : "", o.style || ""].filter(Boolean).join(" · ");
+      if (t.name === tplRename) {
+        return `<div class="tpl-row"><span class="tpl-prev"></span><input type="text" maxlength="40" value="${n}" data-name="${n}" aria-label="Нова назва"><button type="button" class="btn btn-primary btn-sm" data-act="ok" data-n="${n}">Зберегти</button><button type="button" class="btn btn-secondary btn-sm" data-act="cancel">Скасувати</button></div>`;
+      }
+      return `<div class="tpl-row"><span class="tpl-prev"></span><b>${n}</b><span class="tpl-chips">${escapeHtml(chips)}</span>` +
+        `<button type="button" class="btn btn-secondary btn-sm" data-act="rename" data-n="${n}">Перейменувати</button>` +
+        `<button type="button" class="btn btn-secondary btn-sm" data-act="copy" data-n="${n}">Дублювати</button>` +
+        `<button type="button" class="btn btn-secondary btn-sm" data-act="del" data-n="${n}">Видалити</button></div>`;
+    }).join("");
+    const inp = box.querySelector("input"); if (inp) { inp.focus(); inp.select(); }
+  }
+  async function onTplClick(e) {
+    const b = e.target.closest("button[data-act]");
+    if (!b) return;
+    const name = b.dataset.n ? b.dataset.n : "";
+    const enc = encodeURIComponent(name);
+    if (b.dataset.act === "rename") { tplRename = name; renderTpl(); }
+    else if (b.dataset.act === "cancel") { tplRename = ""; renderTpl(); }
+    else if (b.dataset.act === "ok") {
+      const to = $("tplMgr").querySelector("input").value.trim();
+      if (!to || to === name) { tplRename = ""; renderTpl(); return; }
+      if (tpls.some((t) => t.name === to) && !(await askConfirm(`Шаблон «${to}» вже є. Замінити його?`, { ok: "Замінити", danger: true }))) return;
+      if (await tplApi(`/api/vertical-templates/${enc}/copy`, "POST", { name: to, move: true })) { tplRename = ""; renderTpl(); }
+    } else if (b.dataset.act === "copy") {
+      let to = `${name} копія`.slice(0, 40), i = 2;
+      while (tpls.some((t) => t.name === to)) to = `${name.slice(0, 34)} копія ${i++}`;
+      if (await tplApi(`/api/vertical-templates/${enc}/copy`, "POST", { name: to })) { renderTpl(); showToast(`Створено «${to}»`); }
+    } else if (b.dataset.act === "del") {
+      if (!(await askConfirm(`Видалити шаблон «${name}»? Кліпи, де він застосований, не зміняться.`, { ok: "Видалити", danger: true }))) return;
+      if (await tplApi(`/api/vertical-templates/${enc}`, "DELETE")) { renderTpl(); showToast("Шаблон видалено."); }
+    }
   }
 
   // ── «Надійність»: daily database copies ───────────────────────────────────
@@ -672,6 +722,8 @@ const Settings = (() => {
     if (!s) return;
     s.addEventListener("click", (e) => { if (e.target === s) close(); });
     s.querySelectorAll(".settings-tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
+    $("tplMgr").addEventListener("click", onTplClick);
+    $("tplMgr").addEventListener("keydown", (e) => { if (e.target.tagName === "INPUT" && e.key === "Enter") $("tplMgr").querySelector("[data-act=ok]").click(); });
     s.querySelectorAll("[data-key]").forEach((el) => {
       if (el.classList.contains("set-seg") || el.classList.contains("set-cards")) el.addEventListener("click", onChoice);
       else el.addEventListener("change", () => onFieldChange(el));

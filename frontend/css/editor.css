@@ -1019,3 +1019,41 @@
 .vx-plate.pic { padding: 0; background: none !important; }
 .vx-plate.pic img, .vx-plate.pic video { display: block; width: 100%; height: auto; }
 .vx-plate:active { cursor: grabbing; }
+
+/* ─── Шаблони: кнопка біля відео, панель з картками, вигляд-мініатюра ─── */
+#edVx .vx-big.vx-tplbtn { flex: none; width: min(100%, 640px); display: flex; align-items: center; justify-content: center; gap: 8px; padding: 9px 14px; background: var(--ed-panel2); color: var(--ed-fg); border: 1px solid var(--ed-line); }
+.vx-tplbtn small { color: var(--ed-accent-text); font-weight: 600; }
+.vx-tplbtn small:empty { display: none; }
+.vx-tdr-back { place-items: stretch end; padding: 0; }
+.vx-tdr { width: min(380px, 100%); height: 100%; background: var(--ed-panel); color: var(--ed-fg); border-left: 1px solid var(--ed-line); padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow: hidden; box-shadow: -20px 0 60px rgb(var(--scrim-rgb) / .4); }
+.vx-tdr .vx-tm-head h3 { margin: 0; font-size: var(--fs-xl); }
+.vx-tcards { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; align-content: start; }
+.vx-tcard { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); min-width: 0; }
+.vx-tcard.on { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent-soft); }
+.vx-tpick { display: flex; flex-direction: column; gap: 6px; text-align: left; font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; min-width: 0; }
+.vx-tpick:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 2px; border-radius: var(--r-sm); }
+.vx-tprev { aspect-ratio: 9 / 12; border-radius: var(--r-sm); background: linear-gradient(160deg, #26322a, #0a0a0a); display: flex; align-items: flex-end; justify-content: center; padding: 8px 4px; color: #fff; overflow: hidden; }
+.vx-tprev i { font-style: normal; font-weight: 800; font-size: 15px; text-align: center; text-shadow: 0 1px 3px #000; line-height: 1.1; }
+.vx-tcard b { font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-tchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.vx-tchip { font-size: var(--fs-xs); background: var(--ed-sunk); color: var(--ed-muted); border-radius: var(--r-pill); padding: 1px 7px; }
+.vx-tdel { position: absolute; top: 12px; right: 12px; width: 24px; height: 24px; border-radius: 50%; border: 0; background: rgb(0 0 0 / .55); color: #fff; cursor: pointer; line-height: 1; }
+.vx-tdel:hover, .vx-tdel:focus-visible { background: var(--danger); }
+.vx-tempty { grid-column: 1 / -1; margin: 0; color: var(--ed-muted); font-size: var(--fs-md); }
+.vx-tsave { display: flex; flex-direction: column; gap: 6px; }
+.vx-tsave input { font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 8px 10px; }
+.vx-tdr-foot { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 760px) { .vx-tcards { grid-template-columns: 1fr; } }
+
+/* «Керувати шаблонами» в налаштуваннях */
+.tpl-mgr { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+.tpl-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 8px 10px; background: var(--panel-2); border: 1px solid var(--line); border-radius: var(--r-md); }
+.tpl-row .tpl-prev { width: 34px; height: 46px; border-radius: 4px; flex: none; background: linear-gradient(160deg, #26322a, #0a0a0a); }
+.tpl-row b { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tpl-row .tpl-chips { color: var(--muted); font-size: var(--fs-sm); }
+.tpl-row input { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px; flex: 1; min-width: 120px; }
+
+/* «Усі разом»: рядок сітки не росте за вмістом, список усередині прокручується колесом */
+.ed-cols.vx-mode { grid-template-rows: minmax(0, 1fr); }
+#edVx.is-list { min-height: 0; }
+.vx-list { overscroll-behavior: contain; }

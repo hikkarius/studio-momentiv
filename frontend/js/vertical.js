@@ -1931,8 +1931,7 @@ const Vertical = (() => {
   function renderTemplates() {
     if (!st.opts) return;
     const cur = tplMatch(st.opts);
-    $("vxTpl").innerHTML = tplOptions(cur, "Шаблон: немає");
-    $("vxTplDel").hidden = !cur;
+    $("vxTplCur").textContent = cur;
     const keepSel = $("vxLTpl").value;
     $("vxLTpl").innerHTML = tplOptions(keepSel || (st.templates[0] || {}).name, st.templates.length ? "" : "— ще немає шаблонів —");
     $("vxLApply").disabled = !st.templates.length;
@@ -1958,36 +1957,45 @@ const Vertical = (() => {
       st.templates = (await ctx.api("/api/vertical-templates", {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, opts: st.opts }),
       })).templates;
-      $("vxTplNew").hidden = true;
       $("vxTplName").value = "";
       renderTemplates();
+      renderTplMine();
       ctx.toast(exists ? `Шаблон «${name}» оновлено` : `Шаблон «${name}» збережено`);
     } catch (e) { ctx.toast(e.message, true); }
   }
 
   async function deleteTemplate(name) {
     if (!name) return;
+    if (!(await askConfirm(`Видалити шаблон «${name}»? Кліпи, де він застосований, не зміняться.`, { ok: "Видалити", danger: true }))) return;
     try {
       st.templates = (await ctx.api(`/api/vertical-templates/${encodeURIComponent(name)}`, { method: "DELETE" })).templates;
       renderTemplates();
       ctx.toast(`Шаблон «${name}» видалено. Кліпи не змінились.`);
     } catch (e) { ctx.toast(e.message, true); }
   }
-  /** «Шаблони»: what a template is, what it keeps, and the saved ones (use on this clip, delete). */
+  /** Small look of a template: the sample word in its font and colour. */
+  function tplCard(t, cur) {
+    const n = escapeText(t.name), o = t.opts || {}, on = t.name === cur;
+    const font = FONTS.find((f) => f[0] === o.font);
+    const col = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? `color:${o.color};` : "";
+    const ff = font ? `font-family:'VXF ${font[0]}',sans-serif;` : "";
+    const chips = [o.frame ? (o.frame === "auto" ? "Авто" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
+    return `<div class="vx-tcard${on ? " on" : ""}"><button type="button" class="vx-tpick" data-use="${n}" aria-pressed="${on}" title="Застосувати до цього кліпу">` +
+      `<span class="vx-tprev"><i style="${ff}${col}">Привіт</i></span><b>${n}${on ? " ✓" : ""}</b>` +
+      `<span class="vx-tchips">${chips.map((c) => `<span class="vx-tchip">${escapeText(c)}</span>`).join("")}</span></button>` +
+      `<button type="button" class="vx-tdel" data-del="${n}" aria-label="Видалити шаблон «${n}»" title="Видалити">✕</button></div>`;
+  }
   function renderTplMine() {
     const cur = st.opts ? tplMatch(st.opts) : "";
-    $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => {
-      const n = escapeText(t.name), on = t.name === cur;
-      return `<div class="vx-tm-row${on ? " on" : ""}"><b>${n}</b><span class="ed-small">${on ? "на цьому кліпі" : ""}</span>` +
-        `<button type="button" class="ed-btn sm" data-use="${n}"${on ? " disabled" : ""}>Обрати для цього кліпу</button>` +
-        `<button type="button" class="ed-btn sm ghost" data-del="${n}" aria-label="Видалити шаблон «${n}»">Видалити</button></div>`;
-    }).join("") : `<p class="ed-small">Ще жодного. Налаштуй кліп і натисни «Зберегти як…» над вкладками.</p>`;
+    $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => tplCard(t, cur)).join("")
+      : `<p class="vx-tempty">Ще жодного. Налаштуй кліп і збережи його вигляд нижче.</p>`;
+    $("vxTmAll").disabled = !st.templates.length;
   }
   function openTplModal() {
     renderTplMine();
     st.tmFocus = document.activeElement;
     $("vxTplModal").hidden = false;
-    $("vxTmOk").focus();
+    $("vxTmClose").focus();
   }
   function closeTplModal() {
     const m = $("vxTplModal");
@@ -2233,26 +2241,26 @@ const Vertical = (() => {
       setOpt("hook_text", v && v !== (ctx.clip().title || "") ? v : null);
       if (v && !(ctx.clip().title_variants || []).some((x) => x.text === v)) rememberTitle("свій", v);
     });
-    $("vxTpl").addEventListener("change", async (e) => {
-      if (!e.target.value) return;
-      try { await applyTemplate(e.target.value, [ctx.clip().clip_index]); } catch (err) { ctx.toast(err.message, true); }
-    });
-    $("vxTplSave").addEventListener("click", () => { $("vxTplNew").hidden = false; $("vxTplName").value = tplMatch(st.opts); $("vxTplName").focus(); });
+    $("vxTplBtn").addEventListener("click", openTplModal);
     $("vxTplOk").addEventListener("click", saveTemplate);
-    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); if (e.key === "Escape") $("vxTplNew").hidden = true; e.stopPropagation(); });
-    $("vxTplDel").addEventListener("click", () => deleteTemplate(tplMatch(st.opts)));
-    $("vxTplHelp").addEventListener("click", openTplModal);
-    $("vxTmOk").addEventListener("click", closeTplModal);
+    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); });
     $("vxTmClose").addEventListener("click", closeTplModal);
     $("vxTplModal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTplModal(); });
     $("vxTplModal").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeTplModal(); } });
+    $("vxTmManage").addEventListener("click", () => { closeTplModal(); Settings.open("tpl"); });
+    $("vxTmAll").addEventListener("click", async () => {
+      const name = tplMatch(st.opts) || (st.templates[0] || {}).name;
+      if (!name) return;
+      if (!(await askConfirm(`Застосувати шаблон «${name}» до всіх кліпів «В роботі»?`, { ok: "Застосувати" }))) return;
+      try { const n = await applyTemplate(name, []); ctx.toast(`«${name}» на ${n} кліпах`); renderTplMine(); } catch (err) { ctx.toast(err.message, true); }
+    });
     $("vxTmMine").addEventListener("click", async (e) => {
       const use = e.target.closest("button[data-use]"), del = e.target.closest("button[data-del]");
       if (use) {
         try { await applyTemplate(use.dataset.use, [ctx.clip().clip_index]); ctx.toast(`Кліп тепер у шаблоні «${use.dataset.use}»`); } catch (err) { ctx.toast(err.message, true); }
         renderTplMine();
       }
-      if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); $("vxTmOk").focus(); }
+      if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); }
     });
     $("vxToList").addEventListener("click", () => setListView(true));
     $("vxToOne").addEventListener("click", () => setListView(false));

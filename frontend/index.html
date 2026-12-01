@@ -80,6 +80,7 @@
       </div>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
+      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenTemplates" onclick="Settings.open('tpl')"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Шаблони</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
@@ -410,6 +411,7 @@
         <div class="settings-tablist" role="tablist" aria-label="Розділи налаштувань">
         <button type="button" role="tab" data-tab="clips" aria-selected="true"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg></i>Кліпи</button>
         <button type="button" role="tab" data-tab="ai" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg></i>Ключ і розпізнавання<span class="set-dot" id="setKeyDot" hidden></span></button>
+        <button type="button" role="tab" data-tab="tpl" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></i>Шаблони</button>
         <button type="button" role="tab" data-tab="disk" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></i>Місце на диску</button>
         <button type="button" role="tab" data-tab="safe" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></i>Надійність</button>
         <button type="button" role="tab" data-tab="about" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></i>Про студію</button>
@@ -532,6 +534,14 @@
               </div>
               <ul class="set-models" id="setModelsList" aria-live="polite" hidden></ul>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-body" data-panel="tpl" data-title="Шаблони" hidden>
+          <div class="set-grp">
+            <h4>Мої шаблони</h4>
+            <p class="set-note">Готовий вигляд кліпу: кадр, субтитри, заголовок, шрифти, унікалізація. Створюй у кроці 2 кнопкою «Шаблони» під відео.</p>
+            <div class="tpl-mgr" id="tplMgr"></div>
           </div>
         </div>
 
@@ -857,6 +867,7 @@
                 <input type="range" class="vx-scrub" id="vxScrub" min="0" max="1" step="0.05" value="0" aria-label="Прокрутка кліпу">
                 <span class="vx-tc" id="vxTc"></span>
               </div>
+              <button type="button" class="vx-big vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
@@ -884,18 +895,6 @@
               <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Унікалізація</button>
             </nav>
             <div class="vx-tp">
-              <div class="vx-tplbar">
-                <div class="vx-tplrow">
-                    <label class="vx-ltpl"><span>Шаблон</span><select id="vxTpl" title="Шаблон цього кліпу" aria-label="Шаблон"></select></label>
-                    <button type="button" class="ed-btn sm" id="vxTplSave">Зберегти як…</button>
-                    <button type="button" class="ed-btn sm" id="vxTplDel" hidden>Видалити шаблон</button>
-                    <button type="button" class="ed-btn sm" id="vxTplHelp" aria-haspopup="dialog" title="Що таке шаблон і як ним користуватися">Шаблони</button>
-                  </div>
-                  <div class="vx-tplnew" id="vxTplNew" hidden>
-                    <input type="text" id="vxTplName" maxlength="40" placeholder="Назва, напр. Подкаст" aria-label="Назва шаблону">
-                    <button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти</button>
-                  </div>
-              </div>
               <section class="vx-pane" data-t="frame" hidden>
                 <h3>Кадрування</h3>
                 <p class="vx-lead">Як горизонтальне відео ляже у вертикальний телефон.</p>
@@ -1211,26 +1210,20 @@
   <script src="/js/settings.js"></script>
   <script src="/js/welcome.js"></script>
   <script src="/js/top3.js"></script>
-<div class="vx-modal modal-backdrop" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
-  <div class="vx-modal-box vx-tm">
+<div class="vx-modal modal-backdrop vx-tdr-back" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
+  <aside class="vx-tdr">
     <div class="vx-tm-head"><h3 id="vxTmTitle">Шаблони</h3><button type="button" class="ed-btn sm ghost" id="vxTmClose" aria-label="Закрити">✕</button></div>
-    <p class="vx-lead">Шаблон пам’ятає, як виглядає кліп. Обираєш його для кліпу, і не налаштовуєш усе заново.</p>
-    <ol class="vx-tm-steps">
-      <li><b>Налаштуй один кліп</b><small>кадр, субтитри, заголовок</small></li>
-      <li><b>«Зберегти як…»</b><small>дай шаблону назву</small></li>
-      <li><b>Обери шаблон для інших кліпів</b><small>угорі над вкладками або в «Усі разом» для всіх одразу</small></li>
-    </ol>
-    <div class="vx-tm-grid">
-      <div><div class="vx-lbl">Шаблон пам’ятає</div>
-        <ul class="vx-tm-list"><li><b>Кадр</b> авто чи весь кадр</li><li><b>Субтитри</b> стиль, розмір, місце, обведення, кольори</li><li><b>Заголовок</b> чи показувати, вигляд плашки, розмір, місце, скільки секунд</li></ul></div>
-      <div><div class="vx-lbl">Не чіпає</div>
-        <ul class="vx-tm-list"><li>Текст заголовка, допис і виправлені слова: у кожного кліпу свої</li><li>Рамку вебки на стрімі: вона одна на все відео</li></ul></div>
+    <div class="vx-tcards" id="vxTmMine"></div>
+    <div class="vx-tsave">
+      <input type="text" id="vxTplName" maxlength="40" placeholder="Назва нового шаблону" aria-label="Назва шаблону">
+      <button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти поточний вигляд</button>
     </div>
-    <p class="vx-hint">Шаблон копіює вигляд у кліп у момент вибору. Якщо потім змінити й зберегти шаблон під тією ж назвою, уже налаштовані кліпи не зміняться: обери шаблон для них ще раз або натисни «Застосувати» в «Усі разом».</p>
-    <div class="vx-lbl">Мої шаблони</div>
-    <div class="vx-tm-mine" id="vxTmMine"></div>
-    <div class="vx-sm-btns"><button type="button" class="ed-btn primary" id="vxTmOk">Зрозуміло</button></div>
-  </div>
+    <div class="vx-tdr-foot">
+      <button type="button" class="ed-btn sm" id="vxTmAll">Застосувати до всіх кліпів</button>
+      <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
+    </div>
+    <small class="vx-hint">Шаблон пам’ятає кадр, субтитри, заголовок, шрифти й унікалізацію. Текст заголовка й слова в кожного кліпу свої.</small>
+  </aside>
 </div>
 <div class="vx-modal modal-backdrop" id="vxStreamModal" role="dialog" aria-modal="true" aria-labelledby="vxSmTitle" hidden>
   <div class="vx-modal-box">
