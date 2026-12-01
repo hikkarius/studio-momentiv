@@ -29,7 +29,6 @@ const Queue = (() => {
     return {
       clips_count: parseInt($("heroClips").value, 10) || 0,
       filter_mode: $("heroFilter").value,
-      search_mode: ($("heroSearch") && $("heroSearch").value) || "",
       stories: ($("heroStories") && $("heroStories").value) || "",
       language: ($("heroLang") && $("heroLang").value) || "",
     };

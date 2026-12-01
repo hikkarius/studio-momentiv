@@ -134,12 +134,6 @@
             <option value="Storytelling">🎭 Емоційні історії</option>
           </select>
         </label>
-        <label class="hero-opt" title="Класичний: рівномірно нарізає все відео, багато кліпів. Експериментальний: ШІ читає все відео разом і бере лише сильні місця, кліп починається з хука.">Як шукати
-          <select id="heroSearch" class="input-select">
-            <option value="classic">📼 Класичний</option>
-            <option value="experimental">🧪 Експериментальний</option>
-          </select>
-        </label>
         <label class="hero-opt">Скільки кліпів
           <select id="heroClips" class="input-select">
             <option value="0">Авто (за довжиною)</option>
@@ -459,13 +453,6 @@
             </div>
           </div>
           <div class="set-grp">
-            <h4>Як ШІ шукає моменти</h4>
-            <div class="set-cards" data-key="studio.default_search" role="group" aria-label="Як ШІ шукає моменти">
-              <button type="button" data-v="classic"><b>📼 Класичний</b><small>Рівномірно нарізає все відео: багато кліпів, зокрема середніх. Перевірений спосіб.</small></button>
-              <button type="button" data-v="experimental"><b>🧪 Експериментальний</b><small>ШІ читає все відео разом і бере лише сильні місця, кліп починається з хука. Кліпів менше (до 40), зате кращі.</small></button>
-            </div>
-          </div>
-          <div class="set-grp">
             <h4>Довгі історії</h4>
             <div class="set-box">
               <label class="set-line set-switch-line"><span class="set-l"><b>📖 Шукати довгі історії</b><small>Крім коротких кліпів ШІ шукає ще 1–3 цілі історії по 1–3 хв: з початком, поворотом і фіналом. Історію можна скачати цілою або двома частинами.</small></span>
@@ -526,8 +513,7 @@
             </div>
           </div>
           <div class="set-grp">
-            <h4>Модель ШІ для 🧪 експериментального пошуку</h4>
-            <div class="set-cards" data-key="gemini.experimental_model" id="setExpModel" role="group" aria-label="Модель ШІ для експериментального пошуку"></div>
+            <h4>Моделі ШІ</h4>
             <div class="set-box">
               <div class="set-line">
                 <div class="set-l"><b>Що зараз доступно твоєму ключу</b><small id="setModelsNote">Ще не перевіряли. Перевірка надсилає один маленький запит кожній моделі.</small></div>
@@ -535,7 +521,6 @@
               </div>
               <ul class="set-models" id="setModelsList" aria-live="polite" hidden></ul>
             </div>
-            <small class="set-note">📼 Класичний пошук робить багато запитів, тому завжди бере швидкі моделі. Сильні моделі мають малий денний ліміт, а експериментальному вистачає 1–2 запитів на відео.</small>
           </div>
         </div>
 
@@ -711,7 +696,6 @@
         </div>
         <span class="vx-hhint" id="vxViewHint">Налаштовуєш кліп за кліпом. «Усі разом»: таблиця всіх кліпів.</span>
         <span class="ed-spacer"></span>
-        <span class="ed-search-mode" id="edSearchMode" hidden></span>
         <button class="ed-reanalyze" id="edReanalyze" type="button" title="Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.">
           <span class="ed-re-ic" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></span><span><b>Шукати кліпи заново</b><small>інший набір моментів</small></span>
         </button>
@@ -760,6 +744,11 @@
           <div class="ed-controls">
             <button class="ed-play" id="edPlay" type="button" title="Грати або пауза (Пробіл)" aria-label="Грати">▶</button>
             <span class="ed-tc" id="edTc"></span>
+            <div class="ed-speed" id="edSpeed" role="group" aria-label="Швидкість перегляду">
+              <button type="button" data-r="1" aria-pressed="true" title="Звичайна швидкість">1×</button>
+              <button type="button" data-r="2" aria-pressed="false" title="Дивитися вдвічі швидше">2×</button>
+              <button type="button" data-r="3" aria-pressed="false" title="Дивитися втричі швидше">3×</button>
+            </div>
             <span class="ed-spacer"></span>
             <div class="ed-decide" id="edDecide">
               <button class="ed-sbtn" id="edStatus" type="button" aria-haspopup="menu" aria-expanded="false" title="Статус кліпу"><i class="ed-sdot"></i><span class="ed-sbtn-l">Нове</span><small aria-hidden="true">▾</small></button>
@@ -857,13 +846,13 @@
               </div>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
-                <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати 9:16 із субтитрами</button>
+                <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
+                <button class="ed-btn" id="vxDlClean" type="button" title="Вертикальне 9:16 без субтитрів і заголовка: свої титри додаси в CapCut">Чисті відео</button>
                 <button class="ed-btn" id="vxMp4" type="button" title="Чистий горизонтальний кліп для монтажу в CapCut">16:9 чистий</button>
                 <button class="ed-btn" id="vxSrt" type="button" title="Субтитри .srt для CapCut чи Premiere">SRT</button>
                 <div class="vx-more">
                   <button class="ed-btn" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false">Ще ▾</button>
                   <div class="vx-more-pop" id="vxMorePop" role="menu" hidden>
-                    <button class="vx-mi" id="vxDlClean" type="button" role="menuitem"><b>9:16 без субтитрів</b><small>свої титри в CapCut</small></button>
                     <button class="vx-mi" id="vxCopyPost" type="button" role="menuitem"><b>Копіювати текст допису</b><small>заголовок, опис, хештеги</small></button>
                     <button class="vx-mi" id="vxCopyShorts" type="button" role="menuitem"><b>Копіювати назву для Shorts</b><small>заголовок-гачок, до 100 знаків</small></button>
                     <button class="vx-mi" id="vxZip" type="button" role="menuitem"><b>ZIP усіх «В роботі» · 9:16</b><small id="vxZipInfo">із субтитрами, видно прогрес</small></button>
@@ -1115,7 +1104,6 @@
   <script src="/js/queue.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/welcome.js"></script>
-  <script src="/js/compare.js"></script>
   <script src="/js/top3.js"></script>
 <div class="vx-modal modal-backdrop" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
   <div class="vx-modal-box vx-tm">

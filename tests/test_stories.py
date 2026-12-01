@@ -68,8 +68,8 @@ def test_cut_without_words_is_the_middle_and_bad_saved_cuts_are_rejected():
 def test_story_prompt_asks_for_whole_stories_and_allows_none():
     mc = MagicMock()
     mc.models.generate_content.return_value = _resp([_story(60, 170)])
-    _call_gemini_single_window(mc, _segments(10), 3, 60, 180, "Viral Hooks", "uk", experimental=True,
-                               max_chars=ai_selector.EXPERIMENTAL_MAX_CHARS, story=True)
+    _call_gemini_single_window(mc, _segments(10), 3, 60, 180, "Viral Hooks", "uk",
+                               max_chars=ai_selector.STORY_MAX_CHARS, story=True)
     prompt = mc.models.generate_content.call_args.kwargs["contents"]
     assert "ДО 3 ЦІЛИХ ІСТОРІЙ" in prompt and "порожній масив []" in prompt
     assert "від 60 до 180 секунд" in prompt
@@ -95,7 +95,7 @@ def test_story_search_failure_keeps_the_short_clips(monkeypatch):
         raise GeminiUnavailableError("503")
     monkeypatch.setattr(job_runner, "find_stories", down)
     proj = {"id": "p", "duration": 1200.0}
-    assert job_runner.find_stories_for(proj, _segments(20), _segments(20), [], "uk", "Viral Hooks", False) == []
+    assert job_runner.find_stories_for(proj, _segments(20), _segments(20), [], "uk", "Viral Hooks") == []
 
 
 def test_found_stories_are_snapped_marked_and_get_a_cut(monkeypatch):
@@ -108,8 +108,8 @@ def test_found_stories_are_snapped_marked_and_get_a_cut(monkeypatch):
     monkeypatch.setattr(job_runner, "find_stories", fake)
     words = _words(0.0, 600.0)
     proj = {"id": "p", "duration": 600.0}
-    out = job_runner.find_stories_for(proj, _segments(10), _segments(10), words, "uk", "Viral Hooks", False)
-    assert seen["min_len"] == 60 and seen["max_len"] == 180 and seen["count"] == 3 and seen["strong"] is None
+    out = job_runner.find_stories_for(proj, _segments(10), _segments(10), words, "uk", "Viral Hooks")
+    assert seen["min_len"] == 60 and seen["max_len"] == 180 and seen["count"] == 3
     assert len(out) == 1
     s = out[0]
     assert s["kind"] == "story" and 60 <= s["end"] - s["start"] <= 180

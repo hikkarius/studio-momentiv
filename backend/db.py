@@ -164,7 +164,7 @@ def init_db():
             created_at REAL NOT NULL
         );""")
         if "search_mode" not in queue_columns:
-            # '' = the default from the settings, else classic / experimental
+            # no longer used (the experimental search was removed); the column stays so old databases keep working
             conn.execute("ALTER TABLE queue_items ADD COLUMN search_mode TEXT NOT NULL DEFAULT '';")
         if "stories" not in queue_columns:
             # «Довгі історії»: '' = the default from the settings, 'on' / 'off'
@@ -172,7 +172,7 @@ def init_db():
 
         project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
         if "search_mode" not in project_columns:
-            # how the current clips were found: classic / experimental ('' = before the switch existed)
+            # no longer used (the experimental search was removed); the column stays so old databases keep working
             conn.execute("ALTER TABLE projects ADD COLUMN search_mode TEXT NOT NULL DEFAULT '';")
         if "ai_model" not in project_columns:
             # the Gemini model that chose the current clips ('' = unknown, before this was saved)
@@ -294,11 +294,6 @@ def get_project_source_url(project_id: str) -> str:
             (project_id,),
         ).fetchone()
         return row["source_url"] if row else ""
-
-
-def set_project_search_mode(project_id: str, mode: str) -> None:
-    with get_db() as conn:
-        conn.execute("UPDATE projects SET search_mode = ? WHERE id = ?", (mode or "", project_id))
 
 
 def set_project_ai_model(project_id: str, model: str) -> None:
@@ -750,7 +745,6 @@ def add_queue_item(
     clips_count: int = 0,
     filter_mode: str = "Viral Hooks",
     language: str = "",
-    search_mode: str = "",
     stories: str = "",
 ) -> Dict[str, Any]:
     now = time.time()
@@ -758,10 +752,10 @@ def add_queue_item(
         row = conn.execute("SELECT MAX(position) AS p FROM queue_items").fetchone()
         position = (row["p"] or 0) + 1
         conn.execute(
-            "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, search_mode, "
+            "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, "
             "stories, status, progress, message, position, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
-            (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "", search_mode or "",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
+            (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "",
              stories if stories in ("on", "off") else "", position, now, now),
         )
     return get_queue_item(item_id)

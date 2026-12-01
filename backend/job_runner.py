@@ -26,8 +26,7 @@ from core import (
     validate_clips,
 )
 from ai_selector import (
-    SEARCH_EXPERIMENTAL, EXPERIMENTAL_MAX_CLIPS, GeminiIncompleteError, GeminiQuotaError,
-    GeminiUnavailableError, find_clips_experimental, find_stories, rerank_clips, resolve_search_mode, strong_plan,
+    GeminiIncompleteError, GeminiQuotaError, GeminiUnavailableError, find_stories, rerank_clips,
 )
 from clip_refiner import refine_clips, story_split
 from languages import language_label
@@ -191,7 +190,6 @@ def _run_analyze_worker(
     filter_mode: str,
     engine: str = "whisper_local",
     language: Optional[str] = None,
-    search_mode: Optional[str] = None,
     stories: Optional[bool] = None,
 ):
     if not _analyze_lock.acquire(blocking=False):
@@ -203,7 +201,7 @@ def _run_analyze_worker(
         if cancelled:
             broadcast_update(job_id, {"status": "cancelled", "progress": 0.0, "message": "Скасовано"})
             return
-        _run_analyze_worker_locked(job_id, project_id, clips_count, filter_mode, engine, language, search_mode, stories)
+        _run_analyze_worker_locked(job_id, project_id, clips_count, filter_mode, engine, language, stories)
     finally:
         _analyze_lock.release()
         with _cancel_lock:
@@ -223,76 +221,51 @@ def find_clips_for(
     detected_lang: str,
     clips_count: int,
     canonical_filter: Any,
-    mode: str,
     progress: Callable[[float, str], None] = lambda p, m: None,
     stories: bool = False,
 ) -> List[Dict[str, Any]]:
     """
     Transcript → finished clips (not saved): reaction hints, Gemini, sentence boundaries, re-ranking.
-    Used by the analysis and by «Порівняти наосліп», which runs it once per search mode.
     """
     video_path = proj["source_path"]
-    experimental = mode == SEARCH_EXPERIMENTAL
 
     # A stream recording (webcam found or a chat replay saved): reactions become hints for the AI.
-    # The experimental search uses the loud moments (laughter, applause, shouts) of every video.
     ai_segments = segments
     hints: Dict[str, Any] = {}
     progress(0.57, "Перевіряю, чи це запис стріму...")
     if _find_webcam_once(project_id, video_path) or os.path.exists(_chat_path(project_id)):
         progress(0.58, "Стрім: шукаю реакції (крик, сміх, чат)...")
-        hints = _reaction_hints(project_id, video_path, with_heatmap=experimental)
-    elif experimental:
-        progress(0.58, "Шукаю сміх, оплески й місця, які глядачі YouTube переглядали найчастіше...")
-        hints = _reaction_hints(project_id, video_path, with_heatmap=True)
+        hints = _reaction_hints(project_id, video_path)
     if hints:
         ai_segments = _mark_hints(project_id, segments, hints)
 
-    progress(0.60, (
-        ("ШІ читає все відео й шукає найсильніші моменти. Сильна модель думає довше, до кількох хвилин..."
-         if strong_plan() else "ШІ читає все відео й шукає найсильніші моменти (експериментальний пошук)...")
-        if experimental
-        else "ШІ-пошук вірусних моментів (Google Gemini)..."
-    ))
+    progress(0.60, "ШІ-пошук вірусних моментів (Google Gemini)...")
 
     # Gemini Virality Selection (raises GeminiUnavailableError with a user-facing message)
     min_len = app_config.clips.default_min_len
     max_len = app_config.clips.default_max_len
-    if experimental:
-        # The model returns up to N strongest moments from the whole video (fewer is fine)
-        clips_count = min(clips_count, EXPERIMENTAL_MAX_CLIPS)
-        raw_candidates = find_clips_experimental(
+    # Ask for ~50% more candidates than needed: some get dropped as intros/ads, overlaps or too short
+    request_count = min(app_config.clips.max_count, math.ceil(clips_count * 1.5))
+    # Clips must not overlap, so the requested count limits their length: aim for ~80% coverage
+    target_len = max(min_len + 3, min(45.0, proj["duration"] * 0.8 / max(1, clips_count)))
+    done_windows = load_done_windows(project_id)
+    try:
+        raw_candidates = analyze_and_find_clips(
             client=None,
             segments=ai_segments,
-            count=clips_count,
+            count=request_count,
             min_len=min_len,
             max_len=max_len,
             filter_mode=canonical_filter,
             detected_lang=detected_lang,
+            target_len=target_len,
+            done_windows=done_windows,
         )
-    else:
-        # Ask for ~50% more candidates than needed: some get dropped as intros/ads, overlaps or too short
-        request_count = min(app_config.clips.max_count, math.ceil(clips_count * 1.5))
-        # Clips must not overlap, so the requested count limits their length: aim for ~80% coverage
-        target_len = max(min_len + 3, min(45.0, proj["duration"] * 0.8 / max(1, clips_count)))
-        done_windows = load_done_windows(project_id)
-        try:
-            raw_candidates = analyze_and_find_clips(
-                client=None,
-                segments=ai_segments,
-                count=request_count,
-                min_len=min_len,
-                max_len=max_len,
-                filter_mode=canonical_filter,
-                detected_lang=detected_lang,
-                target_len=target_len,
-                done_windows=done_windows,
-            )
-        except GeminiIncompleteError as e:
-            if e.done:
-                save_done_windows(project_id, {**done_windows, **e.done})
-            raise
-        clear_done_windows(project_id)
+    except GeminiIncompleteError as e:
+        if e.done:
+            save_done_windows(project_id, {**done_windows, **e.done})
+        raise
+    clear_done_windows(project_id)
 
     ai_model = _main_model(raw_candidates)
     progress(0.85, "Підганяємо межі кліпів під речення...")
@@ -311,7 +284,6 @@ def find_clips_for(
         max_len=max_len,
         max_overlap=app_config.clips.max_overlap_sec,
         segments=segments,
-        hook_first=experimental,
     )
     if not valid_clips:
         raise RuntimeError(
@@ -321,14 +293,13 @@ def find_clips_for(
 
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
-        valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang,
-                                   strong_model=ai_model if experimental else None)
+        valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang)
     if hints:
-        valid_clips = _apply_signals(valid_clips, hints, boost=experimental)
+        valid_clips = _apply_signals(valid_clips, hints)
     if stories:
         progress(0.95, "Шукаю довгі історії (1–3 хв)...")
         valid_clips = valid_clips + find_stories_for(
-            proj, ai_segments, segments, words, detected_lang, canonical_filter, experimental)
+            proj, ai_segments, segments, words, detected_lang, canonical_filter)
     # which Gemini model chose the clips (shown on the video card); clip_ai_model() reads it back
     return [{**c, "_model": ai_model} for c in valid_clips] if ai_model else valid_clips
 
@@ -340,7 +311,6 @@ def find_stories_for(
     words: List[Dict[str, Any]],
     detected_lang: str,
     canonical_filter: Any,
-    experimental: bool,
 ) -> List[Dict[str, Any]]:
     """
     «Довгі історії»: up to clips.max_stories whole stories (story_min_len…story_max_len s), snapped to
@@ -352,7 +322,6 @@ def find_stories_for(
         raw = find_stories(
             client=None, segments=ai_segments, count=cfg.max_stories, min_len=cfg.story_min_len,
             max_len=cfg.story_max_len, filter_mode=canonical_filter, detected_lang=detected_lang,
-            strong=strong_plan() if experimental else None,
         )
     except GeminiUnavailableError as e:
         log.warning(f"Stories skipped for {proj.get('id')}: Gemini unavailable ({e})")
@@ -391,7 +360,6 @@ def _run_analyze_worker_locked(
     filter_mode: str,
     engine: str = "whisper_local",
     language: Optional[str] = None,
-    search_mode: Optional[str] = None,
     stories: Optional[bool] = None,
 ):
     status_before = "uploaded"
@@ -423,9 +391,8 @@ def _run_analyze_worker_locked(
         if not segments:
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
-        mode = resolve_search_mode(search_mode or app_config.studio.default_search)
         valid_clips = find_clips_for(
-            project_id, proj, segments, words, detected_lang, clips_count, canonical_filter, mode,
+            project_id, proj, segments, words, detected_lang, clips_count, canonical_filter,
             progress=lambda p, m: broadcast_update(job_id, {"status": "running", "progress": p, "message": m}),
             stories=app_config.studio.find_stories if stories is None else bool(stories),
         )
@@ -475,7 +442,6 @@ def _run_analyze_worker_locked(
 
         # 4. Save to DB
         db.save_candidate_clips(project_id, valid_clips, keep_reviewed=True)
-        db.set_project_search_mode(project_id, mode)
         db.set_project_ai_model(project_id, clip_ai_model(valid_clips))
         db.update_project_status(project_id, "ready")
 
@@ -511,8 +477,8 @@ def _reaction_segments(project_id: str, source_path: str, segments: List[Dict[st
     return _mark_hints(project_id, segments, _reaction_hints(project_id, source_path))
 
 
-def _reaction_hints(project_id: str, source_path: str, with_heatmap: bool = False) -> Dict[str, Any]:
-    """Loud moments, chat spikes and (with_heatmap) the parts YouTube viewers re-watched most. Never fails the job."""
+def _reaction_hints(project_id: str, source_path: str) -> Dict[str, Any]:
+    """Loud moments and chat spikes of a stream recording. Never fails the job."""
     import reactions
     hints: Dict[str, Any] = {"loud": [], "chat": [], "replayed": []}
     try:
@@ -520,11 +486,6 @@ def _reaction_hints(project_id: str, source_path: str, with_heatmap: bool = Fals
         hints["chat"] = reactions.chat_spikes(reactions.load_chat(_chat_path(project_id)))
     except Exception as e:
         log.warning(f"Reaction hints skipped for {project_id}: {e}")
-    if with_heatmap:
-        try:
-            hints["replayed"] = reactions.replayed_parts(_heatmap(project_id))
-        except Exception as e:
-            log.warning(f"YouTube heatmap skipped for {project_id}: {e}")
     return hints
 
 
@@ -536,35 +497,14 @@ def _mark_hints(project_id: str, segments: List[Dict[str, Any]], hints: Dict[str
     return marked
 
 
-def _heatmap(project_id: str) -> List[Any]:
-    """YouTube «most replayed» of the video: saved next to its clips; fetched once if the video's link is known."""
+def _apply_signals(clips: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Marks the clips where the audience reacted (shown in the editor as the reason the clip was liked)."""
     import reactions
-    path = os.path.join(OUTPUT_DIR, project_id, "heatmap.json")
-    if os.path.exists(path):
-        return reactions.load_heatmap(path)
-    url = db.get_project_source_url(project_id)
-    if not url:
-        return []
-    heat = reactions.fetch_heatmap(url)
-    reactions.save_heatmap(path, heat)  # an empty curve too: no need to ask YouTube again
-    return heat
-
-
-# Extra points for a clip where the audience reacted: the AI judged the words, the viewers confirm it
-_SIGNAL_BOOST = {"replayed": 5, "loud": 3, "chat": 3}
-
-
-def _apply_signals(clips: List[Dict[str, Any]], hints: Dict[str, Any], boost: bool = False) -> List[Dict[str, Any]]:
-    import reactions
-    out = []
-    for c in clips:
-        sig = reactions.clip_signals(float(c["start"]), float(c["end"]), hints.get("loud", []),
-                                     hints.get("chat", []), hints.get("replayed", []))
-        c = {**c, "signals": sig}
-        if boost and sig and isinstance(c.get("score"), (int, float)):
-            c["score"] = min(99, int(c["score"]) + sum(_SIGNAL_BOOST.get(k, 0) for k in sig))
-        out.append(c)
-    return out
+    return [
+        {**c, "signals": reactions.clip_signals(float(c["start"]), float(c["end"]), hints.get("loud", []),
+                                                hints.get("chat", []), hints.get("replayed", []))}
+        for c in clips
+    ]
 
 
 def _find_webcam_once(project_id: str, source_path: str) -> bool:
@@ -595,12 +535,10 @@ def enqueue_analyze_job(
     filter_mode: str = "Viral Hooks",
     engine: str = "whisper_local",
     language: Optional[str] = None,
-    search_mode: Optional[str] = None,
     stories: Optional[bool] = None,
 ) -> str:
     """Enqueues an analyze job for a project and returns the job ID. stories: None = the setting."""
     job_id = _new_job_id(project_id)
     db.create_job(job_id, project_id, "analyze")
-    _executor.submit(_run_analyze_worker, job_id, project_id, clips_count, filter_mode, engine, language, search_mode,
-                     stories)
+    _executor.submit(_run_analyze_worker, job_id, project_id, clips_count, filter_mode, engine, language, stories)
     return job_id
