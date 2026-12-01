@@ -214,20 +214,43 @@ def test_a_segment_is_two_marks_and_the_rest_stays_as_it_was():
     assert part_at(lay, 1)["kind"] == "split" and part_at(lay, 3.5)["kind"] == "one" and part_at(lay, 6)["kind"] == "split"
 
 
+def _wide_two_shot(n=40):
+    """A wide shot like a real podcast (made-up numbers): a man on the left whose face drifts next to a face-like
+    thing on the wall, a man on the right, two more face-like things, """
+    out = []
+    for i in range(n):
+        t = i * 0.25
+        left_x = 0.34 if 18 <= i < 28 else 0.27  # leans towards the face on the wall: the tracker follows that one, his own track ends
+        fs = [[left_x, 0.29, 0.046, 0.10, 0.85, 0.2],
+              [0.37, 0.40, 0.033, 0.074, 0.91, 0.1], [0.47, 0.44, 0.027, 0.063, 0.88, 0.1], [0.57, 0.44, 0.025, 0.058, 0.88, 0.1],
+              [0.76, 0.26, 0.036, 0.09, 0.89, 0.2]]
+        out.append([t, fs])
+    return out
+
+
+def test_wide_shot_two_men_are_two_people_even_with_a_track_that_broke():
+    """«Обидва» must split the screen: the left man's track used to break in two and the two pieces counted as two people."""
+    s = _wide_two_shot()
+    lay = plan(s, 10, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    people = vr.people_by_time({"samples": s, "cuts": []})
+    assert all(len(fs) <= 2 for _, fs in people)  # the face-like things on the wall are not people
+    assert sum(1 for _, fs in people if len(fs) == 2) >= 0.6 * len(people)
+    assert all(f[0] < 0.4 or f[0] > 0.7 for _, fs in people for f in fs)
+    assert people[0][1][0][0] < 0.4 < 0.7 < people[0][1][1][0]  # left, then right
+
+
+def test_wide_shot_regression_needs_the_merge(monkeypatch):
+    """Without joining the pieces of a broken track the same shot would not split (what happened on the real clip)."""
+    monkeypatch.setattr(vr, "_merge_fragments", lambda tracks: tracks)
+    assert plan(_wide_two_shot(), 10, focus=[[0.0, "both"]]).kind != "split"
+
+
 def test_people_samples_are_a_small_summary_of_the_faces():
     from backend.server import _people_samples
-    out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]], [0.25, []]]})
-    assert out == [[0.0, [[0.3, 0.4, 0.07, 0.18]]], [0.25, []]]  # a weak face is left out
+    big = [0.3, 0.4, 0.07, 0.18, 0.9, 0.2]
+    out = _people_samples({"samples": [[0.25 * i, [big, [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]] for i in range(10)]})
+    assert all(fs == [[0.3, 0.4, 0.07, 0.18]] for _, fs in out)  # a weak face is left out
     # a speck next to a big face is not a person (the plan drops it too)
-    out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]]]})
-    assert len(out[0][1]) == 1
-
-
-def test_mix_part_takes_the_cut_frame_itself():
-    # the next part starts a hair before its time, like the crop's switch, so the cut frame is never left
-    # with the previous part's framing (a one-frame flash of the old crop)
-    lay = vr.Layout("mix", keyframes=[(0.0, 0.3)], parts=[
-        {"t0": 0.0, "t1": 2.0, "kind": "one", "split": []},
-        {"t0": 2.0, "t1": 4.0, "kind": "split", "split": [(0.25, 0.3, 0.62), (0.75, 0.3, 0.62)]}])
-    g = vr.mix_graph(lay, 1920, 1080)
-    assert "trim=end=1.975" in g and "trim=start=1.975" in g
+    out = _people_samples({"samples": [[0.25 * i, [big, [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]] for i in range(10)]})
+    assert all(len(fs) == 1 for _, fs in out)

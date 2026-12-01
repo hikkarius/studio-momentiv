@@ -898,6 +898,62 @@ MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or
 MIN_BLUR_SHOT = 1.0      # s; a shot this long without faces (a graphic, the table) is shown whole
 
 
+def _merge_fragments(tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    One person can end up as two tracks (the track jumps to a neighbouring face for a moment and the person
+    gets a new one when it comes back). Tracks that sit in about the same place and are never seen in the same
+    sample are one person: a person is not in two places at once, two people at one place show up together.
+    """
+    tracks = sorted(tracks, key=lambda t: -len(t["hits"]))
+    kept: List[Dict[str, Any]] = []
+    for tr in tracks:
+        cx = _median([f[0] for f in tr["hits"].values()])
+        cy = _median([f[1] for f in tr["hits"].values()])
+        w = _median([f[2] for f in tr["hits"].values()])
+        h = _median([f[3] for f in tr["hits"].values()])
+        for k in kept:
+            if abs(cx - k["_cx"]) >= max(0.06, 1.3 * max(w, k["_w"])) or abs(cy - k["_cy"]) >= 1.5 * max(h, k["_h"]):
+                continue
+            both = len(set(tr["hits"]) & set(k["hits"]))  # a stray second detection on the same person may share a few samples
+            if both <= 0.3 * min(len(tr["hits"]), len(k["hits"])):
+                k["hits"].update({j: f for j, f in tr["hits"].items() if j not in k["hits"]})
+                break
+        else:
+            kept.append({**tr, "hits": dict(tr["hits"]), "_cx": cx, "_cy": cy, "_w": w, "_h": h})
+    return kept
+
+
+def people_by_time(faces: Dict[str, Any]) -> List[Any]:
+    """
+    Who is on screen over time for the «Кадр по секундах» view: [[t, [[cx, cy, w, h], ...]], ...] with only the
+    people «Авто» plans with (the tracks of _people, per shot, left to right), not every face the detector found.
+    """
+    samples = faces.get("samples") or []
+    clean: List[Tuple[float, List[List[float]]]] = []
+    for t, fs in samples:
+        fs = [f for f in fs if f[4] >= 0.6]
+        if fs:
+            big = max(f[2] * f[3] for f in fs)
+            fs = [f for f in fs if f[2] * f[3] >= 0.3 * big]
+        clean.append((float(t), fs))
+    if not clean:
+        return []
+    cuts = [float(c) for c in faces.get("cuts") or []]
+    bounds = [0.0] + sorted({c for c in cuts if c > 0}) + [clean[-1][0] + 1.0]
+    out: List[Any] = [[round(t, 2), []] for t, _ in clean]
+    for s0, s1 in zip(bounds, bounds[1:]):
+        idx = [i for i, (t, _) in enumerate(clean) if s0 <= t < s1]
+        shot = [clean[i] for i in idx]
+        if not shot:
+            continue
+        for tr in _people(shot):
+            for j, f in tr["hits"].items():
+                out[idx[j]][1].append([round(f[0], 4), round(f[1], 4), round(f[2], 4), round(f[3], 4)])
+        for i in idx:
+            out[i][1].sort(key=lambda f: f[0])
+    return out
+
+
 def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]:
     """
     The people of one shot: faces of neighbouring samples are linked into tracks by where they sit.
@@ -923,6 +979,7 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
                 tr.update(x=f[0], fw=f[2], last=j)
                 tr["hits"][j] = f
                 taken.add(best[1])
+    tracks = _merge_fragments(tracks)
     need = max(2, int(0.3 * len(shot) + 0.999))
     people = []
     for tr in tracks:
