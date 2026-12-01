@@ -505,18 +505,14 @@ async function retryAnalysisForCurrentProject() {
     }
   } catch (_) { /* keep what we have */ }
   const marked = currentClips.filter((c) => c.review_status).length;
-  const mode = await askSearchAgain(project, marked);
-  if (!mode) {
+  const again = await askSearchAgain(project, marked);
+  if (!again) {
     if (typeof Editor !== "undefined") Editor.open(project, currentClips);
-    return;
-  }
-  if (mode === "compare") {
-    Compare.open(project, { onClose: () => loadProjectResults(project.id) });
     return;
   }
   resetStudioState();
   try {
-    await Queue.addProject(project.id, { search_mode: mode, stories: askSearchAgain.stories || "" });
+    await Queue.addProject(project.id, { stories: askSearchAgain.stories || "" });
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1136,26 +1132,11 @@ function errorSummaryHtml(text) {
 }
 
 /**
- * A question in the studio's own window instead of the browser's grey confirm().
- * Resolves true on the main button (or Enter), false on «Скасувати», Esc or a click outside.
- */
-const SEARCH_MODES = [
-  { value: "classic", label: "📼 Класичний", hint: "Рівномірно нарізає все відео: багато кліпів, зокрема середніх." },
-  { value: "experimental", label: "🧪 Експериментальний", hint: "ШІ читає все відео разом і бере лише сильні місця, кліп починається з хука." },
-];
-
-function searchModeLabel(mode) {
-  return (SEARCH_MODES.find((m) => m.value === mode) || {}).label || "";
-}
-
-/**
- * «Шукати кліпи заново»: asks which way to search. The other way is preselected, so trying it is one click.
- * Resolves to "classic" / "experimental", "compare" («Порівняти наосліп»), or null when cancelled.
+ * «Шукати кліпи заново»: asks before the search starts (and whether to look for long stories too).
+ * Resolves to true on «Шукати заново», or null when cancelled.
  */
 function askSearchAgain(project, marked) {
   return new Promise((resolve) => {
-    const used = project.search_mode || "classic";
-    let pick = used === "classic" ? "experimental" : "classic";
     const hs = document.getElementById("heroStories");
     const storiesOn = !hs || hs.value !== "off";
     const back = document.createElement("div");
@@ -1170,17 +1151,10 @@ function askSearchAgain(project, marked) {
       <div class="modal-card">
         <div class="modal-body">
           <h3 class="modal-title" id="askSearchTitle">Шукати кліпи в «${escapeHtml(project.title || "Відео")}» заново</h3>
-          <div class="set-cards ask-search" role="radiogroup" aria-label="Як шукати">
-            ${SEARCH_MODES.map((m) => `
-              <button type="button" role="radio" data-v="${m.value}" aria-checked="${m.value === pick}" aria-pressed="${m.value === pick}">
-                <b>${escapeHtml(m.label)}${m.value === used && project.search_mode ? " · зараз" : ""}</b><small>${escapeHtml(m.hint)}</small>
-              </button>`).join("")}
-          </div>
           <label class="ask-stories"><input type="checkbox" id="askStories"${storiesOn ? " checked" : ""}> 📖 Шукати й довгі історії (1–3 хв)</label>
           <p class="ask-text">${escapeHtml(keepNote)} Транскрипція вже є, тож це швидко.</p>
         </div>
         <div class="modal-footer">
-          <button type="button" class="btn btn-secondary ask-cmp" data-a="cmp" title="Студія знайде кліпи обома способами, а ти наосліп обереш кращі. Кліпи цього відео не зміняться, поки сам не вирішиш.">⚖ Порівняти наосліп</button>
           <button type="button" class="btn btn-secondary" data-a="no">Скасувати</button>
           <button type="button" class="btn btn-primary" data-a="yes">↻ Шукати заново</button>
         </div>
@@ -1197,21 +1171,11 @@ function askSearchAgain(project, marked) {
       else if (!["Enter", " ", "Tab"].includes(e.key)) e.stopPropagation(); // the editor's hotkeys stay quiet
     };
     back.addEventListener("click", (e) => {
-      const opt = e.target.closest("[data-v]");
-      if (opt) {
-        pick = opt.dataset.v;
-        back.querySelectorAll("[data-v]").forEach((b) => {
-          const on = b.dataset.v === pick;
-          b.setAttribute("aria-checked", String(on));
-          b.setAttribute("aria-pressed", String(on));
-        });
-        return;
-      }
       const b = e.target.closest("button[data-a]");
       if (b) {
         // «Довгі історії» for this search only; the caller passes it on with askSearchAgain.stories
         askSearchAgain.stories = back.querySelector("#askStories").checked ? "on" : "off";
-        done(b.dataset.a === "yes" ? pick : b.dataset.a === "cmp" ? "compare" : null);
+        done(b.dataset.a === "yes" ? true : null);
       }
       else if (e.target === back) done(null);
     });
@@ -1221,6 +1185,10 @@ function askSearchAgain(project, marked) {
   });
 }
 
+/**
+ * A question in the studio's own window instead of the browser's grey confirm().
+ * Resolves true on the main button (or Enter), false on «Скасувати», Esc or a click outside.
+ */
 function askConfirm(text, { ok = "Так", cancel = "Скасувати", danger = false, title = "" } = {}) {
   return new Promise((resolve) => {
     const back = document.createElement("div");

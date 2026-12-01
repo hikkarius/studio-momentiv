@@ -1197,7 +1197,6 @@ body:not(.home-empty) .home-how { display: none !important; }
 
 /* Phone: the link field keeps its placeholder on one line */
 @media (max-width: 640px) { .hero-input { font-size: var(--fs-md); } }
-.vc-model { white-space: nowrap; }
 
 /* ═══ Як у макетах 2026-11-25 (вирівнювання 2026-11-26) ═══ */
 /* Лінійні іконки зі спрайта в index.html */

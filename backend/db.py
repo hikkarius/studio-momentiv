@@ -164,7 +164,7 @@ def init_db():
             created_at REAL NOT NULL
         );""")
         if "search_mode" not in queue_columns:
-            # '' = the default from the settings, else classic / experimental
+            # no longer used (the experimental search was removed); the column stays so old databases keep working
             conn.execute("ALTER TABLE queue_items ADD COLUMN search_mode TEXT NOT NULL DEFAULT '';")
         if "stories" not in queue_columns:
             # «Довгі історії»: '' = the default from the settings, 'on' / 'off'
@@ -172,7 +172,7 @@ def init_db():
 
         project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
         if "search_mode" not in project_columns:
-            # how the current clips were found: classic / experimental ('' = before the switch existed)
+            # no longer used (the experimental search was removed); the column stays so old databases keep working
             conn.execute("ALTER TABLE projects ADD COLUMN search_mode TEXT NOT NULL DEFAULT '';")
         if "ai_model" not in project_columns:
             # the Gemini model that chose the current clips ('' = unknown, before this was saved)
@@ -181,7 +181,7 @@ def init_db():
             # the link the video was downloaded from ('' = a file from the computer)
             conn.execute("ALTER TABLE projects ADD COLUMN source_url TEXT NOT NULL DEFAULT '';")
         if "signals" not in columns:
-            # JSON: why the audience liked the clip, ["replayed" (YouTube), "loud" (laughter, applause), "chat"]
+            # JSON: why the audience liked the clip, ["loud" (laughter, applause), "chat"]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN signals TEXT NOT NULL DEFAULT '[]';")
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,
@@ -294,11 +294,6 @@ def get_project_source_url(project_id: str) -> str:
             (project_id,),
         ).fetchone()
         return row["source_url"] if row else ""
-
-
-def set_project_search_mode(project_id: str, mode: str) -> None:
-    with get_db() as conn:
-        conn.execute("UPDATE projects SET search_mode = ? WHERE id = ?", (mode or "", project_id))
 
 
 def set_project_ai_model(project_id: str, model: str) -> None:
@@ -738,6 +733,8 @@ def delete_project(project_id: str) -> bool:
 
 QUEUE_ACTIVE = ("downloading", "analyzing")
 QUEUE_PENDING = ("waiting", "limit")  # not started yet / paused until the Gemini limit resets
+# Message of an active item whose «Скасувати» was pressed; the worker stops at its next progress report
+CANCEL_MSG = "Скасовую…"
 
 
 def add_queue_item(
@@ -748,7 +745,6 @@ def add_queue_item(
     clips_count: int = 0,
     filter_mode: str = "Viral Hooks",
     language: str = "",
-    search_mode: str = "",
     stories: str = "",
 ) -> Dict[str, Any]:
     now = time.time()
@@ -756,10 +752,10 @@ def add_queue_item(
         row = conn.execute("SELECT MAX(position) AS p FROM queue_items").fetchone()
         position = (row["p"] or 0) + 1
         conn.execute(
-            "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, search_mode, "
+            "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, "
             "stories, status, progress, message, position, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
-            (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "", search_mode or "",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
+            (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "",
              stories if stories in ("on", "off") else "", position, now, now),
         )
     return get_queue_item(item_id)
@@ -880,8 +876,13 @@ def analysis_running() -> bool:
 
 
 def requeue_interrupted_items() -> int:
-    """Items cut off by a studio restart go back to the front of the queue."""
+    """Items cut off by a studio restart go back to the front of the queue
+    (except those the user was cancelling: they stay cancelled)."""
     with get_db() as conn:
+        conn.execute(
+            "UPDATE queue_items SET status = 'cancelled', progress = 0.0, message = 'Скасовано' "
+            "WHERE status IN ('downloading', 'analyzing') AND message = ?", (CANCEL_MSG,)
+        )
         cur = conn.execute(
             "UPDATE queue_items SET status = 'waiting', progress = 0.0, "
             "message = 'Продовжимо після перезапуску студії', position = position - 1000000 "
@@ -898,7 +899,7 @@ def delete_queue_item(item_id: str) -> bool:
 
 def clear_finished_queue_items() -> int:
     with get_db() as conn:
-        cur = conn.execute("DELETE FROM queue_items WHERE status IN ('done', 'failed')")
+        cur = conn.execute("DELETE FROM queue_items WHERE status IN ('done', 'failed', 'cancelled')")
         return cur.rowcount or 0
 
 

@@ -70,9 +70,8 @@ const Editor = (() => {
   const byScore = () => [...st.clips.keys()].sort((a, b) => scoreOf(st.clips[b]) - scoreOf(st.clips[a]) || st.clips[a].num - st.clips[b].num);
   const byTime = () => [...st.clips.keys()].sort((a, b) => st.clips[a].num - st.clips[b].num);
   const ordered = () => (st.sort === "time" ? byTime() : byScore());
-  // Why the audience liked a clip (hints the AI got; set by the experimental search and for streams)
+  // Why the audience liked a clip (hints the AI got; set for stream recordings)
   const SIGNALS = {
-    replayed: ["📈 найчастіше переглядали", "Глядачі YouTube переглядали це місце найчастіше"],
     loud: ["😂 реакція залу", "Тут різко голосніше: сміх, оплески або крик"],
     chat: ["💬 чат вибухнув", "Під час стріму тут різко побільшало повідомлень у чаті"],
   };
@@ -716,6 +715,16 @@ const Editor = (() => {
     st.stopAt = c.end_sec; st.backToStart = true;
     v.play().catch(() => {});
   }
+  /** Preview speed 1× / 2× / 3× (only the preview: the downloaded clips are unchanged). Kept for the next visit. */
+  function setSpeed(rate, remember = true) {
+    const r = [1, 2, 3].includes(rate) ? rate : 1;
+    const v = video();
+    v.defaultPlaybackRate = r; // a new source (another clip) keeps it
+    v.playbackRate = r;
+    $("edSpeed").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.r) === r)));
+    if (remember) { try { localStorage.setItem("studio-speed", String(r)); } catch (_) { /* private window */ } }
+  }
+
   function togglePlay() { if (!video().paused) video().pause(); else playClip(); }
 
   function wordClick(j) {
@@ -1388,13 +1397,6 @@ const Editor = (() => {
     st.tab = "text";
     $("edProjTitle").textContent = project.title || "Відео";
     $("edProjMeta").textContent = `${fmtS(project.duration || 0)} · ${clips.length} кліпів`;
-    const sm = $("edSearchMode");
-    if (sm) {
-      const label = typeof searchModeLabel === "function" ? searchModeLabel(project.search_mode) : "";
-      sm.hidden = !label;
-      sm.textContent = label ? `Знайдено: ${label}` : "";
-      sm.title = "Яким способом ШІ знайшов ці кліпи. Інший спосіб: «Шукати кліпи заново»";
-    }
     const v = video();
     v.src = `/api/media?path=${encodeURIComponent(project.source_path)}`;
     v.load();
@@ -1496,6 +1498,13 @@ const Editor = (() => {
     v.addEventListener("pause", onPlayState);
     $("edScreen").addEventListener("click", togglePlay);
     $("edPlay").addEventListener("click", togglePlay);
+    $("edSpeed").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-r]");
+      if (b) setSpeed(Number(b.dataset.r));
+    });
+    let savedSpeed = 1;
+    try { savedSpeed = Number(localStorage.getItem("studio-speed")) || 1; } catch (_) { /* no storage */ }
+    setSpeed(savedSpeed, false);
     ["edStatus", "vxStatus"].forEach((id) => $(id).addEventListener("click", (e) => {
       e.stopPropagation();
       if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget); }

@@ -33,23 +33,8 @@ const Home = (() => {
     done: ["Розібрано", "done"],
   };
 
-  /** gemini-4-hydrogen → Gemini 4 Hydrogen (same as backend/gemini_models.pretty_name). */
-  function modelName(m) {
-    const r = /^gemini-([0-9.]+)-(.+)$/.exec(m || "");
-    if (!r) return m || "";
-    const rest = r[2].replace("flash-lite", "Flash-Lite").split("-").join(" ")
-      .split(" ").map((w) => (w[0] === w[0].toUpperCase() ? w : w[0].toUpperCase() + w.slice(1))).join(" ");
-    return `Gemini ${r[1]} ${rest}`;
-  }
-
-  /** «🧪 Gemini 4 Hydrogen»: which model chose the clips of an experimental search. */
-  function modelOf(p) {
-    if (p.search_mode !== "experimental" || !p.ai_model) return "";
-    return ` · <span class="vc-model" title="Ця модель ШІ обрала кліпи">🧪 ${escapeHtml(modelName(p.ai_model))}</span>`;
-  }
-
   function metaOf(p, st) {
-    return metaBase(p, st) + (st === "busy" || st === "failed" || st === "empty" ? "" : modelOf(p));
+    return metaBase(p, st);
   }
 
   function metaBase(p, st) {
@@ -176,10 +161,8 @@ const Home = (() => {
 
   async function again(p) {
     if (p.clips_count) {
-      const mode = await askSearchAgain(p, p.reviewed_count || 0);
-      if (!mode) return;
-      if (mode === "compare") { Compare.open(p, { onClose: () => load() }); return; }
-      try { await Queue.addProject(p.id, { search_mode: mode, stories: askSearchAgain.stories || "" }); } catch (err) { showToast(err.message, "error"); }
+      if (!(await askSearchAgain(p, p.reviewed_count || 0))) return;
+      try { await Queue.addProject(p.id, { stories: askSearchAgain.stories || "" }); } catch (err) { showToast(err.message, "error"); }
       return;
     }
     if (!(await askConfirm(`Поставити «${p.title}» в чергу на пошук моментів?`, { ok: "↻ Так, ще раз" }))) return;
@@ -236,10 +219,7 @@ const Home = (() => {
     const count = c.value === "0" ? "кількість: авто" : `кліпів: ${c.value}`;
     const l = $("heroLang");
     const lang = (l && l.options[l.selectedIndex]?.text.toLowerCase()) || defaults.lang;
-    const s = $("heroSearch");
-    // the usual choices (classic search) stay quiet: a chip only when it differs, so the line keeps room for the drop hint
     const chips = [filter, `кліпи ${defaults.min}–${defaults.max} с`, count, `мова: ${lang}`];
-    if (s && s.value === "experimental") chips.splice(1, 0, "експериментальний пошук");
     if ($("heroStories") && $("heroStories").value === "on") chips.push("+ історії до 3 хв");
     $("heroHint").innerHTML = chips.map((t) => `<span class="home-chip">${escapeHtml(t)}</span>`).join("");
     fitDropHint();

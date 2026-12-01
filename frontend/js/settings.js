@@ -141,7 +141,7 @@ const Settings = (() => {
     b.dataset.v = String(v);
     b.dataset.extra = "1";
     if (group.classList.contains("set-cards")) {
-      const list = (group.id === "setExpModel" ? view.choices.experimental_model : view.choices.whisper_model) || [];
+      const list = view.choices.whisper_model || [];
       const label = (list.find((c) => c.value === v) || {}).label || String(v);
       b.innerHTML = `<b>${escapeHtml(label)}</b><small>Вибрано вручну</small>`;
     } else {
@@ -152,7 +152,6 @@ const Settings = (() => {
 
   function fill() {
     options($("setLang"), view.choices.language);
-    renderModelCards();
     sheet().querySelectorAll("[data-key]").forEach((el) => {
       const v = get(el.dataset.key);
       if (v === undefined) return; // a studio started before this setting existed (restart it): leave the control as is
@@ -185,22 +184,8 @@ const Settings = (() => {
     renderKey();
   }
 
-  // ── «Модель ШІ для 🧪 експериментального пошуку» ─────────────────────────────
-
-  function renderModelCards() {
-    const box = $("setExpModel");
-    const list = view.choices.experimental_model || [];
-    const sig = list.map((c) => c.value).join("|");
-    if (box.dataset.sig === sig) return;
-    box.dataset.sig = sig;
-    if (!list.length) { box.innerHTML = `<small class="set-note">${escapeHtml(RESTART_NOTE)}</small>`; return; }
-    box.innerHTML = list.map((c) => `<button type="button" data-v="${escapeHtml(c.value)}">` +
-      (c.tag ? `<span class="set-tag">${escapeHtml(c.tag)}</span>` : "") +
-      `<b>${escapeHtml(c.label)}</b><small>${escapeHtml(c.hint)}</small></button>`).join("");
-  }
-
   const MODEL_ICON = { ok: "✓", busy: "⏳", limit: "⏳", minute: "⏳", paid: "🔒", missing: "✕", bad_key: "!", offline: "!", error: "!" };
-  const MODEL_ROLE = { strong: "сильна", fast: "швидка", fallback: "запасна" };
+  const MODEL_ROLE = { fast: "швидка", fallback: "запасна" };
 
   function renderModels(check) {
     const list = $("setModelsList");

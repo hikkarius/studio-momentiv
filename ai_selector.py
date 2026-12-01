@@ -26,21 +26,10 @@ log = logging.getLogger("shorts_core")
 # ~100,000 characters corresponds to ~20,000-25,000 spoken words (~2 hours of speech).
 _MAX_TRANSCRIPT_CHARS: int = 100_000
 
-# «Експериментальний» search: the whole transcript goes into one prompt (current Gemini models take
-# ~1M tokens, ~400k characters is about 4 hours of speech). Longer videos use overlapping windows.
-EXPERIMENTAL_MAX_CHARS: int = 400_000
-EXPERIMENTAL_OVERLAP_SEC: float = 120.0
-# More clips than this in one answer makes the model output long and unreliable
-EXPERIMENTAL_MAX_CLIPS: int = 40
-
-SEARCH_CLASSIC = "classic"
-SEARCH_EXPERIMENTAL = "experimental"
-SEARCH_MODES = (SEARCH_CLASSIC, SEARCH_EXPERIMENTAL)
-
-
-def resolve_search_mode(value: Optional[str]) -> str:
-    v = (value or "").strip().lower()
-    return v if v in SEARCH_MODES else SEARCH_CLASSIC
+# «Довгі історії»: the whole transcript goes into one prompt (current Gemini models take ~1M tokens,
+# ~400k characters is about 4 hours of speech). Longer videos use windows that overlap by 2 minutes.
+STORY_MAX_CHARS: int = 400_000
+STORY_OVERLAP_SEC: float = 120.0
 
 
 def validate_clips(
@@ -449,21 +438,19 @@ _NO_THINKING_LEVEL: set[str] = set()
 _NO_THINKING_LOCK = threading.Lock()
 
 
-def _thinking_level_for(model_name: str, strong: bool = False) -> Optional[str]:
-    key = "strong_thinking_level" if strong else "thinking_level"
-    level = str(getattr(app_config.gemini, key, "") or "").strip().upper()
+def _thinking_level_for(model_name: str) -> Optional[str]:
+    level = str(getattr(app_config.gemini, "thinking_level", "") or "").strip().upper()
     if not level:
         return None
     with _NO_THINKING_LOCK:
         return None if model_name in _NO_THINKING_LEVEL else level
 
 
-def _generate(client, model_name: str, prompt: str, schema: dict, temperature: float, strong: bool = False):
+def _generate(client, model_name: str, prompt: str, schema: dict, temperature: float):
     """generate_content with schema JSON and the configured thinking level (dropped for a model
-    that does not accept it). strong: one of the stronger models of the experimental search, which
-    thinks a little more and gets a longer timeout."""
-    level = _thinking_level_for(model_name, strong)
-    timeout_ms = int(getattr(app_config.gemini, "strong_timeout_sec", 480) or 480) * 1000 if strong else None
+    that does not accept it)."""
+    level = _thinking_level_for(model_name)
+    timeout_ms = None
     _rate_limiter.acquire(model_name, _max_rpm())
     try:
         return client.models.generate_content(
@@ -479,82 +466,6 @@ def _generate(client, model_name: str, prompt: str, schema: dict, temperature: f
         raise
 
 
-# ─── Stronger models for the experimental search ────────────────────────────
-# The experimental search sends 1–2 big requests per video, so it can use a stronger model whose free
-# daily limit is small. Each strong model is asked before the candidate models; if none answers,
-# the usual plan (candidate models + fallback) runs, so a busy strong model never fails the video.
-EXPERIMENTAL_MODEL_AUTO = "auto"
-EXPERIMENTAL_MODEL_FAST = "fast"
-# A model chosen by name gets this many tries (with a pause) before the search moves on
-_CHOSEN_MODEL_WAITS: tuple[float, ...] = (20.0, 40.0)
-
-
-def _is_paid_only(err_str: str) -> bool:
-    """The free tier of this key has no quota for the model at all («limit: 0»)."""
-    return re.search(r"limit:\s*0(?![\d.])", err_str) is not None
-
-
-def strong_plan() -> list[tuple[str, int]]:
-    """[(model, tries)] for the experimental search, without models out of today's limit."""
-    choice = str(getattr(app_config.gemini, "experimental_model", EXPERIMENTAL_MODEL_AUTO) or EXPERIMENTAL_MODEL_AUTO)
-    if choice == EXPERIMENTAL_MODEL_FAST:
-        return []
-    gone = _exhausted_today()
-    if choice == EXPERIMENTAL_MODEL_AUTO:
-        models = list(getattr(app_config.gemini, "strong_models", None) or [])
-        return [(m, 1) for m in models if m not in gone and m not in CANDIDATE_MODELS]
-    # the chosen model gets a few tries, then the other strong models once each, then the fast ones
-    others = [m for m in (getattr(app_config.gemini, "strong_models", None) or [])
-              if m != choice and m not in gone and m not in CANDIDATE_MODELS]
-    first = [] if choice in gone else [(choice, 1 + len(_CHOSEN_MODEL_WAITS))]
-    return first + [(m, 1) for m in others]
-
-
-def _ask_strong(client, plan: list[tuple[str, int]], prompt: str, schema: dict, temperature: float, parse):
-    """Asks the strong models in order; returns (parsed answer, model) or (None, None).
-    A daily limit (or a model this key cannot use for free) is remembered until Google resets it."""
-    for model_name, tries in plan:
-        for attempt in range(tries):
-            if model_name in _exhausted_today():
-                break
-            if attempt:
-                wait = _CHOSEN_MODEL_WAITS[min(attempt - 1, len(_CHOSEN_MODEL_WAITS) - 1)]
-                log.warning(f"{model_name} перевантажена, ще раз через {wait:.0f} с")
-                time.sleep(wait)
-            started = time.monotonic()
-            try:
-                log.info(f"Trying strong Gemini model: {model_name} (try {attempt + 1}/{tries})")
-                response = _generate(client, model_name, prompt, schema, temperature, strong=True)
-                raw_text = (response.text or "").strip() if response else ""
-                if not raw_text:
-                    log.warning(f"{model_name}: порожня відповідь")
-                    break
-                result = parse(raw_text)
-                log.info(f"Gemini {model_name} answered in {time.monotonic() - started:.1f} s")
-                return result, model_name
-            except Exception as e:
-                err = str(e)
-                kind = _gemini_error_kind(err)
-                if kind == "quota" and (_is_daily_quota(err) or _is_paid_only(err)):
-                    mark_exhausted_today(model_name)
-                    break
-                if kind == "bad_key":
-                    return None, None  # the candidate models will report the wrong key
-                low = err.lower()
-                if "timed out" in low or "timeout" in low or "deadline" in low:
-                    # a long video took too long: the next strong model would wait as long, go to the fast ones
-                    log.warning(f"{model_name} не встигла за {time.monotonic() - started:.0f} с, беремо швидкі моделі")
-                    return None, None
-                if _is_transient_error(err) and kind != "quota":
-                    log.info(f"⚡ Сильна модель {model_name} зараз недоступна ({err[:120]})")
-                    continue
-                log.warning(f"Strong model {model_name} failed: {err[:300]}")
-                break
-    if plan:
-        log.warning("Сильні моделі Gemini не відповіли, беремо звичайні швидкі")
-    return None, None
-
-
 def _call_gemini_single_window(
     client,
     segments: list[dict],
@@ -565,10 +476,8 @@ def _call_gemini_single_window(
     detected_lang: str,
     target_len: Optional[float] = None,
     gate: Optional["_SharedBackoff"] = None,
-    experimental: bool = False,
     max_chars: int = _MAX_TRANSCRIPT_CHARS,
     overload: Optional["_OverloadWatch"] = None,
-    strong: Optional[list[tuple[str, int]]] = None,
     story: bool = False,
 ) -> list[dict]:
     """Sends a single chunk of transcript segments to Gemini and returns parsed clips.
@@ -609,24 +518,14 @@ def _call_gemini_single_window(
 
     reaction_hint = ""
     if "[реакція:" in transcript_text:  # stream recordings: reactions.mark_segments
-        source = "у цю мить звук різко голоснішав (сміх, оплески, крик) або чат вибухнув повідомленнями"
-        if "глядачі YouTube" in transcript_text:
-            source += ", або це місце глядачі YouTube переглядали найчастіше"
-        if experimental:
-            reaction_hint = (
-                f"\nПозначки «[реакція: ...]» — не мовлення, а підказки: {source}. Такі місця часто найвірусніші: "
-                "перевір їх першими й бери, якщо там справді є момент, з підводкою за кілька секунд до реакції. "
-                "Не копіюй позначки в 'hook_text' і не обирай кліп лише через позначку.\n"
-            )
-        else:
-            reaction_hint = (
-                "\nЦе запис стріму. Позначки «[реакція: ...]» — не мовлення, а підказки: у цю мить стрімер різко "
-                "голоснішав (крик, сміх) або чат вибухнув повідомленнями. Такі місця часто найвірусніші: перевір їх "
-                "першими й бери, якщо там справді є момент, з підводкою за кілька секунд до реакції. "
-                "Не копіюй позначки в 'hook_text' і не обирай кліп лише через позначку.\n"
-            )
+        reaction_hint = (
+            "\nЦе запис стріму. Позначки «[реакція: ...]» — не мовлення, а підказки: у цю мить стрімер різко "
+            "голоснішав (крик, сміх) або чат вибухнув повідомленнями. Такі місця часто найвірусніші: перевір їх "
+            "першими й бери, якщо там справді є момент, з підводкою за кілька секунд до реакції. "
+            "Не копіюй позначки в 'hook_text' і не обирай кліп лише через позначку.\n"
+        )
     if story:
-        scope = "УСЬОГО відео" if max_chars >= EXPERIMENTAL_MAX_CHARS else "фрагмента відео"
+        scope = "УСЬОГО відео" if max_chars >= STORY_MAX_CHARS else "фрагмента відео"
         count_rule = (
             f"- Кількість: ДО {count} ЦІЛИХ ІСТОРІЙ. Якщо справжньої історії немає, поверни порожній масив []: "
             "не вигадуй і не склеюй випадкові шматки.\n"
@@ -641,20 +540,6 @@ def _call_gemini_single_window(
         hook_rule = (
             "\nПОЧАТОК: 'start' — перше речення самої історії, яке одразу інтригує (не розгін «ну», «отже», "
             "не попередня тема). 'hook_text' — ДОСЛІВНО перші 5-8 слів історії з транскрипції.\n"
-        )
-    elif experimental:
-        scope = "УСЬОГО відео" if max_chars >= EXPERIMENTAL_MAX_CHARS else "фрагмента відео"
-        count_rule = (
-            f"- Кількість фрагментів: ДО {count}. Бери лише справді сильні моменти: краще менше, ніж слабкі.\n"
-            "- НЕ розподіляй кліпи рівномірно по відео. Якщо найцікавіше зібрано в одному місці, бери кілька кліпів звідти; "
-            "нудні частини пропускай повністю.\n"
-            "- Упорядкуй масив від найсильнішого моменту до найслабшого."
-        )
-        hook_rule = (
-            "\nХУК: 'start' — секунда, де звучить перша сильна фраза, що чіпляє глядача за 1-2 секунди "
-            "(питання, суперечливе твердження, несподіваний факт, початок жарту). НЕ починай з розгону: "
-            "«ну», «отже», «так от», «як я казав», повторів, звертань до чату чи пауз. Якщо для розуміння "
-            "потрібна підводка, вона має бути короткою. 'hook_text' — ДОСЛІВНО перші 5-8 слів кліпу з транскрипції.\n"
         )
     else:
         scope = "фрагмента відео"
@@ -705,12 +590,6 @@ def _call_gemini_single_window(
 Поверни результат ВИКЛЮЧНО у валідному JSON масиві об'єктів:
 [{{"start": 10.0, "end": 42.5, "title": "ГОЛОВНА ПОМИЛКА", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"]}}]
 """
-    if strong:
-        parse = (lambda t: [] if _strip_fences(t).strip() == "[]" else _parse_clips_json(t)) if story else _parse_clips_json
-        clips, used = _ask_strong(client, strong, prompt, _CLIPS_SCHEMA, 0.3, parse)
-        if clips is not None:
-            return [{**c, "_model": used} for c in clips]
-
     last_err = ""
     error_kinds: list[str] = []
     quota_errors: list[str] = []
@@ -725,9 +604,9 @@ def _call_gemini_single_window(
     overload = overload or _OverloadWatch()
     gave_up = False
     plan = _attempt_plan(models)
-    # the fallback is a stronger model with a small free daily limit: only the experimental search
-    # (1-3 requests per video) uses it, the classic one (many windows) would use it up
-    for attempt, model_name in enumerate(plan + ([m for m in _fallback_models() if m not in {n for n, _ in strong or []}] if experimental else [])):
+    # the fallback is a stronger model with a small free daily limit: only the stories search
+    # (1-3 requests per video) uses it, the short clips (many windows) would use it up
+    for attempt, model_name in enumerate(plan + (_fallback_models() if story else [])):
         if error_kinds and all(k == "bad_key" for k in error_kinds):
             break  # a wrong key will not start working after a pause
         fallback = attempt >= len(plan)
@@ -1084,58 +963,6 @@ def _overlapping_windows(segments: list[dict], max_chars: int, overlap_sec: floa
     return windows
 
 
-def find_clips_experimental(
-    client=None,
-    segments: Optional[list[dict]] = None,
-    count: int = 10,
-    min_len: int = 15,
-    max_len: int = 60,
-    filter_mode: str = FilterMode.VIRAL_HOOKS,
-    detected_lang: str = "uk",
-    target_len: Optional[float] = None,
-) -> list[dict]:
-    """
-    «Експериментальний» search: Gemini reads the whole video at once and picks only the strongest
-    moments (up to `count`, fewer is fine), clustered where the video is interesting, each starting
-    on its hook. Videos longer than one prompt use windows that overlap by 2 minutes, so a moment on
-    a window edge is not cut; duplicates from the overlap are removed by score later (clip_refiner).
-    """
-    if client is None:
-        client = get_gemini_client()
-    segments = segments or []
-    if not segments:
-        return []
-    count = max(1, min(int(count), EXPERIMENTAL_MAX_CLIPS))
-    windows = _overlapping_windows(segments, EXPERIMENTAL_MAX_CHARS, EXPERIMENTAL_OVERLAP_SEC)
-    per_window = count if len(windows) == 1 else min(EXPERIMENTAL_MAX_CLIPS, math.ceil(count * 1.5 / len(windows)))
-    log.info(f"Experimental search: {len(windows)} window(s), up to {per_window} clips each (target {count}).")
-    strong = strong_plan()
-
-    found: list[dict] = []
-    gemini_error: Optional[GeminiUnavailableError] = None
-    for i, win in enumerate(windows):
-        try:
-            found.extend(_call_gemini_single_window(
-                client=client, segments=win, count=per_window, min_len=min_len, max_len=max_len,
-                filter_mode=filter_mode, detected_lang=detected_lang, target_len=target_len,
-                experimental=True, max_chars=EXPERIMENTAL_MAX_CHARS, strong=strong_plan() if i else strong,
-            ))
-        except GeminiUnavailableError as e:
-            gemini_error = e
-            log.warning(f"Experimental window {i + 1} failed: Gemini unavailable")
-        except Exception as e:
-            log.warning(f"Experimental window {i + 1} failed: {e}")
-    if not found:
-        if gemini_error is not None:
-            raise gemini_error
-        raise RuntimeError("Не вдалося знайти жодного кліпу.")
-    for c in found:
-        r = rubric_score(c)
-        if r is not None:
-            c["score"] = r
-    return found
-
-
 def find_stories(
     client=None,
     segments: Optional[list[dict]] = None,
@@ -1144,7 +971,6 @@ def find_stories(
     max_len: int = 180,
     filter_mode: str = FilterMode.VIRAL_HOOKS,
     detected_lang: str = "uk",
-    strong: Optional[list[tuple[str, int]]] = None,
 ) -> list[dict]:
     """
     «Довгі історії»: Gemini reads the whole video and returns up to `count` whole stories (min_len…max_len s)
@@ -1157,7 +983,7 @@ def find_stories(
     if not segments:
         return []
     count = max(1, int(count))
-    windows = _overlapping_windows(segments, EXPERIMENTAL_MAX_CHARS, EXPERIMENTAL_OVERLAP_SEC)
+    windows = _overlapping_windows(segments, STORY_MAX_CHARS, STORY_OVERLAP_SEC)
     found: list[dict] = []
     gemini_error: Optional[GeminiUnavailableError] = None
     answered = False
@@ -1165,8 +991,8 @@ def find_stories(
         try:
             found.extend(_call_gemini_single_window(
                 client=client, segments=win, count=count, min_len=min_len, max_len=max_len,
-                filter_mode=filter_mode, detected_lang=detected_lang, experimental=True,
-                max_chars=EXPERIMENTAL_MAX_CHARS, strong=strong, story=True,
+                filter_mode=filter_mode, detected_lang=detected_lang,
+                max_chars=STORY_MAX_CHARS, story=True,
             ))
             answered = True
         except GeminiUnavailableError as e:
@@ -1191,14 +1017,12 @@ def rerank_clips(
     filter_mode: str = FilterMode.VIRAL_HOOKS,
     detected_lang: str = "uk",
     client=None,
-    strong_model: Optional[str] = None,
 ) -> list[dict]:
     """
     Second Gemini pass: shows the model all final clips side by side and asks for a comparative
     0–100 score, so the ranking reflects how clips compare to each other instead of each being
     judged alone. The final score blends this with the rubric score. Any failure keeps the
     original scores (the clips themselves are never lost here).
-    strong_model: the strong model that found the clips (experimental search) is asked first, once.
     """
     if len(clips) < 2:
         return clips
@@ -1220,11 +1044,9 @@ def rerank_clips(
             'Поверни ВИКЛЮЧНО JSON масив: [{"n": 1, "score": 87}, ...] для всіх кліпів.'
         )
         last_err = ""
-        first = [strong_model] if strong_model and strong_model not in _exhausted_today() else []
-        for model_name in first + [m for m in available_models() if m not in first]:
+        for model_name in available_models():
             try:
-                response = _generate(client, model_name, prompt, _RERANK_SCHEMA, temperature=0.2,
-                                     strong=model_name in first)
+                response = _generate(client, model_name, prompt, _RERANK_SCHEMA, temperature=0.2)
                 data = json.loads(_strip_fences((response.text or "").strip()))
                 if isinstance(data, dict):
                     data = next((v for v in data.values() if isinstance(v, list)), [])
