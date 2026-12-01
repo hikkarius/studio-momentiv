@@ -22,6 +22,25 @@ const Vertical = (() => {
     { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
   ];
+  // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
+  const FONTS = [
+    ["montserrat", "Montserrat", "cyr"],
+    ["rubik", "Rubik", "cyr"],
+    ["unbounded", "Unbounded", "cyr"],
+    ["oswald", "Oswald", "cyr"],
+    ["russo", "Russo One", "cyr"],
+    ["playfair", "Playfair Display", "cyr"],
+    ["pacifico", "Pacifico", "cyr"],
+    ["lobster", "Lobster", "cyr"],
+    ["comfortaa", "Comfortaa", "cyr"],
+    ["caveat", "Caveat", "cyr"],
+    ["bebas", "Bebas Neue", "lat"],
+    ["anton", "Anton", "lat"],
+    ["bangers", "Bangers", "lat"],
+    ["marker", "Permanent Marker", "lat"],
+    ["archivo", "Archivo Black", "lat"],
+  ];
+  const FONT_SCRIPTS = [["cyr", "Кирилиця"], ["lat", "Латиниця"]];
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, zipJob: null, capKey: "",
     half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
@@ -34,7 +53,7 @@ const Vertical = (() => {
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-    "round", "stroke", "hook_round", "hook_stroke", "hook_pos"];
+    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
   const letterEdge = (stroke, text) => (stroke && !(stroke === "FFFFFF" && LIGHT.includes(text)) ? `#${stroke}` : "#000");
@@ -213,6 +232,8 @@ const Vertical = (() => {
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
+    renderFont("vxFont");
+    renderFont("vxHookFont");
     renderStream();
     renderBg();
     const split = st.plan && st.plan.layout.kind === "split";
@@ -243,6 +264,10 @@ const Vertical = (() => {
     pressed("vxHookStroke", o.hook_stroke || "");
     const ph = $("vxPhone");
     ph.className = `vx-phone vx-s-${o.style}` + (ph.classList.contains("playing") ? " playing" : "");
+    for (const [k, attr, v] of [["font", "ff", "--vx-ff"], ["hook_font", "hff", "--vx-hff"]]) {
+      if (FONTS.some((f) => f[0] === o[k])) { ph.dataset[attr] = "1"; ph.style.setProperty(v, `"VXF ${o[k]}"`); }
+      else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
+    }
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.style.setProperty("--vx-acc", `#${acc}`);
     ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
@@ -558,6 +583,49 @@ const Vertical = (() => {
     closeWordEdit();
     save();
   }
+
+  // ─── Font picker ───────────────────────────────────────────────────────────
+  /** A closed field with the current font; opens a list with a Кирилиця / Латиниця switch. Remembers the open state while re-rendering. */
+  function renderFont(boxId) {
+    const box = $(boxId);
+    if (!box) return;
+    const key = box.dataset.key;
+    const cur = FONTS.find((f) => f[0] === st.opts[key]);
+    const open = st.fontOpen === boxId;
+    const script = st.fontScript || (cur ? cur[2] : "cyr");
+    const own = cur ? `font-family:'VXF ${cur[0]}',sans-serif` : "";
+    box.innerHTML = `<button type="button" class="vx-fsel" aria-haspopup="listbox" aria-expanded="${open}" style="${own}"><span>${cur ? cur[1] : "Як у стилі"}</span><i aria-hidden="true">▾</i></button>` +
+      `<div class="vx-fpop" ${open ? "" : "hidden"}><div class="vx-seg" role="group" aria-label="Мова шрифту">` +
+      FONT_SCRIPTS.map(([s, n]) => `<button type="button" data-s="${s}" aria-pressed="${s === script}">${n}</button>`).join("") +
+      `</div><div class="vx-flist" role="listbox">` +
+      `<button type="button" class="plain" role="option" data-v="" aria-pressed="${!cur}">Як у стилі</button>` +
+      FONTS.filter((f) => f[2] === script).map((f) => `<button type="button" role="option" data-v="${f[0]}" aria-pressed="${f[0] === st.opts[key]}" style="font-family:'VXF ${f[0]}',sans-serif">${f[1]}</button>`).join("") +
+      `</div>` + (script === "lat" ? `<p class="vx-fnote">Тільки для латинського тексту: українських літер тут немає.</p>` : "") + `</div>`;
+  }
+  function wireFont(boxId) {
+    const box = $(boxId);
+    if (!box) return;
+    box.addEventListener("click", (e) => {
+      const key = box.dataset.key;
+      if (e.target.closest(".vx-fsel")) {
+        st.fontOpen = st.fontOpen === boxId ? "" : boxId;
+        const cur = FONTS.find((f) => f[0] === st.opts[key]);
+        if (st.fontOpen && cur) st.fontScript = cur[2];  // opens on the list the chosen font belongs to
+        renderFont(boxId);
+        return;
+      }
+      const sc = e.target.closest("[data-s]");
+      if (sc) { st.fontScript = sc.dataset.s; renderFont(boxId); return; }
+      const b = e.target.closest(".vx-flist button");
+      if (b) { st.fontOpen = ""; setOpt(key, b.dataset.v || null); }
+    });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.fontOpen) { st.fontOpen = ""; renderFont(boxId); box.querySelector(".vx-fsel")?.focus(); } });
+  }
+  document.addEventListener("click", (e) => {
+    // composedPath: the clicked button may already have been re-rendered away
+    if (!st.fontOpen || e.composedPath().some((n) => n.classList && n.classList.contains("vx-font"))) return;
+    const id = st.fontOpen; st.fontOpen = ""; renderFont(id);
+  });
 
   function setOpt(k, v) {
     st.opts[k] = v;
@@ -1898,6 +1966,8 @@ const Vertical = (() => {
       Promise.all(Object.values(NICK_STYLES).map(([wt, font, size]) => document.fonts.load(`${wt} ${size}px "${font}"`).catch(() => null)))
         .then(() => { st.spMemo = null; st.fontsReady = true; });
     }
+    wireFont("vxFont");
+    wireFont("vxHookFont");
     $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
     $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });

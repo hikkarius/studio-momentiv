@@ -1353,6 +1353,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             hook_round=opts["hook_round"], hook_stroke=opts["hook_stroke"],
             hook_pos=opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos"),
             part_label=clip.get("part_label"),
+            font=opts.get("font"), hook_font=opts.get("hook_font"),
         )
     elif clip.get("part_label"):
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])

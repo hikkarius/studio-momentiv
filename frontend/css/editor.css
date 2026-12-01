@@ -489,6 +489,39 @@
 .vx-opts button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 1px var(--ed-accent); background: var(--ed-panel); }
 .vx-opts svg { width: 56px; height: 76px; flex: none; } .vx-opts svg .f { fill: var(--ed-panel); }
 .vx-opts b { display: block; font-size: 15.5px; color: var(--ed-fg); } .vx-opts small { display: block; margin-top: 3px; font-size: 13px; line-height: 1.35; }
+@font-face { font-family: "VXF montserrat"; src: url("/fonts/Montserrat-Black.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF rubik"; src: url("/fonts/Rubik-Black.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF unbounded"; src: url("/fonts/Unbounded-Black.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF oswald"; src: url("/fonts/Oswald-SemiBold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF russo"; src: url("/fonts/RussoOne-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF playfair"; src: url("/fonts/PlayfairDisplay-ExtraBold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF pacifico"; src: url("/fonts/Pacifico-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF lobster"; src: url("/fonts/Lobster-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF comfortaa"; src: url("/fonts/Comfortaa-Bold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF caveat"; src: url("/fonts/Caveat-Bold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF bebas"; src: url("/fonts/BebasNeue-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF anton"; src: url("/fonts/Anton-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF bangers"; src: url("/fonts/Bangers-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF marker"; src: url("/fonts/PermanentMarker-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF archivo"; src: url("/fonts/ArchivoBlack-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+/* Font picker (subtitles and title): one field, a drop-down with a Cyrillic / Latin switch */
+.vx-font { position: relative; }
+.vx-fsel { width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 46px; padding: 0 14px; border-radius: 12px;
+  border: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-fg); font-size: 22px; line-height: 1; cursor: pointer; text-align: left; }
+.vx-fsel:hover, .vx-fsel[aria-expanded="true"] { border-color: var(--ed-accent); }
+.vx-fsel i { font: 600 var(--fs-md) var(--ed-sans); font-style: normal; color: var(--ed-muted); }
+.vx-fpop { position: absolute; z-index: 30; left: 0; right: 0; top: calc(100% + 6px); padding: 8px; border-radius: 12px; border: 1px solid var(--ed-line);
+  background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); display: flex; flex-direction: column; gap: 6px; }
+.vx-fpop[hidden] { display: none; }
+.vx-fpop .vx-seg { flex-wrap: nowrap; } .vx-fpop .vx-seg button { flex: 1; }
+.vx-flist { display: flex; flex-direction: column; max-height: 232px; overflow: auto; }
+.vx-flist button { border: 0; background: none; color: var(--ed-fg); text-align: left; padding: 8px 10px; border-radius: 8px; font-size: 22px; line-height: 1.15; cursor: pointer; }
+.vx-flist button:hover { background: var(--ed-panel2); }
+.vx-flist button[aria-pressed="true"] { background: var(--ed-accent-soft); }
+.vx-flist button.plain { font: 700 var(--fs-md) var(--ed-sans); color: var(--ed-muted); }
+.vx-fnote { margin: 0; font-size: var(--fs-sm, 13px); color: var(--ed-muted); }
+.vx-phone[data-ff] .vx-cap { font-family: var(--vx-ff), sans-serif !important; font-weight: 700 !important; }
+.vx-phone[data-hff] .vx-hook, .vx-phone[data-hff] .vx-hook span { font-family: var(--vx-hff), sans-serif !important; font-weight: 700 !important; }
 .vx-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 #vxStyle button { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ed-muted); padding: 0; }
 .vx-tiles button b { font-weight: 600; }

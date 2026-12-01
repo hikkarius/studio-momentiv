@@ -451,3 +451,49 @@ def test_render_with_cuts_crops_each_piece_where_the_person_is(tmp_path):
             bad.append(i)
     # the crossfade at the join may blend two frames; nothing else may lose the person
     assert len(bad) <= 4, bad
+
+
+# ─── Picking a font for subtitles and the title ──────────────────────────────
+
+def test_font_choices_files_exist_and_measure():
+    for fid, (family, fname, script, _label) in vr.FONT_CHOICES.items():
+        assert (vr.FONTS_DIR / fname).is_file(), fid
+        assert script in ("cyr", "lat")
+        assert vr._metrics(family, False) is not None, fid  # metrics are read from the file
+        assert vr.text_width(family, False, "Hola ñé", 50) > 40, fid
+
+
+def test_chosen_font_goes_into_the_ass_for_subtitles_and_title():
+    words = [{"start": 0.0, "end": 0.5, "word": "привіт", "key": False}]
+    ass = vr.build_ass(words, 2.0, "hl", hook="Заголовок", font="pacifico", hook_font="anton")
+    txt = [ln for ln in ass.splitlines() if ln.startswith("Style: Txt")][0]
+    hook = [ln for ln in ass.splitlines() if ln.startswith("Style: Hook")][0]
+    assert txt.startswith("Style: Txt,Pacifico,") and hook.startswith("Style: Hook,Anton,")
+    plain = vr.build_ass(words, 2.0, "hl", hook="Заголовок")
+    assert "Style: Txt,Montserrat Black," in plain and "Style: Hook,Montserrat Black," in plain
+
+
+def test_font_options_are_cleaned_and_kept_out_of_untouched_clips():
+    assert "font" not in vr.normalize_opts({"style": "hl"}) and "hook_font" not in vr.normalize_opts({})
+    o = vr.normalize_opts({"font": "comic-sans", "hook_font": "bebas"})
+    assert "font" not in o and o["hook_font"] == "bebas"
+    key_a = vr.cache_key(0, 5, vr.normalize_opts({"style": "hl"}), True)
+    key_b = vr.cache_key(0, 5, vr.normalize_opts({"style": "hl", "font": "rubik"}), True)
+    assert key_a != key_b
+
+
+def test_template_carries_the_font_and_a_template_without_one_resets_it():
+    tpl = vr.template_of({"style": "hl", "font": "lobster"})
+    assert tpl["font"] == "lobster"
+    assert "font" not in vr.template_of({"style": "hl"})
+    clip = vr.apply_template({"font": "lobster", "hook_font": "anton"}, {"style": "kar"})
+    assert "font" not in clip and "hook_font" not in clip
+    assert vr.apply_template({}, tpl)["font"] == "lobster"
+
+
+def test_front_end_font_list_matches_the_server():
+    import re
+    from pathlib import Path
+    js = (Path(vr.__file__).parent / "frontend" / "js" / "vertical.js").read_text(encoding="utf-8")
+    block = js.split("const FONTS = [")[1].split("];")[0]
+    assert re.findall(r'\["(\w+)", "[^"]+", "(cyr|lat)"\]', block) == [(i, v[2]) for i, v in vr.FONT_CHOICES.items()]

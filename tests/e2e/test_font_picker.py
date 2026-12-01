@@ -1,0 +1,50 @@
+"""Step 2: picking a font for the subtitles and the title (drop-down with a Кирилиця / Латиниця switch)."""
+from backend import db
+
+from .conftest import CLIPS
+
+PID = "2026-12-01_1200_font_picker_a1b2"
+
+
+def _project(studio):
+    if db.get_project(PID):
+        db.delete_project(PID)
+    db.create_project(PID, "font picker.mp4", studio["video"], 120.0)
+    db.save_candidate_clips(PID, [{"start": s, "end": e, "score": sc, "title": t, "caption": "x", "hashtags": ["#t"]} for s, e, sc, t in CLIPS])
+    db.update_project_status(PID, "ready")
+    for c in db.get_candidate_clips(PID)[:1]:
+        db.update_clip_fields(PID, c["clip_index"], review_status="keep")
+
+
+def test_font_picker_changes_subtitles_and_title(page, studio, project):
+    _project(studio)
+    page.goto(studio["url"] + "/")
+    page.locator(".history-item-left", has_text="font picker").click()
+    page.locator("#editor").wait_for(state="visible")
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    page.click("#vxTabs button[data-t='style']")
+    page.click("#vxFont .vx-fsel")
+    pop = page.locator("#vxFont .vx-fpop")
+    assert pop.is_visible()
+    # Cyrillic list first; Latin-only fonts sit behind the switch
+    assert page.locator("#vxFont .vx-flist button[data-v='pacifico']").count() == 1
+    assert page.locator("#vxFont .vx-flist button[data-v='bebas']").count() == 0
+    page.click("#vxFont [data-s='lat']")
+    assert page.locator("#vxFont .vx-fnote").is_visible()
+    page.click("#vxFont .vx-flist button[data-v='bebas']")
+    assert not pop.is_visible()
+    assert page.evaluate("Vertical.state().opts.font") == "bebas"
+    assert page.evaluate("document.getElementById('vxPhone').dataset.ff") == "1"
+    # the title has its own field
+    page.click("#vxTabs button[data-t='hook']")
+    page.check("#vxHookOn")
+    page.click("#vxHookFont .vx-fsel")
+    page.click("#vxHookFont [data-s='cyr']")  # the last used list (Latin) stays open until switched
+    page.click("#vxHookFont .vx-flist button[data-v='rubik']")
+    assert page.evaluate("Vertical.state().opts.hook_font") == "rubik"
+    # back to the style's own font
+    page.click("#vxTabs button[data-t='style']")
+    page.click("#vxFont .vx-fsel")
+    page.click("#vxFont .vx-flist button.plain")
+    assert page.evaluate("Vertical.state().opts.font") is None

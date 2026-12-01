@@ -183,14 +183,30 @@ def chunk_words(words: Sequence[Dict[str, Any]], max_words: int, max_chars: int,
     return chunks
 
 
+# Fonts the user can pick for subtitles and titles: id -> (family name inside the file, file, script, label).
+# "cyr" fonts have Ukrainian letters; "lat" fonts are Latin only (they still cover Spanish / French accents).
+FONT_CHOICES: Dict[str, Tuple[str, str, str, str]] = {
+    "montserrat": ("Montserrat Black", "Montserrat-Black.ttf", "cyr", "Montserrat"),
+    "rubik": ("Rubik Black", "Rubik-Black.ttf", "cyr", "Rubik"),
+    "unbounded": ("Unbounded Black", "Unbounded-Black.ttf", "cyr", "Unbounded"),
+    "oswald": ("Oswald SemiBold", "Oswald-SemiBold.ttf", "cyr", "Oswald"),
+    "russo": ("Russo One", "RussoOne-Regular.ttf", "cyr", "Russo One"),
+    "playfair": ("Playfair Display ExtraBold", "PlayfairDisplay-ExtraBold.ttf", "cyr", "Playfair Display"),
+    "pacifico": ("Pacifico", "Pacifico-Regular.ttf", "cyr", "Pacifico"),
+    "lobster": ("Lobster", "Lobster-Regular.ttf", "cyr", "Lobster"),
+    "comfortaa": ("Comfortaa Bold", "Comfortaa-Bold.ttf", "cyr", "Comfortaa"),
+    "caveat": ("Caveat Bold", "Caveat-Bold.ttf", "cyr", "Caveat"),
+    "bebas": ("Bebas Neue", "BebasNeue-Regular.ttf", "lat", "Bebas Neue"),
+    "anton": ("Anton", "Anton-Regular.ttf", "lat", "Anton"),
+    "bangers": ("Bangers", "Bangers-Regular.ttf", "lat", "Bangers"),
+    "marker": ("Permanent Marker", "PermanentMarker-Regular.ttf", "lat", "Permanent Marker"),
+    "archivo": ("Archivo Black", "ArchivoBlack-Regular.ttf", "lat", "Archivo Black"),
+}
+
 # Font files behind the family names used in the .ass (libass picks the same files via fontsdir).
 FONT_FILES: Dict[Tuple[str, bool], str] = {
-    ("Montserrat Black", False): "Montserrat-Black.ttf",
-    ("Rubik Black", False): "Rubik-Black.ttf",
     ("Rubik", True): "Rubik-Bold.ttf",
-    ("Unbounded Black", False): "Unbounded-Black.ttf",
-    ("Russo One", False): "RussoOne-Regular.ttf",
-    ("Oswald SemiBold", False): "Oswald-SemiBold.ttf",
+    **{(fam, False): fn for fam, fn, _, _ in FONT_CHOICES.values()},
 }
 
 
@@ -331,10 +347,13 @@ def build_ass(
     hook_stroke: Optional[str] = None,
     hook_pos: Optional[float] = None,
     part_label: Optional[str] = None,
+    font: Optional[str] = None,
+    hook_font: Optional[str] = None,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
     part_label («Частина 1/2» of a long story): a small dark plate in the top right corner for the whole clip.
+    font / hook_font: ids from FONT_CHOICES for the subtitles / the title (None keeps the style's own).
     size / hook_size scale the fonts; accent recolours the highlighted & key words; text_color the rest;
     hook_sec=None keeps the title on screen for the whole clip.
     Plates are drawn as vector shapes (square or rounded) from measured word widths, so they can have
@@ -345,6 +364,8 @@ def build_ass(
     size = max(0.6, min(1.6, float(size or 1.0)))
     st = replace(st, size=int(round(st.size * size)), outline=round(st.outline * size, 1), shadow=round(st.shadow * size, 1),
                  active=accent or st.active, key=accent or st.key, primary=text_color or st.primary)
+    if font in FONT_CHOICES:
+        st = replace(st, font=FONT_CHOICES[font][0], bold=False)  # the chosen file already has its weight
     y = int(OUT_H * (max(20.0, min(85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
     x = OUT_W // 2
 
@@ -451,15 +472,16 @@ def build_ass(
         fade = "" if hook_sec is None else "\\fad(0,250)"
         hs = max(0.6, min(1.8, float(hook_size or 1.0)))
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (accent or "FFE14D", "111111")}
+        hfont = FONT_CHOICES[hook_font][0] if hook_font in FONT_CHOICES else "Montserrat Black"
         htxt = _ass_text(hook.upper())
         hwords = htxt.split()
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
-            hst = CaptionStyle("hook", "", "Montserrat Black", int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
+            hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
             styles.append(_style_line("Hook", hst, align=8))
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
-            hst = CaptionStyle("hook", "", "Montserrat Black", int(72 * hs), True, 0, 0, "none", primary=text_color or "FFFFFF",
+            hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=text_color or "FFFFFF",
                                outline=round(6 * hs, 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8))
@@ -1532,6 +1554,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
+    tpl.update({k: clean[k] for k in ("font", "hook_font") if k in clean})  # only when a font was picked
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
     return tpl
@@ -1543,6 +1566,8 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
     look = template_of(template)
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
+    for k in ("font", "hook_font"):
+        merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
 
@@ -1585,6 +1610,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     o["text"] = tc if tc in TEXT_COLORS else None
     ht = raw.get("hook_text")
     o["hook_text"] = str(ht).strip()[:120] if isinstance(ht, str) and ht.strip() else None
+    for k in ("font", "hook_font"):  # stored only when picked, so untouched clips keep their cached renders
+        if raw.get(k) in FONT_CHOICES:
+            o[k] = raw[k]
     o["hook_style"] = raw.get("hook_style") if raw.get("hook_style") in HOOK_STYLES else "white"
     o["hook_full"] = bool(raw.get("hook_full", False))
     o["round"] = bool(raw.get("round", False))
