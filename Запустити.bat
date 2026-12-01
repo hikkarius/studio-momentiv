@@ -8,5 +8,10 @@ if not exist ".venv\Scripts\python.exe" (
   pause
   exit /b 1
 )
+rem The studio opens in its own window; no console stays open.
+if exist ".venv\Scripts\pythonw.exe" (
+  start "" ".venv\Scripts\pythonw.exe" run_studio.py
+  exit /b 0
+)
 ".venv\Scripts\python.exe" run_studio.py
 if errorlevel 1 pause

@@ -10,7 +10,9 @@
 
 ## Карта коду
 
-- `run_studio.py` — точка входу, http://127.0.0.1:8000. `repurpose_agent.py` — CLI.
+- `run_studio.py` — точка входу, http://127.0.0.1:8000. На Windows — власне вікно (pywebview + WebView2,
+  профіль у `%LOCALAPPDATA%\StudioMomentiv\webview`, лог `studio_window.log`); `--browser` — по-старому,
+  `--port N` — для перевірок; `STUDIO_REMOTE_DEBUG_PORT` дає CDP для Playwright. `repurpose_agent.py` — CLI.
 - `backend/server.py` — FastAPI, усі `/api/*` маршрути. `backend/db.py` — SQLite (WAL, параметризовані запити).
 - `backend/job_runner.py` (аналіз одного відео), `backend/queue_runner.py` (черга, по одному за раз),
   `backend/storage.py` (місце на диску, очищення), `backend/backup.py` (щоденна копія бази в `backups/daily`,

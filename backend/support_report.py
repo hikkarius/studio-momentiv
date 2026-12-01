@@ -87,7 +87,8 @@ def build_report(info: Dict[str, Any], log_file: Path) -> bytes:
         summary += _section(title, body)
 
     files: List[tuple[str, str]] = [("звіт.txt", summary)]
-    for name, path in (("shorts_automator.log", log_file), ("install.log", ROOT / "install.log"), ("update.log", ROOT / "update.log")):
+    for name, path in (("shorts_automator.log", log_file), ("install.log", ROOT / "install.log"), ("update.log", ROOT / "update.log"),
+                       ("studio_window.log", ROOT / "studio_window.log")):
         if path.exists():
             files.append((name, _tail(path)))
 

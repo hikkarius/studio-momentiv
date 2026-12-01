@@ -20,7 +20,29 @@ $env:UV_LINK_MODE          = "copy"
 $Keep = @(".env", "user_settings.json", "studio_data.db", "studio_data.db-wal", "studio_data.db-shm",
           ".venv", "tools", "web_output", "web_uploads", ".transcript_cache", ".render_tmp",
           "install.log", "update.log", "shorts_automator.log", "backups", "gemini_quota_state.json",
-          "gemini_models_check.json")
+          "gemini_models_check.json", "studio_window.log")
+
+# Ярлик «Студія моментів» у меню «Пуск», якщо там ще немає ярлика саме цієї копії студії
+# (старі версії ставили ярлик лише на робочий стіл)
+function Add-StartMenuShortcut {
+    $dir = [Environment]::GetFolderPath("Programs")
+    $shell = New-Object -ComObject WScript.Shell
+    $target = Join-Path $Root "Запустити.bat"
+    $mine = Get-ChildItem -Path $dir -Filter "Студія моментів*.lnk" -ErrorAction SilentlyContinue |
+        Where-Object { $shell.CreateShortcut($_.FullName).TargetPath -eq $target }
+    if ($mine) { return }
+    $lnkPath = Join-Path $dir "Студія моментів.lnk"
+    $n = 1
+    while (Test-Path $lnkPath) { $n++; $lnkPath = Join-Path $dir "Студія моментів $n.lnk" }
+    $lnk = $shell.CreateShortcut($lnkPath)
+    $lnk.TargetPath = $target
+    $lnk.WorkingDirectory = $Root
+    $lnk.WindowStyle = 7
+    $icon = Join-Path $Root "assets\icon.ico"
+    if (Test-Path $icon) { $lnk.IconLocation = $icon }
+    $lnk.Description = "Студія моментів"
+    $lnk.Save()
+}
 
 function Run($exe, [string[]]$argv) {
     $old = $ErrorActionPreference
@@ -50,7 +72,7 @@ try {
         Start-Sleep -Seconds 1
     }
     if (Get-NetTCPConnection -LocalPort 8000 -State Listen -ErrorAction SilentlyContinue) {
-        throw "Студія досі працює. Закрий її чорне вікно і запусти «Оновити» ще раз."
+        throw "Студія досі працює. Закрий вікно студії і запусти «Оновити» ще раз."
     }
 
     Write-Host "Шукаю нову версію..."
@@ -107,6 +129,8 @@ try {
         Run $UvExe @("cache", "clean") | Out-Null
         Write-Host "Готово! Оновлено до версії $latest." -ForegroundColor Green
     }
+
+    try { Add-StartMenuShortcut } catch { Write-Host "Не вдалося додати студію в меню «Пуск»: $($_.Exception.Message)" -ForegroundColor Yellow }
 
     if ($FromStudio) {
         Start-Process -FilePath (Join-Path $Root "Запустити.bat") -WorkingDirectory $Root -WindowStyle Minimized
