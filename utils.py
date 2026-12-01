@@ -336,10 +336,21 @@ def _run_ytdlp_with_progress(cmd: list, env: dict, progress_cb: Callable[[float,
     return "".join(out_lines)
 
 
-_YTDLP_FORMAT = [
-    "-S", "vcodec:h264,res,acodec:m4a",
-    "-f", "bestvideo[vcodec^=avc1]+bestaudio[acodec^=mp4a]/bestvideo[vcodec^=avc1]+bestaudio/bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best",
-]
+DOWNLOAD_QUALITIES = ("best", "1080", "720")
+
+
+def ytdlp_format_args(quality: Optional[str] = None) -> list:
+    """yt-dlp format selection for the chosen source quality (default: studio.download_quality).
+    Resolution comes first, so 1440p/4K (VP9/AV1, which YouTube never serves as H.264) are not skipped;
+    among equal resolutions H.264 + m4a wins (opens everywhere, e.g. in CapCut). «1080»/«720» cap the height."""
+    if quality is None:
+        try:
+            from config_loader import app_config
+            quality = app_config.studio.download_quality
+        except Exception:
+            quality = "best"
+    cap = f"res:{quality}," if quality in ("1080", "720") else "res,"
+    return ["-S", f"{cap}fps,vcodec:h264,acodec:m4a", "-f", "bv*+ba[acodec^=mp4a]/bv*+ba/b"]
 
 
 def _checked_url(url: str) -> str:
@@ -374,7 +385,7 @@ def probe_download_size(url: str, timeout: int = 90) -> Optional[int]:
     asked from the site without downloading. None when the site does not tell (the download then just goes ahead).
     """
     url = _checked_url(url)
-    cmd = [sys.executable, "-m", "yt_dlp", *_YTDLP_FORMAT, "--no-playlist", "--skip-download", "-j", "--", url]
+    cmd = [sys.executable, "-m", "yt_dlp", *ytdlp_format_args(), "--no-playlist", "--skip-download", "-j", "--", url]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -456,7 +467,7 @@ def download_from_url_with_title(
     tpl = os.path.join(output_dir, "%(id)s.%(ext)s")
     cmd = [
         sys.executable, "-m", "yt_dlp",
-        *_YTDLP_FORMAT,
+        *ytdlp_format_args(),
         "--merge-output-format", "mp4",
         "-o", tpl,
         "--no-playlist",

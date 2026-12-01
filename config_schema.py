@@ -79,6 +79,7 @@ class StudioConfig(BaseModel):
     default_filter: str = Field(default="Viral Hooks")
     default_search: str = Field(default="classic", pattern=r"^(classic|experimental)$")  # how AI looks for moments
     cleanup_days: int = Field(default=0, ge=0, le=3650)         # delete re-creatable clip files older than N days; 0 = never
+    download_quality: str = Field(default="best", pattern=r"^(best|1080|720)$")  # quality of the source video downloaded from a link
     daily_backup: bool = True       # copy the database and transcripts to backups/ once a day, keep 7
     keep_awake: bool = True         # Windows: do not let the laptop sleep while the queue has work
     wait_for_limit: bool = True     # Gemini limit exhausted: pause the queue and resume, instead of failing
