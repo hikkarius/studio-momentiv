@@ -833,7 +833,8 @@ const Vertical = (() => {
     if (!on) return;
     const two = !!st.plan.layout.two;
     const nt = $("vxFocusNone");
-    if (nt.hidden === two) nt.hidden = !two;
+    if (nt.hidden !== two) nt.hidden = two;  // the hint is for ONE person in the clip
+    $("vxFocusPick").classList.toggle("quiet", !two);
     const list = st.opts.focus || [];
     const now = focusAt(list, t);
     const at = `з ${fmtT(t)}`;

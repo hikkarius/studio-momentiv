@@ -1145,3 +1145,4 @@
 .mz-empty { color: var(--muted); font-size: var(--fs-sm); }
 #mzSet.off, #mzTracks.off { opacity: .45; }
 .vx-music-badge { position: absolute; top: 8px; right: 8px; z-index: 5; max-width: 80%; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .62); color: #e6c068; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+#vxFocusPick.quiet button:not([aria-pressed="true"]) { opacity: .65; }

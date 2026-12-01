@@ -72,3 +72,23 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     page.wait_for_function("Vertical.state().strip.laneHidden")
     assert page.evaluate("Vertical.state().strip.tiles") >= 12
     assert not page.errors
+
+
+def test_focus_hint_only_when_one_person(page, studio, project, monkeypatch):
+    """One person found: say so next to the buttons (the choice changes nothing now). Two people: no such hint."""
+    from backend import server
+    from tests.test_autoframe import face
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):  # the test project's earlier fake faces
+        f.unlink()
+    one = [[0.25 * i, [face(0.4, 0.1)]] for i in range(100)]
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": one})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFocusNone").wait_for(state="visible")
+    assert "одну людину" in page.locator("#vxFocusNone").inner_text()
+    page.click("#vxFocusPick button[data-v='right']")  # still saved, shown on the bar
+    page.wait_for_function("document.querySelector('#vxTl i.w-right')")
+    assert not page.errors
