@@ -1083,18 +1083,9 @@ const Vertical = (() => {
     return keys[keys.length - 1][1];
   }
 
-  function draw() {
-    const cv = $("vxCanvas");
-    const g = cv.getContext("2d");
-    const v = ctx.video();
-    const W = cv.width, H = cv.height;
+  /** The vertical picture at clip time t from video v onto g (W×H): the phone and the filmstrip tiles draw with this. */
+  function paintFrame(g, v, W, H, t) {
     const vw = v.videoWidth, vh = v.videoHeight;
-    if (!vw || !vh || v.readyState < 2) return;
-    // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
-    if (!v.paused && st.lastDrawT === v.currentTime) return;
-    st.lastDrawT = v.currentTime;
-    const c = ctx.clip();
-    const t = Math.max(0, v.currentTime - c.start_sec);
     const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
     // «Авто» that changes along the clip: the part of the plan at this moment
     const part = plan.kind === "mix" ? (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]) : null;
@@ -1125,12 +1116,157 @@ const Vertical = (() => {
       const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
       g.drawImage(v, sx, sy, cw, ch, 0, 0, W, H);
     }
+  }
+
+  function draw() {
+    const cv = $("vxCanvas");
+    const g = cv.getContext("2d");
+    const v = ctx.video();
+    const W = cv.width, H = cv.height;
+    const vw = v.videoWidth, vh = v.videoHeight;
+    if (!vw || !vh || v.readyState < 2) return;
+    // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
+    if (!v.paused && st.lastDrawT === v.currentTime) return;
+    st.lastDrawT = v.currentTime;
+    const c = ctx.clip();
+    const t = Math.max(0, v.currentTime - c.start_sec);
+    paintFrame(g, v, W, H, t);
     renderFocus(t);
     drawCaption(t, v.paused);
     const tc = `${fmtT(t)} / ${fmtT(c.end_sec - c.start_sec)}`;
-    if ($("vxTc").textContent !== tc) $("vxTc").textContent = tc;
-    const sc = $("vxScrub");
-    if (!st.scrubbing) { sc.max = (c.end_sec - c.start_sec).toFixed(2); sc.value = t.toFixed(2); }
+    if ($("vxTc").textContent !== tc) { $("vxTc").textContent = tc; $("vxStrip").setAttribute("aria-valuetext", tc); }
+    const dur = c.end_sec - c.start_sec;
+    if (!st.scrubbing) setPlayhead(t, dur);
+    const now = performance.now();
+    if (now - (st.stripChk || 0) > 400) { st.stripChk = now; stripSync(); }
+  }
+
+  // ─── Filmstrip under the phone ─────────────────────────────────────────────
+  function setPlayhead(t, dur) {
+    const sp = $("vxSph"), strip = $("vxStrip");
+    sp.style.left = `${Math.min(100, Math.max(0, (t / Math.max(0.1, dur)) * 100))}%`;
+    strip.setAttribute("aria-valuemax", dur.toFixed(1));
+    strip.setAttribute("aria-valuenow", t.toFixed(1));
+  }
+  /** Who is shown, along the clip (Авто): [{t0, t1, who: left|right|both|whole|one}] from the plan the phone uses. */
+  function laneSegs(dur) {
+    const lay = st.plan && st.plan.layout;
+    if (!lay || !st.opts || st.opts.frame !== "auto") return [];
+    const parts = lay.kind === "mix" && lay.parts && lay.parts.length ? lay.parts
+      : [{ t0: 0, t1: dur, kind: { split: "split", blur: "blur" }[lay.kind] || "one" }];
+    const out = [];
+    const add = (t0, t1, who) => {
+      if (t1 - t0 <= 0.01) return;
+      const last = out[out.length - 1];
+      if (last && last.who === who) last.t1 = t1; else out.push({ t0, t1, who });
+    };
+    for (const p of parts) {
+      const t0 = Math.max(0, p.t0), t1 = Math.min(dur, p.t1);
+      if (p.kind === "split") add(t0, t1, "both");
+      else if (p.kind === "blur") add(t0, t1, "whole");
+      else if (!lay.two) add(t0, t1, "one");
+      else {  // two people in the clip: the crop follows one of them, so the side it sits on says who
+        let who = null, from = t0;
+        for (let t = t0; t < t1; t += 0.2) {
+          const w = cropX(lay.keyframes, t) < 0.5 ? "left" : "right";
+          if (who && w !== who) { add(from, t, who); from = t; }
+          who = w;
+        }
+        if (who) add(from, t1, who);
+      }
+    }
+    // a flicker shorter than 0.6 s joins the shot before it
+    const res = [];
+    for (const s of out) {
+      const last = res[res.length - 1];
+      if (last && s.t1 - s.t0 < 0.6) last.t1 = s.t1;
+      else if (last && last.who === s.who) last.t1 = s.t1;
+      else res.push({ ...s });
+    }
+    if (res.length) { res[0].t0 = 0; res[res.length - 1].t1 = dur; }
+    return res;
+  }
+  const WHO_NAMES = { left: "Лівий", right: "Правий", both: "Обидва", whole: "Весь кадр", one: "Один" };
+  function stripSync() {
+    const c = ctx.clip(), v = ctx.video();
+    if (!c || !st.plan || !st.opts || $("edVx").hidden) return;
+    const dur = c.end_sec - c.start_sec;
+    const segs = laneSegs(dur);
+    const lane = $("vxLane");
+    const lkey = JSON.stringify(segs.map((s) => [s.t0.toFixed(2), s.t1.toFixed(2), s.who]));
+    if (lane.dataset.key !== lkey) {
+      lane.dataset.key = lkey;
+      lane.hidden = !segs.length;
+      lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}">${WHO_NAMES[s.who]}</span>`).join("");
+    }
+    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), st.live, st.opts.stream_look]);
+    if (key === st.tilesKey) return;
+    st.tilesKey = key;
+    clearTimeout(st.tilesTimer);
+    st.tilesTimer = setTimeout(() => buildTiles(key, dur), 350);  // once the picture has settled (a drag or slider in progress)
+  }
+  /** One small canvas per tile, painted by the phone's own crop logic from a second, hidden copy of the video (the player is not moved). */
+  async function buildTiles(key, dur) {
+    const box = $("vxTiles"), c = ctx.clip(), main = ctx.video();
+    const n = Math.max(12, Math.min(24, Math.round(($("vxStrip").getBoundingClientRect().width || 640) / 31.5)));  // 56 px tall tiles, 9:16
+    if (box.children.length !== n) { box.innerHTML = ""; for (let i = 0; i < n; i++) { const cv = document.createElement("canvas"); cv.width = 54; cv.height = 96; box.appendChild(cv); } }
+    let tv = st.thumbV;
+    if (!tv) { tv = st.thumbV = document.createElement("video"); tv.muted = true; tv.preload = "auto"; tv.playsInline = true; }
+    const src = main.currentSrc || main.src;
+    if (!src) return;
+    if (tv.src !== src) { tv.src = src; }
+    const token = (st.tilesTok = (st.tilesTok || 0) + 1);
+    const seekTo = (x) => new Promise((res) => {
+      const done = () => { tv.removeEventListener("seeked", done); clearTimeout(to); res(); };
+      const to = setTimeout(done, 4000);
+      tv.addEventListener("seeked", done);
+      tv.currentTime = x;
+    });
+    if (tv.readyState < 1) await new Promise((res) => { tv.addEventListener("loadedmetadata", res, { once: true }); setTimeout(res, 6000); });
+    for (let i = 0; i < n; i++) {
+      if (token !== st.tilesTok) return;
+      const t = ((i + 0.5) / n) * dur;
+      await seekTo(c.start_sec + t);
+      if (token !== st.tilesTok || !tv.videoWidth) return;
+      const cv = box.children[i];
+      paintFrame(cv.getContext("2d"), tv, cv.width, cv.height, t);
+    }
+    st.tilesDone = key;
+  }
+  function stripSeek(e) {
+    const r = $("vxStrip").getBoundingClientRect();
+    const c = ctx.clip();
+    const dur = c.end_sec - c.start_sec;
+    const t = Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))) * dur;
+    setPlayhead(t, dur);
+    ctx.seek(c.start_sec + t);
+  }
+  function wireStrip() {
+    const el = $("vxStrip");
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button) return;
+      st.scrubbing = true;
+      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      stripSeek(e);
+    });
+    el.addEventListener("pointermove", (e) => { if (st.scrubbing) stripSeek(e); });
+    const end = () => { st.scrubbing = false; };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+    el.addEventListener("keydown", (e) => {
+      const c = ctx.clip();
+      const step = { ArrowLeft: -1, ArrowRight: 1, ArrowDown: -1, ArrowUp: 1 }[e.key];
+      const cur = Math.max(0, ctx.video().currentTime - c.start_sec), dur = c.end_sec - c.start_sec;
+      let t = null;
+      if (step) t = cur + step * (e.shiftKey ? 5 : 1);
+      else if (e.key === "Home") t = 0;
+      else if (e.key === "End") t = dur;
+      if (t === null) return;
+      e.preventDefault(); e.stopPropagation();
+      t = Math.min(dur, Math.max(0, t));
+      setPlayhead(t, dur);
+      ctx.seek(c.start_sec + t);
+    });
   }
   const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); const x = s - m * 60; return `${m}:${x < 10 ? "0" : ""}${x.toFixed(1).replace(".", ",")}`; }; // Ukrainian decimal comma
 
@@ -2517,9 +2653,7 @@ const Vertical = (() => {
     $("vxIdeaMore").addEventListener("click", () => fetchIdeas());
     $("vxHookText").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
     // Scrub through the clip under the preview
-    const sc = $("vxScrub");
-    sc.addEventListener("input", () => { st.scrubbing = true; ctx.seek(ctx.clip().start_sec + Number(sc.value)); });
-    sc.addEventListener("change", () => { st.scrubbing = false; });
+    wireStrip();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
     $("vxWsave").addEventListener("click", () => applyWordEdit("save"));
     $("vxWdel").addEventListener("click", () => applyWordEdit("del"));
@@ -2555,7 +2689,8 @@ const Vertical = (() => {
   function state() {
     return { opts: st.opts, layout: st.plan && st.plan.layout.kind, words: st.words.length, cap: $("vxCap").textContent,
       stream: curSp(), server: st.plan && st.plan.layout.stream, cam: st.stream && st.stream.cam, view: st.view,
-      look: st.opts && st.opts.frame === "stream" ? look() : null };
+      look: st.opts && st.opts.frame === "stream" ? look() : null,
+      strip: { tiles: $("vxTiles").children.length, done: !!st.tilesKey && st.tilesDone === st.tilesKey, lane: [...$("vxLane").children].map((e) => e.textContent), laneHidden: $("vxLane").hidden } };
   }
 
   /** The preview's plan for a look (tests compare it with streamer.plan). */

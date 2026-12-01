@@ -600,8 +600,9 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
                                    and o.get("hook_full") is True and o.get("color") == "FF4D4D" and o.get("size") == 1.3)(clip(idx).get("vertical_opts", {})))
     assert page.locator("#vxHook").inner_text() == "МІЙ ЗАГОЛОВОК"
     # Scrub to the middle of the clip
-    page.locator("#vxScrub").fill("8")
-    page.locator("#vxScrub").dispatch_event("input")
+    box = page.locator("#vxStrip").bounding_box()
+    dur = page.evaluate("(() => { const s = Editor.state(); return s.end - s.start; })()")
+    page.mouse.click(box["x"] + box["width"] * 8 / dur, box["y"] + 20)
     t = page.evaluate("Editor.state().time - Editor.state().start")
     assert abs(t - 8) < 0.3
     # «Беру» right here, and the clip stays open

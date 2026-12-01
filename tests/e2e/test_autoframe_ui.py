@@ -38,3 +38,37 @@ def test_focus_row_for_two_people(page, studio, project, monkeypatch):
     page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 0")
     assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
     assert not page.errors
+
+
+def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
+    """The strip under the phone: tiles along the clip, a «who» lane for Авто, click and arrows seek."""
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
+                                                              "samples": two_shot(0, 25, TALK, QUIET)})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.wait_for_function("Vertical.state().strip.tiles >= 12", timeout=20000)
+    page.wait_for_function("Vertical.state().strip.lane.length > 0")
+    assert not page.evaluate("Vertical.state().strip.laneHidden")
+    strip = page.locator("#vxStrip")
+    assert strip.get_attribute("role") == "slider"
+    box = strip.bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + 20)
+    t = page.evaluate("Editor.state().time - Editor.state().start")
+    dur = float(strip.get_attribute("aria-valuemax"))
+    assert abs(t - dur / 2) < 0.6
+    assert page.locator("#vxTc").inner_text().startswith("0:")
+    strip.focus()
+    page.keyboard.press("ArrowRight")
+    t2 = page.evaluate("Editor.state().time - Editor.state().start")
+    assert abs(t2 - (t + 1)) < 0.3
+    # a chip only seeks: the choice stays «Хто говорить»
+    page.locator("#vxLane span").first.click()
+    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    # another framing: just the tiles
+    page.click("#vxFrame button[data-v='blur']")
+    page.wait_for_function("Vertical.state().strip.laneHidden")
+    assert page.evaluate("Vertical.state().strip.tiles") >= 12
+    assert not page.errors
