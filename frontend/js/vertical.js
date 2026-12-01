@@ -34,6 +34,7 @@ const Vertical = (() => {
     ["lobster", "Lobster", "cyr"],
     ["comfortaa", "Comfortaa", "cyr"],
     ["caveat", "Caveat", "cyr"],
+    ["nunito", "Nunito", "cyr"],
     ["bebas", "Bebas Neue", "lat"],
     ["anton", "Anton", "lat"],
     ["bangers", "Bangers", "lat"],
