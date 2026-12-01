@@ -1174,18 +1174,20 @@ def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float,
     return out
 
 
+HOLD_BEFORE_JUMP = 1.0  # s the person must stay away from the crop's centre before it jumps to them
+
+
 def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[float], cw: float,
                      duration: float, joins: Sequence[float] = ()) -> List[Tuple[float, float]]:
     """
     Camera path for one followed person, like a calm camera operator:
       - at a camera cut in the source, the crop switches exactly on that frame (the jump hides in the cut);
         the joins left by «Прибрати паузи» (joins) count as cuts too;
-      - inside one shot it holds still while the face stays near the centre, and glides (~1 s, ease in/out) when it doesn't.
+      - inside one shot it stands still; when the person has clearly moved away it jumps in one frame (never slides).
     """
     lo, hi = cw / 2, 1 - cw / 2
     clamp = lambda v: max(lo, min(hi, v))
-    dead = cw * 0.16   # how far the face may drift before the camera moves
-    jump = cw * 0.65   # without detected cuts: a move this big is treated as a cut
+    dead = cw * 0.2    # how far the face may drift before the camera moves
 
     # Split samples into shots.
     bounds = [0.0] + sorted({c for c in [*cuts, *joins] if 0 < c < duration}) + [max(duration, clean[-1][0] + 1)]
@@ -1229,7 +1231,8 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
         smooth = [clamp(_median(filled[max(0, j - k): j + k + 1])) for j in range(len(filled))]
         times = [clean[i][0] for i in idx]
 
-        start_x = smooth[0]
+        hold = max(2, int(round(HOLD_BEFORE_JUMP / max(1e-3, (times[-1] - times[0]) / max(1, len(times) - 1)))))
+        start_x = clamp(_median(smooth[: hold * 2]))
         if cam is None:
             keys.append((0.0, start_x))
         elif abs(start_x - cam) > dead * 0.5:
@@ -1241,27 +1244,19 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
             start_x = cam
         cam = start_x
 
+        # Inside the shot the crop stands still. Only when the person has clearly moved away for a while
+        # (HOLD_BEFORE_JUMP) does it jump to them in one frame, like a cut; it never slides.
         j = 0
         while j < len(smooth):
-            tgt = smooth[j]
-            if abs(tgt - cam) > dead:
-                hold = smooth[j: j + 3]
-                if len(hold) >= 2 and all(abs(h - tgt) < dead for h in hold):
-                    t = max(times[j], keys[-1][0])
-                    if not cuts and abs(tgt - cam) > jump:
-                        keys.append((t, cam))
-                        keys.append((t + 0.04, tgt))
-                    else:
-                        dur = min(1.4, max(0.8, abs(tgt - cam) / cw * 1.2))
-                        dur = min(dur, max(0.2, s1 - t - 0.05))
-                        if t > keys[-1][0]:
-                            keys.append((t, cam))
-                        keys.append((t + dur, tgt))
-                    cam = tgt
-                    nxt = keys[-1][0]
-                    while j < len(smooth) and times[j] < nxt:
-                        j += 1
-                    continue
+            run = smooth[j: j + hold]
+            if len(run) == hold and all(abs(h - cam) > dead for h in run) and max(run) - min(run) < dead:
+                tgt = clamp(_median(smooth[j: j + hold * 2]))
+                t = max(times[j], keys[-1][0] + 0.03)
+                keys.append((t - 0.02, cam))
+                keys.append((t, tgt))
+                cam = tgt
+                j += hold
+                continue
             j += 1
     return keys or [(0.0, 0.5)]
 
