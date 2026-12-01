@@ -217,6 +217,8 @@ class QueueAddRequest(BaseModel):
     filter_mode: str = "Viral Hooks"
     language: str = ""   # '' = the language from the settings
     stories: str = Field(default="", pattern=r"^(|on|off)$")  # «Довгі історії»: '' = the default from the settings
+    framing: str = Field(default="", pattern=r"^(|auto|blur|stream)$")  # framing of vertical clips: '' = not chosen
+    quality: str = Field(default="", pattern=r"^(|best|1080|720)$")     # source quality from a link: '' = the setting
 
     @field_validator("language")
     @classmethod
@@ -371,7 +373,7 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
 _fetch_chat = reactions.fetch_chat  # tests replace it: no network
 
 
-def ingest_url(url: str, progress_cb=None, space_checked: bool = False) -> tuple[Dict[str, Any], bool]:
+def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality: Optional[str] = None) -> tuple[Dict[str, Any], bool]:
     """
     Downloads a video by URL into UPLOADS_DIR and creates its project.
     Returns (project, reused); reused=True when the same video was already in the studio.
@@ -387,16 +389,17 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False) -> tuple
     if not space_checked:
         if progress_cb is not None:
             progress_cb(0.0, "Дізнаюсь розмір відео…")
-        storage.ensure_space(UPLOADS_DIR, probe_download_size(url))
+        storage.ensure_space(UPLOADS_DIR, probe_download_size(url, **({"quality": quality} if quality else {})))
     staging_temp_id = uuid.uuid4().hex[:8]
     temp_dir = str(UPLOADS_DIR / f"temp_url_{staging_temp_id}")
     os.makedirs(temp_dir, exist_ok=True)
 
     try:
+        dl_kw = {"quality": quality} if quality else {}
         if progress_cb is None:
-            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir)
+            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, **dl_kw)
         else:
-            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, progress_cb=progress_cb)
+            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, progress_cb=progress_cb, **dl_kw)
         raw_filename = os.path.basename(downloaded_raw_path)
         safe_filename = re.sub(r'[\x00-\x1f\\/:*?"<>|]', '_', raw_filename).strip('. ') or "downloaded_video.mp4"
         project_id = generate_readable_project_id(video_title or safe_filename)
@@ -1244,6 +1247,10 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
                     opts["frame"] = "stream"
             except Exception:
                 pass
+        if opts["frame"] == "auto":  # «Весь кадр» chosen when the video was added
+            proj = db.get_project(project_id) or {}
+            if proj.get("default_framing") == "blur":
+                opts["frame"] = "blur"
     return opts
 
 
@@ -1961,7 +1968,8 @@ def add_to_queue(payload: QueueAddRequest):
     for url in dict.fromkeys(urls):
         added.append(db.add_queue_item(queue_runner.new_item_id(), source_url=url, title=url,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories))
+                                       language=payload.language, stories=payload.stories,
+                                       framing=payload.framing, quality=payload.quality))
     for pid in dict.fromkeys(payload.project_ids):
         _validate_project_id(pid)
         proj = db.get_project(pid)
@@ -1971,7 +1979,8 @@ def add_to_queue(payload: QueueAddRequest):
             continue
         added.append(db.add_queue_item(queue_runner.new_item_id(), project_id=pid, title=proj.get("title") or pid,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories))
+                                       language=payload.language, stories=payload.stories,
+                                       framing=payload.framing))
     queue_runner.notify()
     return {"added": added}
 
@@ -2013,7 +2022,8 @@ def retry_queue_item(item_id: str):
     new = db.add_queue_item(queue_runner.new_item_id(), source_url=item["source_url"], project_id=item["project_id"],
                             title=item["title"], clips_count=item["clips_count"], filter_mode=item["filter_mode"],
                             language=item.get("language") or "",
-                            stories=item.get("stories") or "")
+                            stories=item.get("stories") or "", framing=item.get("framing") or "",
+                            quality=item.get("quality") or "")
     queue_runner.notify()
     return {"item": new}
 

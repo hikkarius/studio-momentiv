@@ -1438,7 +1438,7 @@ const Editor = (() => {
       const keptCount = () => st.clips.filter((c) => c.review_status === "keep").length;
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-pop")) closePop(); });

@@ -127,6 +127,14 @@ def init_db():
                 _mark_reserve(conn, pid, only_new=True)
 
         queue_columns = [row["name"] for row in conn.execute("PRAGMA table_info(queue_items);").fetchall()]
+        # per-video choices from the window «Налаштування для цього відео»: '' = not chosen
+        if "framing" not in queue_columns:
+            conn.execute("ALTER TABLE queue_items ADD COLUMN framing TEXT NOT NULL DEFAULT '';")
+        if "quality" not in queue_columns:
+            conn.execute("ALTER TABLE queue_items ADD COLUMN quality TEXT NOT NULL DEFAULT '';")
+        project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
+        if "default_framing" not in project_columns:  # auto | blur | stream; '' = the old behaviour
+            conn.execute("ALTER TABLE projects ADD COLUMN default_framing TEXT NOT NULL DEFAULT '';")
         if "language" not in queue_columns:
             conn.execute("ALTER TABLE queue_items ADD COLUMN language TEXT NOT NULL DEFAULT '';")
         # status 'limit' = paused until the Gemini free limit resets: resume_at (unix time),
@@ -260,6 +268,17 @@ def create_project(project_id: str, title: str, source_path: str, duration: floa
             (project_id, title, source_path, duration, now, now),
         )
     return get_project(project_id)
+
+
+FRAMINGS = ("auto", "blur", "stream")
+
+
+def set_project_framing(project_id: str, framing: str) -> None:
+    """The framing for vertical clips picked when the video was added (auto | blur | stream)."""
+    if framing not in FRAMINGS:
+        return
+    with get_db() as conn:
+        conn.execute("UPDATE projects SET default_framing = ? WHERE id = ?", (framing, project_id))
 
 
 def get_project(project_id: str) -> Optional[Dict[str, Any]]:
@@ -746,6 +765,8 @@ def add_queue_item(
     filter_mode: str = "Viral Hooks",
     language: str = "",
     stories: str = "",
+    framing: str = "",
+    quality: str = "",
 ) -> Dict[str, Any]:
     now = time.time()
     with get_db() as conn:
@@ -753,10 +774,12 @@ def add_queue_item(
         position = (row["p"] or 0) + 1
         conn.execute(
             "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, "
-            "stories, status, progress, message, position, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
+            "stories, framing, quality, status, progress, message, position, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
             (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "",
-             stories if stories in ("on", "off") else "", position, now, now),
+             stories if stories in ("on", "off") else "",
+             framing if framing in FRAMINGS else "", quality if quality in ("best", "1080", "720") else "",
+             position, now, now),
         )
     return get_queue_item(item_id)
 

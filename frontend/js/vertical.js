@@ -79,6 +79,9 @@ const Vertical = (() => {
     const pid = ctx.pid();
     if (st.autoPid === pid || $("edVx").hidden) return;
     st.autoPid = pid;
+    // «Весь кадр» was chosen when the video was added: no search for a webcam or faces
+    if (ctx.framing && ctx.framing() === "blur") return;
+    if (ctx.framing && ctx.framing() === "stream" && !streamVideos().includes(pid)) markStreamVideo(true);
     const seen = seenVideos().includes(pid) || streamVideos().includes(pid);
     let info;
     try {
@@ -184,6 +187,8 @@ const Vertical = (() => {
       round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, focus: [] };
     const o = Object.keys(own).length ? { ...base, ...own, edits: { ...(own.edits || {}) } } : { ...base, ...readTemplate(), edits: {} };
     if (!Object.keys(own).length && streamVideos().includes(ctx.pid())) o.frame = "stream";
+    // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
+    else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
     return o;
   }

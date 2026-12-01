@@ -34,11 +34,129 @@ const Queue = (() => {
     };
   }
 
-  async function add(body, { open = false } = {}) {
+  // ── window «Налаштування для цього відео» ────────────────────────────────
+
+  const FRAMING_KEY = "studio-add-framing";
+  const FRAMINGS = [
+    { id: "auto", name: "Авто (за обличчям)", hint: "шукає обличчя, довше", ph: "<i></i><i></i>" },
+    { id: "blur", name: "Весь кадр", hint: "без пошуку, швидко", ph: "<i></i>" },
+    { id: "stream", name: "Стрім: вебка + гра", hint: "для записів стрімів", ph: "<i></i><i></i>" },
+  ];
+  const QUALITIES = [["best", "Найкраща"], ["1080", "1080p"], ["720", "720p"]];
+
+  function selectOptions(id, value) {
+    const src = $(id);
+    if (!src) return "";
+    return [...src.options].map((o) => `<option value="${escapeHtml(o.value)}"${o.value === value ? " selected" : ""}>${escapeHtml(o.textContent)}</option>`).join("");
+  }
+
+  /**
+   * Asks, before anything is downloaded or sent, how this video (or these videos) should be handled.
+   * `kind` is "links" or "files"; `names` are shown at the top. Resolves to the chosen options
+   * ({clips_count, language, framing, quality}) or null when cancelled.
+   */
+  async function askAdd(kind, names) {
+    let quality = "best";
+    try {
+      const r = await fetch("/api/settings");
+      if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "best";
+    } catch (_) { /* the default stays */ }
+    let framing = "auto";
+    try { framing = localStorage.getItem(FRAMING_KEY) || "auto"; } catch (_) { /* no storage */ }
+    if (!FRAMINGS.some((f) => f.id === framing)) framing = "auto";
+    const more = names.length > 1;
+    const title = more ? `Налаштування для ${names.length} відео` : "Налаштування для цього відео";
+    const back = document.createElement("div");
+    back.className = "modal-backdrop ask-dialog add-dialog";
+    back.setAttribute("role", "dialog");
+    back.setAttribute("aria-modal", "true");
+    back.setAttribute("aria-labelledby", "addTitle");
+    const list = names.slice(0, 3).map((n) => `<b>${escapeHtml(n)}</b>`).join("") + (names.length > 3 ? `<small>і ще ${names.length - 3}</small>` : "");
+    back.innerHTML = `
+      <div class="modal-card">
+        <div class="modal-body">
+          <h3 class="modal-title" id="addTitle">${title}</h3>
+          <p class="add-sub">Перевір, щоб студія не витрачала час на зайве.${more ? " Ці налаштування діють для всіх." : ""}</p>
+          <div class="add-vid">${list}</div>
+          <div class="add-row">
+            <label>Мова відео<select id="addLang" class="input-select">${selectOptions("heroLang", $("heroLang").value)}</select></label>
+            <label>Скільки кліпів<select id="addClips" class="input-select">${selectOptions("heroClips", $("heroClips").value)}</select></label>
+          </div>
+          <div class="add-h" id="addFrameLbl">Кадрування вертикальних кліпів 9:16</div>
+          <div class="add-tiles" role="radiogroup" aria-labelledby="addFrameLbl">
+            ${FRAMINGS.map((f) => `<button type="button" role="radio" class="add-tile" data-f="${f.id}" aria-checked="${f.id === framing}">
+              <span class="add-ph ${f.id}" aria-hidden="true">${f.ph}</span><b>${f.name}</b><small>${f.hint}</small></button>`).join("")}
+          </div>
+          <p class="add-note">Це лише початковий вибір: у «Вертикальні кліпи» його можна змінити для кожного кліпу.</p>
+          ${kind === "links" ? `<label class="add-q">Якість завантаження<select id="addQuality" class="input-select">${QUALITIES.map(([v, n]) => `<option value="${v}"${v === quality ? " selected" : ""}>${n}</option>`).join("")}</select></label>` : ""}
+          <label class="add-remember"><input type="checkbox" id="addRemember"> Запам’ятати як стандартні для наступних відео</label>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-secondary" data-a="no">Скасувати</button>
+          <button type="button" class="btn btn-primary" data-a="yes">Додати в чергу</button>
+        </div>
+      </div>`;
+    return new Promise((resolve) => {
+      const before = document.activeElement;
+      const done = (v) => {
+        document.removeEventListener("keydown", onKey, true);
+        back.remove();
+        if (before && before.focus) try { before.focus(); } catch (_) { /* gone */ }
+        resolve(v);
+      };
+      const submit = () => {
+        const q = back.querySelector("#addQuality");
+        const out = {
+          clips_count: parseInt(back.querySelector("#addClips").value, 10) || 0,
+          language: back.querySelector("#addLang").value,
+          framing,
+          quality: q ? q.value : "",
+        };
+        if (back.querySelector("#addRemember").checked) {
+          try { localStorage.setItem(FRAMING_KEY, framing); } catch (_) { /* no storage */ }
+          [["heroClips", out.clips_count ? String(out.clips_count) : "0"], ["heroLang", out.language]].forEach(([id, v]) => {
+            const el = $(id);
+            if (el) { el.value = v; el.dispatchEvent(new Event("change")); }
+          });
+          if (q) {
+            fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ studio: { download_quality: q.value } }) }).catch(() => {});
+          }
+        }
+        done(out);
+      };
+      const onKey = (e) => {
+        if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(null); }
+        else if (e.key === "Tab") { // keep the focus inside the window
+          const els = [...back.querySelectorAll("button, select, input")];
+          const i = els.indexOf(document.activeElement);
+          e.preventDefault();
+          els[(i + (e.shiftKey ? -1 : 1) + els.length) % els.length].focus();
+        } else if (e.key === "Enter" && document.activeElement.tagName !== "BUTTON") { e.preventDefault(); submit(); }
+        else if (!["Enter", " "].includes(e.key)) e.stopPropagation(); // the studio's hotkeys stay quiet
+      };
+      back.addEventListener("click", (e) => {
+        const tile = e.target.closest(".add-tile");
+        if (tile) {
+          framing = tile.dataset.f;
+          back.querySelectorAll(".add-tile").forEach((t) => t.setAttribute("aria-checked", String(t === tile)));
+          return;
+        }
+        const b = e.target.closest("button[data-a]");
+        if (b) { if (b.dataset.a === "yes") submit(); else done(null); }
+        else if (e.target === back) done(null);
+      });
+      document.addEventListener("keydown", onKey, true);
+      document.body.appendChild(back);
+      back.querySelector('[data-a="yes"]').focus();
+    });
+  }
+
+  async function add(body, { open = false, over = null } = {}) {
     const res = await fetch("/api/queue", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ ...options(), ...body }),
+      body: JSON.stringify({ ...options(), ...(over || {}), ...body }),
     });
     if (!res.ok) throw new Error(await errorText(res));
     const data = await res.json();
@@ -60,10 +178,12 @@ const Queue = (() => {
       showToast("Не бачу тут посилання. Воно має починатися з https://", "error");
       return;
     }
+    const chosen = await askAdd("links", links.map((l) => l.replace(/^https?:\/\/(www\.)?/, "")));
+    if (!chosen) return;
     const btn = $("urlDownloadBtn");
     btn.disabled = true;
     try {
-      const added = await add({ urls: links }, { open: links.length === 1 });
+      const added = await add({ urls: links }, { open: links.length === 1, over: chosen });
       input.value = "";
       autoGrow();
       showToast(added.length === 1 ? "Додано в чергу." : `Додано в чергу: ${added.length}.`);
@@ -85,6 +205,8 @@ const Queue = (() => {
   async function addFiles(fileList) {
     const files = Array.from(fileList || []);
     if (!files.length) return;
+    const chosen = await askAdd("files", files.map((f) => f.name));
+    if (!chosen) { $("fileInput").value = ""; return; }
     const single = files.length === 1;
     let room = await freeRoom();
     for (const file of files) {
@@ -106,7 +228,7 @@ const Queue = (() => {
           showToast(`«${proj.title}» вже оброблене, кліпи готові.`, "info");
           if (single) await loadProjectResults(proj.id);
         } else {
-          await add({ project_ids: [proj.id] }, { open: single });
+          await add({ project_ids: [proj.id] }, { open: single, over: chosen });
         }
         uploads = uploads.filter((u) => u !== up);
       } catch (err) {
