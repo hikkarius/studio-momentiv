@@ -26,18 +26,19 @@ def _open_frame_tab(page, studio, monkeypatch):
 
 def test_timeline_bar_and_moving_the_halves(page, studio, project, monkeypatch):
     _open_frame_tab(page, studio, monkeypatch)
-    assert page.locator("#vxTl i").count() == 1  # no marks yet: «Хто говорить» all along
-    page.click("#vxFocusPick button[data-v='both']")
-    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 1")
+    page.click("#vxSecOpen")  # who is shown is chosen in «Кадр по секундах»
+    assert len(page.evaluate("Vertical.state().sec.segs")) == 1  # no marks yet: «Авто» all along
+    page.click("#vxSecTiles button[data-v='both']")
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
     page.wait_for_function("document.querySelector('#vxNote').innerText.includes('навпіл')")
-    assert page.locator("#vxTl i").first.inner_text() == "Обох навпіл"
 
-    # a click on the bar moves the playhead
-    r = page.locator("#vxTl").bounding_box()
-    page.mouse.click(r["x"] + r["width"] * 0.5, r["y"] + r["height"] / 2)
-    page.wait_for_function("document.getElementById('edVideo').currentTime > 5")
-    page.click("#vxFocusPick button[data-v='left']")
-    page.wait_for_function("document.querySelectorAll('#vxTl i').length === 2")
+    # a second part from 6 s: «Лівий»
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    page.click("#vxSecTiles button[data-v='left']")
+    page.wait_for_function("Vertical.state().sec.marks.length === 2")
+    page.click("#vxSecDone")
 
     # back to the start (split): drag the top half
     page.evaluate("document.getElementById('edVideo').currentTime = 0")
@@ -152,7 +153,7 @@ def _drag_and_zoom_single_crop(page, studio):
     vx_tab(page, "frame")
     page.locator("#vxHand").wait_for(state="visible", timeout=20000)
     page.wait_for_function("document.querySelector('#vxNote').innerText.includes('слідкує')", timeout=20000)
-    page.locator("#vxFocusNone").wait_for(state="visible", timeout=5000)  # one person: «Кого показувати» says it changes nothing
+    page.locator("#vxSecOpen").wait_for(state="visible", timeout=5000)  # «Кадр по секундах» is the entry for who is shown
     assert page.locator("#vxHalvesReset").is_disabled()
     ph = page.locator("#vxPhone").bounding_box()
     x, y = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] / 2

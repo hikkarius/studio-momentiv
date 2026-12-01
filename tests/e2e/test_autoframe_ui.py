@@ -10,7 +10,7 @@ from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 from tests.test_autoframe import QUIET, TALK, two_shot
 
 
-def test_focus_row_for_two_people(page, studio, project, monkeypatch):
+def test_focus_entry_for_two_people(page, studio, project, monkeypatch):
     # the left person talks the whole clip; the clips are ~20 s
     monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
                                                               "samples": two_shot(0, 25, TALK, QUIET)})
@@ -19,24 +19,23 @@ def test_focus_row_for_two_people(page, studio, project, monkeypatch):
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
     page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
-    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    assert page.locator("#vxSecOpen").is_visible() and page.locator("#vxFocusPick").is_hidden()  # the old buttons are gone
     assert "говорить" in page.locator("#vxNote").inner_text()
 
-    page.click("#vxFocusPick button[data-v='right']")
-    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 1")
-    assert "Правого" in page.locator("#vxFocusList").inner_text()
-    page.wait_for_function("document.querySelector(\"#vxFocusPick button[data-v='right']\").getAttribute('aria-pressed') === 'true'")
+    page.click("#vxSecOpen")
+    page.click("#vxSecTiles button[data-v='right']")
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert page.locator("#vxSecTiles button[data-v='right']").get_attribute("aria-pressed") == "true"
     page.wait_for_timeout(700)  # the save is debounced
     clip = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")
     assert clip["vertical_opts"]["focus"] == [[0, "right"]]
 
-    page.click("#vxFocusPick button[data-v='both']")
-    page.wait_for_function("document.querySelector(\"#vxFocusPick button[data-v='both']\").getAttribute('aria-pressed') === 'true'")
+    page.click("#vxSecTiles button[data-v='both']")
+    page.wait_for_function("Vertical.state().sec.marks[0][1] === 'both'")
     page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")  # the plan comes back a moment later
 
-    page.click("#vxFocusList button")
-    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 0")
-    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    page.click("#vxSecAuto")
+    page.wait_for_function("Vertical.state().sec.marks.length === 0")
     assert not page.errors
 
 
@@ -66,7 +65,7 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     assert abs(t2 - (t + 1)) < 0.3
     # a chip only seeks: the choice stays «Хто говорить»
     page.locator("#vxLane span").first.click()
-    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    assert page.evaluate("Vertical.state().sec.marks") == []
     # another framing: just the tiles
     page.click("#vxFrame button[data-v='blur']")
     page.wait_for_function("Vertical.state().strip.laneHidden")
@@ -74,7 +73,7 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     assert not page.errors
 
 
-def test_focus_hint_only_when_one_person(page, studio, project, monkeypatch):
+def test_one_person_hint_in_the_panel(page, studio, project, monkeypatch):
     """One person found: say so next to the buttons (the choice changes nothing now). Two people: no such hint."""
     from backend import server
     from tests.test_autoframe import face
@@ -87,10 +86,11 @@ def test_focus_hint_only_when_one_person(page, studio, project, monkeypatch):
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
     page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
-    page.locator("#vxFocusNone").wait_for(state="visible")
-    assert "одну людину" in page.locator("#vxFocusNone").inner_text()
-    page.click("#vxFocusPick button[data-v='right']")  # still saved, shown on the bar
-    page.wait_for_function("document.querySelector('#vxTl i.w-right')")
+    page.click("#vxSecOpen")
+    page.locator("#vxSecNote").wait_for(state="visible")
+    assert "одну людину" in page.locator("#vxSecNote").inner_text()
+    page.click("#vxSecTiles button[data-v='right']")  # still saved, shown on the lane
+    page.wait_for_function("document.querySelector('#vxSecLane .seg.w-right')")
     assert not page.errors
 
 

@@ -969,8 +969,11 @@
                   <p class="vx-hint">Фон запам'ятовується для цього кліпу. Чисті 16:9 кліпи не змінюються.</p>
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
-                  <div class="vx-lbl">Кого показувати <span id="vxFocusAt"></span></div>
-                  <button type="button" class="ed-btn sm" id="vxSecOpen" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному">Кадр по секундах</button>
+                  <div class="vx-lbl">Кого показувати</div>
+                  <button type="button" class="vx-big" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Кадр по секундах</button>
+                  <p class="vx-hint">Вибери, хто на екрані в кожну секунду.</p>
+                  <div class="vx-oldfocus" aria-hidden="true" hidden>
+                    <div class="vx-lbl"><span id="vxFocusAt"></span></div>
                   <p class="vx-hint" id="vxFocusNone" hidden>У цьому кліпі я бачу одну людину, тому вибір нічого не змінить у кадрі. Позначка збережеться й діятиме там, де в кадрі з'являться двоє.</p>
                   <div class="vx-seg" id="vxFocusPick">
                     <button type="button" data-v="auto" title="Кадр сам показує того, хто говорить; говорять обоє: екран навпіл">Хто говорить</button>
@@ -985,6 +988,7 @@
                   <div class="vx-tlr" aria-hidden="true"><span>0:00</span><span id="vxTlEnd"></span></div>
                   <div class="vx-seg" id="vxFocusList"></div>
                   <p class="vx-hint">Клікни на смужку, щоб перейти на потрібну секунду, і обери, кого показувати. Вибір діє до наступної позначки.</p>
+                  </div>
                 </div>
                 <div class="vx-row" id="vxHand" hidden>
                   <div class="vx-lbl">Положення кадру</div>
