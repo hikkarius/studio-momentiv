@@ -25,6 +25,11 @@ def clean_queue_and_settings(tmp_path):
     config_loader._assign_in_place(config_loader.app_config, saved_cfg)
 
 
+def confirm_add(page):
+    """Adding a video first opens the window «Налаштування для цього відео»; it starts with the home page's choices."""
+    page.click(".add-dialog [data-a='yes']")
+
+
 def _fake_analyze(job_id, project_id, clips_count, filter_mode, engine="whisper_local", language=None, search_mode=None, stories=None):
     db.update_project_status(project_id, "ready")
     job_runner.broadcast_update(job_id, {"status": "completed", "progress": 1.0, "message": "Готово!"})
@@ -37,6 +42,7 @@ def test_paste_several_links_and_manage_queue(page, studio, project):
     page.select_option("#heroClips", "20")
     assert "кліпів: 20" in page.locator("#heroHint").inner_text()
     page.click("#urlDownloadBtn")
+    confirm_add(page)
     rows = page.locator("#queueList .q-item")
     rows.nth(2).wait_for()
     assert rows.count() == 3
@@ -60,9 +66,10 @@ def test_single_link_opens_clips_when_done(page, studio, project, monkeypatch):
     page.goto(studio["url"] + "/")
     page.fill("#urlInput", "https://youtu.be/podcast")
     page.keyboard.press("Enter")
+    confirm_add(page)
     page.locator("#queueList .q-item").first.wait_for()
 
-    monkeypatch.setattr(server, "ingest_url", lambda url, progress_cb=None: (db.get_project(PROJECT_ID), False))
+    monkeypatch.setattr(server, "ingest_url", lambda url, progress_cb=None, **kw: (db.get_project(PROJECT_ID), False))
     monkeypatch.setattr(job_runner, "_run_analyze_worker", _fake_analyze)
     assert queue_runner.process_next()["status"] == "done"
     page.locator("#editor").wait_for(state="visible", timeout=8000)
@@ -210,6 +217,7 @@ def test_language_choice_on_home_goes_into_queue(page, studio, project):
     assert "мова: автоматично" in page.locator("#heroHint").inner_text()
     page.fill("#urlInput", "https://youtu.be/english-talk")
     page.click("#urlDownloadBtn")
+    confirm_add(page)
     page.locator("#queueList .q-item").first.wait_for()
     assert [i["language"] for i in db.list_queue_items()] == ["auto"]
     assert not page.errors
@@ -267,6 +275,7 @@ def test_file_that_does_not_fit_is_not_sent(page, studio, project, monkeypatch, 
     page.on("request", lambda r: sent.append(r.url) if r.url.endswith("/api/upload") else None)
     page.goto(studio["url"] + "/")
     page.set_input_files("#fileInput", str(big))
+    confirm_add(page)
     row = page.locator("#queueList .q-item.failed")
     row.wait_for()
     assert row.locator(".vc-badge").inner_text() == "Немає місця"
