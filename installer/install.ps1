@@ -58,6 +58,28 @@ function Download($url, $dest) {
     }
 }
 
+# Ярлик «Студія моментів» у папці $dir (робочий стіл або меню «Пуск»). Не перезаписуємо ярлик,
+# що веде на іншу копію студії: робимо «Студія моментів 2», «3»... Повертає цей номер.
+function Add-StudioShortcut($dir) {
+    $shell = New-Object -ComObject WScript.Shell
+    $target = Join-Path $Root "Запустити.bat"
+    $lnkPath = Join-Path $dir "Студія моментів.lnk"
+    $n = 1
+    while ((Test-Path $lnkPath) -and ($shell.CreateShortcut($lnkPath).TargetPath -ne $target)) {
+        $n++
+        $lnkPath = Join-Path $dir "Студія моментів $n.lnk"
+    }
+    $lnk = $shell.CreateShortcut($lnkPath)
+    $lnk.TargetPath = $target
+    $lnk.WorkingDirectory = $Root
+    $lnk.WindowStyle = 7
+    $icon = Join-Path $Root "assets\icon.ico"
+    if (Test-Path $icon) { $lnk.IconLocation = $icon }
+    $lnk.Description = "Студія моментів"
+    $lnk.Save()
+    return $n
+}
+
 Start-Transcript -Path $Log -Force | Out-Null
 try {
     Write-Host "==============================================" -ForegroundColor Yellow
@@ -144,26 +166,11 @@ try {
 
     Run $UvExe @("cache", "clean") | Out-Null
 
-    # Ярлик на робочому столі
-    $desktop = [Environment]::GetFolderPath("Desktop")
-    $shell = New-Object -ComObject WScript.Shell
-    $target = Join-Path $Root "Запустити.bat"
-    # Не перезаписуємо ярлик, що веде на іншу копію студії: робимо «Студія моментів 2», «3»...
-    $lnkPath = Join-Path $desktop "Студія моментів.lnk"
-    $n = 1
-    while ((Test-Path $lnkPath) -and ($shell.CreateShortcut($lnkPath).TargetPath -ne $target)) {
-        $n++
-        $lnkPath = Join-Path $desktop "Студія моментів $n.lnk"
-    }
-    if ($n -gt 1 -and -not (Test-Path $lnkPath)) { Warn "На робочому столі вже є ярлик іншої копії студії. Новий названо «Студія моментів $n»." }
-    $lnk = $shell.CreateShortcut($lnkPath)
-    $lnk.TargetPath = $target
-    $lnk.WorkingDirectory = $Root
-    $lnk.WindowStyle = 7
-    $icon = Join-Path $Root "assets\icon.ico"
-    if (Test-Path $icon) { $lnk.IconLocation = $icon }
-    $lnk.Description = "Студія моментів"
-    $lnk.Save()
+    # Ярлики на робочому столі та в меню «Пуск»
+    $n = Add-StudioShortcut ([Environment]::GetFolderPath("Desktop"))
+    if ($n -gt 1) { Warn "На робочому столі вже є ярлик іншої копії студії. Новий названо «Студія моментів $n»." }
+    try { Add-StudioShortcut ([Environment]::GetFolderPath("Programs")) | Out-Null }
+    catch { Warn "Не вдалося додати студію в меню «Пуск»: $($_.Exception.Message)" }
 
     Write-Host ""
     Write-Host "==============================================" -ForegroundColor Green

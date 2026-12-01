@@ -43,6 +43,7 @@ gemini_quota_state.json
 !Встановити.bat
 !Запустити.bat
 !Оновити.bat
+!Запустити в браузері.bat
 # Що ставить інсталятор
 tools/
 install.log

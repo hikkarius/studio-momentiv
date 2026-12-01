@@ -41,6 +41,20 @@ def test_templates_save_overwrite_delete():
     assert client.delete("/api/vertical-templates/Подкаст").status_code == 404
 
 
+def test_template_copy_and_rename_keep_stored_look():
+    client.put("/api/vertical-templates", json={"name": "Один", "opts": {"style": "one"}})
+    r = client.post("/api/vertical-templates/Один/copy", json={"name": "Один копія"})
+    names = [x["name"] for x in r.json()["templates"]]
+    assert names == ["Один", "Один копія"]
+    r = client.post("/api/vertical-templates/Один копія/copy", json={"name": "Два", "move": True})
+    t = {x["name"]: x for x in r.json()["templates"]}
+    assert sorted(t) == ["Два", "Один"] and t["Два"]["opts"] == t["Один"]["opts"]
+    assert client.post("/api/vertical-templates/Нема/copy", json={"name": "X"}).status_code == 404
+    assert client.post("/api/vertical-templates/Два/copy", json={"name": "a/b"}).status_code == 422
+    client.delete("/api/vertical-templates/Два")
+    client.delete("/api/vertical-templates/Один")
+
+
 def test_apply_template_to_all_kept_and_status_shows_it():
     pid = _project()
     db.update_clip_fields(pid, 2, vertical_opts=vertical_render.normalize_opts({"hook": True, "hook_text": "Гачок 2"}))

@@ -1,0 +1,125 @@
+"""Speed and memory on big sources (4K): one decode for faces + cuts, the decoder stops at the clip's end,
+pause cuts don't queue whole frames per piece, hardware decoding falls back to the CPU."""
+import shutil
+import subprocess
+
+import pytest
+
+import hwdec
+import pauses
+import vertical_render as vr
+
+needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+
+
+def test_pause_cuts_split_the_input_once():
+    """[0:v] named once per piece made ffmpeg keep a copy of every decoded frame for each piece (gigabytes on 4K)."""
+    for smooth in (pauses.SMOOTH, 0):
+        fc = pauses.concat_filter([(0.0, 1.0), (2.0, 4.0), (4.5, 6.0)], True, smooth=smooth)
+        assert fc.count("[0:v]") == 1 and fc.count("[0:a]") == 1
+        assert "[0:v]split=3[pv0][pv1][pv2]" in fc and "[0:a]asplit=3[pa0][pa1][pa2]" in fc
+    one = pauses.concat_filter([(0.0, 3.0)], False)
+    assert "split" not in one and one.count("[0:v]") == 1
+
+
+def test_hardware_decoding_falls_back_to_cpu(monkeypatch):
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if "-hwaccel" in cmd else 0, b"", b"")
+    monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    proc = hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5)
+    assert proc.returncode == 0 and calls == [["ffmpeg", "-hwaccel", "auto", "-i", "x"], ["ffmpeg", "-i", "x"]]
+    calls.clear()
+    monkeypatch.setitem(hwdec.HWDEC, "on", False)
+    hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5)
+    assert calls == [["ffmpeg", "-i", "x"]]
+
+
+@needs_ffmpeg
+def test_faces_and_cuts_in_one_decode_that_stops_at_the_clip_end(tmp_path, monkeypatch):
+    src = tmp_path / "v.mp4"
+    # 4 s of one picture, a hard cut to another, 20 s more: the clip asks for 2-6 s only
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25:d=4",
+                    "-f", "lavfi", "-i", "smptebars=size=320x180:rate=25:d=20",
+                    "-filter_complex", "[0:v][1:v]concat=n=2:v=1:a=0", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", str(src)], check=True, timeout=60)
+    runs = []
+    real = subprocess.run
+
+    def spy(cmd, **kw):
+        if cmd and cmd[0] == "ffmpeg":
+            runs.append(cmd)
+        return real(cmd, **kw)
+    monkeypatch.setattr(hwdec.subprocess, "run", spy)
+    faces = vr.detect_faces(str(src), 2.0, 6.0)
+    assert len(runs) == 1  # one ffmpeg: faces and cuts together
+    cmd = runs[0]
+    assert cmd.index("-t") < cmd.index("-i")  # an input option: the decoder stops at 6 s, not at the end of the video
+    assert faces["cuts"] == [2.0] and len(faces["samples"]) == 16
+    assert vr.detect_cuts(str(src), 2.0, 6.0) == [2.0]
+
+
+def test_av1_decoders(monkeypatch):
+    """AV1: the GPU needs ffmpeg's own «av1» decoder; on the CPU libdav1d, not the slow libaom ffmpeg picks itself."""
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "av1")
+    monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libdav1d", "libaom-av1", "av1"})
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    assert hwdec.decode_tries("x.webm") == [["-hwaccel", "auto", "-c:v", "av1"], ["-c:v", "libdav1d"], []]
+    monkeypatch.setitem(hwdec.HWDEC, "on", False)
+    assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
+    monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libaom-av1", "av1"})
+    assert hwdec.decode_tries("x.webm") == [[]]
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "auto"], []]
+
+
+@needs_ffmpeg
+def test_real_codec_probe(tmp_path):
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=25:d=1",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True, timeout=60)
+    assert hwdec.video_codec(str(src)) == "h264"
+    assert "h264" in hwdec.available_decoders()
+
+
+@needs_ffmpeg
+def test_light_preview_copy_of_a_big_source(tmp_path, monkeypatch):
+    """Above 1080p the browser plays a 720p copy with the same timeline; the editor gets it once it exists."""
+    import uuid
+    from fastapi.testclient import TestClient
+    from backend import db, preview_proxy, server
+
+    big = tmp_path / "big.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=2560x1440:rate=25:d=2",
+                    "-f", "lavfi", "-i", "sine=frequency=300:d=2", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(big)], check=True, timeout=60)
+    assert preview_proxy.needed(str(big))
+    out = preview_proxy.make(str(big), tmp_path / "p" / "preview.mp4")
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_name,width,height:format=duration",
+                            "-of", "csv=p=0", str(out)], capture_output=True, text=True, timeout=20).stdout.split()
+    assert probe[0] == "h264,1280,720" and probe[1] == "aac" and abs(float(probe[2]) - 2.0) < 0.1
+
+    pid = f"test_preview_{uuid.uuid4().hex[:8]}"
+    db.create_project(pid, "4K", str(big), 2.0)
+    asked = []
+    monkeypatch.setattr(preview_proxy, "request", lambda src, d: asked.append(src))
+    client = TestClient(server.app)
+    proj = client.get(f"/api/projects/{pid}").json()["project"]
+    assert proj["preview_path"] == str(big) and asked == [str(big)]  # not made yet: the original, and the copy is queued
+    (server.OUTPUT_DIR / pid).mkdir(parents=True, exist_ok=True)
+    (server.OUTPUT_DIR / pid / "preview.mp4").write_bytes(out.read_bytes())
+    proj = client.get(f"/api/projects/{pid}").json()["project"]
+    assert proj["preview_path"].endswith("preview.mp4") and proj["source_path"] == str(big)
+    assert client.get("/api/media", params={"path": proj["preview_path"]}).status_code == 200
+
+
+def test_small_sources_need_no_copy(monkeypatch):
+    from backend import preview_proxy
+    monkeypatch.setattr(preview_proxy, "_size", lambda s: (1920, 1080))
+    assert not preview_proxy.needed("x.mp4")
+    monkeypatch.setattr(preview_proxy, "_size", lambda s: (3840, 2160))
+    assert preview_proxy.needed("x.mp4")

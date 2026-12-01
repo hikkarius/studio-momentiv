@@ -38,6 +38,7 @@
 <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
 <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/></symbol>
 <symbol id="i-disk" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/></symbol>
+<symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
@@ -45,6 +46,7 @@
 <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
 <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></symbol>
 <symbol id="i-frame" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
 <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
@@ -80,6 +82,7 @@
       </div>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
+      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenTemplates" onclick="Settings.open('tpl')"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Шаблони</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
@@ -410,6 +413,7 @@
         <div class="settings-tablist" role="tablist" aria-label="Розділи налаштувань">
         <button type="button" role="tab" data-tab="clips" aria-selected="true"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg></i>Кліпи</button>
         <button type="button" role="tab" data-tab="ai" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg></i>Ключ і розпізнавання<span class="set-dot" id="setKeyDot" hidden></span></button>
+        <button type="button" role="tab" data-tab="tpl" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></i>Шаблони</button>
         <button type="button" role="tab" data-tab="disk" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></i>Місце на диску</button>
         <button type="button" role="tab" data-tab="safe" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></i>Надійність</button>
         <button type="button" role="tab" data-tab="about" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></i>Про студію</button>
@@ -532,6 +536,14 @@
               </div>
               <ul class="set-models" id="setModelsList" aria-live="polite" hidden></ul>
             </div>
+          </div>
+        </div>
+
+        <div class="settings-body" data-panel="tpl" data-title="Шаблони" hidden>
+          <div class="set-grp">
+            <h4>Мої шаблони</h4>
+            <p class="set-note">Готовий вигляд кліпу: кадр, субтитри, заголовок, шрифти, унікалізація. Створюй у кроці 2 кнопкою «Шаблони» під відео.</p>
+            <div class="tpl-mgr" id="tplMgr"></div>
           </div>
         </div>
 
@@ -721,6 +733,7 @@
             <span class="ed-hscore" id="edScore"></span>
           </div>
           <div class="ed-why" id="edWhy"></div>
+          <div class="ed-tr" id="edTr" hidden></div>
           <div class="ed-instory" id="edInStory" hidden></div>
           <div class="ed-story" id="edStory" hidden>
             <span class="ed-story-tag">📖 Довга історія</span>
@@ -751,6 +764,7 @@
               <div class="ed-small" id="edTrackHint"><kbd>колесо</kbd>: гортати · <kbd>Ctrl</kbd>+<kbd>колесо</kbd>: масштаб · клік по слову: почати / закінчити</div>
             </div>
             <div class="ed-pausebar" id="edPauseBar" hidden></div>
+            <div class="ed-pausebar ed-mutebar" id="edMuteBar" hidden></div>
           </div>
           <div class="ed-controls">
             <button class="ed-play" id="edPlay" type="button" title="Грати або пауза (Пробіл)" aria-label="Грати">▶</button>
@@ -786,6 +800,7 @@
           <div class="ed-tabbody" id="edTabText" tabindex="0" aria-label="Текст кліпу">
             <div class="ed-words" id="edWords"></div>
             <div class="ed-small">Клік по слову: слухати з цього місця. Сірі слова поза кліпом.</div>
+            <div class="ed-trtext" id="edTrText" hidden></div>
           </div>
         </section>
         <section class="ed-panel ed-vx" id="edVx" aria-label="Вертикальний кліп" hidden>
@@ -840,7 +855,10 @@
               <div class="vx-phone" id="vxPhone" role="button" tabindex="0" aria-label="Попередній вигляд вертикального кліпу. Клік: грати або пауза">
                   <canvas id="vxCanvas" width="360" height="640"></canvas>
                   <div class="vx-hook" id="vxHook" hidden></div>
+                  <div class="vx-vig" id="vxVig" hidden></div>
+                  <div class="vx-plate" id="vxPlate" hidden></div>
                   <div class="vx-part" id="vxPart" hidden></div>
+                  <div class="vx-music-badge" id="vxMusicBadge" hidden></div>
                   <div class="vx-cap" id="vxCap"></div>
                   <div class="vx-bigplay" id="vxBigPlay" aria-hidden="true">▶</div>
                   <div class="vx-busy" id="vxBusy" hidden>Шукаю обличчя…</div>
@@ -855,6 +873,7 @@
                 <input type="range" class="vx-scrub" id="vxScrub" min="0" max="1" step="0.05" value="0" aria-label="Прокрутка кліпу">
                 <span class="vx-tc" id="vxTc"></span>
               </div>
+              <button type="button" class="vx-big vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
@@ -879,20 +898,10 @@
               <button type="button" role="tab" data-t="hook" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Заголовок</button>
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span>Текст</button>
               <button type="button" role="tab" data-t="post" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span>Допис</button>
+              <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Унікалізація</button>
+              <button type="button" role="tab" data-t="music" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></span>Музика</button>
             </nav>
             <div class="vx-tp">
-              <div class="vx-tplbar">
-                <div class="vx-tplrow">
-                    <label class="vx-ltpl"><span>Шаблон</span><select id="vxTpl" title="Шаблон цього кліпу" aria-label="Шаблон"></select></label>
-                    <button type="button" class="ed-btn sm" id="vxTplSave">Зберегти як…</button>
-                    <button type="button" class="ed-btn sm" id="vxTplDel" hidden>Видалити шаблон</button>
-                    <button type="button" class="ed-btn sm" id="vxTplHelp" aria-haspopup="dialog" title="Що таке шаблон і як ним користуватися">Шаблони</button>
-                  </div>
-                  <div class="vx-tplnew" id="vxTplNew" hidden>
-                    <input type="text" id="vxTplName" maxlength="40" placeholder="Назва, напр. Подкаст" aria-label="Назва шаблону">
-                    <button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти</button>
-                  </div>
-              </div>
               <section class="vx-pane" data-t="frame" hidden>
                 <h3>Кадрування</h3>
                 <p class="vx-lead">Як горизонтальне відео ляже у вертикальний телефон.</p>
@@ -907,16 +916,52 @@
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
                     <span><b>Стрім: вебка + гра</b><small>Для записів стрімів: обличчя стрімера окремо, гра окремо.</small></span></button>
                 </div>
+                <div class="vx-row vx-bg" id="vxBg" hidden>
+                  <div class="vx-lbl">Фон зверху й знизу</div>
+                  <div class="vx-seg" id="vxBgMode">
+                    <button type="button" data-v="blur">Розмитий</button>
+                    <button type="button" data-v="color">Колір</button>
+                    <button type="button" data-v="gradient">Градієнт</button>
+                    <button type="button" data-v="image">Своя картинка</button>
+                  </div>
+                  <div class="vx-swatches" id="vxBgSw" hidden></div>
+                  <div class="vx-bgimg" id="vxBgImg" hidden>
+                    <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
+                    <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
+                    <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
+                    <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
+                    <span class="vx-hint" id="vxBgName"></span>
+                  </div>
+                  <div class="vx-lbl">Затемнення фону</div>
+                  <div class="vx-seg" id="vxBgDim">
+                    <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
+                    <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
+                  </div>
+                  <p class="vx-hint">Фон запам'ятовується для цього кліпу. Чисті 16:9 кліпи не змінюються.</p>
+                </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати <span id="vxFocusAt"></span></div>
+                  <p class="vx-hint" id="vxFocusNone" hidden>Тут у кадрі одна людина, тому вибір нічого не змінить. Він діятиме там, де в кадрі двоє.</p>
                   <div class="vx-seg" id="vxFocusPick">
                     <button type="button" data-v="auto" title="Кадр сам показує того, хто говорить; говорять обоє: екран навпіл">Хто говорить</button>
                     <button type="button" data-v="left">Лівого</button>
                     <button type="button" data-v="right">Правого</button>
                     <button type="button" data-v="both">Обох навпіл</button>
                   </div>
+                  <div class="vx-tlbox">
+                    <div class="vx-tl" id="vxTl" title="Клікни, щоб перейти на цю секунду"></div>
+                    <i class="vx-tlph" id="vxTlPh"></i>
+                  </div>
+                  <div class="vx-tlr" aria-hidden="true"><span>0:00</span><span id="vxTlEnd"></span></div>
                   <div class="vx-seg" id="vxFocusList"></div>
-                  <p class="vx-hint">Постав відео на потрібну секунду й обери, кого показувати. Вибір діє до наступної позначки.</p>
+                  <p class="vx-hint">Клікни на смужку, щоб перейти на потрібну секунду, і обери, кого показувати. Вибір діє до наступної позначки.</p>
+                </div>
+                <div class="vx-row" id="vxHand" hidden>
+                  <div class="vx-lbl">Положення кадру</div>
+                  <div class="vx-cambtns">
+                    <button type="button" class="ed-btn sm" id="vxHalvesReset" disabled>Скинути до авто</button>
+                  </div>
+                  <p class="vx-hint">Людина не в кадрі? Тягни картинку на телефоні, щоб посунути кадр, коліщатко миші наближає. Коли екран навпіл, так само рухається кожна половинка.</p>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
                   <p class="vx-camst" id="vxCamSt" role="status"></p>
@@ -970,6 +1015,7 @@
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
                 <div class="vx-tiles" id="vxStyle"></div>
+                <div class="vx-row"><div class="vx-lbl" id="vxFontLbl">Шрифт</div><div class="vx-font" id="vxFont" data-key="font"></div></div>
                 <p class="vx-hint vx-draghint">Розмір і місце можна міняти й прямо на телефоні: тягни субтитри вгору-вниз, а за кутик рамки, щоб збільшити.</p>
                 <div class="vx-row">
                   <label class="vx-lbl" for="vxSize">Розмір субтитрів <span id="vxSizeV"></span></label>
@@ -1014,6 +1060,7 @@
                       <button type="button" data-v="accent">Кольорова плашка</button>
                       <button type="button" data-v="outline">Без плашки</button>
                     </div></div>
+                  <div class="vx-row"><div class="vx-lbl">Шрифт</div><div class="vx-font" id="vxHookFont" data-key="hook_font"></div></div>
                   <p class="vx-hint vx-draghint">Або прямо на телефоні: тягни заголовок вгору-вниз, а за кутик рамки, щоб змінити розмір.</p>
                   <div class="vx-row">
                     <label class="vx-lbl" for="vxHookPos">Висота заголовка</label>
@@ -1058,6 +1105,7 @@
                 <h3>Допис</h3>
                 <p class="vx-lead">Текст під відео для TikTok, Reels і Shorts.</p>
                 <p class="vx-posthook" id="vxPostHook"></p>
+                <div class="vx-risk" id="vxRisk"></div>
                 <div class="ed-field">
                   <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
                   <input id="edTitle" type="text" maxlength="200">
@@ -1075,6 +1123,77 @@
                   <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
                 </div>
                 <div class="ed-small">TikTok і Reels: увесь допис. Shorts показує лише назву до 100 знаків, тому туди йде заголовок-гачок.</div>
+              </section>
+              <section class="vx-pane vx-fx" data-t="fx" hidden>
+                <h3>Унікалізація</h3>
+                <p class="vx-lead">Невеликі зміни картинки, щоб відео не впізнавалось як повторне завантаження. Усе це йде лише у вертикальне 9:16, чистий 16:9 не змінюється.</p>
+                <div class="fx-grid">
+                  <div class="fx-card">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxMirror"> Віддзеркалення</label>
+                    <div class="ed-small">Відео перевертається ліво-право. Субтитри й заголовок не віддзеркалюються. На записі стріму не діє: гра має читатися.</div>
+                  </div>
+                  <div class="fx-card">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxVigOn"> Віньєтка</label>
+                    <div class="ed-small">Затемнення по краях кадру.</div>
+                    <div class="fx-sls" id="fxVigSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <div class="fx-head"><label class="vx-check vx-switch"><input type="checkbox" id="fxHdrOn"> 4K HDR</label>
+                      <button type="button" class="ed-btn sm" id="fxHdrReset">Скинути</button></div>
+                    <div class="ed-small">Яскравіші деталі й глибші кольори, як в CapCut. На телефоні тут видно не все (різкість і сяйво лише у готовому відео).</div>
+                    <div class="fx-sls two" id="fxHdrSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Плашка</label>
+                    <div class="ed-small">Фраза-акцент на кольоровій підкладці. Тягни її прямо на телефоні. Лише у відео із субтитрами (у «Чистих відео» її немає).</div>
+                    <div class="fx-plate" id="fxPlateSet">
+                      <input type="text" id="fxPlateText" maxlength="120" aria-label="Текст плашки" placeholder="Текст плашки (за замовчуванням заголовок кліпу)">
+                      <div class="vx-row"><div class="vx-lbl">Колір</div><div class="vx-swatches" id="fxPlateColor"></div></div>
+                      <div class="fx-sls" id="fxPlateSl"></div>
+                      <div class="vx-row"><div class="vx-lbl">Коли</div>
+                        <div class="vx-seg" id="fxPlateWhen">
+                          <button type="button" data-v="all">Увесь кліп</button>
+                          <button type="button" data-v="part">Від–до</button>
+                        </div>
+                        <span class="fx-when" id="fxPlateRange" hidden>
+                          <input type="number" id="fxPlateFrom" min="0" step="0.5" aria-label="Від, секунд"> –
+                          <input type="number" id="fxPlateTo" min="0" step="0.5" aria-label="До, секунд"> с
+                        </span></div>
+                      <div class="vx-row"><div class="vx-lbl">Своя картинка</div>
+                        <button type="button" class="ed-btn sm" id="fxPlatePick">＋ Картинка або відео</button>
+                        <button type="button" class="ed-btn sm" id="fxPlateClear" hidden>Прибрати картинку</button>
+                        <input type="file" id="fxPlateFile" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" hidden></div>
+                      <div class="fx-keyrow" id="fxKeyRow" hidden>
+                        <label class="vx-check"><input type="checkbox" id="fxPlateKey"> Прибрати зелений фон</label>
+                        <div class="fx-sls" id="fxKeySl"></div>
+                        <div class="ed-small">Зелений фон прибирається у готовому відео, на телефоні тут він лишається видно.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </section>
+              <section class="vx-pane vx-music" data-t="music" hidden>
+                <h3>Музика</h3>
+                <p class="vx-lead">Тиха підкладка під розмову. Лише у вертикальному 9:16, чистий 16:9 лишається без музики.</p>
+                <div class="fx-grid">
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="mzOn"> Додати музику до цього кліпу</label>
+                    <div class="mz-tracks" id="mzTracks" role="radiogroup" aria-label="Трек"></div>
+                    <div class="vx-row"><button type="button" class="ed-btn sm" id="mzPick">＋ Свій трек</button>
+                      <input type="file" id="mzFile" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" hidden>
+                      <button type="button" class="ed-btn sm" id="mzDel" hidden>Видалити мій трек</button></div>
+                    <div class="ed-small">Вбудовані треки без авторських прав (CC0): їх можна у TikTok і YouTube. Більше безкоштовної музики: YouTube Audio Library. Свої треки (MP3, WAV, M4A) лишаються для всіх відео.</div>
+                  </div>
+                  <div class="fx-card fx-wide" id="mzSet">
+                    <div class="fx-sls">
+                      <label class="fx-sl"><span>Гучність</span><input type="range" id="mzVol" min="0" max="100" step="1" aria-label="Гучність музики"><output></output></label>
+                      <label class="fx-sl"><span>Швидкість</span><input type="range" id="mzSpeed" min="50" max="125" step="5" aria-label="Швидкість музики"><output></output></label>
+                      <label class="fx-sl"><span>З секунди</span><input type="range" id="mzStart" min="0" max="120" step="1" aria-label="З якої секунди треку почати"><output></output></label>
+                    </div>
+                    <label class="vx-check vx-switch"><input type="checkbox" id="mzDuck"> Притишувати, коли говорять</label>
+                    <div class="ed-small">Голос завжди чутно, у паузах музика голосніша. Наприкінці кліпу вона плавно стихає. У попередньому перегляді притишування не чути, лише у готовому відео.</div>
+                  </div>
+                </div>
               </section>
             </div>
           </div>
@@ -1127,26 +1246,20 @@
   <script src="/js/settings.js"></script>
   <script src="/js/welcome.js"></script>
   <script src="/js/top3.js"></script>
-<div class="vx-modal modal-backdrop" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
-  <div class="vx-modal-box vx-tm">
+<div class="vx-modal modal-backdrop vx-tdr-back" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
+  <aside class="vx-tdr">
     <div class="vx-tm-head"><h3 id="vxTmTitle">Шаблони</h3><button type="button" class="ed-btn sm ghost" id="vxTmClose" aria-label="Закрити">✕</button></div>
-    <p class="vx-lead">Шаблон пам’ятає, як виглядає кліп. Обираєш його для кліпу, і не налаштовуєш усе заново.</p>
-    <ol class="vx-tm-steps">
-      <li><b>Налаштуй один кліп</b><small>кадр, субтитри, заголовок</small></li>
-      <li><b>«Зберегти як…»</b><small>дай шаблону назву</small></li>
-      <li><b>Обери шаблон для інших кліпів</b><small>угорі над вкладками або в «Усі разом» для всіх одразу</small></li>
-    </ol>
-    <div class="vx-tm-grid">
-      <div><div class="vx-lbl">Шаблон пам’ятає</div>
-        <ul class="vx-tm-list"><li><b>Кадр</b> авто чи весь кадр</li><li><b>Субтитри</b> стиль, розмір, місце, обведення, кольори</li><li><b>Заголовок</b> чи показувати, вигляд плашки, розмір, місце, скільки секунд</li></ul></div>
-      <div><div class="vx-lbl">Не чіпає</div>
-        <ul class="vx-tm-list"><li>Текст заголовка, допис і виправлені слова: у кожного кліпу свої</li><li>Рамку вебки на стрімі: вона одна на все відео</li></ul></div>
+    <div class="vx-tcards" id="vxTmMine"></div>
+    <div class="vx-tsave">
+      <input type="text" id="vxTplName" maxlength="40" placeholder="Назва нового шаблону" aria-label="Назва шаблону">
+      <button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти поточний вигляд</button>
     </div>
-    <p class="vx-hint">Шаблон копіює вигляд у кліп у момент вибору. Якщо потім змінити й зберегти шаблон під тією ж назвою, уже налаштовані кліпи не зміняться: обери шаблон для них ще раз або натисни «Застосувати» в «Усі разом».</p>
-    <div class="vx-lbl">Мої шаблони</div>
-    <div class="vx-tm-mine" id="vxTmMine"></div>
-    <div class="vx-sm-btns"><button type="button" class="ed-btn primary" id="vxTmOk">Зрозуміло</button></div>
-  </div>
+    <div class="vx-tdr-foot">
+      <button type="button" class="ed-btn sm" id="vxTmAll">Застосувати до всіх кліпів</button>
+      <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
+    </div>
+    <small class="vx-hint">Шаблон пам’ятає кадр, субтитри, заголовок, шрифти й унікалізацію. Текст заголовка й слова в кожного кліпу свої.</small>
+  </aside>
 </div>
 <div class="vx-modal modal-backdrop" id="vxStreamModal" role="dialog" aria-modal="true" aria-labelledby="vxSmTitle" hidden>
   <div class="vx-modal-box">

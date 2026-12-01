@@ -10,4 +10,5 @@ python-dotenv>=1.0.0
 fastapi>=0.110.0
 uvicorn>=0.30.0
 python-multipart>=0.0.9  # FastAPI form/file uploads
+pywebview>=5.3 ; sys_platform == "win32"  # студія у власному вікні (Edge WebView2), без вкладки браузера
 opencv-python>=4.8.0  # face detection for vertical 9:16 clips (YuNet model in assets/models)

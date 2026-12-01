@@ -22,9 +22,29 @@ const Vertical = (() => {
     { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
   ];
+  // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
+  const FONTS = [
+    ["montserrat", "Montserrat", "cyr"],
+    ["rubik", "Rubik", "cyr"],
+    ["unbounded", "Unbounded", "cyr"],
+    ["oswald", "Oswald", "cyr"],
+    ["russo", "Russo One", "cyr"],
+    ["playfair", "Playfair Display", "cyr"],
+    ["pacifico", "Pacifico", "cyr"],
+    ["lobster", "Lobster", "cyr"],
+    ["comfortaa", "Comfortaa", "cyr"],
+    ["caveat", "Caveat", "cyr"],
+    ["nunito", "Nunito", "cyr"],
+    ["bebas", "Bebas Neue", "lat"],
+    ["anton", "Anton", "lat"],
+    ["bangers", "Bangers", "lat"],
+    ["marker", "Permanent Marker", "lat"],
+    ["archivo", "Archivo Black", "lat"],
+  ];
+  const FONT_SCRIPTS = [["cyr", "Кирилиця"], ["lat", "Латиниця"]];
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, zipJob: null, capKey: "",
-    stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
+    half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
@@ -34,7 +54,7 @@ const Vertical = (() => {
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-    "round", "stroke", "hook_round", "hook_stroke", "hook_pos"];
+    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
   const letterEdge = (stroke, text) => (stroke && !(stroke === "FFFFFF" && LIGHT.includes(text)) ? `#${stroke}` : "#000");
@@ -79,6 +99,9 @@ const Vertical = (() => {
     const pid = ctx.pid();
     if (st.autoPid === pid || $("edVx").hidden) return;
     st.autoPid = pid;
+    // «Весь кадр» was chosen when the video was added: no search for a webcam or faces
+    if (ctx.framing && ctx.framing() === "blur") return;
+    if (ctx.framing && ctx.framing() === "stream" && !streamVideos().includes(pid)) markStreamVideo(true);
     const seen = seenVideos().includes(pid) || streamVideos().includes(pid);
     let info;
     try {
@@ -173,6 +196,7 @@ const Vertical = (() => {
     const t = {};
     const old = readTemplate();
     TEMPLATE_FIELDS.forEach((k) => { t[k] = o[k]; });
+    if (t.fx) t.fx = { ...t.fx, plate: null }; // the plate belongs to one clip
     if (t.frame === "stream") t.frame = old.frame && old.frame !== "stream" ? old.frame : "auto";
     try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(t)); } catch (_) {}
   }
@@ -181,9 +205,11 @@ const Vertical = (() => {
     const own = clip.vertical_opts || {};
     const base = { style: "hl", frame: "auto", pos: null, hook: false, edits: {}, size: 1, color: null, text: null,
       hook_text: null, hook_style: "white", hook_size: 1, hook_full: false,
-      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, focus: [] };
+      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, focus: [], fx: null };
     const o = Object.keys(own).length ? { ...base, ...own, edits: { ...(own.edits || {}) } } : { ...base, ...readTemplate(), edits: {} };
     if (!Object.keys(own).length && streamVideos().includes(ctx.pid())) o.frame = "stream";
+    // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
+    else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
     return o;
   }
@@ -208,7 +234,10 @@ const Vertical = (() => {
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
+    renderFont("vxFont");
+    renderFont("vxHookFont");
     renderStream();
+    renderBg();
     const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
     const streamPos = ssp ? ssp.pos : null;
@@ -237,6 +266,10 @@ const Vertical = (() => {
     pressed("vxHookStroke", o.hook_stroke || "");
     const ph = $("vxPhone");
     ph.className = `vx-phone vx-s-${o.style}` + (ph.classList.contains("playing") ? " playing" : "");
+    for (const [k, attr, v] of [["font", "ff", "--vx-ff"], ["hook_font", "hff", "--vx-hff"]]) {
+      if (FONTS.some((f) => f[0] === o[k])) { ph.dataset[attr] = "1"; ph.style.setProperty(v, `"VXF ${o[k]}"`); }
+      else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
+    }
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.style.setProperty("--vx-acc", `#${acc}`);
     ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
@@ -254,24 +287,569 @@ const Vertical = (() => {
     hook.innerHTML = `<span>${escapeText(o.hook_text || ctx.clip().title || "")}</span>`;
     $("vxDlSubs").disabled = o.style === "none";
     st.capKey = "";
+    renderFx();
+    renderMusic();
+  }
+
+
+  // ─── «Унікалізація»: mirror, 4K HDR, vignette, plate ───────────────────────
+  const HDR_SL = [["glow", "Сяйво"], ["blur", "Розмиття"], ["sharp", "Різкість"], ["range", "Діапазон"], ["size", "Розмір"], ["soft", "М’яке світло"], ["filters", "Фільтри"]];
+  const HDR_DEF = { glow: 0, blur: 0, sharp: 30, range: 0, size: 50, soft: 0, filters: 0 };
+  const PLATE_COLORS = ["6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333"];
+  const PLATE_DEF = { on: false, text: null, color: "6A1FD0", size: 55, round: 70, x: 50, y: 72, all: true, from: 0, to: 3, img: null, key: false, keysens: 40 };
+  const fxOf = (o) => {
+    const f = (o && o.fx) || {};
+    return { mirror: f.mirror !== false, hdr: { on: false, ...HDR_DEF, ...(f.hdr || {}) }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
+      plate: f.plate ? { ...PLATE_DEF, ...f.plate } : null };
+  };
+  /** Changes the clip's effects through fn(fx), then saves; the phone is redrawn right away. */
+  function setFx(fn, redraw = true) {
+    const f = fxOf(st.opts);
+    fn(f);
+    st.opts.fx = f;
+    if (redraw) renderFx();
+    writeTemplate(st.opts);
+    save();
+  }
+  const slider = (id, label, key, min = 0, max = 100) => `<label class="fx-sl"><span>${label}</span><input type="range" data-k="${key}" min="${min}" max="${max}" step="1" aria-label="${label}"><output></output></label>`;
+  function buildFx() {
+    $("fxHdrSl").innerHTML = HDR_SL.map(([k, n]) => slider("", n, "hdr." + k)).join("");
+    $("fxVigSl").innerHTML = slider("", "Сила", "vig.power") + slider("", "Розмір", "vig.size");
+    $("fxPlateSl").innerHTML = slider("", "Розмір", "plate.size") + slider("", "Заокруглення", "plate.round");
+    $("fxKeySl").innerHTML = slider("", "Чутливість", "plate.keysens");
+    $("fxPlateColor").innerHTML = PLATE_COLORS.map((c) => `<button type="button" data-v="${c}" style="background:#${c}" title="#${c}"></button>`).join("");
+    $("fxPlateWhen").innerHTML = '<button type="button" data-v="all">Увесь кліп</button><button type="button" data-v="part">Від–до</button>';
+    const pane = document.querySelector('.vx-pane[data-t="fx"]');
+    pane.addEventListener("input", (e) => {
+      const r = e.target.closest("input[type=range][data-k]");
+      if (!r) return;
+      const [g, k] = r.dataset.k.split(".");
+      r.nextElementSibling.textContent = r.value;
+      setFx((f) => { f[g][k] = Number(r.value); }, true);
+    });
+    $("fxMirror").addEventListener("change", (e) => setFx((f) => { f.mirror = e.target.checked; }));
+    $("fxHdrOn").addEventListener("change", (e) => setFx((f) => { f.hdr.on = e.target.checked; }));
+    $("fxVigOn").addEventListener("change", (e) => setFx((f) => { f.vig.on = e.target.checked; }));
+    $("fxHdrReset").addEventListener("click", () => setFx((f) => { f.hdr = { on: f.hdr.on, ...HDR_DEF }; }));
+    $("fxPlateOn").addEventListener("change", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), on: e.target.checked }; }));
+    $("fxPlateText").addEventListener("input", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), text: e.target.value.trim() || null }; }));
+    $("fxPlateColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), color: b.dataset.v }; }); });
+    $("fxPlateWhen").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      const len = Math.max(1, (ctx.clip().end_sec || 0) - (ctx.clip().start_sec || 0));
+      setFx((f) => {
+        const p = f.plate = { ...(f.plate || PLATE_DEF), all: b.dataset.v === "all" };
+        if (!p.all && !(p.to > p.from)) { p.from = 0; p.to = Math.min(3, len); }
+      });
+    });
+    const range = () => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), from: Number($("fxPlateFrom").value) || 0, to: Number($("fxPlateTo").value) || 0 }; }, false);
+    $("fxPlateFrom").addEventListener("change", range);
+    $("fxPlateTo").addEventListener("change", range);
+    $("fxPlateKey").addEventListener("change", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), key: e.target.checked }; }));
+    $("fxPlatePick").addEventListener("click", () => $("fxPlateFile").click());
+    $("fxPlateClear").addEventListener("click", () => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), img: null, key: false }; }));
+    $("fxPlateFile").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      e.target.value = "";
+      if (!file) return;
+      try {
+        const form = new FormData();
+        form.append("file", file);
+        const r = await fetch(`/api/projects/${ctx.pid()}/plate-image`, { method: "POST", body: form });
+        const j = await r.json();
+        if (!r.ok) throw new Error(j.detail || "Не вдалося завантажити картинку.");
+        setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), on: true, img: j.img }; });
+      } catch (err) { ctx.toast(err.message, true); }
+    });
+    // drag the plate on the phone
+    const pl = $("vxPlate");
+    pl.addEventListener("pointerdown", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const box = $("vxPhone").getBoundingClientRect();
+      pl.setPointerCapture(e.pointerId);
+      const move = (ev) => {
+        const x = Math.max(0, Math.min(100, ((ev.clientX - box.left) / box.width) * 100));
+        const y = Math.max(0, Math.min(100, ((ev.clientY - box.top) / box.height) * 100));
+        pl.style.left = `${x}%`;
+        pl.style.top = `${y}%`;
+        pl._xy = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+      };
+      const up = () => {
+        pl.removeEventListener("pointermove", move);
+        pl.removeEventListener("pointerup", up);
+        if (pl._xy) setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), x: pl._xy[0], y: pl._xy[1] }; });
+        pl._xy = null;
+      };
+      pl.addEventListener("pointermove", move);
+      pl.addEventListener("pointerup", up);
+    });
+    pl.addEventListener("click", (e) => e.stopPropagation());
+  }
+  function renderFx() {
+    const f = fxOf(st.opts);
+    const streamLayout = st.plan && st.plan.layout && st.plan.layout.kind === "stream";
+    $("fxMirror").checked = f.mirror;
+    $("fxMirror").disabled = !!streamLayout;
+    $("fxHdrOn").checked = f.hdr.on;
+    $("fxVigOn").checked = f.vig.on;
+    const p = f.plate || PLATE_DEF;
+    $("fxPlateOn").checked = !!(f.plate && f.plate.on);
+    const set = (k, v) => { const r = document.querySelector(`.vx-fx input[data-k="${k}"]`); if (r && document.activeElement !== r) { r.value = v; r.nextElementSibling.textContent = Math.round(v); } };
+    HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
+    set("vig.power", f.vig.power); set("vig.size", f.vig.size);
+    set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
+    document.querySelector('.vx-fx .fx-sls.two').closest(".fx-card").classList.toggle("off", !f.hdr.on);
+    $("fxVigSl").closest(".fx-card").classList.toggle("off", !f.vig.on);
+    $("fxPlateSet").classList.toggle("off", !(f.plate && f.plate.on));
+    if (document.activeElement !== $("fxPlateText")) $("fxPlateText").value = p.text || "";
+    $("fxPlateText").placeholder = `За замовчуванням: ${(st.opts.hook_text || ctx.clip().title || "заголовок кліпу")}`.slice(0, 80);
+    $("fxPlateText").disabled = !!p.img;
+    document.querySelectorAll("#fxPlateColor button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.color)));
+    document.querySelectorAll("#fxPlateWhen button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "all") === !!p.all)));
+    $("fxPlateRange").hidden = p.all;
+    if (document.activeElement !== $("fxPlateFrom")) $("fxPlateFrom").value = p.from;
+    if (document.activeElement !== $("fxPlateTo")) $("fxPlateTo").value = p.to;
+    $("fxPlateClear").hidden = !p.img;
+    $("fxKeyRow").hidden = !p.img;
+    $("fxPlateKey").checked = !!p.key;
+    $("fxKeySl").style.display = p.key ? "" : "none";
+    // the phone
+    const cv = $("vxCanvas");
+    const h = f.hdr, v = (k) => (h.on ? h[k] / 100 : 0);
+    cv.style.transform = f.mirror && !streamLayout ? "scaleX(-1)" : "";
+    const bits = [];
+    if (h.on) {
+      bits.push(`contrast(${(1 + v("range") * 0.35).toFixed(2)})`, `saturate(${(1 + v("range") * 0.3 + v("filters") * 0.25).toFixed(2)})`,
+        `brightness(${(1 + v("glow") * 0.1 + v("soft") * 0.05).toFixed(2)})`);
+      if (v("blur") > 0) bits.push(`blur(${(v("blur") * 2.5).toFixed(1)}px)`);
+    }
+    cv.style.filter = bits.join(" ");
+    const vg = $("vxVig");
+    vg.hidden = !f.vig.on;
+    if (f.vig.on) vg.style.background = `radial-gradient(ellipse at center, transparent ${Math.round(25 + f.vig.size * 0.5)}%, rgb(0 0 0 / ${(f.vig.power / 100 * 0.85).toFixed(2)}) 100%)`;
+    const pl = $("vxPlate");
+    const show = !!(f.plate && f.plate.on);
+    pl.hidden = !show;
+    if (!show) return;
+    pl.style.left = `${p.x}%`;
+    pl.style.top = `${p.y}%`;
+    const bg = `#${p.color}`;
+    if (p.img) {
+      pl.className = "vx-plate pic";
+      pl.style.width = `${20 + p.size * 0.8}%`;
+      const url = `/api/projects/${ctx.pid()}/plates/${encodeURIComponent(p.img)}`;
+      if (pl.dataset.src !== url) {
+        pl.dataset.src = url;
+        pl.innerHTML = /\.(mp4|mov|webm)$/i.test(p.img) ? `<video src="${url}" muted loop autoplay playsinline></video>` : `<img src="${url}" alt="" draggable="false">`;
+      }
+    } else {
+      pl.className = "vx-plate";
+      pl.dataset.src = "";
+      pl.style.width = "";
+      pl.style.setProperty("--vx-ps", 0.6 + p.size / 100 * 1.2);
+      pl.style.background = bg;
+      pl.style.color = ["FFFFFF", "E6C068"].includes(p.color) ? "#111" : "#fff";
+      pl.style.borderRadius = `${(p.round / 100 * 1.1).toFixed(2)}em`;
+      pl.textContent = p.text || st.opts.hook_text || ctx.clip().title || "Текст плашки";
+    }
+  }
+
+  // ─── «Музика»: a quiet track under the speech ───────────────────────────────
+  const MZ_DEF = { on: false, track: null, vol: 25, speed: 100, start: 0, duck: true };
+  const mzOf = (o) => ({ ...MZ_DEF, ...((o && o.music) || {}) });
+  const mz = { lib: [], mine: [], loaded: false, audio: null, sample: null };
+  /** Changes the clip's music through fn(m), then saves. */
+  function setMusic(fn) {
+    const m = mzOf(st.opts);
+    fn(m);
+    st.opts.music = m;
+    renderMusic();
+    save();
+  }
+  async function loadMusic() {
+    try {
+      const r = await fetch("/api/music");
+      const j = await r.json();
+      mz.lib = j.library || [];
+      mz.mine = j.mine || [];
+      mz.loaded = true;
+    } catch (_) { mz.loaded = false; }
+    renderMusic();
+  }
+  const mzName = (id) => ((mz.lib.concat(mz.mine)).find((t) => t.id === id) || {}).name || "";
+  const mzTile = (t) => `<button type="button" class="mz-t" role="radio" data-id="${escapeText(t.id)}" aria-checked="false"><span class="mz-play" data-play="${escapeText(t.id)}" title="Послухати" aria-label="Послухати">▶</span><b>${escapeText(t.name)}</b><small>${escapeText(t.mood || (t.id.startsWith("up:") ? "мій трек" : ""))}${t.seconds ? ` · ${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")}` : ""}</small></button>`;
+  const mzUrl = (id) => `/api/music/file?id=${encodeURIComponent(id)}`;
+  function stopSample() {
+    if (mz.sample) { mz.sample.pause(); mz.sample = null; }
+    document.querySelectorAll(".mz-play").forEach((e) => { e.textContent = "▶"; });
+  }
+  function playSample(id) {
+    const same = mz.sample && mz.sample.dataset.id === id;
+    stopSample();
+    if (same) return;
+    ctx.video().pause();
+    const a = new Audio(mzUrl(id));
+    a.dataset.id = id;
+    a.volume = Math.max(0.2, mzOf(st.opts).vol / 100);
+    a.addEventListener("ended", stopSample);
+    a.play().catch(() => ctx.toast("Не вдалося увімкнути трек.", true));
+    mz.sample = a;
+    const b = document.querySelector(`.mz-play[data-play="${CSS.escape(id)}"]`);
+    if (b) b.textContent = "❚❚";
+  }
+  /** The track under the preview: follows the clip's video (the finished clip also ducks it under speech, here it does not). */
+  function syncMusic(force = false) {
+    const m = mzOf(st.opts), v = ctx.video();
+    const on = m.on && m.track && !$("edVx").hidden;
+    if (!on) { if (mz.audio) { mz.audio.pause(); } return; }
+    if (!mz.audio || mz.audio.dataset.id !== m.track) {
+      if (mz.audio) mz.audio.pause();
+      mz.audio = new Audio(mzUrl(m.track));
+      mz.audio.dataset.id = m.track;
+      mz.audio.loop = true;
+      force = true;
+    }
+    const a = mz.audio;
+    a.volume = Math.max(0, Math.min(1, m.vol / 100));
+    a.playbackRate = Math.max(0.5, Math.min(2, m.speed / 100));
+    if (v.paused) { a.pause(); return; }
+    const want = m.start + Math.max(0, v.currentTime - ctx.clip().start_sec) * (m.speed / 100);
+    const dur = a.duration || 0;
+    const target = dur ? want % dur : want;
+    if (force || Math.abs(a.currentTime - target) > 0.6) { try { a.currentTime = target; } catch (_) {} }
+    if (a.paused) a.play().catch(() => {});
+  }
+  function buildMusic() {
+    const pane = document.querySelector('.vx-pane[data-t="music"]');
+    $("mzOn").addEventListener("change", (e) => setMusic((m) => {
+      m.on = e.target.checked;
+      if (m.on && !m.track && mz.lib.length) m.track = mz.lib[0].id;
+    }));
+    $("mzTracks").addEventListener("click", (e) => {
+      const play = e.target.closest(".mz-play");
+      if (play) { e.stopPropagation(); playSample(play.dataset.play); return; }
+      const t = e.target.closest(".mz-t");
+      if (t) { stopSample(); setMusic((m) => { m.track = t.dataset.id; m.on = true; }); }
+    });
+    const sl = (id, key, conv = Number) => $(id).addEventListener("input", (e) => {
+      $(id).nextElementSibling.textContent = mzLabel(key, Number(e.target.value));
+      setMusic((m) => { m[key] = conv(e.target.value); });
+    });
+    sl("mzVol", "vol"); sl("mzSpeed", "speed"); sl("mzStart", "start");
+    $("mzDuck").addEventListener("change", (e) => setMusic((m) => { m.duck = e.target.checked; }));
+    $("mzPick").addEventListener("click", () => $("mzFile").click());
+    $("mzFile").addEventListener("change", async (e) => {
+      const f = e.target.files[0];
+      e.target.value = "";
+      if (!f) return;
+      const fd = new FormData();
+      fd.append("file", f);
+      try {
+        const r = await fetch("/api/music/upload", { method: "POST", body: fd });
+        const j = await r.json().catch(() => ({}));
+        if (!r.ok) throw new Error(j.detail || r.statusText);
+        await loadMusic();
+        setMusic((m) => { m.track = j.id; m.on = true; });
+      } catch (err) { ctx.toast("Не вдалося додати трек: " + err.message, true); }
+    });
+    $("mzDel").addEventListener("click", async () => {
+      const id = mzOf(st.opts).track;
+      if (!id || !id.startsWith("up:")) return;
+      if (!(await askConfirm(`Видалити твій трек «${mzName(id)}»? Кліпи, де він обраний, лишаться без музики.`, { ok: "Видалити", danger: true }))) return;
+      try {
+        const r = await fetch("/api/music/" + encodeURIComponent(id), { method: "DELETE" });
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail) || r.statusText);
+        await loadMusic();
+        setMusic((m) => { m.track = null; m.on = false; });
+      } catch (err) { ctx.toast("Не вдалося видалити: " + err.message, true); }
+    });
+    ["play", "pause", "seeked", "timeupdate"].forEach((ev) => ctx.video().addEventListener(ev, () => syncMusic(ev === "seeked")));
+    loadMusic();
+  }
+  const mzLabel = (key, v) => (key === "vol" ? `${v}%` : key === "speed" ? `${(v / 100).toFixed(2).replace(".", ",")}×` : `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`);
+  function renderMusic() {
+    if (!st.opts || !$("mzOn")) return;
+    const m = mzOf(st.opts);
+    $("mzOn").checked = !!(m.on && m.track);
+    const all = mz.lib.concat(mz.mine);
+    $("mzTracks").innerHTML = all.length ? all.map(mzTile).join("") : `<div class="mz-empty">${mz.loaded ? "Немає треків. Додай свій кнопкою нижче." : "Завантажую треки…"}</div>`;
+    document.querySelectorAll(".mz-t").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === m.track)));
+    $("mzTracks").classList.toggle("off", !m.on);
+    $("mzSet").classList.toggle("off", !m.on);
+    const set = (id, key) => { const r = $(id); if (document.activeElement !== r) r.value = m[key]; r.nextElementSibling.textContent = mzLabel(key, Number(m[key])); };
+    set("mzVol", "vol"); set("mzSpeed", "speed"); set("mzStart", "start");
+    $("mzDuck").checked = m.duck !== false;
+    $("mzDel").hidden = !(m.track || "").startsWith("up:");
+    const badge = $("vxMusicBadge");
+    badge.hidden = !(m.on && m.track);
+    badge.textContent = `♪ ${mzName(m.track) || "музика"} · ${m.vol}%`;
+    syncMusic();
+  }
+
+  // ─── «Весь кадр»: the background behind the picture ─────────────────────────
+  const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
+  const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
+  const bgOf = () => (st.opts && st.opts.bg) || { mode: "blur", dim: 0 };
+  /** The picture of an «image» background, loaded once (null while it loads or when it is missing). */
+  function bgPicture(name) {
+    const key = `${ctx.pid()}/${name}`;
+    if (!st.bgImg || st.bgImg.key !== key) {
+      const img = new Image();
+      st.bgImg = { key, img, ok: false };
+      img.onload = () => { st.bgImg.ok = true; };
+      img.src = `/api/projects/${ctx.pid()}/vertical-bg/${name}`;
+    }
+    return st.bgImg.ok ? st.bgImg.img : null;
+  }
+  function drawBg(g, v, W, H, vw, vh) {
+    const bg = bgOf();
+    const pic = bg.mode === "image" && bg.image ? bgPicture(bg.image) : null;
+    if (bg.mode === "color" || bg.mode === "gradient") {
+      if (bg.mode === "gradient") {
+        const gr = g.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, `#${bg.c1}`); gr.addColorStop(1, `#${bg.c2 || bg.c1}`);
+        g.fillStyle = gr;
+      } else g.fillStyle = `#${bg.c1}`;
+      g.fillRect(0, 0, W, H);
+    } else if (pic) {
+      const s = Math.max(W / pic.width, H / pic.height);
+      g.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s);
+    } else {
+      // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
+      const s = Math.max(W / vw, H / vh);
+      const sm = st.blurCv || (st.blurCv = document.createElement("canvas"));
+      const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+      if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
+      const sg = sm.getContext("2d");
+      sg.drawImage(v, (sw - vw * s / 24) / 2, (sh - vh * s / 24) / 2, vw * s / 24, vh * s / 24);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(sm, 0, 0, W, H);
+      g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);
+    }
+    if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
+  }
+  function renderBg() {
+    const o = st.opts, box = $("vxBg");
+    const on = !!o && o.frame === "blur";
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    const bg = bgOf();
+    const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
+    pressed("vxBgMode", bg.mode);
+    pressed("vxBgDim", bg.dim || 0);
+    const sw = $("vxBgSw");
+    sw.hidden = !["color", "gradient"].includes(bg.mode);
+    sw.innerHTML = bg.mode === "color"
+      ? BG_SOLID.map((c) => `<button type="button" data-c1="${c}" aria-pressed="${bg.c1 === c}" style="background:#${c}" title="#${c}"></button>`).join("")
+      : bg.mode === "gradient"
+        ? BG_GRAD.map(([a, b, n]) => `<button type="button" class="grad" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}"></button>`).join("")
+        : "";
+    $("vxBgImg").hidden = bg.mode !== "image";
+    const has = bg.mode === "image" && !!bg.image;
+    const thumb = $("vxBgThumb");
+    thumb.hidden = !has;
+    const src = has ? `/api/projects/${ctx.pid()}/vertical-bg/${bg.image}` : "";
+    if (has && thumb.getAttribute("src") !== src) thumb.src = src;
+    $("vxBgUp").textContent = has ? "Змінити картинку" : "＋ Завантажити картинку";
+    $("vxBgDel").hidden = !has;
+    $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "Обери картинку: JPG, PNG або WEBP до 12 МБ." : "";
+  }
+  /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
+  function setBg(patch) {
+    const bg = { ...bgOf(), ...patch };
+    if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0]; }
+    if (patch.mode === "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
+    if (bg.mode === "blur" && !bg.dim) delete st.opts.bg; else st.opts.bg = bg;
+    renderBg();
+    save();
+  }
+  async function uploadBg(file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const r = await fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      setBg({ mode: "image", image: j.name });
+    } catch (e) {
+      ctx.toast("Не вдалося завантажити картинку: " + e.message, true);
+    }
+  }
+
+  // ─── Split screen: move the two halves by hand ──────────────────────────────
+  const HALF_KEYS = ["top", "bot"];
+  /** The split boxes at this moment of the clip (the part of «Авто», or the whole plan), or null when it is not a split now. */
+  function splitNow() {
+    const plan = st.plan && st.opts.frame !== "stream" ? st.plan.layout : null;
+    if (!plan) return null;
+    let lay = plan;
+    if (plan.kind === "mix") {
+      const t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+      lay = plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1];
+    }
+    return lay && lay.kind === "split" && lay.split && lay.split.length === 2 ? lay.split : null;
+  }
+  /** What one half shows, in source pixels: the same maths as the render's _split_chain and draw(). */
+  function halfCrop(box, vw, vh, delta) {
+    const [cx0, cy0, hf0] = box, [dx, dy, dz] = delta;
+    const cx = cx0 + dx, cy = cy0 + dy, hf = Math.max(0.08, hf0 / dz);
+    let ch = vh * hf, cw = Math.min(vw, ch * (360 / 320));
+    ch = Math.min(ch, cw * 320 / 360);
+    return { cw, ch };
+  }
+  const composeHalf = (saved, d) => [saved[0] + d[0], saved[1] + d[1], Math.min(3, saved[2] * d[2])];
+  /** Writes the live changes into the clip's settings and asks for the plan again. */
+  async function commitHalves() {
+    clearTimeout(st.halfTimer);
+    const live = st.half;
+    if (!Object.keys(live).length) return;
+    const saved = st.opts.halves || {};
+    const next = { ...saved };
+    for (const k of Object.keys(live)) next[k] = composeHalf(saved[k] || [0, 0, 1], live[k]).map((n) => Math.round(n * 10000) / 10000);
+    st.opts.halves = next;
+    save();
+    await loadPlan(true);
+    st.half = {};
+    renderControls();
+  }
+  async function resetHalves() {
+    st.half = {};
+    delete st.opts.halves;
+    save();
+    await loadPlan(true);
+    renderControls();
+  }
+  function splitDown(e, boxes) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const k = e.clientY - pr.top < pr.height / 2 ? 0 : 1, key = HALF_KEYS[k];
+    const x0 = e.clientX, y0 = e.clientY;
+    const start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
+    const { cw, ch } = halfCrop(boxes[k], v.videoWidth, v.videoHeight, start);
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      // the picture follows the finger: the crop window moves the other way
+      st.half[key] = [start[0] - ((ev.clientX - x0) * cw / pr.width) / v.videoWidth,
+        start[1] - ((ev.clientY - y0) * ch / (pr.height / 2)) / v.videoHeight, start[2]];
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      if (moved) { st.suppressClick = true; commitHalves(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  /** «Авто» shows one crop at this moment (one person): it can be moved and zoomed by hand too. */
+  function oneNow() {
+    const plan = st.plan && st.opts && st.opts.frame === "auto" ? st.plan.layout : null;
+    if (!plan) return false;
+    if (plan.kind === "mix") {
+      const t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+      const p = plan.parts.find((q) => t < q.t1) || plan.parts[plan.parts.length - 1];
+      return !!p && p.kind === "one";
+    }
+    return plan.kind === "track" || plan.kind === "center";
+  }
+  /** The single crop in source pixels: the same maths as the render's _one_crop and draw(). */
+  function oneCrop(vw, vh, z) {
+    const cw = Math.min(vw, vh * 9 / 16) / Math.max(1, z);
+    return { cw, ch: Math.min(vh, cw * 16 / 9) };
+  }
+  const oneOf = () => {
+    const saved = (st.plan && st.plan.layout.one) || [0, 0, 1], live = st.half.one;
+    return live ? composeHalf(saved, live) : saved;
+  };
+  function oneDown(e) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const x0 = e.clientX, y0 = e.clientY;
+    const start = st.half.one ? [...st.half.one] : [0, 0, 1];
+    const { cw, ch } = oneCrop(v.videoWidth, v.videoHeight, oneOf()[2]);
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      st.half.one = [start[0] - ((ev.clientX - x0) * cw / pr.width) / v.videoWidth,
+        start[1] - ((ev.clientY - y0) * ch / pr.height) / v.videoHeight, start[2]];
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      if (moved) { st.suppressClick = true; commitHalves(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  function oneWheel(e) {
+    const cur = st.half.one || [0, 0, 1];
+    const saved = (st.opts.halves && st.opts.halves.one) || [0, 0, 1];
+    const z = Math.min(3 / saved[2], Math.max(1 / saved[2], cur[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    st.half.one = [cur[0], cur[1], Math.round(z * 1000) / 1000];
+    clearTimeout(st.halfTimer);
+    st.halfTimer = setTimeout(commitHalves, 500);
+  }
+  function splitWheel(e, boxes) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
+    const key = HALF_KEYS[e.clientY - pr.top < pr.height / 2 ? 0 : 1];
+    const cur = st.half[key] || [0, 0, 1];
+    const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
+    const z = Math.min(3 / saved[2], Math.max(1 / saved[2], cur[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    st.half[key] = [cur[0], cur[1], Math.round(z * 1000) / 1000];
+    clearTimeout(st.halfTimer);
+    st.halfTimer = setTimeout(commitHalves, 500);
   }
 
   // ─── «Кого показувати» (Авто, two people in a shot) ─────────────────────────
   const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл" };
   const focusAt = (list, t) => { let w = "auto"; for (const [ft, fw] of list) { if (ft <= t + 1e-6) w = fw; else break; } return w; };
   /** The choices row: shown for «Авто» when some shot has two people; the pressed button is what plays now. */
-  function renderFocus(t) {
-    const box = $("vxFocus");
-    const on = st.opts && st.opts.frame === "auto" && st.plan && st.plan.layout.two;
+  function renderHand() {
+    const box = $("vxHand");
+    const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
     if (box.hidden === on) box.hidden = !on;
     if (!on) return;
+    const hv = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
+  }
+  function renderFocus(t) {
+    renderHand();
+    const box = $("vxFocus");
+    const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    const two = !!st.plan.layout.two;
+    const nt = $("vxFocusNone");
+    if (nt.hidden === two) nt.hidden = !two;
     const list = st.opts.focus || [];
     const now = focusAt(list, t);
     const at = `з ${fmtT(t)}`;
     if ($("vxFocusAt").textContent !== at) $("vxFocusAt").textContent = at;
-    const key = now + JSON.stringify(list);
+    const dur = Math.max(0.1, ctx.clip().end_sec - ctx.clip().start_sec);
+    $("vxTlPh").style.left = `${Math.min(100, (t / dur) * 100)}%`;
+    const key = now + JSON.stringify(list) + dur.toFixed(1) + two;
     if (st.focusKey === key) return;
     st.focusKey = key;
+    $("vxTlEnd").textContent = fmtT(dur);
+    const segs = [[0, "auto"], ...list.filter(([ft]) => ft > 0.05)];
+    if (list.length && list[0][0] <= 0.05) segs[0] = [0, list[0][1]];
+    $("vxTl").innerHTML = segs.map(([ft, fw], i) => {
+      const end = i + 1 < segs.length ? segs[i + 1][0] : dur;
+      return `<i class="w-${fw}" style="flex:${Math.max(0.01, end - ft)}" title="${FOCUS_NAMES[fw]} з ${fmtT(ft)}">${FOCUS_NAMES[fw]}</i>`;
+    }).join("");
     document.querySelectorAll("#vxFocusPick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === now)));
     $("vxFocusList").innerHTML = list.map(([ft, fw], i) =>
       `<button type="button" data-i="${i}" title="Прибрати цю позначку">${fmtT(ft)} · ${FOCUS_NAMES[fw]} ✕</button>`).join("");
@@ -383,6 +961,49 @@ const Vertical = (() => {
     save();
   }
 
+  // ─── Font picker ───────────────────────────────────────────────────────────
+  /** A closed field with the current font; opens a list with a Кирилиця / Латиниця switch. Remembers the open state while re-rendering. */
+  function renderFont(boxId) {
+    const box = $(boxId);
+    if (!box) return;
+    const key = box.dataset.key;
+    const cur = FONTS.find((f) => f[0] === st.opts[key]);
+    const open = st.fontOpen === boxId;
+    const script = st.fontScript || (cur ? cur[2] : "cyr");
+    const own = cur ? `font-family:'VXF ${cur[0]}',sans-serif` : "";
+    box.innerHTML = `<button type="button" class="vx-fsel" aria-haspopup="listbox" aria-expanded="${open}" style="${own}"><span>${cur ? cur[1] : "Як у стилі"}</span><i aria-hidden="true">▾</i></button>` +
+      `<div class="vx-fpop" ${open ? "" : "hidden"}><div class="vx-seg" role="group" aria-label="Мова шрифту">` +
+      FONT_SCRIPTS.map(([s, n]) => `<button type="button" data-s="${s}" aria-pressed="${s === script}">${n}</button>`).join("") +
+      `</div><div class="vx-flist" role="listbox">` +
+      `<button type="button" class="plain" role="option" data-v="" aria-pressed="${!cur}">Як у стилі</button>` +
+      FONTS.filter((f) => f[2] === script).map((f) => `<button type="button" role="option" data-v="${f[0]}" aria-pressed="${f[0] === st.opts[key]}" style="font-family:'VXF ${f[0]}',sans-serif">${f[1]}</button>`).join("") +
+      `</div>` + (script === "lat" ? `<p class="vx-fnote">Тільки для латинського тексту: українських літер тут немає.</p>` : "") + `</div>`;
+  }
+  function wireFont(boxId) {
+    const box = $(boxId);
+    if (!box) return;
+    box.addEventListener("click", (e) => {
+      const key = box.dataset.key;
+      if (e.target.closest(".vx-fsel")) {
+        st.fontOpen = st.fontOpen === boxId ? "" : boxId;
+        const cur = FONTS.find((f) => f[0] === st.opts[key]);
+        if (st.fontOpen && cur) st.fontScript = cur[2];  // opens on the list the chosen font belongs to
+        renderFont(boxId);
+        return;
+      }
+      const sc = e.target.closest("[data-s]");
+      if (sc) { st.fontScript = sc.dataset.s; renderFont(boxId); return; }
+      const b = e.target.closest(".vx-flist button");
+      if (b) { st.fontOpen = ""; setOpt(key, b.dataset.v || null); }
+    });
+    box.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.fontOpen) { st.fontOpen = ""; renderFont(boxId); box.querySelector(".vx-fsel")?.focus(); } });
+  }
+  document.addEventListener("click", (e) => {
+    // composedPath: the clicked button may already have been re-rendered away
+    if (!st.fontOpen || e.composedPath().some((n) => n.classList && n.classList.contains("vx-font"))) return;
+    const id = st.fontOpen; st.fontOpen = ""; renderFont(id);
+  });
+
   function setOpt(k, v) {
     st.opts[k] = v;
     if (k === "frame") setStreamUse(v === "stream");
@@ -418,13 +1039,14 @@ const Vertical = (() => {
     const o = st.opts;
     const stream = o.frame === "stream";
     const focus = JSON.stringify(o.focus || []);
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}`;
+    const halves = JSON.stringify(o.halves || {});
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
     $("vxBusy").textContent = stream && !st.stream ? "Шукаю вебку на стрімі… (до 10 с)" : "Шукаю обличчя…";
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -468,6 +1090,9 @@ const Vertical = (() => {
     const W = cv.width, H = cv.height;
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh || v.readyState < 2) return;
+    // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
+    if (!v.paused && st.lastDrawT === v.currentTime) return;
+    st.lastDrawT = v.currentTime;
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
     const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
@@ -476,10 +1101,7 @@ const Vertical = (() => {
     const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
     g.filter = "none";
     if (lay.kind === "blur") {
-      const s = Math.max(W / vw, H / vh);
-      g.filter = "blur(8px) brightness(0.85)";
-      g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
-      g.filter = "none";
+      drawBg(g, v, W, H, vw, vh);
       const h = (W / vw) * vh;
       g.drawImage(v, 0, (H - h) / 2, W, h);
     } else if (lay.kind === "stream" && curSp()) {
@@ -487,7 +1109,9 @@ const Vertical = (() => {
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
       else drawStream(g, v, sc ? scenePlan(sc) : curSp(), W, H);
     } else if (lay.kind === "split" && lay.split.length === 2) {
-      lay.split.forEach(([cx, cy, hf], k) => {
+      lay.split.forEach(([cx0, cy0, hf0], k) => {
+        const [ddx, ddy, dz] = st.half[HALF_KEYS[k]] || [0, 0, 1];  // a drag in progress, over what the server planned
+        const cx = cx0 + ddx, cy = cy0 + ddy, hf = Math.max(0.08, hf0 / dz);
         let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
         ch = Math.min(ch, cw * (H / 2) / W);
         const sx = Math.max(0, Math.min(vw - cw, cx * vw - cw / 2));
@@ -495,9 +1119,11 @@ const Vertical = (() => {
         g.drawImage(v, sx, sy, cw, ch, 0, k * H / 2, W, H / 2);
       });
     } else {
-      const cw = Math.min(vw, vh * 9 / 16);
-      const sx = Math.max(0, Math.min(vw - cw, cropX(lay.keyframes, t) * vw - cw / 2));
-      g.drawImage(v, sx, 0, cw, vh, 0, 0, W, H);
+      const [dx, dy, z] = oneOf();  // moved and zoomed by hand (saved + a drag in progress)
+      const { cw, ch } = oneCrop(vw, vh, z);
+      const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
+      const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
+      g.drawImage(v, sx, sy, cw, ch, 0, 0, W, H);
     }
     renderFocus(t);
     drawCaption(t, v.paused);
@@ -1169,6 +1795,9 @@ const Vertical = (() => {
     const th = sh && ["seam", "corner", "nick"].includes(sh.mode) ? null : textHit(e);
     if (th) { st.sel = null; if (streamOn()) renderSel(); textDown(e, th); return; }
     if (st.tsel) { selectText(null); st.suppressClick = true; return; }
+    const sb = splitNow();
+    if (sb) { splitDown(e, sb); return; }
+    if (oneNow()) { oneDown(e); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
     const hit = phoneHit(x0, y0);
@@ -1346,6 +1975,7 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
+    if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
     if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
@@ -1355,6 +1985,9 @@ const Vertical = (() => {
 
   /** Mouse wheel over the webcam or the game: zoom (kept 0.5 s after the last notch). */
   function phoneWheel(e) {
+    const sb = splitNow();
+    if (sb) { e.preventDefault(); splitWheel(e, sb); return; }
+    if (oneNow()) { e.preventDefault(); oneWheel(e); return; }
     if (!streamOn()) return;
     const hit = phoneHit(...phoneXY(e));
     if (!hit || !hit.part) return;
@@ -1451,7 +2084,7 @@ const Vertical = (() => {
     $("vxIdeaList").innerHTML = list.map((v, i) => {
       const on = cur.trim() === v.text.trim();
       return `<button type="button" role="radio" class="vx-idea" data-i="${i}" aria-checked="${on}">` +
-        `<span class="vx-idea-t">${escapeText(v.text)}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
+        `<span class="vx-idea-t">${escapeText(v.text)}${v.uk ? `<small class="vx-idea-u">${escapeText(v.uk)}</small>` : ""}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
     }).join("");
     $("vxIdeaMore").textContent = list.length ? "↻ Ще 3 варіанти" : "Запропонувати 3 заголовки";
     $("vxIdeaMore").disabled = st.ideasBusy === ideaKey(c);
@@ -1500,7 +2133,8 @@ const Vertical = (() => {
 
   // ─── Named templates («Подкаст», «Стрім») ───────────────────────────────────
   // a template without «frame» (saved on a stream) matches whatever frame the clip has
-  const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => !t || k !== "frame" || "frame" in t).map((k) => (o && o[k] !== undefined ? o[k] : null)));
+  const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => (!t || k !== "frame" || "frame" in t) && (k !== "fx" || !t || t.fx))
+    .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
   const NORM = (o) => ({ pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
   const tplMatch = (o) => (st.templates.find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
   const tplOptions = (sel, empty) => (empty ? `<option value="">${empty}</option>` : "") +
@@ -1513,8 +2147,7 @@ const Vertical = (() => {
   function renderTemplates() {
     if (!st.opts) return;
     const cur = tplMatch(st.opts);
-    $("vxTpl").innerHTML = tplOptions(cur, "Шаблон: немає");
-    $("vxTplDel").hidden = !cur;
+    $("vxTplCur").textContent = cur;
     const keepSel = $("vxLTpl").value;
     $("vxLTpl").innerHTML = tplOptions(keepSel || (st.templates[0] || {}).name, st.templates.length ? "" : "— ще немає шаблонів —");
     $("vxLApply").disabled = !st.templates.length;
@@ -1540,36 +2173,45 @@ const Vertical = (() => {
       st.templates = (await ctx.api("/api/vertical-templates", {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, opts: st.opts }),
       })).templates;
-      $("vxTplNew").hidden = true;
       $("vxTplName").value = "";
       renderTemplates();
+      renderTplMine();
       ctx.toast(exists ? `Шаблон «${name}» оновлено` : `Шаблон «${name}» збережено`);
     } catch (e) { ctx.toast(e.message, true); }
   }
 
   async function deleteTemplate(name) {
     if (!name) return;
+    if (!(await askConfirm(`Видалити шаблон «${name}»? Кліпи, де він застосований, не зміняться.`, { ok: "Видалити", danger: true }))) return;
     try {
       st.templates = (await ctx.api(`/api/vertical-templates/${encodeURIComponent(name)}`, { method: "DELETE" })).templates;
       renderTemplates();
       ctx.toast(`Шаблон «${name}» видалено. Кліпи не змінились.`);
     } catch (e) { ctx.toast(e.message, true); }
   }
-  /** «Шаблони»: what a template is, what it keeps, and the saved ones (use on this clip, delete). */
+  /** Small look of a template: the sample word in its font and colour. */
+  function tplCard(t, cur) {
+    const n = escapeText(t.name), o = t.opts || {}, on = t.name === cur;
+    const font = FONTS.find((f) => f[0] === o.font);
+    const col = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? `color:${o.color};` : "";
+    const ff = font ? `font-family:'VXF ${font[0]}',sans-serif;` : "";
+    const chips = [o.frame ? (o.frame === "auto" ? "Авто" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
+    return `<div class="vx-tcard${on ? " on" : ""}"><button type="button" class="vx-tpick" data-use="${n}" aria-pressed="${on}" title="Застосувати до цього кліпу">` +
+      `<span class="vx-tprev"><i style="${ff}${col}">Привіт</i></span><b>${n}${on ? " ✓" : ""}</b>` +
+      `<span class="vx-tchips">${chips.map((c) => `<span class="vx-tchip">${escapeText(c)}</span>`).join("")}</span></button>` +
+      `<button type="button" class="vx-tdel" data-del="${n}" aria-label="Видалити шаблон «${n}»" title="Видалити">✕</button></div>`;
+  }
   function renderTplMine() {
     const cur = st.opts ? tplMatch(st.opts) : "";
-    $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => {
-      const n = escapeText(t.name), on = t.name === cur;
-      return `<div class="vx-tm-row${on ? " on" : ""}"><b>${n}</b><span class="ed-small">${on ? "на цьому кліпі" : ""}</span>` +
-        `<button type="button" class="ed-btn sm" data-use="${n}"${on ? " disabled" : ""}>Обрати для цього кліпу</button>` +
-        `<button type="button" class="ed-btn sm ghost" data-del="${n}" aria-label="Видалити шаблон «${n}»">Видалити</button></div>`;
-    }).join("") : `<p class="ed-small">Ще жодного. Налаштуй кліп і натисни «Зберегти як…» над вкладками.</p>`;
+    $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => tplCard(t, cur)).join("")
+      : `<p class="vx-tempty">Ще жодного. Налаштуй кліп і збережи його вигляд нижче.</p>`;
+    $("vxTmAll").disabled = !st.templates.length;
   }
   function openTplModal() {
     renderTplMine();
     st.tmFocus = document.activeElement;
     $("vxTplModal").hidden = false;
-    $("vxTmOk").focus();
+    $("vxTmClose").focus();
   }
   function closeTplModal() {
     const m = $("vxTplModal");
@@ -1717,9 +2359,35 @@ const Vertical = (() => {
       Promise.all(Object.values(NICK_STYLES).map(([wt, font, size]) => document.fonts.load(`${wt} ${size}px "${font}"`).catch(() => null)))
         .then(() => { st.spMemo = null; st.fontsReady = true; });
     }
+    wireFont("vxFont");
+    wireFont("vxHookFont");
     $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
     $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });
+    $("vxTl").addEventListener("click", (e) => {
+      const r = $("vxTl").getBoundingClientRect(), c = ctx.clip();
+      ctx.video().currentTime = c.start_sec + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (c.end_sec - c.start_sec);
+    });
+    $("vxHalvesReset").addEventListener("click", resetHalves);
+    $("vxBgMode").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.v === "image" && !bgOf().image) $("vxBgFile").click();
+      setBg({ mode: b.dataset.v });
+    });
+    $("vxBgSw").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b) setBg(b.dataset.c2 ? { c1: b.dataset.c1, c2: b.dataset.c2 } : { c1: b.dataset.c1 });
+    });
+    $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
+    $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
+    $("vxBgDel").addEventListener("click", async () => {
+      if (!(await askConfirm("Прибрати свою картинку з фону цього кліпу? Фоном знову стане розмите відео.", { ok: "Прибрати", danger: true }))) return;
+      const { image, ...rest } = bgOf();
+      st.opts.bg = { ...rest, mode: "blur" };
+      setBg({ mode: "blur" });
+    });
+    $("vxBgFile").addEventListener("change", (e) => { uploadBg(e.target.files[0]); e.target.value = ""; });
     $("vxFocusList").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-i]");
       if (b) setFocusList((st.opts.focus || []).filter((_, i) => i !== +b.dataset.i));
@@ -1783,6 +2451,8 @@ const Vertical = (() => {
     $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
     $("vxHookStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_style", b.dataset.v); });
     const seg = (id, key, conv) => $(id).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt(key, conv(b.dataset.v)); });
+    buildFx();
+    buildMusic();
     seg("vxRound", "round", (v) => v === "1");
     seg("vxHookRound", "hook_round", (v) => v === "1");
     seg("vxStroke", "stroke", (v) => v || null);
@@ -1794,26 +2464,26 @@ const Vertical = (() => {
       setOpt("hook_text", v && v !== (ctx.clip().title || "") ? v : null);
       if (v && !(ctx.clip().title_variants || []).some((x) => x.text === v)) rememberTitle("свій", v);
     });
-    $("vxTpl").addEventListener("change", async (e) => {
-      if (!e.target.value) return;
-      try { await applyTemplate(e.target.value, [ctx.clip().clip_index]); } catch (err) { ctx.toast(err.message, true); }
-    });
-    $("vxTplSave").addEventListener("click", () => { $("vxTplNew").hidden = false; $("vxTplName").value = tplMatch(st.opts); $("vxTplName").focus(); });
+    $("vxTplBtn").addEventListener("click", openTplModal);
     $("vxTplOk").addEventListener("click", saveTemplate);
-    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); if (e.key === "Escape") $("vxTplNew").hidden = true; e.stopPropagation(); });
-    $("vxTplDel").addEventListener("click", () => deleteTemplate(tplMatch(st.opts)));
-    $("vxTplHelp").addEventListener("click", openTplModal);
-    $("vxTmOk").addEventListener("click", closeTplModal);
+    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); });
     $("vxTmClose").addEventListener("click", closeTplModal);
     $("vxTplModal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTplModal(); });
     $("vxTplModal").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeTplModal(); } });
+    $("vxTmManage").addEventListener("click", () => { closeTplModal(); Settings.open("tpl"); });
+    $("vxTmAll").addEventListener("click", async () => {
+      const name = tplMatch(st.opts) || (st.templates[0] || {}).name;
+      if (!name) return;
+      if (!(await askConfirm(`Застосувати шаблон «${name}» до всіх кліпів «В роботі»?`, { ok: "Застосувати" }))) return;
+      try { const n = await applyTemplate(name, []); ctx.toast(`«${name}» на ${n} кліпах`); renderTplMine(); } catch (err) { ctx.toast(err.message, true); }
+    });
     $("vxTmMine").addEventListener("click", async (e) => {
       const use = e.target.closest("button[data-use]"), del = e.target.closest("button[data-del]");
       if (use) {
         try { await applyTemplate(use.dataset.use, [ctx.clip().clip_index]); ctx.toast(`Кліп тепер у шаблоні «${use.dataset.use}»`); } catch (err) { ctx.toast(err.message, true); }
         renderTplMine();
       }
-      if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); $("vxTmOk").focus(); }
+      if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); }
     });
     $("vxToList").addEventListener("click", () => setListView(true));
     $("vxToOne").addEventListener("click", () => setListView(false));

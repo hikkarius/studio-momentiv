@@ -242,6 +242,8 @@ def process_next() -> Optional[Dict[str, Any]]:
         proj = db.get_project(project_id)
         if not proj:
             raise RuntimeError("Відео зникло зі студії до початку обробки.")
+        if item.get("framing"):  # chosen in the window when the video was added
+            db.set_project_framing(project_id, item["framing"])
 
         if paused_until:
             db.update_queue_item(item_id, project_id=project_id, title=proj.get("title") or item["title"])
@@ -298,7 +300,8 @@ def _download(item: Dict[str, Any]) -> Optional[str]:
         db.update_queue_item(item_id, progress=round(frac, 3), message=msg)
 
     try:
-        project, reused = download_audio_first(item["source_url"], on_progress, item.get("language") or None)
+        project, reused = download_audio_first(item["source_url"], on_progress, item.get("language") or None,
+                                                  quality=item.get("quality") or None)
     except storage.NotEnoughSpaceError:
         raise
     except ValueError as e:
@@ -316,7 +319,7 @@ def _download(item: Dict[str, Any]) -> Optional[str]:
     return project["id"]
 
 
-def download_audio_first(url: str, on_progress, language: Optional[str] = None):
+def download_audio_first(url: str, on_progress, language: Optional[str] = None, quality: Optional[str] = None):
     """Downloads the link's audio first (seconds), then the video in a parallel thread while
     Whisper transcribes the audio; the transcript is cached under the final video file, so the
     analysis skips Whisper. Any problem with the audio falls back to the old way (Whisper runs on
@@ -327,7 +330,8 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None):
     from utils import download_audio_from_url
 
     on_progress(0.0, "Дізнаюсь розмір відео…")
-    size = server.probe_download_size(url)
+    qkw = {"quality": quality} if quality else {}
+    size = server.probe_download_size(url, **qkw)
     # The audio track (~60 MB per hour) fits in the disk reserve kept on top of the video size
     storage.ensure_space(server.UPLOADS_DIR, size)
 
@@ -338,7 +342,7 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None):
             audio_path = download_audio_from_url(url, str(audio_dir))
         except Exception as e:
             log.warning(f"Черга: звук окремо не завантажився ({_short_error(e)}), качаємо відео як раніше.")
-            return server.ingest_url(url, progress_cb=on_progress)
+            return server.ingest_url(url, progress_cb=on_progress, **qkw)
 
         lock = threading.Lock()
         progress = {"video": 0.0, "whisper": None, "whisper_t0": time.monotonic()}
@@ -379,7 +383,7 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None):
 
         def fetch_video() -> None:
             try:
-                outcome["result"] = server.ingest_url(url, progress_cb=video_cb, space_checked=True)
+                outcome["result"] = server.ingest_url(url, progress_cb=video_cb, space_checked=True, **qkw)
             except BaseException as e:  # handed to the queue thread below
                 outcome["error"] = e
 

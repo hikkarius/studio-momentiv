@@ -457,7 +457,7 @@ async function loadProjectResults(projectId, route = null) {
 
     // Setup Video Player
     const video = document.getElementById("sourceVideo");
-    video.src = `/api/media?path=${encodeURIComponent(currentProject.source_path)}`;
+    video.src = `/api/media?path=${encodeURIComponent(currentProject.preview_path || currentProject.source_path)}`;
     video.load();
 
     // Render Clips List
@@ -772,7 +772,7 @@ function openTrimModal(clipIndex) {
   startInput.value = startVal.toFixed(1);
   endInput.value = endVal.toFixed(1);
 
-  trimVideo.src = `/api/media?path=${encodeURIComponent(currentProject.source_path)}`;
+  trimVideo.src = `/api/media?path=${encodeURIComponent(currentProject.preview_path || currentProject.source_path)}`;
   trimVideo.currentTime = startVal;
   updateTrimDurationSummary();
 

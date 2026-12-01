@@ -14,6 +14,9 @@ from fastapi.testclient import TestClient
 
 import streamer
 import vertical_render as vr
+
+# the e2e session fixture swaps detect_webcam for a fake while it runs: keep the real one
+_REAL_DETECT_WEBCAM = streamer.detect_webcam
 from backend import db, server
 from backend.server import app
 
@@ -321,7 +324,7 @@ def test_stream_api_detects_once_moves_frame_and_renders(tmp_path, monkeypatch):
         calls["detect"] += 1
         return {"cam": CAM, "face": FACE, "w": 1920, "h": 1080, "note": ""}
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None, **_extra):
         calls["render"].append(layout)
         calls["ass"].append(ass_text)
         Path(output_path).write_bytes(b"mp4" * 1000)
@@ -504,3 +507,31 @@ def test_render_game_window_real(tmp_path):
         info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                                "-of", "csv=p=0", str(out)], capture_output=True, text=True, timeout=30).stdout.strip()
         assert info == "1080,1920"
+
+
+def test_detect_webcam_takes_detector_tuples_with_landmarks(monkeypatch):
+    """Regression: the face detector returns (x, y, w, h, score, landmarks); webcam search unpacked 5 values
+    and every «Стрім: вебка + гра» failed with «too many values to unpack (expected 5)»."""
+    W, H = 640, 360
+    frame = np.zeros((H, W, 3), dtype=np.uint8)
+    seen = []
+
+    def fake_make_detector(w, h):
+        def detect(img):
+            return [(20.0, 250.0, 60.0, 70.0, 0.9, [0.0] * 10), (300.0, 100.0, 40.0, 40.0, 0.3, None)]
+        return detect
+
+    def fake_find(faces, frames):
+        seen.extend(faces)
+        return {"cam": [0.0, 0.6, 0.2, 0.4], "face": [0.08, 0.79]}
+
+    monkeypatch.setattr(vr, "_make_detector", fake_make_detector)
+    monkeypatch.setattr(vr, "probe_size", lambda s: (1280, 720))
+    monkeypatch.setattr(streamer, "_duration", lambda s: 60.0)
+    monkeypatch.setattr(streamer, "_grab", lambda s, t, w, h: frame)
+    monkeypatch.setattr(streamer, "find_cam_box", fake_find)
+    res = _REAL_DETECT_WEBCAM("x.mp4", samples=4)
+    assert res["cam"] == [0.0, 0.6, 0.2, 0.4]
+    assert len(seen) == 4  # one confident face per frame, the weak one dropped
+    cx, cy, fw, fh, k = seen[0]
+    assert (cx, cy) == pytest.approx(((20 + 30) / W, (250 + 35) / H))

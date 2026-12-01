@@ -384,13 +384,13 @@ def _checked_url(url: str) -> str:
     return url
 
 
-def probe_download_size(url: str, timeout: int = 90) -> Optional[int]:
+def probe_download_size(url: str, timeout: int = 90, quality: Optional[str] = None) -> Optional[int]:
     """
     Bytes the video at url will take once downloaded in the same format as download_from_url_with_title,
     asked from the site without downloading. None when the site does not tell (the download then just goes ahead).
     """
     url = _checked_url(url)
-    cmd = [sys.executable, "-m", "yt_dlp", *ytdlp_format_args(), "--no-playlist", "--skip-download", "-j", "--", url]
+    cmd = [sys.executable, "-m", "yt_dlp", *ytdlp_format_args(quality), "--no-playlist", "--skip-download", "-j", "--", url]
     env = {**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"}
     try:
         result = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
@@ -457,6 +457,7 @@ def download_from_url_with_title(
     url: str,
     output_dir: str = "web_uploads",
     progress_cb: Optional[Callable[[float, str], None]] = None,
+    quality: Optional[str] = None,
 ) -> tuple[str, str]:
     """
     Returns (local_path, title). The title is the video's real name on the site
@@ -472,7 +473,7 @@ def download_from_url_with_title(
     tpl = os.path.join(output_dir, "%(id)s.%(ext)s")
     cmd = [
         sys.executable, "-m", "yt_dlp",
-        *ytdlp_format_args(),
+        *ytdlp_format_args(quality),
         "--merge-output-format", "mp4",
         "-o", tpl,
         "--no-playlist",

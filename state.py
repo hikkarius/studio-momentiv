@@ -239,7 +239,10 @@ class AppState:
                 return self._gpu_caps
 
             from utils import probe_gpu_capabilities
+            import hwdec
             self._gpu_caps = probe_gpu_capabilities()
+            # an NVIDIA GPU also decodes the source (4K AV1/VP9) for ffmpeg; the CPU is left for the rest
+            hwdec.HWDEC["on"] = bool(self._gpu_caps.has_nvenc or self._gpu_caps.has_cuda)
             return self._gpu_caps
 
     def reset(self) -> None:

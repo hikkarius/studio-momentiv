@@ -25,13 +25,17 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+import ban_risk
+import music
 import pauses
+import profanity
 import subtitles_generator
 import reactions
 import streamer
 import title_ideas
+import translation
 import vertical_render
-from backend import app_update, backup, db, job_runner, keep_awake, queue_runner, storage, support_report
+from backend import app_update, backup, db, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -134,6 +138,8 @@ async def lifespan(app: FastAPI):
         log.warning(f"Автоприбирання не вдалося: {e}")
     queue_runner.start()
     backup.start()
+    # the GPU check (NVENC, hardware decoding) once at start, off the request path
+    threading.Thread(target=app_state.get_gpu_capabilities, name="GpuProbe", daemon=True).start()
     _start_whisper_housekeeping()
     log.info("AI Video Moments Studio Backend started.")
     yield
@@ -217,6 +223,8 @@ class QueueAddRequest(BaseModel):
     filter_mode: str = "Viral Hooks"
     language: str = ""   # '' = the language from the settings
     stories: str = Field(default="", pattern=r"^(|on|off)$")  # «Довгі історії»: '' = the default from the settings
+    framing: str = Field(default="", pattern=r"^(|auto|blur|stream)$")  # framing of vertical clips: '' = not chosen
+    quality: str = Field(default="", pattern=r"^(|best|1080|720)$")     # source quality from a link: '' = the setting
 
     @field_validator("language")
     @classmethod
@@ -371,7 +379,7 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
 _fetch_chat = reactions.fetch_chat  # tests replace it: no network
 
 
-def ingest_url(url: str, progress_cb=None, space_checked: bool = False) -> tuple[Dict[str, Any], bool]:
+def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality: Optional[str] = None) -> tuple[Dict[str, Any], bool]:
     """
     Downloads a video by URL into UPLOADS_DIR and creates its project.
     Returns (project, reused); reused=True when the same video was already in the studio.
@@ -387,16 +395,17 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False) -> tuple
     if not space_checked:
         if progress_cb is not None:
             progress_cb(0.0, "Дізнаюсь розмір відео…")
-        storage.ensure_space(UPLOADS_DIR, probe_download_size(url))
+        storage.ensure_space(UPLOADS_DIR, probe_download_size(url, **({"quality": quality} if quality else {})))
     staging_temp_id = uuid.uuid4().hex[:8]
     temp_dir = str(UPLOADS_DIR / f"temp_url_{staging_temp_id}")
     os.makedirs(temp_dir, exist_ok=True)
 
     try:
+        dl_kw = {"quality": quality} if quality else {}
         if progress_cb is None:
-            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir)
+            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, **dl_kw)
         else:
-            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, progress_cb=progress_cb)
+            downloaded_raw_path, video_title = download_from_url_with_title(url, output_dir=temp_dir, progress_cb=progress_cb, **dl_kw)
         raw_filename = os.path.basename(downloaded_raw_path)
         safe_filename = re.sub(r'[\x00-\x1f\\/:*?"<>|]', '_', raw_filename).strip('. ') or "downloaded_video.mp4"
         project_id = generate_readable_project_id(video_title or safe_filename)
@@ -565,6 +574,13 @@ def get_project_details(project_id: str):
             "duration_formatted": f"{dur} сек",
         })
 
+    # a 4K source plays from its light 720p copy once it is made (the original is still used for every file)
+    proj = dict(proj)
+    pdir = OUTPUT_DIR / project_id
+    light = preview_proxy.ready(pdir)
+    proj["preview_path"] = str(light) if light else proj.get("source_path")
+    if not light:
+        preview_proxy.request(proj.get("source_path") or "", pdir)
     return {
         "project": proj,
         "clips": formatted_clips,
@@ -727,7 +743,7 @@ def _part_clip(proj: Dict[str, Any], clip: Dict[str, Any], part: int) -> Dict[st
     start, end = (float(clip["start_sec"]), cut) if part == 1 else (cut, float(clip["end_sec"]))
     return {**clip, "start_sec": start, "end_sec": end, "duration": round(end - start, 2), "part": part,
             "part_label": f"Частина {part}/2", "title": f"{clip.get('title') or 'Історія'} · Частина {part}",
-            "cuts": [c for c in (clip.get("cuts") or []) if start <= float(c[0]) and float(c[1]) <= end]}
+            "cuts": [c for c in (clip.get("cuts") or []) if not clip.get("cuts_off") and start <= float(c[0]) and float(c[1]) <= end]}
 
 
 def _clip_number(project_id: str, clip: Dict[str, Any]) -> int:
@@ -793,14 +809,31 @@ def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, A
 
 
 def _clip_cuts(clip: Dict[str, Any]) -> List[tuple]:
-    """The clip's pauses to cut, cleaned against its current bounds."""
+    """The clip's pauses to cut, cleaned against its current bounds (none while the user has switched them off)."""
+    if clip.get("cuts_off"):
+        return []
     return pauses.normalize_cuts(clip.get("cuts"), float(clip["start_sec"]), float(clip["end_sec"]))
 
 
+def _clip_mutes(clip: Dict[str, Any]) -> List[tuple]:
+    """The clip's muted words (swear / risky), cleaned against its bounds; none while the user has switched them off."""
+    if clip.get("mutes_off"):
+        return []
+    return profanity.normalize_mutes(clip.get("mutes"), float(clip["start_sec"]), float(clip["end_sec"]))
+
+
+def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
+    """ffmpeg audio filter that silences the clip's muted words on the finished (cut) timeline."""
+    mutes = _clip_mutes(clip)
+    start = float(clip["start_sec"])
+    return profanity.volume_filter(profanity.on_output_timeline(mutes, start, pauses.relative(cuts, start) or None))
+
+
 def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False) -> tuple[str, str]:
-    """The 16:9 clip to hand out: without its cut pauses when it has any (re-encoded), else the lossless slice."""
+    """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice."""
     cuts = [] if raw else _clip_cuts(clip)
-    if not cuts:
+    mutes = [] if raw else _clip_mutes(clip)
+    if not cuts and not mutes:
         return _ensure_clip_slice(project_id, proj, clip)
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
@@ -808,7 +841,7 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     slices_dir = _safe_project_output_dir(project_id) / "slices"
     slices_dir.mkdir(parents=True, exist_ok=True)
     stem = _clip_file_stem(clip)
-    path = slices_dir / f"{stem}_cut{pauses.cuts_key(cuts)}.mp4"
+    path = slices_dir / f"{stem}_cut{pauses.cuts_key(cuts) if cuts else 'x'}{profanity.mutes_key(mutes)}.mp4"
     lock = _get_slice_path_lock(str(path))
     with lock:
         if not path.exists():
@@ -818,8 +851,9 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                 except OSError:
                     pass
             pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
-                                    has_nvenc=app_state.get_gpu_capabilities().has_nvenc)
-    return str(path), _download_name(project_id, clip, "без пауз")
+                                    has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
+                                    mute_filter=_mute_filter(clip, cuts))
+    return str(path), _download_name(project_id, clip, "без пауз" if cuts else "заглушено")
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/download")
@@ -862,6 +896,9 @@ class ClipUpdateRequest(BaseModel):
     hashtags: Optional[List[str]] = Field(default=None, max_length=30)
     vertical_opts: Optional[Dict[str, Any]] = None
     cuts: Optional[List[List[float]]] = Field(default=None, max_length=300)
+    cuts_off: Optional[bool] = None  # True = keep the cuts saved but cut nothing
+    mutes: Optional[List[List[Any]]] = Field(default=None, max_length=300)  # [[start, end, kind], ...]
+    mutes_off: Optional[bool] = None  # True = keep the mutes saved but mute nothing
     reserve: Optional[bool] = None  # False = «⬆ Перенести в Нові»
 
 
@@ -872,6 +909,8 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
     fields = payload.model_dump(exclude_none=True)
     if "cuts" in fields:
         fields["cuts"] = pauses.normalize_cuts(fields["cuts"], float(current["start_sec"]), float(current["end_sec"]))
+    if "mutes" in fields:
+        fields["mutes"] = profanity.normalize_mutes(fields["mutes"], float(current["start_sec"]), float(current["end_sec"]))
     if "vertical_opts" in fields:
         fields["vertical_opts"] = vertical_render.normalize_opts(fields["vertical_opts"])
     if fields.get("review_status"):
@@ -975,9 +1014,53 @@ def cut_clip_pauses(project_id: str, clip_index: int, payload: PausesRequest):
     start, end, levels, words = _clip_sound(project_id, clip_index)
     keep = min(payload.keep, payload.min_gap - 0.1)
     cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=payload.min_gap, keep=keep)
-    updated = db.update_clip_fields(project_id, clip_index, cuts=cuts)
+    updated = db.update_clip_fields(project_id, clip_index, cuts=cuts, cuts_off=False)
     return {"cuts": [list(c) for c in cuts], "count": len(cuts), "removed_sec": pauses.removed(cuts),
             "clip": updated, "by": "audio" if levels else "words"}
+
+
+class MutesDetectRequest(BaseModel):
+    include_risky: bool = True  # also mute the platform-risky topics (drugs, killing…), not only swearing
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/mutes/detect")
+def detect_clip_mutes(project_id: str, clip_index: int, payload: MutesDetectRequest):
+    """«Заглушити мат»: finds swear and risky words in the clip's transcript and saves them as mutes (own marks stay)."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    if not cached or not cached[1]:
+        raise HTTPException(status_code=409, detail="Немає транскрипції зі словами, тож мат не знайти.")
+    found = profanity.find_flagged(cached[1], start, end, include_risky=payload.include_risky)
+    own = [m for m in profanity.normalize_mutes(clip.get("mutes"), start, end) if m[2] == "own"]
+    mutes = profanity.normalize_mutes([*found, *own], start, end)
+    updated = db.update_clip_fields(project_id, clip_index, mutes=mutes, mutes_off=False)
+    return {"mutes": [list(m) for m in mutes], "swear": sum(1 for m in found if m[2] == "swear"),
+            "risky": sum(1 for m in found if m[2] == "risky"), "clip": updated}
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/ban-risk")
+def clip_ban_risk(project_id: str, clip_index: int):
+    """AI score (0–100) of how likely the clip is to be limited or banned, with short reasons; stored on the clip."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    words = cached[1] if cached else []
+    lang = (cached[2] if cached else "") or "uk"
+    text = title_ideas.clip_text_from_words(words, start, end)
+    flagged = profanity.find_flagged(words, start, end)
+    labels = [str(w.get("word", "")).strip() for w in words
+              if start <= float(w.get("start", -1)) <= end and profanity.classify(w.get("word"))]
+    found = {"swear": sum(1 for m in flagged if m[2] == "swear"), "risky": sum(1 for m in flagged if m[2] == "risky"),
+             "words": labels[:20], "muted": bool(_clip_mutes(clip))}
+    try:
+        result = ban_risk.assess(text, str(clip.get("title") or ""), str(clip.get("caption") or ""),
+                                 clip.get("hashtags") or [], lang, found)
+    except ban_risk.BanRiskError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    result["found"] = found
+    updated = db.update_clip_fields(project_id, clip_index, ban_risk=result)
+    return {"risk": result, "clip": updated}
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/pauses/preview")
@@ -1006,6 +1089,89 @@ def make_title_ideas(project_id: str, clip_index: int):
         raise HTTPException(status_code=503, detail=str(e))
     updated = db.update_clip_fields(project_id, clip_index, title_variants=variants)
     return {"variants": variants, "clip": updated, "taste": db.title_choices()["total"]}
+
+
+def _translation_path(project_id: str) -> Path:
+    return _safe_project_output_dir(project_id) / "translation_uk.json"
+
+
+def _read_translation(project_id: str) -> Dict[str, Any]:
+    try:
+        data = json.loads(_translation_path(project_id).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {"titles": data.get("titles") or {}, "clips": data.get("clips") or {}}
+    except (OSError, ValueError):
+        pass
+    return {"titles": {}, "clips": {}}
+
+
+def _write_translation(project_id: str, data: Dict[str, Any]) -> None:
+    path = _translation_path(project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _project_lang(proj: Dict[str, Any]) -> tuple[str, list]:
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    return ((cached[2] if cached else "") or "uk"), (cached[0] if cached else [])
+
+
+@app.get("/api/projects/{project_id}/translation")
+def get_translation(project_id: str):
+    """Saved Ukrainian helper translations (titles of all clips, text of the clips opened so far)."""
+    _validate_project_id(project_id)
+    proj = db.get_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    lang, _ = _project_lang(proj)
+    saved = _read_translation(project_id)
+    return {"foreign": translation.is_foreign(lang), "lang": lang, **saved}
+
+
+class TranslateRequest(BaseModel):
+    clip_index: Optional[int] = None   # None = titles of all clips, else the text of this clip
+    force: bool = False
+
+
+@app.post("/api/projects/{project_id}/translate")
+def translate_to_ukrainian(project_id: str, payload: TranslateRequest):
+    """
+    Ukrainian helper translation for a foreign-language video, one Gemini call per request:
+    all clip titles together, or the spoken lines of one clip (plus its title).
+    """
+    _validate_project_id(project_id)
+    proj = db.get_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    lang, segments = _project_lang(proj)
+    if not translation.is_foreign(lang):
+        raise HTTPException(status_code=400, detail="Відео вже українською, перекладати нічого.")
+    clips = db.get_candidate_clips(project_id)
+    saved = _read_translation(project_id)
+    try:
+        if payload.clip_index is None:
+            todo = {c["clip_index"]: str(c.get("title") or "") for c in clips
+                    if payload.force or str(c["clip_index"]) not in saved["titles"]}
+            if todo:
+                got = translation.translate_titles(todo, lang)
+                saved["titles"].update({str(i): t for i, t in got.items()})
+        else:
+            clip = next((c for c in clips if c["clip_index"] == payload.clip_index), None)
+            if not clip:
+                raise HTTPException(status_code=404, detail="Кліп не знайдено.")
+            lines = translation.clip_lines(segments, float(clip["start_sec"]), float(clip["end_sec"]))
+            if not lines:
+                raise HTTPException(status_code=409, detail="У кліпі немає розпізнаного тексту.")
+            key = str(payload.clip_index)
+            old = saved["clips"].get(key)
+            if payload.force or not old or [x["text"] for x in old] != [x["text"] for x in lines]:
+                saved["clips"][key] = translation.translate_lines(lines, lang)
+    except translation.TranslationError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    _write_translation(project_id, saved)
+    return {"foreign": True, "lang": lang, **saved}
 
 
 class TitleChoiceRequest(BaseModel):
@@ -1075,7 +1241,7 @@ def export_selected_zip(project_id: str, clips: str = ""):
                 zf.write(slice_path, arcname=slice_name)
                 srt = subtitles_generator.generate_srt_for_clip(
                     video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
-                    cuts=_clip_cuts(c),
+                    cuts=_clip_cuts(c), mutes=_clip_mutes(c),
                 )
                 zf.writestr(slice_name[:-4] + ".srt", srt)
                 s_m, s_s = divmod(int(c["start_sec"]), 60)
@@ -1128,6 +1294,7 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
         output_path=output_srt_path,
         target_words_per_cue=3,
         cuts=_clip_cuts(target_clip),
+        mutes=_clip_mutes(target_clip),
     )
 
     return FileResponse(
@@ -1179,14 +1346,101 @@ def _vertical_dir(project_id: str) -> Path:
     return d
 
 
+def _bg_dir(project_id: str) -> Path:
+    """The user's own backgrounds for «Весь кадр»: next to stream.json, because «Прибрати диск» clears vertical/."""
+    return _safe_project_output_dir(project_id) / "bg"
+
+
+@app.post("/api/projects/{project_id}/vertical-bg")
+async def upload_vertical_bg(project_id: str, file: UploadFile = File(...)):
+    """A picture for the «Весь кадр» background. Returns its name for opts.bg.image."""
+    if not db.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Відео не знайдено")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in vertical_render.BG_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібна картинка JPG, PNG або WEBP.")
+    data = await file.read(12 * 1024 * 1024 + 1)
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Картинка завелика (більше 12 МБ).")
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="Файл порожній.")
+    name = hashlib.sha1(data).hexdigest()[:10] + (".jpg" if ext == ".jpeg" else ext)
+    d = _bg_dir(project_id)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(data)
+    return {"name": name}
+
+
+# ─── «Музика»: built-in tracks and the user's own (music.py) ──────────────────
+
+def _music_dir() -> Path:
+    return UPLOADS_DIR / "music"
+
+
+@app.get("/api/music")
+def list_music():
+    return {"library": music.library(), "mine": music.mine(_music_dir())}
+
+
+@app.get("/api/music/file")
+def get_music_file(id: str):
+    """The track itself, for the preview player in the «Музика» tab."""
+    path = music.resolve(id, _music_dir())
+    if not path:
+        raise HTTPException(status_code=404, detail="Трек не знайдено.")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/api/music/upload")
+async def upload_music(file: UploadFile = File(...)):
+    """Saves the user's own track (kept for all videos). Returns its id for opts.music.track."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in music.AUDIO_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібен звуковий файл: MP3, WAV, M4A, AAC, OGG або FLAC.")
+    data = await file.read(music.MAX_UPLOAD + 1)
+    if len(data) > music.MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail="Трек завеликий: до 40 МБ.")
+    if len(data) < 1000:
+        raise HTTPException(status_code=400, detail="Файл порожній.")
+    stem = re.sub(r"[^\w .\-]", "", Path(file.filename or "track").stem).strip(" .")[:60] or "track"
+    name = f"{hashlib.sha1(data).hexdigest()[:10]}_{stem}{ext}"
+    d = _music_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(data)
+    return {"id": "up:" + name, "name": music.display_name(name)}
+
+
+@app.delete("/api/music/{track_id:path}")
+def delete_music(track_id: str):
+    """Removes one of the user's own tracks (the built-in ones stay)."""
+    if not track_id.startswith("up:"):
+        raise HTTPException(status_code=400, detail="Вбудовані треки видалити не можна.")
+    path = music.resolve(track_id, _music_dir())
+    if not path:
+        raise HTTPException(status_code=404, detail="Трек не знайдено.")
+    path.unlink()
+    return {"mine": music.mine(_music_dir())}
+
+
+@app.get("/api/projects/{project_id}/vertical-bg/{name}")
+def get_vertical_bg(project_id: str, name: str):
+    if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|png|webp)", name):
+        raise HTTPException(status_code=404, detail="Не знайдено")
+    d = _bg_dir(project_id).resolve()
+    path = (d / name).resolve()
+    if not path.is_relative_to(d) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Не знайдено")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
 def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> Dict[str, Any]:
     """Face samples for the clip's current bounds (cached on disk, ~3-5 s on first call)."""
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    # faces3: with mouth movement (who talks); older files are found again once
-    path = vdir / f"faces3_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
+    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once
+    path = vdir / f"faces4_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -1203,7 +1457,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
-        for old in [p for v in ("faces", "faces2", "faces3") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
+        for old in [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
             except OSError:
@@ -1244,6 +1498,10 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
                     opts["frame"] = "stream"
             except Exception:
                 pass
+        if opts["frame"] == "auto":  # «Весь кадр» chosen when the video was added
+            proj = db.get_project(project_id) or {}
+            if proj.get("default_framing") == "blur":
+                opts["frame"] = "blur"
     return opts
 
 
@@ -1254,6 +1512,7 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
     subs = subs and opts["style"] != "none"
     cuts = _clip_cuts(clip)
     key = vertical_render.cache_key(clip["start_sec"], clip["end_sec"], opts, subs, clip.get("title", "")) + pauses.cuts_key(cuts)
+    key += profanity.mutes_key(_clip_mutes(clip))
     if opts["frame"] == "stream":
         proj = proj or db.get_project(project_id)
         if proj:
@@ -1268,6 +1527,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     subs = subs and opts["style"] != "none"
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
+    mutes_now = _clip_mutes(clip)
     stream_info = _stream_info(project_id, proj) if opts["frame"] == "stream" else None
     idx = clip["clip_index"]
     vdir = _vertical_dir(project_id)
@@ -1283,6 +1543,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
         layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
                                              duration - pauses.removed(cuts) if cuts_rel else duration)
+        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
     if cuts_rel:
         # the scenes and the captions move to the timeline without the pauses
         if layout.kind == "stream" and layout.stream.get("scenes"):
@@ -1293,9 +1554,32 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                     moved.append({**sc, "start": round(a, 3), "end": round(b, 3)})
             layout.stream = {**layout.stream, "scenes": moved}
         duration -= pauses.removed(cuts)
+    fx = dict(opts["fx"])
+    if layout.kind == "stream":
+        fx["mirror"] = False  # a mirrored game screen would turn its texts around
+    plate_pic, plate_ass = None, None
+    plate = fx.get("plate") if subs else None  # a plate is a title: «Чисті відео» have none
+    if plate and plate.get("on"):
+        a, b = 0.0, duration
+        if not plate["all"]:
+            a, b = plate["from"], plate["to"]
+            if cuts_rel:
+                a, b = pauses.map_time_clamped(a, cuts_rel), pauses.map_time_clamped(b, cuts_rel)
+            a, b = max(0.0, a), min(duration, max(b, a + 0.3))
+        picture = _plate_file(project_id, plate["img"]) if plate.get("img") else None
+        if picture:
+            plate_pic = {**plate, "start": a, "end": b, "path": str(picture)}
+        else:
+            color = plate["color"]
+            plate_ass = {"text": plate.get("text") or opts.get("hook_text") or clip.get("title") or "", "bg": color,
+                         "fg": "111111" if color in vertical_render.LIGHT_PLATES else "FFFFFF",
+                         "scale": 0.6 + plate["size"] / 100 * 1.2, "round": plate["round"] / 100,
+                         "x": plate["x"], "y": plate["y"], "start": a, "end": b}
     ass = None
     if subs:
         words = _clip_caption_words(proj, clip, opts)
+        if mutes_now:  # muted words are starred out in the captions: «с**а»
+            words = profanity.mask_caption_words(words, mutes_now, float(clip["start_sec"]))
         if cuts_rel:
             words = pauses.remap_words(words, cuts_rel)
         pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))
@@ -1308,17 +1592,25 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             round_plates=opts["round"], stroke=opts["stroke"],
             hook_round=opts["hook_round"], hook_stroke=opts["hook_stroke"],
             hook_pos=opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos"),
-            part_label=clip.get("part_label"),
+            part_label=clip.get("part_label"), plate=plate_ass,
+            font=opts.get("font"), hook_font=opts.get("hook_font"),
         )
     elif clip.get("part_label"):
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])
     if layout.kind == "stream":
         ass = streamer.nick_ass(ass, layout.stream)  # the streamer's nick is drawn even without subtitles
+    music_now = None
+    if music.active(opts.get("music")):
+        track = music.resolve(opts["music"]["track"], _music_dir())
+        if not track:
+            raise HTTPException(status_code=400, detail="Трек для фонової музики не знайдено. Обери інший на вкладці «Музика».")
+        music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
     with vertical_render.RENDER_LOCK:
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
-                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None)
+                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
+                                            mute_filter=_mute_filter(clip, cuts), music=music_now)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
         if old != path:
@@ -1487,7 +1779,7 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
-                      focus: Optional[str] = None):
+                      focus: Optional[str] = None, halves: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1504,13 +1796,54 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
                 opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
             except ValueError:
                 pass
+        if halves is not None:  # the same for the halves the user just moved
+            try:
+                opts["halves"] = vertical_render.normalize_halves(json.loads(halves))
+            except ValueError:
+                pass
         faces = _auto_frame_faces(project_id, proj, clip, opts)
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
+        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
         src = {"w": faces["w"], "h": faces["h"]}
     words = _clip_caption_words(proj, clip, opts)
     return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words,
             "part": {"n": clip["part"], "label": clip["part_label"], "start": clip["start_sec"], "end": clip["end_sec"]}
             if clip.get("part") else None}
+
+
+def _plates_dir(project_id: str) -> Path:
+    """The pictures chosen as «Плашка»: next to the project's folders (disk cleanup clears vertical/ only)."""
+    d = _safe_project_output_dir(project_id) / "plates"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _plate_file(project_id: str, name: str) -> Optional[Path]:
+    base = _plates_dir(project_id).resolve()
+    path = (base / name).resolve()
+    return path if path.is_relative_to(base) and path.is_file() else None
+
+
+@app.get("/api/projects/{project_id}/plates/{name}")
+def get_plate_image(project_id: str, name: str):
+    path = _plate_file(project_id, name)
+    if not path:
+        raise HTTPException(status_code=404, detail="Картинку плашки не знайдено.")
+    return FileResponse(path)
+
+
+@app.post("/api/projects/{project_id}/plate-image")
+async def upload_plate_image(project_id: str, file: UploadFile = File(...)):
+    """Saves a picture or short video for «Плашка» («Унікалізація»); the clip's options keep the returned name."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in vertical_render.PLATE_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібна картинка (PNG, JPG, WEBP, GIF) або коротке відео (MP4, MOV, WEBM).")
+    data = await file.read(25 * 1024 * 1024 + 1)
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Файл завеликий для плашки: до 25 МБ.")
+    name = f"{hashlib.sha1(data).hexdigest()[:10]}{ext}"
+    (_plates_dir(project_id) / name).write_bytes(data)
+    return {"img": name}
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/vertical")
@@ -1651,7 +1984,7 @@ def vertical_status(project_id: str):
         ready = all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, c))
         look = vertical_render.template_of(c.get("vertical_opts"))
         out.append({"clip_index": c["clip_index"], "ready": ready,
-                    "template": next((n for n, shape in shapes if shape == {k: look[k] for k in shape}), None)})
+                    "template": next((n for n, shape in shapes if shape == {k: look.get(k) for k in shape}), None)})
     job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
                 and j["status"] == "running"), None)
     return {"clips": out, "job": {k: v for k, v in job.items() if k != "file"} if job else None}
@@ -1714,6 +2047,32 @@ def remove_vertical_template(name: str):
     return {"templates": db.list_vertical_templates()}
 
 
+class CopyTemplateRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=40)
+    move: bool = False  # True = rename (the old name goes away)
+
+    @field_validator("name")
+    @classmethod
+    def _clean_name(cls, v: str) -> str:
+        v = " ".join(v.split())
+        if not v or any(ch in v for ch in '/\\?#%'):
+            raise ValueError("Назва шаблону порожня або має символи / \\ ? # %.")
+        return v
+
+
+@app.post("/api/vertical-templates/{name}/copy")
+def copy_vertical_template(name: str, payload: CopyTemplateRequest):
+    """Duplicates a template under a new name (or renames it with move=true), keeping its stored look as it is."""
+    tpl = next((t for t in db.list_vertical_templates() if t["name"] == name), None)
+    if not tpl:
+        raise HTTPException(status_code=404, detail="Шаблон не знайдено.")
+    if payload.name != name:
+        db.save_vertical_template(payload.name, tpl["opts"])
+        if payload.move:
+            db.delete_vertical_template(name)
+    return {"templates": db.list_vertical_templates()}
+
+
 class ApplyTemplateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     clips: List[int] = Field(default_factory=list, max_length=200)  # empty = every clip «В роботі»
@@ -1769,7 +2128,7 @@ def _run_top(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Di
             job["current"] = c.get("title", "")
             if payload.vertical:
                 files.append(_ensure_vertical(project_id, proj, c, True)[0])
-            elif _clip_cuts(c):
+            elif _clip_cuts(c) or _clip_mutes(c):
                 files.append(_ensure_clip_file(project_id, proj, c)[0])
             else:  # no pauses cut: straight from the source, to the frame
                 if not os.path.exists(proj["source_path"]):
@@ -1961,7 +2320,8 @@ def add_to_queue(payload: QueueAddRequest):
     for url in dict.fromkeys(urls):
         added.append(db.add_queue_item(queue_runner.new_item_id(), source_url=url, title=url,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories))
+                                       language=payload.language, stories=payload.stories,
+                                       framing=payload.framing, quality=payload.quality))
     for pid in dict.fromkeys(payload.project_ids):
         _validate_project_id(pid)
         proj = db.get_project(pid)
@@ -1971,7 +2331,8 @@ def add_to_queue(payload: QueueAddRequest):
             continue
         added.append(db.add_queue_item(queue_runner.new_item_id(), project_id=pid, title=proj.get("title") or pid,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories))
+                                       language=payload.language, stories=payload.stories,
+                                       framing=payload.framing))
     queue_runner.notify()
     return {"added": added}
 
@@ -2013,7 +2374,8 @@ def retry_queue_item(item_id: str):
     new = db.add_queue_item(queue_runner.new_item_id(), source_url=item["source_url"], project_id=item["project_id"],
                             title=item["title"], clips_count=item["clips_count"], filter_mode=item["filter_mode"],
                             language=item.get("language") or "",
-                            stories=item.get("stories") or "")
+                            stories=item.get("stories") or "", framing=item.get("framing") or "",
+                            quality=item.get("quality") or "")
     queue_runner.notify()
     return {"item": new}
 

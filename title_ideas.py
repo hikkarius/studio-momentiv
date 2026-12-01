@@ -69,6 +69,8 @@ def build_prompt(clip_text: str, current_title: str, lang_code: str, taste: Opti
         f"До {MAX_LEN} знаків кожен. Без лапок, без емодзі, без хештегів.",
         f"Мова заголовків — мова кліпу ({lang}).",
     ]
+    if lang_code not in ("uk", "", None):
+        lines.append('До кожного варіанта додай поле "uk": точний переклад заголовка українською (для автора, який не знає мови).')
     taste = taste or {}
     recent = [r for r in taste.get("recent", []) if r.get("text")]
     if recent:
@@ -81,7 +83,8 @@ def build_prompt(clip_text: str, current_title: str, lang_code: str, taste: Opti
             lines.append(f"Найчастіше автор обирає вид «{fav}»: зроби цей варіант особливо сильним.")
     lines += [
         "",
-        'Поверни ВИКЛЮЧНО JSON масив: [{"kind": "шок", "text": "..."}, {"kind": "питання", "text": "..."}, {"kind": "інтрига", "text": "..."}]',
+        'Поверни ВИКЛЮЧНО JSON масив: [{"kind": "шок", "text": "..."}, {"kind": "питання", "text": "..."}, {"kind": "інтрига", "text": "..."}]'
+        + (' (з полем "uk" у кожному елементі)' if lang_code not in ("uk", "", None) else ""),
     ]
     return "\n".join(lines)
 
@@ -92,6 +95,7 @@ def parse_variants(raw: str) -> List[Dict[str, str]]:
     if isinstance(data, dict):
         data = next((v for v in data.values() if isinstance(v, list)), [])
     by_kind: Dict[str, str] = {}
+    uk_by_kind: Dict[str, str] = {}
     for item in data if isinstance(data, list) else []:
         if not isinstance(item, dict):
             continue
@@ -99,7 +103,11 @@ def parse_variants(raw: str) -> List[Dict[str, str]]:
         text = re.sub(r"\s+", " ", str(item.get("text", ""))).strip().strip("\"«»'").strip()
         if kind in KINDS and text and kind not in by_kind:
             by_kind[kind] = text[:MAX_LEN].rstrip()
-    return [{"kind": k, "text": by_kind[k]} for k in KINDS if k in by_kind]
+            uk = re.sub(r"\s+", " ", str(item.get("uk", ""))).strip().strip("\"«»'").strip()
+            if uk:
+                uk_by_kind[kind] = uk[:MAX_LEN * 2]
+    return [{"kind": k, "text": by_kind[k], **({"uk": uk_by_kind[k]} if k in uk_by_kind else {})}
+            for k in KINDS if k in by_kind]
 
 
 def clip_text_from_words(words: Sequence[Dict[str, Any]], start: float, end: float) -> str:

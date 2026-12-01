@@ -120,6 +120,20 @@ def init_db():
             # JSON: pauses cut out of the clip («Прибрати паузи»), absolute seconds [[a, b], ...]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts TEXT NOT NULL DEFAULT '[]';")
 
+        if "cuts_off" not in columns:
+            # 1 = the pause cuts are switched off for this clip (they stay saved, nothing is cut)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts_off INTEGER NOT NULL DEFAULT 0;")
+
+        if "ban_risk" not in columns:
+            # JSON: the AI's ban-risk score for the clip (see ban_risk.py), {} until asked
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN ban_risk TEXT NOT NULL DEFAULT '{}';")
+        if "mutes" not in columns:
+            # JSON: sound muted on swear / risky words, [[start, end, kind], ...] in absolute seconds
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN mutes TEXT NOT NULL DEFAULT '[]';")
+        if "mutes_off" not in columns:
+            # 1 = the mutes are switched off for this clip (they stay saved, nothing is muted)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN mutes_off INTEGER NOT NULL DEFAULT 0;")
+
         if "reserve" not in columns:
             # 1 = «Запас»: a weaker clip, kept out of «Нові» so the shelf is not flooded
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN reserve INTEGER NOT NULL DEFAULT 0;")
@@ -127,6 +141,14 @@ def init_db():
                 _mark_reserve(conn, pid, only_new=True)
 
         queue_columns = [row["name"] for row in conn.execute("PRAGMA table_info(queue_items);").fetchall()]
+        # per-video choices from the window «Налаштування для цього відео»: '' = not chosen
+        if "framing" not in queue_columns:
+            conn.execute("ALTER TABLE queue_items ADD COLUMN framing TEXT NOT NULL DEFAULT '';")
+        if "quality" not in queue_columns:
+            conn.execute("ALTER TABLE queue_items ADD COLUMN quality TEXT NOT NULL DEFAULT '';")
+        project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
+        if "default_framing" not in project_columns:  # auto | blur | stream; '' = the old behaviour
+            conn.execute("ALTER TABLE projects ADD COLUMN default_framing TEXT NOT NULL DEFAULT '';")
         if "language" not in queue_columns:
             conn.execute("ALTER TABLE queue_items ADD COLUMN language TEXT NOT NULL DEFAULT '';")
         # status 'limit' = paused until the Gemini free limit resets: resume_at (unix time),
@@ -262,6 +284,17 @@ def create_project(project_id: str, title: str, source_path: str, duration: floa
     return get_project(project_id)
 
 
+FRAMINGS = ("auto", "blur", "stream")
+
+
+def set_project_framing(project_id: str, framing: str) -> None:
+    """The framing for vertical clips picked when the video was added (auto | blur | stream)."""
+    if framing not in FRAMINGS:
+        return
+    with get_db() as conn:
+        conn.execute("UPDATE projects SET default_framing = ? WHERE id = ?", (framing, project_id))
+
+
 def get_project(project_id: str) -> Optional[Dict[str, Any]]:
     with get_db() as conn:
         row = conn.execute("SELECT * FROM projects WHERE id = ?", (project_id,)).fetchone()
@@ -379,6 +412,16 @@ def _clip_row(row: Any) -> Dict[str, Any]:
     except Exception:
         d["cuts"] = []
     try:
+        mutes = json.loads(d.get("mutes") or "[]")
+        d["mutes"] = mutes if isinstance(mutes, list) else []
+    except Exception:
+        d["mutes"] = []
+    try:
+        br = json.loads(d.get("ban_risk") or "{}")
+        d["ban_risk"] = br if isinstance(br, dict) else {}
+    except Exception:
+        d["ban_risk"] = {}
+    try:
         tv = json.loads(d.get("title_variants") or "[]")
         d["title_variants"] = tv if isinstance(tv, list) else []
     except Exception:
@@ -456,6 +499,18 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
     if fields.get("cuts") is not None:
         sets.append("cuts = ?")
         values.append(json.dumps([[float(a), float(b)] for a, b in fields["cuts"]]))
+    if fields.get("ban_risk") is not None:
+        sets.append("ban_risk = ?")
+        values.append(json.dumps(fields["ban_risk"], ensure_ascii=False))
+    if fields.get("mutes") is not None:
+        sets.append("mutes = ?")
+        values.append(json.dumps([[float(m[0]), float(m[1]), str(m[2]) if len(m) > 2 else "own"] for m in fields["mutes"]]))
+    if fields.get("mutes_off") is not None:
+        sets.append("mutes_off = ?")
+        values.append(1 if fields["mutes_off"] else 0)
+    if fields.get("cuts_off") is not None:
+        sets.append("cuts_off = ?")
+        values.append(1 if fields["cuts_off"] else 0)
     if fields.get("reserve") is not None:
         sets.append("reserve = ?")
         values.append(1 if fields["reserve"] else 0)
@@ -746,6 +801,8 @@ def add_queue_item(
     filter_mode: str = "Viral Hooks",
     language: str = "",
     stories: str = "",
+    framing: str = "",
+    quality: str = "",
 ) -> Dict[str, Any]:
     now = time.time()
     with get_db() as conn:
@@ -753,10 +810,12 @@ def add_queue_item(
         position = (row["p"] or 0) + 1
         conn.execute(
             "INSERT INTO queue_items (id, source_url, project_id, title, clips_count, filter_mode, language, "
-            "stories, status, progress, message, position, created_at, updated_at) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
+            "stories, framing, quality, status, progress, message, position, created_at, updated_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'waiting', 0.0, 'Чекає своєї черги', ?, ?, ?)",
             (item_id, source_url, project_id, title, int(clips_count), filter_mode, language or "",
-             stories if stories in ("on", "off") else "", position, now, now),
+             stories if stories in ("on", "off") else "",
+             framing if framing in FRAMINGS else "", quality if quality in ("best", "1080", "720") else "",
+             position, now, now),
         )
     return get_queue_item(item_id)
 

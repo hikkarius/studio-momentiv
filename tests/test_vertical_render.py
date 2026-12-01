@@ -264,7 +264,7 @@ def test_vertical_plan_and_render_endpoints(tmp_path, monkeypatch):
         calls["detect"] += 1
         return faces
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None, **_extra):
         calls["render"] += 1
         assert layout.kind == "track" and (ass_text is None or "МОЖНА" in ass_text)
         Path(output_path).write_bytes(b"mp4" * 1000)
@@ -352,7 +352,7 @@ def test_vertical_render_follows_cut_pauses(tmp_path, monkeypatch):
     faces = {"w": 1920, "h": 1080, "samples": [[i * 0.25, [[0.7, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]}
     seen = {}
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None, **_extra):
         seen.update(cuts=cuts_rel, ass=ass_text, keys=layout.keyframes)
         Path(output_path).write_bytes(b"mp4" * 1000)
         return output_path
@@ -451,3 +451,76 @@ def test_render_with_cuts_crops_each_piece_where_the_person_is(tmp_path):
             bad.append(i)
     # the crossfade at the join may blend two frames; nothing else may lose the person
     assert len(bad) <= 4, bad
+
+
+# ─── Picking a font for subtitles and the title ──────────────────────────────
+
+def test_font_choices_files_exist_and_measure():
+    for fid, (family, fname, script, _label) in vr.FONT_CHOICES.items():
+        assert (vr.FONTS_DIR / fname).is_file(), fid
+        assert script in ("cyr", "lat")
+        assert vr._metrics(family, False) is not None, fid  # metrics are read from the file
+        assert vr.text_width(family, False, "Hola ñé", 50) > 40, fid
+
+
+def test_chosen_font_goes_into_the_ass_for_subtitles_and_title():
+    words = [{"start": 0.0, "end": 0.5, "word": "привіт", "key": False}]
+    ass = vr.build_ass(words, 2.0, "hl", hook="Заголовок", font="pacifico", hook_font="anton")
+    txt = [ln for ln in ass.splitlines() if ln.startswith("Style: Txt")][0]
+    hook = [ln for ln in ass.splitlines() if ln.startswith("Style: Hook")][0]
+    assert txt.startswith("Style: Txt,Pacifico,") and hook.startswith("Style: Hook,Anton,")
+    plain = vr.build_ass(words, 2.0, "hl", hook="Заголовок")
+    assert "Style: Txt,Montserrat Black," in plain and "Style: Hook,Montserrat Black," in plain
+
+
+def test_font_options_are_cleaned_and_kept_out_of_untouched_clips():
+    assert "font" not in vr.normalize_opts({"style": "hl"}) and "hook_font" not in vr.normalize_opts({})
+    o = vr.normalize_opts({"font": "comic-sans", "hook_font": "bebas"})
+    assert "font" not in o and o["hook_font"] == "bebas"
+    key_a = vr.cache_key(0, 5, vr.normalize_opts({"style": "hl"}), True)
+    key_b = vr.cache_key(0, 5, vr.normalize_opts({"style": "hl", "font": "rubik"}), True)
+    assert key_a != key_b
+
+
+def test_template_carries_the_font_and_a_template_without_one_resets_it():
+    tpl = vr.template_of({"style": "hl", "font": "lobster"})
+    assert tpl["font"] == "lobster"
+    assert "font" not in vr.template_of({"style": "hl"})
+    clip = vr.apply_template({"font": "lobster", "hook_font": "anton"}, {"style": "kar"})
+    assert "font" not in clip and "hook_font" not in clip
+    assert vr.apply_template({}, tpl)["font"] == "lobster"
+
+
+def test_front_end_font_list_matches_the_server():
+    import re
+    from pathlib import Path
+    js = (Path(vr.__file__).parent / "frontend" / "js" / "vertical.js").read_text(encoding="utf-8")
+    block = js.split("const FONTS = [")[1].split("];")[0]
+    assert re.findall(r'\["(\w+)", "[^"]+", "(cyr|lat)"\]', block) == [(i, v[2]) for i, v in vr.FONT_CHOICES.items()]
+
+
+def _scene_log(scores):
+    return "\n".join(f"pts_time:{i / 25:.3f}\nlavfi.scene_score={s}" for i, s in enumerate(scores))
+
+
+def test_weak_cut_counts_when_it_is_a_lone_spike():
+    # two cameras on the same backdrop: a cut scores only ~0.24, every other frame ~0.01
+    quiet = [0.01] * 100
+    quiet[50] = 0.24
+    assert vr._cut_times(_scene_log(quiet), 4.0) == [2.0]
+    # motion: several frames around 0.2 in a row is not a cut
+    moving = [0.01] * 100
+    for i in range(48, 54):
+        moving[i] = 0.2
+    assert vr._cut_times(_scene_log(moving), 4.0) == []
+
+
+def test_single_crop_moved_and_zoomed_by_hand():
+    lay = vr.finish_layout(vr.Layout("track", [(0.0, 0.5)]), {"halves": {"one": [0.1, -0.1, 2.0]}})
+    assert lay.one == [0.1, -0.1, 2.0] and lay.to_dict()["one"] == [0.1, -0.1, 2.0]
+    f = vr.video_filter(lay, 3840, 2160, None, "f")
+    # half the width and height of the plain 9:16 crop, shifted right and up
+    assert "crop=606:1076:x='2001.0':y=326" in f
+    plain = vr.video_filter(vr.Layout("track", [(0.0, 0.5)]), 3840, 2160, None, "f")
+    assert "crop=1214:2160:x='1313.0':y=0" in plain
+    assert vr.normalize_halves({"one": [0, 0, 1]}) == {}

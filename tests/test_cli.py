@@ -65,8 +65,9 @@ def test_run_studio_launcher(monkeypatch):
     run_studio.open_browser_delayed("http://127.0.0.1:8000", delay=0.0)
     assert opened_urls == ["http://127.0.0.1:8000"]
 
+    from state import app_state
     monkeypatch.setattr(
-        run_studio.app_state,
+        app_state,
         "get_gpu_capabilities",
         lambda: GpuCapabilities(has_nvenc=True, nvenc_device_name="Mock RTX"),
     )
@@ -91,8 +92,10 @@ def test_run_studio_launcher(monkeypatch):
     uvicorn_calls = []
     mock_thread = MagicMock()
     monkeypatch.setattr("threading.Thread", lambda *args, **kwargs: mock_thread)
-    with patch("uvicorn.run", side_effect=lambda *args, **kwargs: uvicorn_calls.append((args, kwargs))):
-        run_studio.main()
+    with patch("uvicorn.Server.run", autospec=True,
+               side_effect=lambda server: uvicorn_calls.append(server.config)):
+        run_studio.main(["--browser"])
     assert len(uvicorn_calls) == 1
-    assert uvicorn_calls[0][0][0] == "backend.server:app"
+    assert uvicorn_calls[0].app == "backend.server:app"
+    assert uvicorn_calls[0].port == 8000
     mock_thread.start.assert_called_once()

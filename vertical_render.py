@@ -28,6 +28,9 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import music as music_mod
+from hwdec import run_decoding
+
 log = logging.getLogger("shorts_core")
 
 ROOT = Path(__file__).resolve().parent
@@ -36,7 +39,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 6  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 8  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -183,14 +186,31 @@ def chunk_words(words: Sequence[Dict[str, Any]], max_words: int, max_chars: int,
     return chunks
 
 
+# Fonts the user can pick for subtitles and titles: id -> (family name inside the file, file, script, label).
+# "cyr" fonts have Ukrainian letters; "lat" fonts are Latin only (they still cover Spanish / French accents).
+FONT_CHOICES: Dict[str, Tuple[str, str, str, str]] = {
+    "montserrat": ("Montserrat Black", "Montserrat-Black.ttf", "cyr", "Montserrat"),
+    "rubik": ("Rubik Black", "Rubik-Black.ttf", "cyr", "Rubik"),
+    "unbounded": ("Unbounded Black", "Unbounded-Black.ttf", "cyr", "Unbounded"),
+    "oswald": ("Oswald SemiBold", "Oswald-SemiBold.ttf", "cyr", "Oswald"),
+    "russo": ("Russo One", "RussoOne-Regular.ttf", "cyr", "Russo One"),
+    "playfair": ("Playfair Display ExtraBold", "PlayfairDisplay-ExtraBold.ttf", "cyr", "Playfair Display"),
+    "pacifico": ("Pacifico", "Pacifico-Regular.ttf", "cyr", "Pacifico"),
+    "lobster": ("Lobster", "Lobster-Regular.ttf", "cyr", "Lobster"),
+    "comfortaa": ("Comfortaa Bold", "Comfortaa-Bold.ttf", "cyr", "Comfortaa"),
+    "caveat": ("Caveat Bold", "Caveat-Bold.ttf", "cyr", "Caveat"),
+    "nunito": ("Nunito Black", "Nunito-Black.ttf", "cyr", "Nunito"),
+    "bebas": ("Bebas Neue", "BebasNeue-Regular.ttf", "lat", "Bebas Neue"),
+    "anton": ("Anton", "Anton-Regular.ttf", "lat", "Anton"),
+    "bangers": ("Bangers", "Bangers-Regular.ttf", "lat", "Bangers"),
+    "marker": ("Permanent Marker", "PermanentMarker-Regular.ttf", "lat", "Permanent Marker"),
+    "archivo": ("Archivo Black", "ArchivoBlack-Regular.ttf", "lat", "Archivo Black"),
+}
+
 # Font files behind the family names used in the .ass (libass picks the same files via fontsdir).
 FONT_FILES: Dict[Tuple[str, bool], str] = {
-    ("Montserrat Black", False): "Montserrat-Black.ttf",
-    ("Rubik Black", False): "Rubik-Black.ttf",
     ("Rubik", True): "Rubik-Bold.ttf",
-    ("Unbounded Black", False): "Unbounded-Black.ttf",
-    ("Russo One", False): "RussoOne-Regular.ttf",
-    ("Oswald SemiBold", False): "Oswald-SemiBold.ttf",
+    **{(fam, False): fn for fam, fn, _, _ in FONT_CHOICES.values()},
 }
 
 
@@ -331,10 +351,16 @@ def build_ass(
     hook_stroke: Optional[str] = None,
     hook_pos: Optional[float] = None,
     part_label: Optional[str] = None,
+    font: Optional[str] = None,
+    hook_font: Optional[str] = None,
+    plate: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
+    plate («Унікалізація» → «Плашка»): {"text", "bg", "fg", "scale", "round" 0..1, "x", "y" (percent of the frame,
+    centre of the plate), "start", "end"}: a coloured plate with a phrase, on the clip timeline.
     part_label («Частина 1/2» of a long story): a small dark plate in the top right corner for the whole clip.
+    font / hook_font: ids from FONT_CHOICES for the subtitles / the title (None keeps the style's own).
     size / hook_size scale the fonts; accent recolours the highlighted & key words; text_color the rest;
     hook_sec=None keeps the title on screen for the whole clip.
     Plates are drawn as vector shapes (square or rounded) from measured word widths, so they can have
@@ -345,6 +371,8 @@ def build_ass(
     size = max(0.6, min(1.6, float(size or 1.0)))
     st = replace(st, size=int(round(st.size * size)), outline=round(st.outline * size, 1), shadow=round(st.shadow * size, 1),
                  active=accent or st.active, key=accent or st.key, primary=text_color or st.primary)
+    if font in FONT_CHOICES:
+        st = replace(st, font=FONT_CHOICES[font][0], bold=False)  # the chosen file already has its weight
     y = int(OUT_H * (max(20.0, min(85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
     x = OUT_W // 2
 
@@ -451,15 +479,16 @@ def build_ass(
         fade = "" if hook_sec is None else "\\fad(0,250)"
         hs = max(0.6, min(1.8, float(hook_size or 1.0)))
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (accent or "FFE14D", "111111")}
+        hfont = FONT_CHOICES[hook_font][0] if hook_font in FONT_CHOICES else "Montserrat Black"
         htxt = _ass_text(hook.upper())
         hwords = htxt.split()
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
-            hst = CaptionStyle("hook", "", "Montserrat Black", int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
+            hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
             styles.append(_style_line("Hook", hst, align=8))
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
-            hst = CaptionStyle("hook", "", "Montserrat Black", int(72 * hs), True, 0, 0, "none", primary=text_color or "FFFFFF",
+            hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=text_color or "FFFFFF",
                                outline=round(6 * hs, 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8))
@@ -482,6 +511,27 @@ def build_ass(
                 events[before:] = [e.replace("{\\an7\\pos(0,0)", "{\\an7\\pos(0,0)" + fade, 1) for e in events[before:]]
         text = "\\N".join(" ".join(hwords[i] for i in ln) for ln in hlines)
         ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop)) + ")" + fade + "}" + text)
+
+    if plate and str(plate.get("text") or "").strip():
+        psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
+        pst = CaptionStyle("plate", "", "Montserrat Black", psz, True, 0, 0, "none", primary=plate["fg"], outline=0, shadow=0)
+        styles.append(_style_line("Plate", pst, align=8))
+        pwords = _ass_text(str(plate["text"]).strip().upper()).split()
+        pw = [text_width(pst.font, False, t, psz) for t in pwords]
+        psp = text_width(pst.font, False, " ", psz)
+        ppad = psz * 0.5
+        plines = wrap_lines(pw, psp, OUT_W * 0.86 - 2 * ppad)
+        lws = [sum(pw[i] for i in ln) + psp * (len(ln) - 1) for ln in plines]
+        bw, bh = max(lws), len(plines) * float(psz)
+        cx = OUT_W * max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
+        top = OUT_H * max(0.0, min(100.0, float(plate.get("y", 72)))) / 100 - bh / 2
+        top = max(ppad, min(OUT_H - bh - ppad, top))
+        cx = max(bw / 2 + ppad, min(OUT_W - bw / 2 - ppad, cx))
+        rect = (cx - bw / 2 - ppad, top - ppad * 0.8, cx + bw / 2 + ppad, top + bh + ppad * 0.8)
+        pa, pb = float(plate.get("start", 0.0)), min(float(plate.get("end", duration)), duration)
+        plates(3, pa, pb, [rect], plate["bg"], 0, (bh + 1.6 * ppad) / 2 * max(0.0, min(1.0, float(plate.get("round", 0.7)))), None, 0)
+        ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(cx)) + "," + str(int(top)) + ")}"
+           + "\\N".join(" ".join(pwords[i] for i in ln) for ln in plines))
 
     if part_label and part_label.strip():
         pst = CaptionStyle("part", "", "Montserrat Black", 44, True, 0, 0, "none", primary="FFFFFF", outline=0, shadow=0)
@@ -518,14 +568,68 @@ class Layout:
     # "one" parts follow keyframes
     parts: List[Dict[str, Any]] = field(default_factory=list)
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
+    bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
+    one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
         return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
-                "stream": self.stream, "two": self.two,
+                "stream": self.stream, "two": self.two, "one": list(self.one),
+                "bg": {k: v for k, v in self.bg.items() if k != "path"},
                 "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
                           for p in self.parts]}
+
+HALF_KEYS = ("top", "bot")
+HAND_KEYS = (*HALF_KEYS, "one")  # "one": the single crop of «Авто» (one person on screen)
+
+
+def normalize_halves(raw: Any) -> Dict[str, List[float]]:
+    """Hand-moved halves of the split screen: {"top": [dx, dy, zoom], "bot": [...]}, dx/dy in source fractions;
+    "one": the same for the single crop (one person on screen)."""
+    out: Dict[str, List[float]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for k in HAND_KEYS:
+        try:
+            dx, dy, z = (float(v) for v in raw[k][:3])
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        item = [round(max(-0.5, min(0.5, dx)), 4), round(max(-0.5, min(0.5, dy)), 4), round(max(1.0, min(3.0, z)), 3)]
+        if item != [0.0, 0.0, 1.0]:
+            out[k] = item
+    return out
+
+
+def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:
+    """Puts the user's hand work over the automatic plan: moved halves of the split screen and the «Весь кадр» background."""
+    halves = normalize_halves(opts.get("halves"))
+
+    def adj(boxes: Sequence[Tuple[float, float, float]]) -> List[Tuple[float, float, float]]:
+        out = []
+        for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
+            dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
+            out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
+        return out
+    if "one" in halves:
+        layout.one = list(halves["one"])
+    if halves:
+        if len(layout.split) == 2:
+            layout.split = adj(layout.split)
+        for p in layout.parts:
+            if p["kind"] == "split" and len(p.get("split") or []) == 2:
+                p["split"] = adj(p["split"])
+    bg = normalize_bg(opts.get("bg"))
+    if bg and opts.get("frame") == "blur" and layout.kind == "blur":
+        if bg["mode"] == "image":
+            path = (bg_dir / bg["image"]) if bg_dir else None
+            if path is None or not path.is_file():
+                bg = {}  # the picture is gone: fall back to the blur
+            else:
+                bg["path"] = str(path)
+        layout.bg = bg
+    return layout
+
 
 def probe_size(path: str) -> Tuple[int, int]:
     out = subprocess.run(
@@ -614,8 +718,8 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
     Returns {"w", "h", "samples": [[t, [[cx, cy, w, h, score, mouth], ...]], ...], "cuts": [...]} with fractions of
     the frame. mouth: how much the mouth moves right after that frame (see mouth_motion), -1 when unknown; it
     tells the one who talks from the one who listens.
-    Frames come in pairs 1/8 s apart (twice sample_fps); the camera cuts are found at the same time in another
-    ffmpeg, so the whole thing costs about one pass over the clip.
+    Frames come in pairs 1/8 s apart (twice sample_fps); the camera cuts are found in the same ffmpeg run, so the
+    whole thing costs one decode of the clip.
     """
     import cv2
     import numpy as np
@@ -623,22 +727,19 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
     sw = width
     sh = int(round(src_h * sw / src_w / 2)) * 2
     dur = max(0.5, end - start)
-    cuts: List[float] = []
-
-    def find_cuts() -> None:
-        try:
-            cuts.extend(detect_cuts(source, start, end))
-        except Exception as e:  # cuts only make the camera smarter; never fail the plan because of them
-            log.warning(f"Scene cut detection failed: {e}")
-    cut_thread = threading.Thread(target=find_cuts, daemon=True)
-    cut_thread.start()
     pair_fps = sample_fps * 2
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{dur:.3f}",
-           "-vf", f"fps={pair_fps},scale={sw}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    proc = subprocess.run(cmd, capture_output=True, timeout=300)
+    # One decode for both jobs (a 4K source costs most in decoding): small frames for the faces go to the pipe,
+    # the scene score of every frame is printed for the camera cuts. -t before -i: the decoder stops at the clip's end.
+    graph = (f"[0:v]split[fa][ca];[fa]fps={pair_fps},scale={sw}:{sh},format=bgr24[faces];"
+             f"[ca]scale=192:-2,{_SCENE_PRINT}[cuts]")
+    proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+                                    "-i", source, "-an", "-filter_complex", graph,
+                                    "-map", "[faces]", "-f", "rawvideo", "-", "-map", "[cuts]", "-f", "null", "-"],
+                        timeout=max(300, int(dur * 10)), source=source)
     if proc.returncode != 0:
-        cut_thread.join(timeout=300)
-        raise RuntimeError("ffmpeg не зміг прочитати кадри: " + proc.stderr.decode("utf-8", "replace")[-300:])
+        tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-3:]
+        raise RuntimeError("ffmpeg не зміг прочитати кадри: " + " ".join(tail)[-300:])
+    cuts = _cut_times(proc.stderr.decode("utf-8", "replace"), dur)
     frame_bytes = sw * sh * 3
     n = len(proc.stdout) // frame_bytes
     frame = lambda i: np.frombuffer(proc.stdout, dtype=np.uint8, count=frame_bytes, offset=i * frame_bytes).reshape(sh, sw, 3)
@@ -658,28 +759,57 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
                 faces.append([round((x + fw / 2) / sw, 4), round((y + fh / 2) / sh, 4), round(fw / sw, 4), round(fh / sh, 4),
                               round(score, 3), -1 if m is None else m])
             samples.append([round(i / pair_fps, 3), faces])
-    cut_thread.join(timeout=300)
     return {"w": src_w, "h": src_h, "samples": samples, "cuts": sorted(set(cuts))}
 
 
 _PTS_RE = re.compile(r"pts_time:([0-9.]+)")
 
 
-def detect_cuts(source: str, start: float, end: float, threshold: float = 0.3) -> List[float]:
-    """Exact times (relative to start) where the source switches camera, via ffmpeg's scene score."""
-    dur = max(0.5, end - start)
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{start:.3f}", "-i", source, "-t", f"{dur:.3f}", "-an",
-           "-vf", f"scale=192:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
+CUT_THRESHOLD = 0.3
+CUT_SPIKE = 0.15         # a weaker cut counts when it is a one-frame spike ...
+CUT_SPIKE_RATIO = 3.0    # ... this many times above every frame around it
+
+
+# Every frame passes with its scene score printed (select itself would let almost none through, and ffmpeg 9 fails
+# an output that got no frame).
+_SCENE_PRINT = "select='gte(scene,0)',metadata=print:key=lavfi.scene_score"
+_SCORE_RE = re.compile(r"lavfi\.scene_score=([0-9.]+)")
+
+
+def _cut_times(stderr: str, dur: float, threshold: float = CUT_THRESHOLD) -> List[float]:
+    """Camera cuts from the scene score of every frame: a score over threshold, or a lone spike over
+    CUT_SPIKE that stands far above its neighbours (two cameras on the same set, e.g. one backdrop,
+    score only ~0.2 at a cut, while motion raises the score over several frames, not one)."""
+    pts: List[Tuple[float, float]] = []
+    t = None
+    for line in stderr.splitlines():
+        m = _PTS_RE.search(line)
+        if m:
+            t = float(m.group(1))
+            continue
+        m = _SCORE_RE.search(line)
+        if m and t is not None:
+            pts.append((t, float(m.group(1))))
+            t = None
     out = []
-    for line in (proc.stderr or "").splitlines():
-        if "Parsed_showinfo" in line:
-            m = _PTS_RE.search(line)
-            if m:
-                t = float(m.group(1))
-                if 0.1 < t < dur - 0.1:
-                    out.append(round(t, 3))
+    for i, (t, sc) in enumerate(pts):
+        if not 0.1 < t < dur - 0.1:
+            continue
+        near = [pts[j][1] for j in range(max(0, i - 3), min(len(pts), i + 4)) if j != i]
+        if sc > threshold or (sc > CUT_SPIKE and sc >= CUT_SPIKE_RATIO * max(near or [0.0])):
+            out.append(round(t, 3))
     return sorted(set(out))
+
+
+def detect_cuts(source: str, start: float, end: float, threshold: float = CUT_THRESHOLD) -> List[float]:
+    """Exact times (relative to start) where the source switches camera, via ffmpeg's scene score.
+    -t goes before -i: as an output option with select letting almost no frame through it never ended, and ffmpeg
+    decoded the rest of a 2-hour 4K video until the timeout."""
+    dur = max(0.5, end - start)
+    proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+                                    "-i", source, "-an", "-vf", f"scale=192:-2,{_SCENE_PRINT}",
+                                    "-f", "null", "-"], timeout=max(300, int(dur * 10)), source=source)
+    return _cut_times(proc.stderr.decode("utf-8", "replace"), dur, threshold)
 
 
 def _crop_w_frac(src_w: int, src_h: int) -> float:
@@ -1162,7 +1292,7 @@ def _even(v: float) -> int:
 
 
 def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tuple[float, float]],
-                  src_w: int, src_h: int):
+                  src_w: int, src_h: int, one: Optional[Sequence[float]] = None):
     """
     «Прибрати паузи» + «Авто» framing: one crop per kept piece, applied before the pieces are joined.
     keys are on the cut timeline. Each piece follows the camera only over its own stretch of that timeline
@@ -1171,7 +1301,6 @@ def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tu
     Returns crop(k, lead) for pauses.concat_filter: the filter for piece k whose first frame is lead
     seconds before its kept start.
     """
-    crop_px = _even(min(src_w, src_h * 9 / 16))
     spans, pos = [], 0.0
     for a, b in segments_rel:
         spans.append((pos, pos + (b - a)))
@@ -1181,8 +1310,20 @@ def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tu
     def crop(k: int, lead: float) -> str:
         lo, hi = spans[k]
         tvar = f"clip(t+{lo - lead:.3f},{lo:.3f},{max(lo, hi - 0.03):.3f})"
-        return f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0"
+        return _one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar)
     return crop
+
+
+def _one_crop(keys: Sequence[Tuple[float, float]], src_w: int, src_h: int, one: Optional[Sequence[float]] = None,
+              tvar: str = "t") -> str:
+    """The single 9:16 crop following keys (unlabelled filter), moved and zoomed by hand (one = [dx, dy, zoom])."""
+    dx, dy, z = (list(one) if one else [0.0, 0.0, 1.0])[:3]
+    z = max(1.0, z)
+    crop_px = _even(min(src_w, src_h * 9 / 16) / z)
+    ch = _even(src_h) if z < 1.001 else _even(min(src_h, crop_px * 16 / 9))
+    y = int(max(0, min(src_h - ch, (0.5 + dy) * src_h - ch / 2)))
+    keys = [(t, x + dx) for t, x in (keys or [(0.0, 0.5)])]
+    return f"crop={crop_px}:{ch}:x='{_x_expr(keys, src_w, crop_px, tvar)}':y={y}"
 
 
 def _key_window(keys: Sequence[Tuple[float, float]], lo: float, hi: float) -> List[Tuple[float, float]]:
@@ -1206,23 +1347,113 @@ def _split_chain(split: Sequence[Tuple[float, float, float]], src_w: int, src_h:
     return f"split=2[{tag}ti][{tag}bi];" + ";".join(parts) + f";[{tag}t][{tag}b]vstack=2"
 
 
-def _blur_chain(tag: str) -> str:
-    """The whole frame over a blurred copy of itself. Unlabelled input and output, 1080×1920."""
+BG_MODES = ("blur", "color", "gradient", "image")
+BG_DIMS = (0, 25, 50, 75)
+BG_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _hex6(v: Any) -> Optional[str]:
+    c = str(v or "").upper().lstrip("#")
+    return c if re.fullmatch(r"[0-9A-F]{6}", c) else None
+
+
+def normalize_bg(raw: Any) -> Dict[str, Any]:
+    """«Весь кадр» background: {"mode": blur|color|gradient|image, "c1", "c2", "image", "dim"}. {} = the default blur."""
+    if not isinstance(raw, dict):
+        return {}
+    mode = raw.get("mode")
+    if mode not in BG_MODES:
+        return {}
+    try:
+        dim = int(raw.get("dim") or 0)
+    except (TypeError, ValueError):
+        dim = 0
+    out: Dict[str, Any] = {"mode": mode, "dim": dim if dim in BG_DIMS else 0}
+    if mode in ("color", "gradient"):
+        out["c1"] = _hex6(raw.get("c1")) or "000000"
+    if mode == "gradient":
+        out["c2"] = _hex6(raw.get("c2")) or "000000"
+    if mode == "image":
+        name = str(raw.get("image") or "")
+        if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|jpeg|png|webp)", name):
+            return {}
+        out["image"] = name
+    if mode == "blur" and not out["dim"]:
+        return {}
+    return out
+
+
+def _bg_file(bg: Dict[str, Any]) -> str:
+    """The name of the picture in the render's work folder (see prepare_bg)."""
+    return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
+
+
+def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 8, h: int = 512) -> None:
+    """A vertical gradient c1 (top) to c2 (bottom) as a small PNG; ffmpeg scales it to the screen."""
+    import struct
+    import zlib
+    a, b = [int(c1[i:i + 2], 16) for i in (0, 2, 4)], [int(c2[i:i + 2], 16) for i in (0, 2, 4)]
+    rows = bytearray()
+    for y in range(h):
+        u = y / (h - 1)
+        rows += b"\x00" + bytes(int(round(a[k] + (b[k] - a[k]) * u)) for k in range(3)) * w
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+
+
+def prepare_bg(layout: "Layout", work: Path) -> None:
+    """Puts the background picture next to the render (the filters read it by its short name)."""
+    bg = layout.bg
+    if not bg or bg.get("mode") in (None, "blur"):
+        return
+    if bg["mode"] == "image":
+        shutil.copyfile(bg["path"], work / _bg_file(bg))
+    else:
+        _write_gradient_png(work / _bg_file(bg), bg["c1"], bg.get("c2") or bg["c1"])
+
+
+BLUR_DOWN = 4  # the blurred background is made at 1/4 size (270×480) and stretched back: same look, ~10× less work
+
+
+def blurred_fill(brightness: float) -> str:
+    """Filter that fills the 9:16 frame with a blurred, darkened copy of its input. Blurring a 270×480 copy
+    with a 4× smaller radius looks like boxblur=25:2 at full size (the old way), but costs the CPU far less."""
+    w, h = OUT_W // BLUR_DOWN, OUT_H // BLUR_DOWN
+    return (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur={25 // BLUR_DOWN}:2,"
+            f"eq=brightness={brightness},scale={OUT_W}:{OUT_H}:flags=bicubic")
+
+
+def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
+    """The whole frame over a blurred copy of itself (or over the user's background). Unlabelled input and output, 1080×1920."""
+    mode = (bg or {}).get("mode", "blur")
+    dim = float((bg or {}).get("dim") or 0)
+    if mode == "blur":
+        back = f"[{tag}bga]{blurred_fill(-0.08)}"
+    else:
+        # the picture sits on a copy of the clip (so it lasts as long as the clip), black underneath
+        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{tag}bgz];"
+                f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
+                f"[{tag}bgz][{tag}bgi]overlay=0:0")
+    if dim:
+        back += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{dim / 100:.2f}:t=fill"
     return (f"split=2[{tag}bga][{tag}fga];"
-            f"[{tag}bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,eq=brightness=-0.08[{tag}bg];"
+            f"{back}[{tag}bg];"
             f"[{tag}fga]scale={OUT_W}:-2:flags=lanczos[{tag}fg];"
             f"[{tag}bg][{tag}fg]overlay=(W-w)/2:(H-h)/2")
 
 
 def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w: int, src_h: int,
-                lo: float, hi: float, tvar: str, tag: str) -> str:
+                lo: float, hi: float, tvar: str, tag: str, bg: Optional[Dict[str, Any]] = None,
+                one: Optional[Sequence[float]] = None) -> str:
     """One part of a «mix» plan over [lo, hi] of the timeline, as 1080×1920 (tvar: that timeline's time)."""
     if part["kind"] == "split" and len(part.get("split") or []) == 2:
         return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
     if part["kind"] == "blur":
-        return _blur_chain(tag) + ",setsar=1,format=yuv420p"
-    crop_px = _even(min(src_w, src_h * 9 / 16))
-    return (f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0,"
+        return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
+    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar) + ","
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
 
 
@@ -1243,7 +1474,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
 
     if len(ps) == 1:
         tvar, a, b = tv(0.0, ps[0])
-        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag)
+        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg, layout.one)
     starts = [0.0] + [p["t0"] - base for p in ps[1:]]
     out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
@@ -1251,7 +1482,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
               (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
         tvar, a, b = tv(starts[j], p)
         out.append(f"[{tag}i{j}]trim={rng},setpts=PTS-STARTPTS,"
-                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}") + f"[{tag}o{j}]")
+                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg, layout.one) + f"[{tag}o{j}]")
     return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
 
 
@@ -1269,7 +1500,8 @@ def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src
 
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
-                 precropped: bool = False) -> str:
+                 precropped: bool = False, fx: Optional[Dict[str, Any]] = None,
+                 plate_pic: Optional[Dict[str, Any]] = None) -> str:
     """filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
     precropped: the 9:16 crop of a «track» layout is already done on each piece (segment_crops)."""
     even = _even
@@ -1283,12 +1515,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         import streamer
         chain = streamer.video_filter(layout.stream, src_w, src_h, OUT_FPS)
     elif layout.kind == "blur":
-        chain = (
-            f"[0:v]split=2[bga][fga];"
-            f"[bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,eq=brightness=-0.08[bg];"
-            f"[fga]scale={OUT_W}:-2:flags=lanczos[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={OUT_FPS}[base]"
-        )
+        chain = "[0:v]" + _blur_chain("v", layout.bg) + f",setsar=1,fps={OUT_FPS}[base]"
     elif layout.kind == "split":
         parts = []
         for name, (cx, cy, hf) in zip(("top", "bot"), layout.split):
@@ -1300,18 +1527,99 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
             parts.append(f"[{name}in]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos,setsar=1[{name}]")
         chain = "[0:v]split=2[topin][botin];" + ";".join(parts) + f";[top][bot]vstack=2,fps={OUT_FPS}[base]"
     else:
-        crop_px = even(min(src_w, src_h * 9 / 16))
-        keys = layout.keyframes or [(0.0, 0.5)]
         chain = (
-            f"[0:v]crop={crop_px}:{even(src_h)}:x='{_x_expr(keys, src_w, crop_px)}':y=0,"
+            f"[0:v]{_one_crop(layout.keyframes, src_w, src_h, layout.one)},"
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
         )
+    cur = "base"
+    effects = fx_graph(fx)
+    if effects:
+        chain += ";" + effects
+        cur = "fxo"
+    last = "pv" if plate_pic else "v"
     if ass_name:
-        chain += f";[base]ass={ass_name}:fontsdir={fonts_rel}[v]"
+        chain += f";[{cur}]ass={ass_name}:fontsdir={fonts_rel}[{last}]"
     else:
-        chain += ";[base]null[v]"
+        chain += f";[{cur}]null[{last}]"
+    if plate_pic:
+        chain += ";" + plate_overlay(plate_pic, "pv", "v")
     return chain
 
+
+
+# ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
+
+def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
+    """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
+    Order: mirror → blur → sharpen → range → filters → glow → soft light → vignette."""
+    fx = fx or {}
+    parts: List[str] = []
+    cur = src
+    count = [0]
+
+    def nxt() -> str:
+        count[0] += 1
+        return f"fx{count[0]}"
+
+    def simple(f: str) -> None:
+        nonlocal cur
+        out = nxt()
+        parts.append(f"[{cur}]{f}[{out}]")
+        cur = out
+
+    def mixed(inner: str, mode: str, opacity: float) -> None:
+        """Blends a processed copy of the picture over itself."""
+        nonlocal cur
+        a, b, c, out = nxt(), nxt(), nxt(), nxt()
+        parts.append(f"[{cur}]split=2[{a}][{b}]")
+        parts.append(f"[{b}]{inner}[{c}]")
+        parts.append(f"[{a}][{c}]blend=all_mode={mode}:all_opacity={opacity:.3f}[{out}]")
+        cur = out
+
+    if fx.get("mirror"):
+        simple("hflip")
+    h = fx.get("hdr") or {}
+    if h.get("on"):
+        v = lambda k: max(0.0, min(100.0, float(h.get(k, 0)))) / 100  # noqa: E731
+        if v("blur") > 0:
+            simple(f"gblur=sigma={0.4 + v('blur') * 5:.2f}")
+        if v("sharp") > 0:
+            size = 3 + 2 * int(round(v("size") * 5))  # 3..13, odd (ffmpeg: (lx/2+ly/2)*2 must stay under 25)
+            simple(f"unsharp=lx={size}:ly={size}:la={v('sharp') * 2.2:.2f}")
+        if v("range") > 0:
+            simple(f"eq=contrast={1 + v('range') * 0.35:.3f}:saturation={1 + v('range') * 0.3:.3f}:gamma_r={1 + v('range') * 0.04:.3f}")
+        if v("filters") > 0:
+            k = v("filters")
+            simple(f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=saturation={1 + k * 0.25:.3f}")
+        if v("glow") > 0:
+            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=7,scale={OUT_W}:{OUT_H}:flags=bilinear", "screen", v("glow") * 0.7)
+        if v("soft") > 0:
+            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=5,scale={OUT_W}:{OUT_H}:flags=bilinear", "softlight", v("soft"))
+    g = fx.get("vig") or {}
+    if g.get("on"):
+        power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
+        size = max(0.0, min(100.0, float(g.get("size", 60)))) / 100
+        # bigger «size» = bigger bright centre = a smaller lens angle
+        mixed(f"vignette=angle={0.25 + (1 - size) * 0.55:.3f}", "normal", power)
+    if not parts:
+        return ""
+    parts[-1] = parts[-1].rsplit("[", 1)[0] + f"[{dst}]"
+    return ";".join(parts)
+
+
+def plate_overlay(plate: Dict[str, Any], src: str, dst: str, input_idx: int = 1) -> str:
+    """[src] + the plate picture (input #input_idx) → [dst]; chroma key for a green background."""
+    w = int(OUT_W * (0.2 + max(0.0, min(100.0, float(plate.get("size", 55)))) / 100 * 0.8)) // 2 * 2
+    pic = f"[{input_idx}:v]format=rgba"
+    if plate.get("key"):
+        sim = 0.06 + max(0.0, min(100.0, float(plate.get("keysens", 40)))) / 100 * 0.34
+        pic += f",chromakey=0x00FF00:{sim:.3f}:0.08"
+    pic += f",scale={w}:-2:flags=lanczos,setsar=1[pl]"
+    x = max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
+    y = max(0.0, min(100.0, float(plate.get("y", 72)))) / 100
+    en = "" if plate.get("all", True) else f":enable='between(t,{plate['start']:.3f},{plate['end']:.3f})'"
+    return (f"{pic};[{src}][pl]overlay=x='max(0,min(W-w,{x:.4f}*W-w/2))':y='max(0,min(H-h,{y:.4f}*H-h/2))'"
+            f":format=auto{en}[{dst}]")
 
 # ─── 3. Rendering ─────────────────────────────────────────────────────────────
 
@@ -1334,9 +1642,13 @@ def render_vertical(
     has_nvenc: bool = False,
     timeout: int = 900,
     cuts_rel: Optional[Sequence[Tuple[float, float]]] = None,
+    fx: Optional[Dict[str, Any]] = None,
+    plate_pic: Optional[Dict[str, Any]] = None,
+    mute_filter: str = "",
+    music: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Renders one vertical clip. Writes to a temp file and renames, so a half-written file is never served.
+    Renders one vertical clip. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
@@ -1352,30 +1664,59 @@ def render_vertical(
             (work / "subs.ass").write_text(ass_text, encoding="utf-8")
             ass_name = "subs.ass"
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
-        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel)
+        prepare_bg(layout, work)
+        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic)
         dur = max(0.5, end - start)
         amap = ["-map", "0:a?"]
         filters = [fc]
+        final_dur = dur
+        import pauses
+        has_source_audio = bool(music) and pauses.has_audio(source)
         if cuts_rel:
-            import pauses
             audio = pauses.has_audio(source)
             segs = pauses.relative(pauses.kept_segments(0.0, dur, cuts_rel), 0.0)
+            final_dur = max(0.5, sum(b - a for a, b in segs))
             vpost = None
             if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
-                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h) if layout.kind == "track"
+                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h, layout.one) if layout.kind == "track"
                          else segment_mix(layout, segs, src_w, src_h))
-                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
-            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{dur:.3f}",
-                   "-filter_complex", fc, "-map", "[v]", *amap, *enc,
-                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
-            proc = subprocess.run(cmd, cwd=str(work), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+            amap_now, af = list(amap), []
+            if mute_filter and amap_now:
+                if amap_now[-1] == "[ca]":
+                    fc += f";[ca]{mute_filter}[cam]"
+                    amap_now = ["-map", "[cam]"]
+                else:
+                    af = ["-af", mute_filter]
+            extra: List[str] = []
+            if plate_pic:
+                pp = os.path.abspath(plate_pic["path"])
+                is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
+                extra = ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
+            if music:
+                # the track mixed under the speech (the swear-word mute stays on the speech only)
+                speech = None
+                if amap_now and amap_now[-1] in ("[ca]", "[cam]"):
+                    speech = amap_now[-1]
+                elif amap_now and has_source_audio:
+                    fc += f";[0:a]{mute_filter or 'anull'}[spm]"
+                    speech = "[spm]"
+                m_idx = 1 + (1 if plate_pic else 0)
+                fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
+                extra += music_mod.input_args(music, Path(music["path"]))
+                amap_now, af = ["-map", "[aout]"], []
+            cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
+                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
+                "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
+            proc = run_decoding(cmd, timeout=timeout, source=source, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
                 os.replace(tmp_out, out)
                 return str(out)
@@ -1397,16 +1738,18 @@ DEFAULT_OPTS: Dict[str, Any] = {"style": DEFAULT_STYLE, "frame": "auto", "pos": 
                                 "size": 1.0, "color": None, "text": None,
                                 "hook_text": None, "hook_style": "white", "hook_size": 1.0, "hook_full": False,
                                 "round": False, "stroke": None, "hook_round": False, "hook_stroke": None, "hook_pos": None,
-                                "stream_look": None, "focus": []}
+                                "stream_look": None, "focus": [], "fx": None}
 # The look a named template carries («Подкаст», «Стрім»). Per-clip things (word edits, the title text) stay with the clip.
 TEMPLATE_FIELDS = ("style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-                   "round", "stroke", "hook_round", "hook_stroke", "hook_pos")
+                   "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "fx")
 
 
 def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music") if k in clean})  # only when a font was picked or music set
+    tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
     return tpl
@@ -1416,8 +1759,14 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
     """Clip options with the template's look put over them (word edits and the title text kept)."""
     merged = dict(normalize_opts(opts))
     look = template_of(template)
+    if not isinstance((template or {}).get("fx"), dict):
+        look.pop("fx", None)  # a template saved before «Унікалізація» keeps the clip's own effects
+    else:
+        look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
+    for k in ("font", "hook_font"):
+        merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
 
@@ -1427,6 +1776,51 @@ ACCENT_COLORS = ("FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF
 TEXT_COLORS = ("FFFFFF", "FFE14D", "FFF8EC")
 HOOK_STYLES = ("white", "black", "accent", "outline")
 STROKE_COLORS = ("000000", "FFFFFF")
+
+
+PLATE_COLORS = ("6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333")
+LIGHT_PLATES = ("FFFFFF", "E6C068")
+PLATE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm")
+HDR_KEYS = ("glow", "blur", "sharp", "range", "size", "soft", "filters")
+HDR_DEFAULTS = {"glow": 0, "blur": 0, "sharp": 30, "range": 0, "size": 50, "soft": 0, "filters": 0}
+
+
+def _pct(v: Any, default: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    try:
+        return round(max(lo, min(hi, float(v))), 1)
+    except (TypeError, ValueError):
+        return default
+
+
+def normalize_fx(raw: Any) -> Dict[str, Any]:
+    """Cleans the «Унікалізація» settings. Mirror is on by default; HDR, vignette and plate are off until switched on."""
+    raw = raw if isinstance(raw, dict) else {}
+    h = raw.get("hdr") if isinstance(raw.get("hdr"), dict) else {}
+    g = raw.get("vig") if isinstance(raw.get("vig"), dict) else {}
+    pl = raw.get("plate") if isinstance(raw.get("plate"), dict) else None
+    out: Dict[str, Any] = {
+        "mirror": bool(raw.get("mirror", True)),
+        "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
+        "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
+        "plate": None,
+    }
+    if pl is not None:
+        text = pl.get("text")
+        color = str(pl.get("color") or "").upper().lstrip("#")
+        img = str(pl.get("img") or "")
+        a, b = _pct(pl.get("from", 0), 0, 0, 36000), _pct(pl.get("to", 3), 3, 0, 36000)
+        out["plate"] = {
+            "on": bool(pl.get("on", False)),
+            "text": str(text).strip()[:120] if isinstance(text, str) and text.strip() else None,
+            "color": color if color in PLATE_COLORS else PLATE_COLORS[0],
+            "size": _pct(pl.get("size", 55), 55), "round": _pct(pl.get("round", 70), 70),
+            "x": _pct(pl.get("x", 50), 50), "y": _pct(pl.get("y", 72), 72),
+            "all": bool(pl.get("all", True)), "from": min(a, b), "to": max(a, b, min(a, b) + 0.5),
+            "img": img if re.fullmatch(r"[\w.\-]{1,80}", img) and Path(img).suffix.lower() in PLATE_EXTS else None,
+            "key": bool(pl.get("key", False)), "keysens": _pct(pl.get("keysens", 40), 40),
+        }
+    return out
+
 
 
 def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1460,6 +1854,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     o["text"] = tc if tc in TEXT_COLORS else None
     ht = raw.get("hook_text")
     o["hook_text"] = str(ht).strip()[:120] if isinstance(ht, str) and ht.strip() else None
+    for k in ("font", "hook_font"):  # stored only when picked, so untouched clips keep their cached renders
+        if raw.get(k) in FONT_CHOICES:
+            o[k] = raw[k]
     o["hook_style"] = raw.get("hook_style") if raw.get("hook_style") in HOOK_STYLES else "white"
     o["hook_full"] = bool(raw.get("hook_full", False))
     o["round"] = bool(raw.get("round", False))
@@ -1482,6 +1879,17 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         if who in FOCUS_CHOICES:
             focus[t] = who
     o["focus"] = [[t, focus[t]] for t in sorted(focus)]
+    # hand work is stored only when used, so clips nobody touched keep their cached renders
+    halves = normalize_halves(raw.get("halves"))
+    if halves:
+        o["halves"] = halves
+    bg = normalize_bg(raw.get("bg"))
+    if bg:
+        o["bg"] = bg
+    mus = music_mod.normalize(raw.get("music"))
+    if mus:
+        o["music"] = mus
+    o["fx"] = normalize_fx(raw.get("fx"))
     edits = raw.get("edits") or {}
     clean: Dict[str, Dict[str, Any]] = {}
     if isinstance(edits, dict):
@@ -1502,6 +1910,8 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "") -> str:
+    if not subs and (opts.get("fx") or {}).get("plate"):
+        opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
     payload = json.dumps({"v": RENDER_VERSION, "s": round(start, 2), "e": round(end, 2), "o": opts, "subs": subs,
                           "t": (opts.get("hook_text") or title) if opts.get("hook") else ""}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

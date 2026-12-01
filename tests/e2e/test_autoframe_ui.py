@@ -32,7 +32,7 @@ def test_focus_row_for_two_people(page, studio, project, monkeypatch):
 
     page.click("#vxFocusPick button[data-v='both']")
     page.wait_for_function("document.querySelector(\"#vxFocusPick button[data-v='both']\").getAttribute('aria-pressed') === 'true'")
-    assert "навпіл" in page.locator("#vxNote").inner_text()
+    page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")  # the plan comes back a moment later
 
     page.click("#vxFocusList button")
     page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 0")

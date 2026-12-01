@@ -14,10 +14,10 @@ def open_step2(page, studio):
     page.wait_for_function("Vertical.state().words > 0")
 
 
-def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
+def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
     tabs = page.locator("#vxTabs button").all_inner_texts()
-    assert [t.split("\n")[-1].strip() for t in tabs] == ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис"]
+    assert [t.split("\n")[-1].strip() for t in tabs] == ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Унікалізація", "Музика"]
     page.click("#vxTabs button[data-t='style']")
     pane = page.locator("#edVx .vx-pane[data-t='style']")
     for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxStroke", "#vxColor", "#vxText"):

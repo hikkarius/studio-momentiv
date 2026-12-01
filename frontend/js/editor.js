@@ -12,8 +12,8 @@ const Editor = (() => {
   const $ = (id) => document.getElementById(id);
   const st = {
     project: null, clips: [], cur: -1, filter: "new", anchor: 0, tab: "text", sort: "score", mode: "table",
-    words: [], wordsFor: null, stopAt: null, backToStart: false, saveTimer: null,
-    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], drag: null, scrub: null, mapDrag: null, pop: null,
+    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
+    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
 
@@ -112,7 +112,7 @@ const Editor = (() => {
       li.title = c.title || "";
       li.innerHTML = `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
           <span class="ed-num">№${c.num}</span><span class="ed-dur">${durLabel(len(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
-        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>
+        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${isStory(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
           : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
       // step 2 with nothing in work: a clip opens on step 1, where it can be taken «В роботі»
@@ -221,6 +221,8 @@ const Editor = (() => {
       .map((k) => `<span class="ed-sig" title="${esc(SIGNALS[k][1])}">${esc(SIGNALS[k][0])}</span>`).join("");
     $("edWhy").innerHTML = (sig ? `<span class="ed-sigs">${sig}</span>` : "") + (c.reason ? `<b>Чому:</b> ${esc(c.reason)}` : "");
     renderStory(c);
+    renderTranslation();
+    renderRisk();
     $("edStartTc").textContent = fmt(c.start_sec);
     $("edEndTc").textContent = fmt(c.end_sec);
     renderPauses();
@@ -272,6 +274,58 @@ const Editor = (() => {
     if (!c) return;
     const inClip = t >= c.start_sec - 0.05 && t <= c.end_sec + 0.05;
     $("edTc").innerHTML = inClip ? `<b>${fmt(Math.max(0, t - c.start_sec))}</b> / ${fmt(len(c))}` : `<b>${fmt(t)}</b> поза кліпом`;
+  }
+
+  // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
+  const trTitle = (c) => (st.tr.foreign && c && st.tr.titles[String(c.clip_index)]) || "";
+
+  async function loadTranslation() {
+    st.tr = { foreign: false, titles: {}, clips: {} };
+    const key = st.project && st.project.id;
+    try {
+      const r = await api(`/api/projects/${key}/translation`);
+      if (!st.project || st.project.id !== key) return;
+      st.tr = { foreign: !!r.foreign, titles: r.titles || {}, clips: r.clips || {} };
+    } catch (_) { /* no translation is not an error */ }
+    renderList();
+    renderTranslation();
+  }
+
+  async function runTranslate(clipIndex) {
+    if (st.trBusy) return;
+    st.trBusy = true;
+    renderTranslation();
+    const key = st.project.id;
+    try {
+      const r = await api(`/api/projects/${key}/translate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex }),
+      });
+      if (st.project && st.project.id === key) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      st.trBusy = false;
+      renderList();
+      renderTranslation();
+    }
+  }
+
+  /** «🌐 Переклад»: the title in Ukrainian under the clip title, and the spoken lines in the «Текст кліпу» tab. */
+  function renderTranslation() {
+    const c = clip();
+    const box = $("edTr"), body = $("edTrText");
+    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; return; }
+    const t = trTitle(c);
+    box.hidden = false;
+    box.innerHTML = t ? `<span class="ed-tr-l">🌐 Українською:</span> ${esc(t)}`
+      : `<button type="button" class="ed-btn sm" id="edTrTitles"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>`;
+    const lines = st.tr.clips[String(c.clip_index)];
+    body.hidden = false;
+    body.innerHTML = (lines
+      ? lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}">${fmt(l.start)}</button><div><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div></div>`).join("")
+      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+      `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
   }
 
   function renderWords() {
@@ -432,9 +486,25 @@ const Editor = (() => {
       return `<div class="cut${cls}" ${data} style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${title}">✂</div>`
         + `<div class="cutw" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`;
     };
-    cutsOf(c).forEach(([a, b], k) => {
+    const off = !!c.cuts_off;
+    savedCuts(c).forEach(([a, b], k) => {
       if (b < lo || a > hi) return;
-      h += gapMark(a, b, "", `data-k="${k}"`, `Пауза ${fmt1(b - a + 0.2)} с вирізана. Клік: повернути`);
+      if (off) { h += gapMark(a, b, " off", `data-k="${k}"`, "Паузи вимкнено. Клік: увімкнути"); return; }
+      h += gapMark(a, b, "", `data-k="${k}"`, `Вирізано ${fmt1(b - a)} с. Клік: повернути. Краї можна тягнути`);
+      h += `<div class="ch" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: початок вирізки"></div>`
+        + `<div class="ch" data-k="${k}" data-s="1" style="left:calc(${p(b)}% - 4px)" title="Тягни: кінець вирізки"></div>`;
+    });
+    fillersOf(c).forEach((f, k) => {
+      if (f.b < lo || f.a > hi) return;
+      h += `<div class="fl" data-k="${k}" style="left:${p(f.a)}%" title="Звук-паразит «${esc(f.text)}». Клік: вирізати">${esc(f.text)}</div>`;
+    });
+    const moff = !!c.mutes_off;
+    savedMutes(c).forEach(([a, b, kind], k) => { // muted words: a speaker mark above the wave and a band on it
+      if (b < lo || a > hi) return;
+      const mid = (p(a) + p(b)) / 2, wpx = Math.max(20, ((p(b) - p(a)) / 100) * W - 2);
+      const what = kind === "swear" ? "Мат" : kind === "risky" ? "Небезпечне слово" : "Заглушено вручну";
+      h += `<div class="mu ${esc(kind || "own")}${moff ? " off" : ""}" data-k="${k}" style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${moff ? "Заглушення вимкнено. Клік: увімкнути" : what + ". Клік: повернути звук"}">${icon("volume-x")}</div>`
+        + `<div class="muw ${esc(kind || "own")}${moff ? " off" : ""}" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`;
     });
     st.restored.forEach(([a, b], k) => {
       if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
@@ -662,6 +732,8 @@ const Editor = (() => {
     writeHash();
     st.zoomManual = false;
     st.restored = [];
+    st.cutMode = false;
+    st.muteMode = false;
     st.levels = null;
     if (st.mode !== "vx" && !matches(st.clips[i])) st.filter = shelfOf(st.clips[i]); // a clip picked on the map opens its own shelf
     video().pause();
@@ -863,7 +935,31 @@ const Editor = (() => {
   function onTrackDown(e) {
     if (e.button > 0) return;
     e.preventDefault();
+    const chEl = e.target.closest(".ch");
+    if (chEl) {
+      const c = clip();
+      video().pause();
+      st.cdrag = { k: Number(chEl.dataset.k), side: Number(chEl.dataset.s), orig: savedCuts(c).map((x) => [...x]) };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
+    const muEl = e.target.closest(".mu");
+    if (muEl) {
+      const c = clip();
+      if (c.mutes_off) { setMutesOff(c, false); return; }
+      saveMutes(c, savedMutes(c).filter((_, i) => i !== Number(muEl.dataset.k)), "Звук слова повернуто");
+      return;
+    }
+    const flEl = e.target.closest(".fl");
+    if (flEl) {
+      const c = clip();
+      const f = fillersOf(c)[Number(flEl.dataset.k)];
+      if (f) savePauses(c, mergeCuts([...savedCuts(c), [f.a, f.b]]), `Вирізано «${f.text}»`);
+      return;
+    }
     const cutEl = e.target.closest(".cut");
+    if (cutEl && clip().cuts_off) { setCutsOff(clip(), false); return; }
     if (cutEl) {
       const c = clip();
       const cuts = cutsOf(c);
@@ -893,11 +989,22 @@ const Editor = (() => {
       $("edTrack").classList.add("dragging");
       return;
     }
+    if (st.cutMode) { // «＋ Своя вирізка»: drag along the track to mark a piece to cut
+      video().pause();
+      const t = trackTime(e);
+      st.newcut = { t0: t, t1: t };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
     const w = e.target.closest(".w");
+    if (st.muteMode && w) { toggleWordMute(Number(w.dataset.j)); return; } // «＋ Слова вручну»: a click on a word mutes it
     st.scrub = { x: e.clientX, word: w ? Number(w.dataset.j) : null, moved: !w, wasPlaying: !video().paused };
     if (!w) { video().pause(); seek(trackTime(e)); $("edTrack").classList.add("scrubbing"); }
   }
   function onTrackMove(e) {
+    if (st.cdrag) { moveCutEdge(e.clientX); return; }
+    if (st.newcut) { moveNewCut(e.clientX); return; }
     if (st.scrub) {
       if (!st.scrub.moved && Math.abs(e.clientX - st.scrub.x) < 5) return;
       if (!st.scrub.moved) { st.scrub.moved = true; video().pause(); $("edTrack").classList.add("scrubbing"); }
@@ -927,8 +1034,52 @@ const Editor = (() => {
     else setBounds(c.start_sec, Math.max(t, c.start_sec + MIN_LEN), { save: false });
     seek(st.drag.which === "start" ? c.start_sec : Math.max(c.start_sec, c.end_sec - 1));
   }
+  /** Dragging an edge of a cut: it cannot cross its neighbours or the clip's ends, and stays at least MIN_CUT long. */
+  function moveCutEdge(x) {
+    const c = clip(), d = st.cdrag;
+    if (!c || !d) return;
+    const t = trackTime({ clientX: x });
+    const cuts = d.orig.map((y) => [...y]);
+    const cur = cuts[d.k];
+    if (d.side === 0) cur[0] = Math.max(d.k ? cuts[d.k - 1][1] + 0.02 : c.start_sec + 0.05, Math.min(t, cur[1] - MIN_CUT));
+    else cur[1] = Math.min(d.k < cuts.length - 1 ? cuts[d.k + 1][0] - 0.02 : c.end_sec - 0.05, Math.max(t, cur[0] + MIN_CUT));
+    c.cuts = cuts;
+    d.now = cuts;
+    renderTrack();
+    seek(d.side === 0 ? cur[0] : cur[1]);
+  }
+  function moveNewCut(x) {
+    const c = clip();
+    if (!c || !st.newcut) return;
+    st.newcut.t1 = trackTime({ clientX: x });
+    const { lo, hi } = st.zoom;
+    const a = Math.max(c.start_sec, Math.min(st.newcut.t0, st.newcut.t1)), b = Math.min(c.end_sec, Math.max(st.newcut.t0, st.newcut.t1));
+    let el = $("edTrack").querySelector(".cutsel");
+    if (!el) { el = document.createElement("div"); el.className = "cutsel"; $("edTrack").appendChild(el); }
+    const p = (t) => ((t - lo) / (hi - lo)) * 100;
+    el.style.left = p(a) + "%";
+    el.style.width = Math.max(0, p(b) - p(a)) + "%";
+    el.dataset.len = b > a ? fmt1(b - a) + " с" : "";
+  }
   function onTrackUp(e) {
     $("edTrack").classList.remove("scrubbing", "dragging");
+    if (st.cdrag) {
+      const c = clip(), d = st.cdrag;
+      st.cdrag = null;
+      if (c && d.now) { c.cuts = d.orig; savePauses(c, mergeCuts(d.now), ""); }
+      else if (c) { c.cuts = d.orig; }
+      return;
+    }
+    if (st.newcut) {
+      const c = clip(), n = st.newcut;
+      st.newcut = null;
+      $("edTrack").querySelector(".cutsel")?.remove();
+      if (!c) return;
+      const a = Math.max(c.start_sec + 0.05, Math.min(n.t0, n.t1)), b = Math.min(c.end_sec - 0.05, Math.max(n.t0, n.t1));
+      if (b - a >= MIN_CUT && e.type === "pointerup") savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Вирізано ${fmt1(b - a)} с`);
+      else if (e.type === "pointerup") seek(n.t0);
+      return;
+    }
     if (st.scrub) {
       const s = st.scrub;
       st.scrub = null;
@@ -987,6 +1138,7 @@ const Editor = (() => {
     card.addEventListener("click", (ev) => {
       const w = ev.target.closest(".w");
       if (!w) return;
+      if (st.muteMode) { toggleWordMute(Number(w.dataset.j)); return; } // «＋ Слова вручну» works in the full-phrase card too
       hidePhraseCard(true);
       openWordMenu(Number(w.dataset.j), ev.clientX, ev.clientY);
     });
@@ -1147,7 +1299,31 @@ const Editor = (() => {
   // ─── «Прибрати паузи» (jump cut) ───────────────────────────────────────────
   const fmt1 = (x) => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
   /** The clip's cut pauses that still lie inside its bounds. */
-  const cutsOf = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
+  const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
+  /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
+  const cutsOf = (c) => (c?.cuts_off ? [] : savedCuts(c));
+  const MIN_CUT = 0.15;
+  /** Sorts the cuts and joins the ones that touch or overlap. */
+  function mergeCuts(list) {
+    const out = [];
+    [...list].sort((x, y) => x[0] - y[0]).forEach(([a, b]) => {
+      const r = [Math.round(a * 100) / 100, Math.round(b * 100) / 100];
+      if (out.length && r[0] <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], r[1]);
+      else out.push(r);
+    });
+    return out;
+  }
+  /** «еее», «ааа», «мм»…: filler sounds the transcript caught (not the real word «а»), not yet cut. */
+  const FILLER = /^(?:е+|е+х+|м{1,}|гм+|хм+|а{2,}|э+|u+h+|u+m+|e+r+|e+h+|h+m+)$/i;
+  function fillersOf(c) {
+    if (!c || c.cuts_off) return [];
+    const cuts = savedCuts(c);
+    return st.words.filter((w) => {
+      const t = String(w.word || "").trim().toLowerCase().replace(/[.,!?…:;"«»\-–—]/g, "");
+      return t && FILLER.test(t) && w.start >= c.start_sec && w.end <= c.end_sec && w.end - w.start > 0.05
+        && !cuts.some(([a, b]) => w.start < b && w.end > a);
+    }).map((w) => ({ a: Math.max(c.start_sec + 0.05, w.start - 0.03), b: Math.min(c.end_sec - 0.05, w.end + 0.03), text: String(w.word).trim().replace(/[.,!?…]/g, "").slice(0, 6) }));
+  }
   const removedOf = (c) => cutsOf(c).reduce((s, [a, b]) => s + (b - a), 0);
   /** How hard «Прибрати паузи» cuts: which pauses count and how much silence each one keeps. */
   const PAUSE_MODES = {
@@ -1165,6 +1341,9 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const cuts = cutsOf(c);
+    const saved = savedCuts(c);
+    const off = !!c.cuts_off && saved.length > 0;
+    const fl = fillersOf(c);
     const rm = removedOf(c);
     $("edLen").textContent = cuts.length ? `${durLabel(len(c))} → ${fmt1(len(c) - rm)} с` : durLabel(len(c));
     const btn = $("edPauses");
@@ -1176,23 +1355,30 @@ const Editor = (() => {
     bar.hidden = false;
     const pv = st.pausePreview && st.pausePreview.key === previewKey(c) ? st.pausePreview.tempos : null;
     if (!pv) loadPausePreview(c);
-    const none = !cut && pv && Object.values(pv).every((r) => !r.count);
-    btn.disabled = !!none || cuts.length > 0; // once cut, the button only shows the result; «↶ Повернути все» undoes it
+    const none = !cut && !saved.length && pv && Object.values(pv).every((r) => !r.count);
+    btn.disabled = !!none || cuts.length > 0 || off; // once cut, the button only shows the result; «↶ Повернути все» undoes it
     btn.classList.toggle("none", !!none);
     btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
-    if (none) { btn.innerHTML = `${icon("check")}Пауз немає`; bar.innerHTML = ""; } // the button itself says it; the row keeps its height
-    else bar.innerHTML = `<span>Темп:</span><span class="seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
+    if (off) btn.innerHTML = `${icon("scissors")}Паузи вимкнено`;
+    if (none) btn.innerHTML = `${icon("check")}Пауз немає`; // the button itself says it
+    const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="toggle" title="${off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться"}"><i></i>Паузи вирізати</button>` : "";
+    const tools = `<button type="button" class="ed-act${st.cutMode ? " on" : ""}" data-a="own" aria-pressed="${st.cutMode}" title="Виділи мишкою шматок на доріжці, і він буде вирізаний">${st.cutMode ? "✓ Готово" : "＋ Своя вирізка"}</button>`
+      + (fl.length ? `<button type="button" class="ed-act" data-a="fillers" title="Звуки-паразити з тексту: ${fl.map((f) => esc(f.text)).join(", ")}">Вирізати «еее/ааа» · ${fl.length}</button>` : "");
+    if (off) bar.innerHTML = tg + `<span class="hint">Кліп іде цілий. Вирізки збережено: увімкни, щоб повернути.</span>`;
+    else bar.innerHTML = tg + (none ? "" : `<span>Темп:</span><span class="seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
         const r = pv && pv[k];
         const res = r ? (r.count ? ` · −${fmt1(r.removed_sec)} с` : " · 0 с") : "";
         return `<button type="button" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}">${m.label}${res}</button>`;
-      }).join("")}</span>`
+      }).join("")}</span>`) + tools
+      + (st.cutMode ? `<span class="hint">Потягни по доріжці, щоб вирізати шматок</span>` : "")
       + (cut
         ? `<span class="res">прибрано <b>${cuts.length} ${cuts.length === 1 ? "паузу" : cuts.length > 1 && cuts.length < 5 ? "паузи" : "пауз"} · −${fmt1(rm)} с</b></span>
            <span class="hint">· клік по ✂ повертає паузу</span><button type="button" class="link" data-a="all">↶ Повернути все</button>`
-        : `<span class="hint">${PAUSE_MODES[mode].hint}</span>`);
-    $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" : "Кліп 16:9 · MP4";
-    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(len(c) - rm)} с` : `${durLabel(len(c))}<span class="q"> · оригінальна якість</span>`;
-    $("edMp4Raw").hidden = !cuts.length;
+        : (st.cutMode || none ? "" : `<span class="hint">${PAUSE_MODES[mode].hint}</span>`));
+    const nMu = mutesOf(c).length;
+    $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
+    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(len(c) - rm)} с` : nMu ? `${durLabel(len(c))}<span class="q"> · слова без звуку</span>` : `${durLabel(len(c))}<span class="q"> · оригінальна якість</span>`;
+    $("edMp4Raw").hidden = !cuts.length && !nMu;
     // a story: «Ціла історія», or one button per part
     const parts = inParts(c);
     $("edMp4").hidden = parts;
@@ -1206,6 +1392,130 @@ const Editor = (() => {
       $("edMp4Parts").querySelectorAll("small").forEach((el, k) => { el.textContent = fmtS(durs[k]); });
       $("edMp4WholeBtn").textContent = `⬇ ціла історія ${fmtS(len(c) - rm)}`;
     }
+    renderMutes();
+  }
+
+  // ─── Muted words: swear and risky words silenced (not cut), by the same rules as the pause cuts ───
+  /** The clip's muted words that still lie inside its bounds: [start, end, kind]. */
+  const savedMutes = (c) => (c?.mutes || []).filter(([a, b]) => b > a && a >= c.start_sec - 0.01 && b <= c.end_sec + 0.01);
+  /** The mutes that really apply: none while the user has switched them off (they stay saved). */
+  const mutesOf = (c) => (c?.mutes_off ? [] : savedMutes(c));
+  const muteRisky = () => { try { return localStorage.getItem("studio-mute-risky") !== "0"; } catch (_) { return true; } };
+
+  function renderMutes() {
+    const c = clip();
+    const bar = $("edMuteBar");
+    if (!c || !bar) return;
+    const saved = savedMutes(c);
+    const off = !!c.mutes_off && saved.length > 0;
+    const n = (kind) => saved.filter((m) => m[2] === kind).length;
+    const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="mtoggle" title="${off ? "Увімкнути: слова знову без звуку" : "Вимкнути: звук лишається цілий, мітки збережуться"}"><i></i>Слова заглушати</button>` : "";
+    const risky = `<button type="button" class="ed-act${muteRisky() ? " on" : ""}" data-a="mrisky" aria-pressed="${muteRisky()}" title="Окрім мату глушити й слова, за які карають TikTok і YouTube: наркотики, вбивство, самогубство, терор">+ небезпечні теми</button>`;
+    bar.hidden = false;
+    if (off) { bar.innerHTML = tg + `<span class="hint">Звук цілий. Мітки збережено: увімкни, щоб слова знову були без звуку.</span>`; return; }
+    bar.innerHTML = `<button type="button" class="ed-act${saved.length ? " on" : ""}" data-a="mdetect" title="ШІ не потрібен: слова беруться з транскрипції з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)">${icon("volume-x")}${saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене"}</button>`
+      + risky + tg
+      + `<button type="button" class="ed-act${st.muteMode ? " on" : ""}" data-a="mown" aria-pressed="${st.muteMode}" title="Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться">${st.muteMode ? "✓ Готово" : "＋ Слова вручну"}</button>`
+      + (st.muteMode ? `<span class="hint">Клікай по словах на доріжці</span>` : "")
+      + (saved.length
+        ? `<span class="res">без звуку <b>${saved.length} ${saved.length === 1 ? "слово" : saved.length < 5 ? "слова" : "слів"}</b> · мат ${n("swear")}, небезпечних ${n("risky")}, своїх ${n("own")}</span>
+           <span class="hint">· клік по 🔇 повертає звук</span><button type="button" class="link" data-a="mall">↶ Прибрати все</button>`
+        : (st.muteMode ? "" : `<span class="hint">Захист від бану й тіньового бану: мат і слова-тригери будуть без звуку</span>`));
+  }
+
+  async function saveMutes(c, mutes, msg) {
+    const prev = c.mutes, prevOff = c.mutes_off;
+    c.mutes = mutes;
+    c.mutes_off = 0; // editing the marks switches them back on
+    if (clip() === c) { renderTrack(); renderPauses(); }
+    try {
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mutes, mutes_off: false }),
+      });
+      c.mutes = d.clip.mutes;
+      if (msg) toast(msg);
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+    } catch (e) {
+      c.mutes = prev;
+      c.mutes_off = prevOff;
+      toast("Не вдалося зберегти заглушення: " + e.message, true);
+    }
+    if (clip() === c) { renderTrack(); renderPauses(); }
+  }
+
+  async function setMutesOff(c, off) {
+    const prev = c.mutes_off;
+    c.mutes_off = off ? 1 : 0;
+    if (off) st.muteMode = false;
+    if (clip() === c) { renderTrack(); renderPauses(); }
+    try {
+      await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mutes_off: off }),
+      });
+      toast(off ? "Заглушення вимкнено: звук цілий. Мітки збережено" : "Слова знову без звуку");
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+    } catch (e) {
+      c.mutes_off = prev;
+      toast("Не вдалося зберегти: " + e.message, true);
+    }
+    if (clip() === c) { renderTrack(); renderPauses(); }
+  }
+
+  async function detectMutes() {
+    const c = clip();
+    if (!c) return;
+    const btn = $("edMuteBar").querySelector("[data-a='mdetect']");
+    if (btn) { btn.disabled = true; btn.textContent = "Шукаю слова…"; }
+    try {
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/mutes/detect`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky() }),
+      });
+      c.mutes = d.clip.mutes;
+      c.mutes_off = 0;
+      toast(d.swear + d.risky ? `Без звуку: мат ${d.swear}, небезпечних ${d.risky}. Перевір мітки на доріжці` : "Мату й небезпечних слів не знайдено");
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+    } catch (e) { toast("Не вдалося: " + e.message, true); }
+    if (clip() === c) { renderTrack(); renderPauses(); }
+  }
+
+  /** Click on a word in «＋ Слова вручну»: mutes it, or gives its sound back when it was already muted. */
+  function toggleWordMute(j) {
+    const c = clip(), w = st.words[j];
+    if (!c || !w || w.start < c.start_sec - 0.05 || w.end > c.end_sec + 0.05) return;
+    const mid = (w.start + w.end) / 2, cur = savedMutes(c);
+    if (cur.some(([a, b]) => mid >= a && mid <= b)) saveMutes(c, cur.filter(([a, b]) => !(mid >= a && mid <= b)), "");
+    else saveMutes(c, [...cur, [Math.max(c.start_sec, w.start - 0.04), Math.min(c.end_sec, w.end + 0.08), "own"]].sort((x, y) => x[0] - y[0]), "");
+  }
+
+  // ─── «Ризик бану» in the post tab: the AI's score with short reasons ───
+  function renderRisk() {
+    const c = clip(), el = $("vxRisk");
+    if (!c || !el) return;
+    const r = c.ban_risk && c.ban_risk.score != null ? c.ban_risk : null;
+    if (!r) {
+      el.innerHTML = `<div class="vx-risk-h"><b>Ризик бану</b><button type="button" class="ed-btn sm" data-a="risk">Оцінити ШІ</button></div>
+        <div class="ed-small">ШІ прочитає текст кліпу, заголовок і хештеги та скаже, чи не різатимуть охоплення TikTok і Shorts.</div>`;
+      return;
+    }
+    const f = r.found || {};
+    const reasons = (r.reasons || []).map((x) => `<li><b>${esc(x.topic)}</b>${x.quote ? ` «${esc(x.quote)}»` : ""}: ${esc(x.why)}${x.fix ? ` <i>→ ${esc(x.fix)}</i>` : ""}</li>`).join("");
+    el.innerHTML = `<div class="vx-risk-h"><b>Ризик бану: <span class="lv ${esc(r.level)}">${esc(r.label || r.level)} · ${esc(r.score)}/100</span></b><button type="button" class="ed-btn sm" data-a="risk">Оцінити ще раз</button></div>
+      <div class="vx-meter" role="img" aria-label="Ризик ${esc(r.score)} зі 100"><i class="${esc(r.level)}" style="width:${Math.max(3, Math.min(100, Number(r.score) || 0))}%"></i></div>
+      ${r.summary ? `<p>${esc(r.summary)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}
+      ${r.advice ? `<p class="adv"><b>Що зробити:</b> ${esc(r.advice)}</p>` : ""}
+      <div class="ed-small">Знайдено в тексті: мат ${esc(f.swear || 0)}, небезпечних слів ${esc(f.risky || 0)}. ${mutesOf(c).length ? "Слова без звуку, у субтитрах зірочки." : "Звук поки цілий: на кроці 1 є «Заглушити мат і заборонене»."} Це порада, не гарантія: правила платформ змінюються.</div>`;
+  }
+
+  async function assessRisk() {
+    const c = clip();
+    if (!c) return;
+    const btn = $("vxRisk").querySelector("[data-a='risk']");
+    if (btn) { btn.disabled = true; btn.textContent = "ШІ читає…"; }
+    try {
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/ban-risk`, { method: "POST" });
+      c.ban_risk = d.risk;
+    } catch (e) { toast(e.message, true); }
+    if (clip() === c) renderRisk();
   }
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
@@ -1227,18 +1537,40 @@ const Editor = (() => {
 
   async function savePauses(c, cuts, msg) {
     const prev = c.cuts;
+    const prevOff = c.cuts_off;
     c.cuts = cuts;
+    c.cuts_off = 0; // editing the cuts switches them back on
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts, cuts_off: false }),
       });
       c.cuts = d.clip.cuts;
       if (msg) toast(msg);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
       c.cuts = prev;
+      c.cuts_off = prevOff;
       toast("Не вдалося зберегти паузи: " + e.message, true);
+    }
+    if (clip() === c) { renderTrack(); renderPauses(); }
+  }
+
+  /** The master switch: the cuts stay saved, but nothing is cut (video, download and 9:16 all follow). */
+  async function setCutsOff(c, off) {
+    const prev = c.cuts_off;
+    c.cuts_off = off ? 1 : 0;
+    if (off) st.cutMode = false;
+    if (clip() === c) { renderTrack(); renderPauses(); }
+    try {
+      await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts_off: off }),
+      });
+      toast(off ? "Паузи вимкнено: кліп іде цілий. Вирізки збережено" : "Паузи знову вирізано");
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+    } catch (e) {
+      c.cuts_off = prev;
+      toast("Не вдалося зберегти: " + e.message, true);
     }
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
@@ -1255,6 +1587,7 @@ const Editor = (() => {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
       });
       c.cuts = d.cuts;
+      c.cuts_off = 0;
       st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -1285,6 +1618,7 @@ const Editor = (() => {
     // volume goes down just before a cut and comes back up right after it (≈80 ms each way)
     const ahead = cuts.find(([a]) => a > t && a - t < FADE);
     let g = ahead ? (ahead[0] - t) / FADE : 1;
+    if (mutesOf(c).some(([a, b]) => t >= a && t < b)) g = 0; // the muted words are silent in the preview too
     if (st.fadeIn != null) {
       const k = (performance.now() - st.fadeIn) / (FADE * 1000);
       if (k >= 1) st.fadeIn = null; else g = Math.min(g, k);
@@ -1387,10 +1721,19 @@ const Editor = (() => {
   }
 
   // ─── Open / close ──────────────────────────────────────────────────────────
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, .ed-trt");
+    if (!b) return;
+    if (b.id === "edTrTitles") runTranslate(null);
+    else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index); }
+    else seek(Number(b.dataset.t));
+  });
+
   function open(project, clips, route = null) {
     st.project = project;
     st.clips = clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
     assignNumbers();
+    loadTranslation();
     // open on the first shelf that has clips: new ones first, then the ones in work
     st.filter = SHELVES.find((f) => st.clips.some((c) => shelfOf(c) === f)) || "new";
     st.anchor = 0;
@@ -1398,7 +1741,7 @@ const Editor = (() => {
     $("edProjTitle").textContent = project.title || "Відео";
     $("edProjMeta").textContent = `${fmtS(project.duration || 0)} · ${clips.length} кліпів`;
     const v = video();
-    v.src = `/api/media?path=${encodeURIComponent(project.source_path)}`;
+    v.src = `/api/media?path=${encodeURIComponent(project.preview_path || project.source_path)}`;
     v.load();
     $("editor").hidden = false;
     document.body.style.overflow = "hidden";
@@ -1438,7 +1781,7 @@ const Editor = (() => {
       const keptCount = () => st.clips.filter((c) => c.review_status === "keep").length;
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-pop")) closePop(); });
@@ -1525,8 +1868,28 @@ const Editor = (() => {
     $("edPauseBar").addEventListener("click", (e) => {
       const g = e.target.closest("button[data-m]");
       if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) {} findPauses(g.dataset.m); return; }
+      const act = e.target.closest("button[data-a]")?.dataset.a;
+      const c0 = clip();
+      if (act === "toggle") { setCutsOff(c0, !c0.cuts_off); return; }
+      if (act === "own") { st.cutMode = !st.cutMode; renderPauses(); return; }
+      if (act === "fillers") {
+        const f = fillersOf(c0);
+        if (f.length) savePauses(c0, mergeCuts([...savedCuts(c0), ...f.map((x) => [x.a, x.b])]), `Вирізано «еее/ааа»: ${f.length}`);
+        return;
+      }
       if (e.target.closest("button[data-a='all']")) { const c = clip(); st.restored = []; savePauses(c, [], "Усі паузи повернуто"); }
     });
+    $("edMuteBar").addEventListener("click", (ev) => {
+      const act = ev.target.closest("button[data-a]")?.dataset.a;
+      const c = clip();
+      if (!act || !c) return;
+      if (act === "mdetect") detectMutes();
+      else if (act === "mtoggle") setMutesOff(c, !c.mutes_off);
+      else if (act === "mown") { st.muteMode = !st.muteMode; renderMutes(); }
+      else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) {} renderMutes(); }
+      else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
+    });
+    $("vxRisk").addEventListener("click", (ev) => { if (ev.target.closest("button[data-a='risk']")) assessRisk(); });
     $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead
     const onWheel = (e) => {

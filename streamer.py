@@ -130,7 +130,7 @@ def detect_webcam(source: str, samples: int = SAMPLES, width: int = 640) -> Dict
                 continue
             k = len(frames)
             frames.append(img.mean(axis=2).astype(np.float32))
-            for (x, y, fw, fh, score) in detect(img):
+            for x, y, fw, fh, score, *_ in detect(img):  # detect() also gives landmarks
                 if score >= 0.6:
                     faces.append(((x + fw / 2) / sw, (y + fh / 2) / sh, fw / sw, fh / sh, k))
     res = {"cam": None, "face": None, "w": src_w, "h": src_h, "note": ""}
@@ -726,8 +726,8 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
         dx, dy, dw, dh = sp["divider"]
         tail = f",drawbox=x={dx}:y={dy}:w={dw}:h={dh}:color=0x{sp.get('divider_color') or 'FFFFFF'}:t=fill"
     if sp.get("bg"):
-        chains.append(f"{clean[-1]}scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},"
-                      f"boxblur=25:2,eq=brightness=-0.12,setsar=1[bg]")
+        from vertical_render import blurred_fill
+        chains.append(f"{clean[-1]}{blurred_fill(-0.12)},setsar=1[bg]")
         cur, start = "[bg]", 0
     else:
         first = parts[0]
