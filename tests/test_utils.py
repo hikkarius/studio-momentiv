@@ -309,3 +309,24 @@ def test_register_cuda_dll_dirs_never_raises(monkeypatch):
 def test_register_cuda_dll_dirs_noop_on_non_windows(monkeypatch):
     monkeypatch.setattr(sys, "platform", "linux")
     assert utils.register_cuda_dll_dirs() == []
+
+
+def test_ytdlp_format_args_resolution_first_and_caps():
+    from utils import ytdlp_format_args
+
+    best = ytdlp_format_args("best")
+    assert best[best.index("-S") + 1].startswith("res,")          # not H.264-first: that capped YouTube at 1080p
+    assert "res:1080," in ytdlp_format_args("1080")[1]
+    assert "res:720," in ytdlp_format_args("720")[1]
+    assert "h264" in best[1] and "m4a" in best[1]                 # same-resolution tie-break stays editor-friendly
+
+
+def test_download_quality_setting_is_validated():
+    import pytest
+    from pydantic import ValidationError
+    from config_schema import StudioConfig
+
+    assert StudioConfig().download_quality == "best"
+    assert StudioConfig(download_quality="720").download_quality == "720"
+    with pytest.raises(ValidationError):
+        StudioConfig(download_quality="4k")

@@ -181,7 +181,7 @@ const Vertical = (() => {
     const own = clip.vertical_opts || {};
     const base = { style: "hl", frame: "auto", pos: null, hook: false, edits: {}, size: 1, color: null, text: null,
       hook_text: null, hook_style: "white", hook_size: 1, hook_full: false,
-      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null };
+      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, focus: [] };
     const o = Object.keys(own).length ? { ...base, ...own, edits: { ...(own.edits || {}) } } : { ...base, ...readTemplate(), edits: {} };
     if (!Object.keys(own).length && streamVideos().includes(ctx.pid())) o.frame = "stream";
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
@@ -256,12 +256,52 @@ const Vertical = (() => {
     st.capKey = "";
   }
 
+  // ─── «Кого показувати» (Авто, two people in a shot) ─────────────────────────
+  const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл" };
+  const focusAt = (list, t) => { let w = "auto"; for (const [ft, fw] of list) { if (ft <= t + 1e-6) w = fw; else break; } return w; };
+  /** The choices row: shown for «Авто» when some shot has two people; the pressed button is what plays now. */
+  function renderFocus(t) {
+    const box = $("vxFocus");
+    const on = st.opts && st.opts.frame === "auto" && st.plan && st.plan.layout.two;
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    const list = st.opts.focus || [];
+    const now = focusAt(list, t);
+    const at = `з ${fmtT(t)}`;
+    if ($("vxFocusAt").textContent !== at) $("vxFocusAt").textContent = at;
+    const key = now + JSON.stringify(list);
+    if (st.focusKey === key) return;
+    st.focusKey = key;
+    document.querySelectorAll("#vxFocusPick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === now)));
+    $("vxFocusList").innerHTML = list.map(([ft, fw], i) =>
+      `<button type="button" data-i="${i}" title="Прибрати цю позначку">${fmtT(ft)} · ${FOCUS_NAMES[fw]} ✕</button>`).join("");
+  }
+  /** From the playhead on, show who (until the next mark). Marks that change nothing are dropped. */
+  function setFocus(who) {
+    const c = ctx.clip();
+    const t = Math.round(Math.max(0, ctx.video().currentTime - c.start_sec) * 10) / 10;
+    let list = (st.opts.focus || []).filter(([ft]) => Math.abs(ft - t) > 0.3);
+    list.push([t < 0.3 ? 0 : t, who]);
+    list.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const m of list) if (focusAt(out, m[0]) !== m[1]) out.push(m);
+    setFocusList(out);
+  }
+  function setFocusList(list) {
+    st.opts.focus = list;
+    st.focusKey = "";
+    save();
+    loadPlan(true);
+  }
+
   function renderNote() {
     const n = $("vxNote");
     const p = st.plan;
     let text = "";
     if (p) {
-      const kind = { track: "Кадр слідкує за обличчям.", split: "У кадрі двоє: ділю екран навпіл.", blur: "Показую весь кадр на розмитому тлі.", center: "Кадр по центру.", stream: "" }[p.layout.kind] || "";
+      const kind = { track: p.layout.two ? "Кадр показує того, хто говорить." : "Кадр слідкує за обличчям.", split: "У кадрі двоє: ділю екран навпіл.",
+        mix: "Кадр показує того, хто говорить; коли говорять обоє, екран ділиться навпіл.",
+        blur: "Показую весь кадр на розмитому тлі.", center: "Кадр по центру.", stream: "" }[p.layout.kind] || "";
       text = p.layout.note || (st.opts.frame === "auto" ? `Авто: ${kind.toLowerCase()}` : "");
       if (!p.words.length && st.opts.style !== "none") text = (text ? text + " " : "") + "Тексту для цього відео немає, субтитрів не буде.";
     }
@@ -377,13 +417,14 @@ const Vertical = (() => {
     if (!c) return;
     const o = st.opts;
     const stream = o.frame === "stream";
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}`;
+    const focus = JSON.stringify(o.focus || []);
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
     $("vxBusy").textContent = stream && !st.stream ? "Шукаю вебку на стрімі… (до 10 с)" : "Шукаю обличчя…";
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -429,7 +470,10 @@ const Vertical = (() => {
     if (!vw || !vh || v.readyState < 2) return;
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
-    const lay = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
+    const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
+    // «Авто» that changes along the clip: the part of the plan at this moment
+    const part = plan.kind === "mix" ? (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]) : null;
+    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
     g.filter = "none";
     if (lay.kind === "blur") {
       const s = Math.max(W / vw, H / vh);
@@ -455,6 +499,7 @@ const Vertical = (() => {
       const sx = Math.max(0, Math.min(vw - cw, cropX(lay.keyframes, t) * vw - cw / 2));
       g.drawImage(v, sx, 0, cw, vh, 0, 0, W, H);
     }
+    renderFocus(t);
     drawCaption(t, v.paused);
     const tc = `${fmtT(t)} / ${fmtT(c.end_sec - c.start_sec)}`;
     if ($("vxTc").textContent !== tc) $("vxTc").textContent = tc;
@@ -1674,6 +1719,11 @@ const Vertical = (() => {
     }
     $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
+    $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });
+    $("vxFocusList").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-i]");
+      if (b) setFocusList((st.opts.focus || []).filter((_, i) => i !== +b.dataset.i));
+    });
     $("vxLay").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ layout: b.dataset.v }); });
     $("vxCamRound").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ round: b.dataset.v === "1" }); });
     $("vxCamFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ frame: b.dataset.v }); });

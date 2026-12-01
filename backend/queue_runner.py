@@ -262,8 +262,7 @@ def process_next() -> Optional[Dict[str, Any]]:
         # «Довгі історії» chosen for this video (passed only then: '' = the setting, read by the worker)
         extra = {"stories": item["stories"] == "on"} if item.get("stories") in ("on", "off") else {}
         job_runner._run_analyze_worker(job_id, project_id, clips_count, item["filter_mode"],
-                                       language=item.get("language") or None,
-                                       search_mode=item.get("search_mode") or None, **extra)
+                                       language=item.get("language") or None, **extra)
 
         job = db.get_job(job_id) or {}
         quota = job_runner.pop_quota_hit(job_id)

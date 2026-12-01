@@ -53,10 +53,7 @@ def models_to_check() -> List[Dict[str, str]]:
     g = app_config.gemini
     out: List[Dict[str, str]] = []
     seen = set()
-    chosen = str(getattr(g, "experimental_model", "auto") or "auto")
-    extra = [chosen] if chosen not in ("auto", "fast") else []
-    for role, names in (("strong", list(getattr(g, "strong_models", []) or []) + extra),
-                        ("fast", list(g.candidate_models)),
+    for role, names in (("fast", list(g.candidate_models)),
                         ("fallback", list(getattr(g, "fallback_models", []) or []))):
         for m in names:
             if m and m not in seen:

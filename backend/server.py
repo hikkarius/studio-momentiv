@@ -31,7 +31,7 @@ import reactions
 import streamer
 import title_ideas
 import vertical_render
-from backend import app_update, backup, compare, db, job_runner, keep_awake, queue_runner, storage, support_report
+from backend import app_update, backup, db, job_runner, keep_awake, queue_runner, storage, support_report
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -189,7 +189,6 @@ class AnalyzeRequest(BaseModel):
     filter_mode: str = "Viral Hooks"
     engine: str = "whisper_local"
     language: str = ""   # '' = the language from the settings
-    search_mode: str = Field(default="", pattern=r"^(|classic|experimental)$")
 
     @field_validator("language")
     @classmethod
@@ -217,7 +216,6 @@ class QueueAddRequest(BaseModel):
     clips_count: int = Field(default=0, ge=0, le=100)   # 0 = auto by video length
     filter_mode: str = "Viral Hooks"
     language: str = ""   # '' = the language from the settings
-    search_mode: str = Field(default="", pattern=r"^(|classic|experimental)$")  # '' = the default from the settings
     stories: str = Field(default="", pattern=r"^(|on|off)$")  # «Довгі історії»: '' = the default from the settings
 
     @field_validator("language")
@@ -434,7 +432,7 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False) -> tuple
             source_path=video_path,
             duration=duration,
         )
-        db.set_project_source_url(project["id"], url)  # later: YouTube «most replayed» for the experimental search
+        db.set_project_source_url(project["id"], url)
         try:  # a Twitch VOD / YouTube stream: its chat replay helps find the reactions (best effort, ≤5 min)
             n = _fetch_chat(url, str(_safe_project_output_dir(project["id"]) / "chat.json"))
             if n:
@@ -490,63 +488,8 @@ def start_analyze(project_id: str, payload: AnalyzeRequest):
         filter_mode=payload.filter_mode,
         engine=payload.engine,
         language=payload.language or None,
-        search_mode=payload.search_mode or None,
     )
     return {"job_id": job_id, "project_id": project_id, "status": "queued"}
-
-
-# ─── «Порівняти наосліп»: classic vs experimental search ───────────────────────
-
-class CompareVoteRequest(BaseModel):
-    n: int = Field(ge=0, le=100)
-    pick: str = Field(pattern=r"^(left|right|same|)$")
-
-
-class CompareApplyRequest(BaseModel):
-    mode: str = Field(pattern=r"^(classic|experimental)$")
-
-
-@app.post("/api/projects/{project_id}/compare")
-def start_compare(project_id: str):
-    """Runs both searches on the cached transcript; the video's clips stay as they are."""
-    from config_loader import app_config
-
-    _validate_project_id(project_id)
-    proj = db.get_project(project_id)
-    if not proj:
-        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-    compare.start(project_id, job_runner.auto_clips_count(proj.get("duration") or 0), app_config.studio.default_filter)
-    return compare.view(project_id)
-
-
-@app.get("/api/projects/{project_id}/compare")
-def get_compare(project_id: str):
-    _validate_project_id(project_id)
-    return compare.view(project_id)
-
-
-@app.post("/api/projects/{project_id}/compare/vote")
-def vote_compare(project_id: str, payload: CompareVoteRequest):
-    _validate_project_id(project_id)
-    try:
-        return compare.vote(project_id, payload.n, payload.pick)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-
-
-@app.post("/api/projects/{project_id}/compare/apply")
-def apply_compare(project_id: str, payload: CompareApplyRequest):
-    """«Взяти кліпи переможця»: the chosen search's clips replace the unmarked ones (marked clips stay)."""
-    _validate_project_id(project_id)
-    if not db.get_project(project_id):
-        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-    try:
-        clips = compare.clips_of(project_id, payload.mode)
-    except ValueError as e:
-        raise HTTPException(status_code=409, detail=str(e))
-    db.save_candidate_clips(project_id, clips, keep_reviewed=True)
-    db.set_project_search_mode(project_id, payload.mode)
-    return {"status": "applied", "clips": len(clips)}
 
 
 @app.get("/api/jobs/{job_id}/stream")
@@ -1242,7 +1185,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    path = vdir / f"faces2_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
+    # faces3: with mouth movement (who talks); older files are found again once
+    path = vdir / f"faces3_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -1259,13 +1203,25 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
-        for old in [*vdir.glob(f"faces_{clip['clip_index']}_*.json"), *vdir.glob(f"faces2_{clip['clip_index']}_*.json")]:
+        for old in [p for v in ("faces", "faces2", "faces3") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
             except OSError:
                 pass
         path.write_text(json.dumps(faces), encoding="utf-8")
         return faces
+
+
+def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """Face samples plus what «Авто» weighs with them: when someone speaks (from the transcript) and the
+    user's «Кого показувати» choices. Clip-relative times."""
+    faces = dict(_clip_faces(project_id, proj, clip))
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    if cached:
+        words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
+        faces["speech"] = vertical_render.speech_spans(words)
+    faces["focus"] = opts.get("focus") or []
+    return faces
 
 
 def _clip_caption_words(proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1322,15 +1278,13 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     if stream_info:
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
     else:
-        faces = _clip_faces(project_id, proj, clip)
-        layout = vertical_render.plan_layout(faces, opts["frame"], duration)
+        faces = _auto_frame_faces(project_id, proj, clip, opts)
+        # with pauses taken out, the camera is planned on the cut timeline itself: each join is a shot
+        # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
+        layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
+                                             duration - pauses.removed(cuts) if cuts_rel else duration)
     if cuts_rel:
-        # the camera path and the captions move to the timeline without the pauses
-        if layout.keyframes:
-            keys: Dict[float, float] = {}
-            for t, x in layout.keyframes:
-                keys[round(pauses.map_time_clamped(t, cuts_rel), 3)] = x  # a move inside a cut lands on the cut
-            layout.keyframes = sorted(keys.items())
+        # the scenes and the captions move to the timeline without the pauses
         if layout.kind == "stream" and layout.stream.get("scenes"):
             moved = []
             for sc in layout.stream["scenes"]:
@@ -1532,7 +1486,8 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
-def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0):
+def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
+                      focus: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1544,7 +1499,12 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
         src = {"w": info["w"], "h": info["h"]}
     else:
-        faces = _clip_faces(project_id, proj, clip)
+        if focus is not None:  # the choice the user just made (its save may still be on the way)
+            try:
+                opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
+            except ValueError:
+                pass
+        faces = _auto_frame_faces(project_id, proj, clip, opts)
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
         src = {"w": faces["w"], "h": faces["h"]}
     words = _clip_caption_words(proj, clip, opts)
@@ -2001,8 +1961,7 @@ def add_to_queue(payload: QueueAddRequest):
     for url in dict.fromkeys(urls):
         added.append(db.add_queue_item(queue_runner.new_item_id(), source_url=url, title=url,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, search_mode=payload.search_mode,
-                                       stories=payload.stories))
+                                       language=payload.language, stories=payload.stories))
     for pid in dict.fromkeys(payload.project_ids):
         _validate_project_id(pid)
         proj = db.get_project(pid)
@@ -2012,8 +1971,7 @@ def add_to_queue(payload: QueueAddRequest):
             continue
         added.append(db.add_queue_item(queue_runner.new_item_id(), project_id=pid, title=proj.get("title") or pid,
                                        clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, search_mode=payload.search_mode,
-                                       stories=payload.stories))
+                                       language=payload.language, stories=payload.stories))
     queue_runner.notify()
     return {"added": added}
 
@@ -2054,7 +2012,7 @@ def retry_queue_item(item_id: str):
     db.delete_queue_item(item_id)
     new = db.add_queue_item(queue_runner.new_item_id(), source_url=item["source_url"], project_id=item["project_id"],
                             title=item["title"], clips_count=item["clips_count"], filter_mode=item["filter_mode"],
-                            language=item.get("language") or "", search_mode=item.get("search_mode") or "",
+                            language=item.get("language") or "",
                             stories=item.get("stories") or "")
     queue_runner.notify()
     return {"item": new}
@@ -2095,18 +2053,12 @@ FILTER_CHOICES = [
     {"value": "Actionable Advice", "label": "💡 Експертні поради"},
     {"value": "Storytelling", "label": "🎭 Емоційні історії"},
 ]
-SEARCH_CHOICES = [
-    {"value": "classic", "label": "📼 Класичний",
-     "hint": "Рівномірно нарізає все відео. Багато кліпів, зокрема середніх. Перевірений спосіб."},
-    {"value": "experimental", "label": "🧪 Експериментальний",
-     "hint": "ШІ читає все відео разом і бере лише сильні місця, кліп починається з хука. Кліпів менше (до 40), зате кращі."},
-]
 # Only these settings can be changed from the browser
 _EDITABLE_SETTINGS = {
     "whisper": {"model", "language"},
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
-    "gemini": {"rerank", "experimental_model"},
-    "studio": {"default_clips", "default_filter", "default_search", "cleanup_days", "daily_backup", "keep_awake",
+    "gemini": {"rerank"},
+    "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
                "wait_for_limit", "find_stories"},
 }
 
@@ -2119,24 +2071,8 @@ def _settings_view() -> Dict[str, Any]:
     return {
         "values": {sec: {k: cfg[sec][k] for k in keys} for sec, keys in _EDITABLE_SETTINGS.items()},
         "gemini_key": {"set": bool(key), "hint": ("…" + key[-4:]) if len(key) >= 8 else ""},
-        "choices": {"whisper_model": WHISPER_MODEL_CHOICES, "language": LANGUAGE_CHOICES, "filter": FILTER_CHOICES,
-                    "search": SEARCH_CHOICES, "experimental_model": _experimental_model_choices()},
+        "choices": {"whisper_model": WHISPER_MODEL_CHOICES, "language": LANGUAGE_CHOICES, "filter": FILTER_CHOICES},
     }
-
-
-def _experimental_model_choices() -> List[Dict[str, str]]:
-    """«Модель ШІ для 🧪 експериментального пошуку»: auto (strongest free that answers) or fast.
-    A model id set by hand in user_settings.json still works and shows as «Вибрано вручну»."""
-    from backend.gemini_models import pretty_name
-    from config_loader import app_config
-
-    strong = list(app_config.gemini.strong_models or [])
-    chain = ", далі ".join(pretty_name(m) for m in strong[:3]) or "найсильнішу безкоштовну модель"
-    out = [{"value": "auto", "label": "Авто: найсильніша вільна", "tag": "Рекомендовано",
-            "hint": f"Пробує {chain}. Якщо всі зайняті, бере швидку."}]
-    out.append({"value": "fast", "label": "Швидка",
-                "hint": "Як у класичному: відповідь за секунди, найбільший денний ліміт."})
-    return out
 
 
 @app.get("/api/settings")
@@ -2163,12 +2099,6 @@ def update_settings(payload: Dict[str, Any]):
     if "studio" in patch and "default_filter" in patch["studio"]:
         if patch["studio"]["default_filter"] not in {c["value"] for c in FILTER_CHOICES}:
             raise HTTPException(status_code=400, detail="Невідомий стиль пошуку.")
-    if "studio" in patch and "default_search" in patch["studio"]:
-        if patch["studio"]["default_search"] not in {c["value"] for c in SEARCH_CHOICES}:
-            raise HTTPException(status_code=400, detail="Невідомий спосіб пошуку.")
-    if "gemini" in patch and "experimental_model" in patch["gemini"]:
-        if patch["gemini"]["experimental_model"] not in {c["value"] for c in _experimental_model_choices()}:
-            raise HTTPException(status_code=400, detail="Невідома модель ШІ.")
     if "whisper" in patch and "language" in patch["whisper"]:
         if not is_supported(str(patch["whisper"]["language"])):
             raise HTTPException(status_code=400, detail="Невідома мова відео.")

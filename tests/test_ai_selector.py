@@ -98,7 +98,7 @@ def test_all_models_503_raises_gemini_unavailable_without_fake_clips(no_sleep):
         )
     assert "перевантажений" in str(exc.value)
     # at most 4 requests per window (the models in turn, a pause when the list starts over) and no second
-    # round when Google answered nothing at all (the fallback model is for the experimental search only)
+    # round when Google answered nothing at all (the fallback model is for the stories search only)
     from ai_selector import MAX_ATTEMPTS_PER_WINDOW
     assert mock_client.models.generate_content.call_count == MAX_ATTEMPTS_PER_WINDOW
     assert no_sleep == [5.0] * (MAX_ATTEMPTS_PER_WINDOW // len(CANDIDATE_MODELS) - 1)

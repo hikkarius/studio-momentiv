@@ -19,7 +19,7 @@ import os
 import subprocess
 import uuid
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 log = logging.getLogger("shorts_core")
 
@@ -250,8 +250,9 @@ def cuts_key(cuts: Sequence[Cut]) -> str:
     import hashlib
 
     # SMOOTH and the word-remap version are part of the key, so older cut renders are made again
-    # (v2: words stretched over a cut pause are no longer missing from the subtitles)
-    return hashlib.sha1(repr(([(round(a, 2), round(b, 2)) for a, b in cuts], SMOOTH, "words-v2")).encode()).hexdigest()[:8]
+    # (v2: words stretched over a cut pause are no longer missing from the subtitles;
+    #  crop-v3: the 9:16 camera is planned on the cut timeline and cropped per piece)
+    return hashlib.sha1(repr(([(round(a, 2), round(b, 2)) for a, b in cuts], SMOOTH, "words-v2", "crop-v3")).encode()).hexdigest()[:8]
 
 
 # ─── Rendering ────────────────────────────────────────────────────────────────
@@ -266,13 +267,16 @@ def has_audio(source: str, timeout: int = 20) -> bool:
 
 
 def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ain: str = "0:a",
-                  smooth: float = SMOOTH) -> str:
+                  smooth: float = SMOOTH, vpost: Optional[Callable[[int, float], str]] = None) -> str:
     """
     filter_complex part that keeps only segments_rel of the input and joins them into [cv] (+ [ca]).
     smooth > 0: each join is a short crossfade (picture and sound) instead of a hard jump. Both sides
     borrow half of it from the removed pause, so the speech lands at exactly the same moments as with
     a hard cut and the subtitles stay in sync. smooth = 0: plain concat.
+    vpost(k, lead): extra video filter for piece k, whose first frame is lead seconds before its kept start
+    (the 9:16 crop per piece, see vertical_render.segment_crops).
     """
+    post = (lambda k, lead: "," + vpost(k, lead)) if vpost else (lambda k, lead: "")
     n = len(segments_rel)
     # half-overlap at each join, never more than half of the removed gap
     ext = [0.0] * max(0, n - 1)
@@ -283,7 +287,7 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
     if n < 2 or not any(e >= 0.02 for e in ext):
         parts, ins = [], []
         for k, (a, b) in enumerate(segments_rel):
-            parts.append(f"[{vin}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{k}]")
+            parts.append(f"[{vin}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS{post(k, 0.0)}[v{k}]")
             ins.append(f"[v{k}]")
             if audio:
                 parts.append(f"[{ain}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
@@ -296,7 +300,7 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
         a2 = a - (ext[k - 1] if k > 0 else 0.0)
         b2 = b + (ext[k] if k < n - 1 else 0.0)
         lens.append(b2 - a2)
-        parts.append(f"[{vin}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{k}]")
+        parts.append(f"[{vin}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
         if audio:
             parts.append(f"[{ain}]atrim=start={a2:.3f}:end={b2:.3f},asetpts=PTS-STARTPTS[a{k}]")
     vprev, aprev, total = "v0", "a0", lens[0]
