@@ -13,7 +13,7 @@ const Editor = (() => {
   const st = {
     project: null, clips: [], cur: -1, filter: "new", anchor: 0, tab: "text", sort: "score", mode: "table",
     words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
-    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], drag: null, scrub: null, mapDrag: null, pop: null,
+    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, newcut: null, cdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
 
@@ -485,9 +485,17 @@ const Editor = (() => {
       return `<div class="cut${cls}" ${data} style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${title}">✂</div>`
         + `<div class="cutw" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`;
     };
-    cutsOf(c).forEach(([a, b], k) => {
+    const off = !!c.cuts_off;
+    savedCuts(c).forEach(([a, b], k) => {
       if (b < lo || a > hi) return;
-      h += gapMark(a, b, "", `data-k="${k}"`, `Пауза ${fmt1(b - a + 0.2)} с вирізана. Клік: повернути`);
+      if (off) { h += gapMark(a, b, " off", `data-k="${k}"`, "Паузи вимкнено. Клік: увімкнути"); return; }
+      h += gapMark(a, b, "", `data-k="${k}"`, `Вирізано ${fmt1(b - a)} с. Клік: повернути. Краї можна тягнути`);
+      h += `<div class="ch" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: початок вирізки"></div>`
+        + `<div class="ch" data-k="${k}" data-s="1" style="left:calc(${p(b)}% - 4px)" title="Тягни: кінець вирізки"></div>`;
+    });
+    fillersOf(c).forEach((f, k) => {
+      if (f.b < lo || f.a > hi) return;
+      h += `<div class="fl" data-k="${k}" style="left:${p(f.a)}%" title="Звук-паразит «${esc(f.text)}». Клік: вирізати">${esc(f.text)}</div>`;
     });
     st.restored.forEach(([a, b], k) => {
       if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
@@ -715,6 +723,7 @@ const Editor = (() => {
     writeHash();
     st.zoomManual = false;
     st.restored = [];
+    st.cutMode = false;
     st.levels = null;
     if (st.mode !== "vx" && !matches(st.clips[i])) st.filter = shelfOf(st.clips[i]); // a clip picked on the map opens its own shelf
     video().pause();
@@ -916,7 +925,24 @@ const Editor = (() => {
   function onTrackDown(e) {
     if (e.button > 0) return;
     e.preventDefault();
+    const chEl = e.target.closest(".ch");
+    if (chEl) {
+      const c = clip();
+      video().pause();
+      st.cdrag = { k: Number(chEl.dataset.k), side: Number(chEl.dataset.s), orig: savedCuts(c).map((x) => [...x]) };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
+    const flEl = e.target.closest(".fl");
+    if (flEl) {
+      const c = clip();
+      const f = fillersOf(c)[Number(flEl.dataset.k)];
+      if (f) savePauses(c, mergeCuts([...savedCuts(c), [f.a, f.b]]), `Вирізано «${f.text}»`);
+      return;
+    }
     const cutEl = e.target.closest(".cut");
+    if (cutEl && clip().cuts_off) { setCutsOff(clip(), false); return; }
     if (cutEl) {
       const c = clip();
       const cuts = cutsOf(c);
@@ -946,11 +972,21 @@ const Editor = (() => {
       $("edTrack").classList.add("dragging");
       return;
     }
+    if (st.cutMode) { // «＋ Своя вирізка»: drag along the track to mark a piece to cut
+      video().pause();
+      const t = trackTime(e);
+      st.newcut = { t0: t, t1: t };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
     const w = e.target.closest(".w");
     st.scrub = { x: e.clientX, word: w ? Number(w.dataset.j) : null, moved: !w, wasPlaying: !video().paused };
     if (!w) { video().pause(); seek(trackTime(e)); $("edTrack").classList.add("scrubbing"); }
   }
   function onTrackMove(e) {
+    if (st.cdrag) { moveCutEdge(e.clientX); return; }
+    if (st.newcut) { moveNewCut(e.clientX); return; }
     if (st.scrub) {
       if (!st.scrub.moved && Math.abs(e.clientX - st.scrub.x) < 5) return;
       if (!st.scrub.moved) { st.scrub.moved = true; video().pause(); $("edTrack").classList.add("scrubbing"); }
@@ -980,8 +1016,52 @@ const Editor = (() => {
     else setBounds(c.start_sec, Math.max(t, c.start_sec + MIN_LEN), { save: false });
     seek(st.drag.which === "start" ? c.start_sec : Math.max(c.start_sec, c.end_sec - 1));
   }
+  /** Dragging an edge of a cut: it cannot cross its neighbours or the clip's ends, and stays at least MIN_CUT long. */
+  function moveCutEdge(x) {
+    const c = clip(), d = st.cdrag;
+    if (!c || !d) return;
+    const t = trackTime({ clientX: x });
+    const cuts = d.orig.map((y) => [...y]);
+    const cur = cuts[d.k];
+    if (d.side === 0) cur[0] = Math.max(d.k ? cuts[d.k - 1][1] + 0.02 : c.start_sec + 0.05, Math.min(t, cur[1] - MIN_CUT));
+    else cur[1] = Math.min(d.k < cuts.length - 1 ? cuts[d.k + 1][0] - 0.02 : c.end_sec - 0.05, Math.max(t, cur[0] + MIN_CUT));
+    c.cuts = cuts;
+    d.now = cuts;
+    renderTrack();
+    seek(d.side === 0 ? cur[0] : cur[1]);
+  }
+  function moveNewCut(x) {
+    const c = clip();
+    if (!c || !st.newcut) return;
+    st.newcut.t1 = trackTime({ clientX: x });
+    const { lo, hi } = st.zoom;
+    const a = Math.max(c.start_sec, Math.min(st.newcut.t0, st.newcut.t1)), b = Math.min(c.end_sec, Math.max(st.newcut.t0, st.newcut.t1));
+    let el = $("edTrack").querySelector(".cutsel");
+    if (!el) { el = document.createElement("div"); el.className = "cutsel"; $("edTrack").appendChild(el); }
+    const p = (t) => ((t - lo) / (hi - lo)) * 100;
+    el.style.left = p(a) + "%";
+    el.style.width = Math.max(0, p(b) - p(a)) + "%";
+    el.dataset.len = b > a ? fmt1(b - a) + " с" : "";
+  }
   function onTrackUp(e) {
     $("edTrack").classList.remove("scrubbing", "dragging");
+    if (st.cdrag) {
+      const c = clip(), d = st.cdrag;
+      st.cdrag = null;
+      if (c && d.now) { c.cuts = d.orig; savePauses(c, mergeCuts(d.now), ""); }
+      else if (c) { c.cuts = d.orig; }
+      return;
+    }
+    if (st.newcut) {
+      const c = clip(), n = st.newcut;
+      st.newcut = null;
+      $("edTrack").querySelector(".cutsel")?.remove();
+      if (!c) return;
+      const a = Math.max(c.start_sec + 0.05, Math.min(n.t0, n.t1)), b = Math.min(c.end_sec - 0.05, Math.max(n.t0, n.t1));
+      if (b - a >= MIN_CUT && e.type === "pointerup") savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Вирізано ${fmt1(b - a)} с`);
+      else if (e.type === "pointerup") seek(n.t0);
+      return;
+    }
     if (st.scrub) {
       const s = st.scrub;
       st.scrub = null;
@@ -1200,7 +1280,31 @@ const Editor = (() => {
   // ─── «Прибрати паузи» (jump cut) ───────────────────────────────────────────
   const fmt1 = (x) => (Math.round(x * 10) / 10).toFixed(1).replace(".", ",");
   /** The clip's cut pauses that still lie inside its bounds. */
-  const cutsOf = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
+  const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
+  /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
+  const cutsOf = (c) => (c?.cuts_off ? [] : savedCuts(c));
+  const MIN_CUT = 0.15;
+  /** Sorts the cuts and joins the ones that touch or overlap. */
+  function mergeCuts(list) {
+    const out = [];
+    [...list].sort((x, y) => x[0] - y[0]).forEach(([a, b]) => {
+      const r = [Math.round(a * 100) / 100, Math.round(b * 100) / 100];
+      if (out.length && r[0] <= out[out.length - 1][1]) out[out.length - 1][1] = Math.max(out[out.length - 1][1], r[1]);
+      else out.push(r);
+    });
+    return out;
+  }
+  /** «еее», «ааа», «мм»…: filler sounds the transcript caught (not the real word «а»), not yet cut. */
+  const FILLER = /^(?:е+|е+х+|м{1,}|гм+|хм+|а{2,}|э+|u+h+|u+m+|e+r+|e+h+|h+m+)$/i;
+  function fillersOf(c) {
+    if (!c || c.cuts_off) return [];
+    const cuts = savedCuts(c);
+    return st.words.filter((w) => {
+      const t = String(w.word || "").trim().toLowerCase().replace(/[.,!?…:;"«»\-–—]/g, "");
+      return t && FILLER.test(t) && w.start >= c.start_sec && w.end <= c.end_sec && w.end - w.start > 0.05
+        && !cuts.some(([a, b]) => w.start < b && w.end > a);
+    }).map((w) => ({ a: Math.max(c.start_sec + 0.05, w.start - 0.03), b: Math.min(c.end_sec - 0.05, w.end + 0.03), text: String(w.word).trim().replace(/[.,!?…]/g, "").slice(0, 6) }));
+  }
   const removedOf = (c) => cutsOf(c).reduce((s, [a, b]) => s + (b - a), 0);
   /** How hard «Прибрати паузи» cuts: which pauses count and how much silence each one keeps. */
   const PAUSE_MODES = {
@@ -1218,6 +1322,9 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const cuts = cutsOf(c);
+    const saved = savedCuts(c);
+    const off = !!c.cuts_off && saved.length > 0;
+    const fl = fillersOf(c);
     const rm = removedOf(c);
     $("edLen").textContent = cuts.length ? `${durLabel(len(c))} → ${fmt1(len(c) - rm)} с` : durLabel(len(c));
     const btn = $("edPauses");
@@ -1229,20 +1336,26 @@ const Editor = (() => {
     bar.hidden = false;
     const pv = st.pausePreview && st.pausePreview.key === previewKey(c) ? st.pausePreview.tempos : null;
     if (!pv) loadPausePreview(c);
-    const none = !cut && pv && Object.values(pv).every((r) => !r.count);
-    btn.disabled = !!none || cuts.length > 0; // once cut, the button only shows the result; «↶ Повернути все» undoes it
+    const none = !cut && !saved.length && pv && Object.values(pv).every((r) => !r.count);
+    btn.disabled = !!none || cuts.length > 0 || off; // once cut, the button only shows the result; «↶ Повернути все» undoes it
     btn.classList.toggle("none", !!none);
     btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
-    if (none) { btn.innerHTML = `${icon("check")}Пауз немає`; bar.innerHTML = ""; } // the button itself says it; the row keeps its height
-    else bar.innerHTML = `<span>Темп:</span><span class="seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
+    if (off) btn.innerHTML = `${icon("scissors")}Паузи вимкнено`;
+    if (none) btn.innerHTML = `${icon("check")}Пауз немає`; // the button itself says it
+    const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="toggle" title="${off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться"}"><i></i>Паузи вирізати</button>` : "";
+    const tools = `<button type="button" class="ed-act${st.cutMode ? " on" : ""}" data-a="own" aria-pressed="${st.cutMode}" title="Виділи мишкою шматок на доріжці, і він буде вирізаний">${st.cutMode ? "✓ Готово" : "＋ Своя вирізка"}</button>`
+      + (fl.length ? `<button type="button" class="ed-act" data-a="fillers" title="Звуки-паразити з тексту: ${fl.map((f) => esc(f.text)).join(", ")}">Вирізати «еее/ааа» · ${fl.length}</button>` : "");
+    if (off) bar.innerHTML = tg + `<span class="hint">Кліп іде цілий. Вирізки збережено: увімкни, щоб повернути.</span>`;
+    else bar.innerHTML = tg + (none ? "" : `<span>Темп:</span><span class="seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
         const r = pv && pv[k];
         const res = r ? (r.count ? ` · −${fmt1(r.removed_sec)} с` : " · 0 с") : "";
         return `<button type="button" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}">${m.label}${res}</button>`;
-      }).join("")}</span>`
+      }).join("")}</span>`) + tools
+      + (st.cutMode ? `<span class="hint">Потягни по доріжці, щоб вирізати шматок</span>` : "")
       + (cut
         ? `<span class="res">прибрано <b>${cuts.length} ${cuts.length === 1 ? "паузу" : cuts.length > 1 && cuts.length < 5 ? "паузи" : "пауз"} · −${fmt1(rm)} с</b></span>
            <span class="hint">· клік по ✂ повертає паузу</span><button type="button" class="link" data-a="all">↶ Повернути все</button>`
-        : `<span class="hint">${PAUSE_MODES[mode].hint}</span>`);
+        : (st.cutMode || none ? "" : `<span class="hint">${PAUSE_MODES[mode].hint}</span>`));
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" : "Кліп 16:9 · MP4";
     $("edMp4Info").innerHTML = cuts.length ? `${fmt1(len(c) - rm)} с` : `${durLabel(len(c))}<span class="q"> · оригінальна якість</span>`;
     $("edMp4Raw").hidden = !cuts.length;
@@ -1280,18 +1393,40 @@ const Editor = (() => {
 
   async function savePauses(c, cuts, msg) {
     const prev = c.cuts;
+    const prevOff = c.cuts_off;
     c.cuts = cuts;
+    c.cuts_off = 0; // editing the cuts switches them back on
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts, cuts_off: false }),
       });
       c.cuts = d.clip.cuts;
       if (msg) toast(msg);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
       c.cuts = prev;
+      c.cuts_off = prevOff;
       toast("Не вдалося зберегти паузи: " + e.message, true);
+    }
+    if (clip() === c) { renderTrack(); renderPauses(); }
+  }
+
+  /** The master switch: the cuts stay saved, but nothing is cut (video, download and 9:16 all follow). */
+  async function setCutsOff(c, off) {
+    const prev = c.cuts_off;
+    c.cuts_off = off ? 1 : 0;
+    if (off) st.cutMode = false;
+    if (clip() === c) { renderTrack(); renderPauses(); }
+    try {
+      await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts_off: off }),
+      });
+      toast(off ? "Паузи вимкнено: кліп іде цілий. Вирізки збережено" : "Паузи знову вирізано");
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+    } catch (e) {
+      c.cuts_off = prev;
+      toast("Не вдалося зберегти: " + e.message, true);
     }
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
@@ -1308,6 +1443,7 @@ const Editor = (() => {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
       });
       c.cuts = d.cuts;
+      c.cuts_off = 0;
       st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -1587,6 +1723,15 @@ const Editor = (() => {
     $("edPauseBar").addEventListener("click", (e) => {
       const g = e.target.closest("button[data-m]");
       if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) {} findPauses(g.dataset.m); return; }
+      const act = e.target.closest("button[data-a]")?.dataset.a;
+      const c0 = clip();
+      if (act === "toggle") { setCutsOff(c0, !c0.cuts_off); return; }
+      if (act === "own") { st.cutMode = !st.cutMode; renderPauses(); return; }
+      if (act === "fillers") {
+        const f = fillersOf(c0);
+        if (f.length) savePauses(c0, mergeCuts([...savedCuts(c0), ...f.map((x) => [x.a, x.b])]), `Вирізано «еее/ааа»: ${f.length}`);
+        return;
+      }
       if (e.target.closest("button[data-a='all']")) { const c = clip(); st.restored = []; savePauses(c, [], "Усі паузи повернуто"); }
     });
     $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });

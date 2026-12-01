@@ -93,6 +93,16 @@ def test_pauses_endpoint_saves_cuts_and_srt_follows(tmp_path, monkeypatch):
     assert client.post(f"/api/projects/{pid}/clips/1/pauses", json={"min_gap": 9}).status_code == 422
 
 
+def test_cuts_switch_off_keeps_them_saved(tmp_path):
+    pid = _project(tmp_path)
+    client.patch(f"/api/projects/{pid}/clips/1", json={"cuts": [[25.0, 26.0]]})
+    clip = client.patch(f"/api/projects/{pid}/clips/1", json={"cuts_off": True}).json()["clip"]
+    assert clip["cuts_off"] == 1 and clip["cuts"] == [[25.0, 26.0]]  # saved, but nothing is cut
+    assert server._clip_cuts(clip) == []
+    clip = client.patch(f"/api/projects/{pid}/clips/1", json={"cuts_off": False}).json()["clip"]
+    assert server._clip_cuts(clip) == [(25.0, 26.0)]
+
+
 def test_levels_endpoint(tmp_path, monkeypatch):
     pid = _project(tmp_path)
     monkeypatch.setattr(pauses, "audio_levels", lambda src, lo, hi, **k: [-30.0] * int((hi - lo) * R))

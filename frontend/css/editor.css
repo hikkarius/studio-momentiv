@@ -111,6 +111,26 @@
 .ed-track .cut.ghost { background: var(--ed-sunk); border: 1px dashed rgb(var(--danger-rgb) / .7); color: var(--ed-faint); }
 .ed-track .cutw { position: absolute; top: var(--wt); height: 30px; z-index: 2; pointer-events: none;
   background: repeating-linear-gradient(135deg, rgb(var(--danger-rgb) / .35) 0 3px, transparent 3px 7px); }
+/* Hand editing of pauses: drag handles on the cut edges, filler marks, the piece being selected, the master switch */
+.ed-track .ch { position: absolute; top: var(--wt); height: 30px; width: 8px; z-index: 5; cursor: ew-resize; }
+.ed-track .ch::after { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--danger); }
+.ed-track .ch:hover::after { background: var(--white); }
+.ed-track .fl { position: absolute; top: calc(var(--wt) - 21px); height: 17px; min-width: 20px; padding: 0 6px; box-sizing: border-box; z-index: 4; cursor: pointer; border-radius: 9px;
+  background: var(--warn); color: #1a1300; font: 700 var(--fs-xs)/17px var(--ed-sans); text-align: center; white-space: nowrap; }
+.ed-track .fl:hover { background: var(--danger-solid); color: var(--white); }
+.ed-track .cut.off { opacity: .4; }
+.ed-track .cut.off + .cutw { opacity: .35; }
+.ed-track .cutsel { position: absolute; top: var(--wt); height: 30px; z-index: 4; pointer-events: none; background: rgb(var(--accent-rgb) / .28); border: 1.5px dashed var(--ed-accent); box-sizing: border-box; }
+.ed-track .cutsel::after { content: attr(data-len); position: absolute; left: 50%; top: -22px; transform: translateX(-50%); font: 600 var(--fs-xs) var(--ed-sans); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 1px 6px; white-space: nowrap; color: var(--ed-text, var(--fg)); }
+.ed-pausebar .ed-tg, .ed-pausebar .ed-act { display: inline-flex; align-items: center; gap: 6px; min-height: 26px; padding: 3px 10px; border-radius: var(--r-pill); border: 1px solid var(--ed-line);
+  background: var(--ed-panel2); color: var(--fg); font: 600 var(--fs-sm) var(--ed-sans); cursor: pointer; }
+.ed-pausebar .ed-tg:hover, .ed-pausebar .ed-act:hover { border-color: var(--ed-muted); }
+.ed-pausebar .ed-act.on { border-color: var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); }
+.ed-pausebar .ed-tg i { width: 26px; height: 14px; border-radius: 9px; background: var(--ok-solid); position: relative; }
+.ed-pausebar .ed-tg i::after { content: ""; position: absolute; right: 2px; top: 2px; width: 10px; height: 10px; border-radius: 50%; background: var(--white); }
+.ed-pausebar .ed-tg.off i { background: var(--ed-line); }
+.ed-pausebar .ed-tg.off i::after { right: auto; left: 2px; }
+.ed-track.dragging { cursor: ew-resize; }
 /* Time ruler: not shown in design B, the phrase cards carry the time */
 .ed-ruler { display: none; }
 /* Scrollbar under the wave: the dark-gold part is the clip, the outlined frame is what the track shows */

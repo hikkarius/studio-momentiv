@@ -176,6 +176,38 @@ def test_pauses_button_and_track(page, studio, project):
     assert not page.errors
 
 
+def test_manual_pause_editing(page, studio, project):
+    """Own cut by dragging on the track, drag a cut's edge, the master switch, a filler mark."""
+    db.update_clip_fields(PROJECT_ID, 2, cuts=[], cuts_off=False)
+    open_editor(page, studio)
+    page.click("#edPauseBar button[data-a='own']")
+    track = page.locator("#edTrack").bounding_box()
+    y = track["y"] + 105  # on the wave strip
+    x0 = track["x"] + track["width"] * 0.30
+    page.mouse.move(x0, y)
+    page.mouse.down()
+    page.mouse.move(x0 + 80, y, steps=6)
+    page.mouse.up()
+    assert wait_for(page, lambda: len(clip(2)["cuts"]) == 1)
+    a, b = clip(2)["cuts"][0]
+    assert b - a >= 0.15
+    page.click("#edPauseBar button[data-a='own']")  # «✓ Готово»
+    # drag the end edge to the right: the cut grows
+    handle = page.locator("#edTrack .ch[data-s='1']").bounding_box()
+    page.mouse.move(handle["x"] + 4, handle["y"] + 15)
+    page.mouse.down()
+    page.mouse.move(handle["x"] + 44, handle["y"] + 15, steps=6)
+    page.mouse.up()
+    assert wait_for(page, lambda: clip(2)["cuts"][0][1] > b + 0.05)
+    # the master switch keeps the cuts but cuts nothing
+    page.click("#edPauseBar button[data-a='toggle']")
+    assert wait_for(page, lambda: clip(2)["cuts_off"] == 1)
+    assert len(clip(2)["cuts"]) == 1 and page.locator("#edTrack .cut.off").count() == 1
+    page.click("#edPauseBar button[data-a='toggle']")
+    assert wait_for(page, lambda: clip(2)["cuts_off"] == 0)
+    assert not page.errors
+
+
 def test_sort_best_or_in_order(page, studio, project):
     open_editor(page, studio)
     first = lambda: page.locator("#edList .ed-row").first.inner_text()

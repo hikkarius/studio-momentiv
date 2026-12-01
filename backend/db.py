@@ -120,6 +120,10 @@ def init_db():
             # JSON: pauses cut out of the clip («Прибрати паузи»), absolute seconds [[a, b], ...]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts TEXT NOT NULL DEFAULT '[]';")
 
+        if "cuts_off" not in columns:
+            # 1 = the pause cuts are switched off for this clip (they stay saved, nothing is cut)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts_off INTEGER NOT NULL DEFAULT 0;")
+
         if "reserve" not in columns:
             # 1 = «Запас»: a weaker clip, kept out of «Нові» so the shelf is not flooded
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN reserve INTEGER NOT NULL DEFAULT 0;")
@@ -475,6 +479,9 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
     if fields.get("cuts") is not None:
         sets.append("cuts = ?")
         values.append(json.dumps([[float(a), float(b)] for a, b in fields["cuts"]]))
+    if fields.get("cuts_off") is not None:
+        sets.append("cuts_off = ?")
+        values.append(1 if fields["cuts_off"] else 0)
     if fields.get("reserve") is not None:
         sets.append("reserve = ?")
         values.append(1 if fields["reserve"] else 0)

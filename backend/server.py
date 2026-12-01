@@ -731,7 +731,7 @@ def _part_clip(proj: Dict[str, Any], clip: Dict[str, Any], part: int) -> Dict[st
     start, end = (float(clip["start_sec"]), cut) if part == 1 else (cut, float(clip["end_sec"]))
     return {**clip, "start_sec": start, "end_sec": end, "duration": round(end - start, 2), "part": part,
             "part_label": f"Частина {part}/2", "title": f"{clip.get('title') or 'Історія'} · Частина {part}",
-            "cuts": [c for c in (clip.get("cuts") or []) if start <= float(c[0]) and float(c[1]) <= end]}
+            "cuts": [c for c in (clip.get("cuts") or []) if not clip.get("cuts_off") and start <= float(c[0]) and float(c[1]) <= end]}
 
 
 def _clip_number(project_id: str, clip: Dict[str, Any]) -> int:
@@ -797,7 +797,9 @@ def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, A
 
 
 def _clip_cuts(clip: Dict[str, Any]) -> List[tuple]:
-    """The clip's pauses to cut, cleaned against its current bounds."""
+    """The clip's pauses to cut, cleaned against its current bounds (none while the user has switched them off)."""
+    if clip.get("cuts_off"):
+        return []
     return pauses.normalize_cuts(clip.get("cuts"), float(clip["start_sec"]), float(clip["end_sec"]))
 
 
@@ -866,6 +868,7 @@ class ClipUpdateRequest(BaseModel):
     hashtags: Optional[List[str]] = Field(default=None, max_length=30)
     vertical_opts: Optional[Dict[str, Any]] = None
     cuts: Optional[List[List[float]]] = Field(default=None, max_length=300)
+    cuts_off: Optional[bool] = None  # True = keep the cuts saved but cut nothing
     reserve: Optional[bool] = None  # False = «⬆ Перенести в Нові»
 
 
@@ -979,7 +982,7 @@ def cut_clip_pauses(project_id: str, clip_index: int, payload: PausesRequest):
     start, end, levels, words = _clip_sound(project_id, clip_index)
     keep = min(payload.keep, payload.min_gap - 0.1)
     cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=payload.min_gap, keep=keep)
-    updated = db.update_clip_fields(project_id, clip_index, cuts=cuts)
+    updated = db.update_clip_fields(project_id, clip_index, cuts=cuts, cuts_off=False)
     return {"cuts": [list(c) for c in cuts], "count": len(cuts), "removed_sec": pauses.removed(cuts),
             "clip": updated, "by": "audio" if levels else "words"}
 
