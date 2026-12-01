@@ -518,14 +518,63 @@ class Layout:
     # "one" parts follow keyframes
     parts: List[Dict[str, Any]] = field(default_factory=list)
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
+    bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
         return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
                 "stream": self.stream, "two": self.two,
+                "bg": {k: v for k, v in self.bg.items() if k != "path"},
                 "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
                           for p in self.parts]}
+
+HALF_KEYS = ("top", "bot")
+
+
+def normalize_halves(raw: Any) -> Dict[str, List[float]]:
+    """Hand-moved halves of the split screen: {"top": [dx, dy, zoom], "bot": [...]}, dx/dy in source fractions."""
+    out: Dict[str, List[float]] = {}
+    if not isinstance(raw, dict):
+        return out
+    for k in HALF_KEYS:
+        try:
+            dx, dy, z = (float(v) for v in raw[k][:3])
+        except (KeyError, TypeError, ValueError, IndexError):
+            continue
+        item = [round(max(-0.5, min(0.5, dx)), 4), round(max(-0.5, min(0.5, dy)), 4), round(max(1.0, min(3.0, z)), 3)]
+        if item != [0.0, 0.0, 1.0]:
+            out[k] = item
+    return out
+
+
+def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:
+    """Puts the user's hand work over the automatic plan: moved halves of the split screen and the «Весь кадр» background."""
+    halves = normalize_halves(opts.get("halves"))
+
+    def adj(boxes: Sequence[Tuple[float, float, float]]) -> List[Tuple[float, float, float]]:
+        out = []
+        for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
+            dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
+            out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
+        return out
+    if halves:
+        if len(layout.split) == 2:
+            layout.split = adj(layout.split)
+        for p in layout.parts:
+            if p["kind"] == "split" and len(p.get("split") or []) == 2:
+                p["split"] = adj(p["split"])
+    bg = normalize_bg(opts.get("bg"))
+    if bg and opts.get("frame") == "blur" and layout.kind == "blur":
+        if bg["mode"] == "image":
+            path = (bg_dir / bg["image"]) if bg_dir else None
+            if path is None or not path.is_file():
+                bg = {}  # the picture is gone: fall back to the blur
+            else:
+                bg["path"] = str(path)
+        layout.bg = bg
+    return layout
+
 
 def probe_size(path: str) -> Tuple[int, int]:
     out = subprocess.run(
@@ -1206,21 +1255,101 @@ def _split_chain(split: Sequence[Tuple[float, float, float]], src_w: int, src_h:
     return f"split=2[{tag}ti][{tag}bi];" + ";".join(parts) + f";[{tag}t][{tag}b]vstack=2"
 
 
-def _blur_chain(tag: str) -> str:
-    """The whole frame over a blurred copy of itself. Unlabelled input and output, 1080×1920."""
+BG_MODES = ("blur", "color", "gradient", "image")
+BG_DIMS = (0, 25, 50, 75)
+BG_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def _hex6(v: Any) -> Optional[str]:
+    c = str(v or "").upper().lstrip("#")
+    return c if re.fullmatch(r"[0-9A-F]{6}", c) else None
+
+
+def normalize_bg(raw: Any) -> Dict[str, Any]:
+    """«Весь кадр» background: {"mode": blur|color|gradient|image, "c1", "c2", "image", "dim"}. {} = the default blur."""
+    if not isinstance(raw, dict):
+        return {}
+    mode = raw.get("mode")
+    if mode not in BG_MODES:
+        return {}
+    try:
+        dim = int(raw.get("dim") or 0)
+    except (TypeError, ValueError):
+        dim = 0
+    out: Dict[str, Any] = {"mode": mode, "dim": dim if dim in BG_DIMS else 0}
+    if mode in ("color", "gradient"):
+        out["c1"] = _hex6(raw.get("c1")) or "000000"
+    if mode == "gradient":
+        out["c2"] = _hex6(raw.get("c2")) or "000000"
+    if mode == "image":
+        name = str(raw.get("image") or "")
+        if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|jpeg|png|webp)", name):
+            return {}
+        out["image"] = name
+    if mode == "blur" and not out["dim"]:
+        return {}
+    return out
+
+
+def _bg_file(bg: Dict[str, Any]) -> str:
+    """The name of the picture in the render's work folder (see prepare_bg)."""
+    return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
+
+
+def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 8, h: int = 512) -> None:
+    """A vertical gradient c1 (top) to c2 (bottom) as a small PNG; ffmpeg scales it to the screen."""
+    import struct
+    import zlib
+    a, b = [int(c1[i:i + 2], 16) for i in (0, 2, 4)], [int(c2[i:i + 2], 16) for i in (0, 2, 4)]
+    rows = bytearray()
+    for y in range(h):
+        u = y / (h - 1)
+        rows += b"\x00" + bytes(int(round(a[k] + (b[k] - a[k]) * u)) for k in range(3)) * w
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+                     + chunk(b"IDAT", zlib.compress(bytes(rows), 6)) + chunk(b"IEND", b""))
+
+
+def prepare_bg(layout: "Layout", work: Path) -> None:
+    """Puts the background picture next to the render (the filters read it by its short name)."""
+    bg = layout.bg
+    if not bg or bg.get("mode") in (None, "blur"):
+        return
+    if bg["mode"] == "image":
+        shutil.copyfile(bg["path"], work / _bg_file(bg))
+    else:
+        _write_gradient_png(work / _bg_file(bg), bg["c1"], bg.get("c2") or bg["c1"])
+
+
+def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
+    """The whole frame over a blurred copy of itself (or over the user's background). Unlabelled input and output, 1080×1920."""
+    mode = (bg or {}).get("mode", "blur")
+    dim = float((bg or {}).get("dim") or 0)
+    if mode == "blur":
+        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,"
+                f"eq=brightness=-0.08")
+    else:
+        # the picture sits on a copy of the clip (so it lasts as long as the clip), black underneath
+        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{tag}bgz];"
+                f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
+                f"[{tag}bgz][{tag}bgi]overlay=0:0")
+    if dim:
+        back += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{dim / 100:.2f}:t=fill"
     return (f"split=2[{tag}bga][{tag}fga];"
-            f"[{tag}bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,eq=brightness=-0.08[{tag}bg];"
+            f"{back}[{tag}bg];"
             f"[{tag}fga]scale={OUT_W}:-2:flags=lanczos[{tag}fg];"
             f"[{tag}bg][{tag}fg]overlay=(W-w)/2:(H-h)/2")
 
 
 def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w: int, src_h: int,
-                lo: float, hi: float, tvar: str, tag: str) -> str:
+                lo: float, hi: float, tvar: str, tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
     """One part of a «mix» plan over [lo, hi] of the timeline, as 1080×1920 (tvar: that timeline's time)."""
     if part["kind"] == "split" and len(part.get("split") or []) == 2:
         return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
     if part["kind"] == "blur":
-        return _blur_chain(tag) + ",setsar=1,format=yuv420p"
+        return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
     crop_px = _even(min(src_w, src_h * 9 / 16))
     return (f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0,"
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
@@ -1243,7 +1372,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
 
     if len(ps) == 1:
         tvar, a, b = tv(0.0, ps[0])
-        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag)
+        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg)
     starts = [0.0] + [p["t0"] - base for p in ps[1:]]
     out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
@@ -1251,7 +1380,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
               (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
         tvar, a, b = tv(starts[j], p)
         out.append(f"[{tag}i{j}]trim={rng},setpts=PTS-STARTPTS,"
-                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}") + f"[{tag}o{j}]")
+                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg) + f"[{tag}o{j}]")
     return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
 
 
@@ -1283,12 +1412,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         import streamer
         chain = streamer.video_filter(layout.stream, src_w, src_h, OUT_FPS)
     elif layout.kind == "blur":
-        chain = (
-            f"[0:v]split=2[bga][fga];"
-            f"[bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,eq=brightness=-0.08[bg];"
-            f"[fga]scale={OUT_W}:-2:flags=lanczos[fg];"
-            f"[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1,fps={OUT_FPS}[base]"
-        )
+        chain = "[0:v]" + _blur_chain("v", layout.bg) + f",setsar=1,fps={OUT_FPS}[base]"
     elif layout.kind == "split":
         parts = []
         for name, (cx, cy, hf) in zip(("top", "bot"), layout.split):
@@ -1352,6 +1476,7 @@ def render_vertical(
             (work / "subs.ass").write_text(ass_text, encoding="utf-8")
             ass_name = "subs.ass"
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
+        prepare_bg(layout, work)
         fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel)
         dur = max(0.5, end - start)
         amap = ["-map", "0:a?"]
@@ -1482,6 +1607,13 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         if who in FOCUS_CHOICES:
             focus[t] = who
     o["focus"] = [[t, focus[t]] for t in sorted(focus)]
+    # hand work is stored only when used, so clips nobody touched keep their cached renders
+    halves = normalize_halves(raw.get("halves"))
+    if halves:
+        o["halves"] = halves
+    bg = normalize_bg(raw.get("bg"))
+    if bg:
+        o["bg"] = bg
     edits = raw.get("edits") or {}
     clean: Dict[str, Dict[str, Any]] = {}
     if isinstance(edits, dict):

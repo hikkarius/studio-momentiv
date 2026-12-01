@@ -21,6 +21,8 @@
   /* clip statuses: Нове / В роботі / Виконано / Не беру / Запас */
   /* streamer mode: the webcam frame */
   --cam: #a77bff; --cam-ink: #120826;
+  /* «Кого показувати»: the left and the right person on the timeline (white text on both: at least 4.5:1) */
+  --who-left: #6d4fc4; --who-right: #a85a1a;
   --st-new: #34312c; --st-keep: var(--accent); --st-done: var(--info); --st-drop: var(--danger); --st-reserve: var(--faint);
   /* fixed colours: on top of video and pictures */
   --white: #fff; --black: #000; --scrim-rgb: 0 0 0;

@@ -1,0 +1,89 @@
+"""
+tests/e2e/test_manual_framing_ui.py — hand work on the framing: the timeline bar of «Кого показувати», moving the
+two halves of the split screen on the phone, and the «Весь кадр» background (face search is faked;
+tests/test_manual_framing.py checks the maths and the render).
+"""
+import vertical_render as vr
+from backend import db
+from tests.e2e.conftest import PROJECT_ID
+from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
+from tests.test_autoframe import QUIET, TALK, two_shot
+
+
+def _opts():
+    return next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")["vertical_opts"]
+
+
+def _open_frame_tab(page, studio, monkeypatch):
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
+                                                              "samples": two_shot(0, 25, TALK, QUIET)})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+
+
+def test_timeline_bar_and_moving_the_halves(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    assert page.locator("#vxTl i").count() == 1  # no marks yet: «Хто говорить» all along
+    page.click("#vxFocusPick button[data-v='both']")
+    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 1")
+    page.wait_for_function("document.querySelector('#vxNote').innerText.includes('навпіл')")
+    assert page.locator("#vxTl i").first.inner_text() == "Обох навпіл"
+
+    # a click on the bar moves the playhead
+    r = page.locator("#vxTl").bounding_box()
+    page.mouse.click(r["x"] + r["width"] * 0.5, r["y"] + r["height"] / 2)
+    page.wait_for_function("document.getElementById('edVideo').currentTime > 5")
+    page.click("#vxFocusPick button[data-v='left']")
+    page.wait_for_function("document.querySelectorAll('#vxTl i').length === 2")
+
+    # back to the start (split): drag the top half
+    page.evaluate("document.getElementById('edVideo').currentTime = 0")
+    page.wait_for_timeout(300)
+    assert page.locator("#vxHalvesReset").is_disabled()
+    ph = page.locator("#vxPhone").bounding_box()
+    x, y = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] * 0.25
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 40, y + 10, steps=5)
+    page.mouse.up()
+    page.wait_for_function("!document.getElementById('vxHalvesReset').disabled", timeout=10000)
+    page.wait_for_timeout(700)
+    halves = _opts()["halves"]
+    assert set(halves) == {"top"} and halves["top"][0] != 0 and halves["top"][2] == 1.0
+
+    # the wheel over the bottom half zooms it
+    page.mouse.move(x, ph["y"] + ph["height"] * 0.75)
+    page.mouse.wheel(0, -200)
+    page.wait_for_timeout(1500)
+    assert _opts()["halves"]["bot"][2] > 1.0
+
+    page.click("#vxHalvesReset")
+    page.wait_for_function("document.getElementById('vxHalvesReset').disabled")
+    page.wait_for_timeout(700)
+    assert "halves" not in _opts()
+    assert not page.errors
+
+
+def test_whole_frame_background(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    page.locator("#vxBg").wait_for(state="visible")
+    assert page.locator("#vxBgMode button[data-v='blur']").get_attribute("aria-pressed") == "true"
+    page.click("#vxBgMode button[data-v='color']")
+    page.click("#vxBgSw button[data-c1='1C3B7A']")
+    page.click("#vxBgDim button[data-v='0']")
+    page.wait_for_timeout(1000)
+    assert _opts()["bg"] == {"mode": "color", "c1": "1C3B7A", "dim": 0}
+    # the preview paints it: the top-left pixel of the canvas
+    page.evaluate("document.getElementById('edVideo').currentTime = 1")
+    page.wait_for_timeout(500)
+    px = page.evaluate("Array.from(document.getElementById('vxCanvas').getContext('2d').getImageData(3, 3, 1, 1).data)")
+    assert px[:3] == [0x1C, 0x3B, 0x7A]
+    page.click("#vxBgMode button[data-v='blur']")
+    page.click("#vxBgDim button[data-v='0']")
+    page.wait_for_timeout(1000)
+    assert "bg" not in _opts()
+    assert not page.errors

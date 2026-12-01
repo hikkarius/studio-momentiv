@@ -1182,6 +1182,42 @@ def _vertical_dir(project_id: str) -> Path:
     return d
 
 
+def _bg_dir(project_id: str) -> Path:
+    """The user's own backgrounds for «Весь кадр»: next to stream.json, because «Прибрати диск» clears vertical/."""
+    return _safe_project_output_dir(project_id) / "bg"
+
+
+@app.post("/api/projects/{project_id}/vertical-bg")
+async def upload_vertical_bg(project_id: str, file: UploadFile = File(...)):
+    """A picture for the «Весь кадр» background. Returns its name for opts.bg.image."""
+    if not db.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Відео не знайдено")
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in vertical_render.BG_IMAGE_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібна картинка JPG, PNG або WEBP.")
+    data = await file.read(12 * 1024 * 1024 + 1)
+    if len(data) > 12 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Картинка завелика (більше 12 МБ).")
+    if len(data) < 100:
+        raise HTTPException(status_code=400, detail="Файл порожній.")
+    name = hashlib.sha1(data).hexdigest()[:10] + (".jpg" if ext == ".jpeg" else ext)
+    d = _bg_dir(project_id)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(data)
+    return {"name": name}
+
+
+@app.get("/api/projects/{project_id}/vertical-bg/{name}")
+def get_vertical_bg(project_id: str, name: str):
+    if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|png|webp)", name):
+        raise HTTPException(status_code=404, detail="Не знайдено")
+    d = _bg_dir(project_id).resolve()
+    path = (d / name).resolve()
+    if not path.is_relative_to(d) or not path.is_file():
+        raise HTTPException(status_code=404, detail="Не знайдено")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
+
+
 def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> Dict[str, Any]:
     """Face samples for the clip's current bounds (cached on disk, ~3-5 s on first call)."""
     source_path = proj["source_path"]
@@ -1290,6 +1326,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
         layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
                                              duration - pauses.removed(cuts) if cuts_rel else duration)
+        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
     if cuts_rel:
         # the scenes and the captions move to the timeline without the pauses
         if layout.kind == "stream" and layout.stream.get("scenes"):
@@ -1494,7 +1531,7 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
-                      focus: Optional[str] = None):
+                      focus: Optional[str] = None, halves: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1511,8 +1548,14 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
                 opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
             except ValueError:
                 pass
+        if halves is not None:  # the same for the halves the user just moved
+            try:
+                opts["halves"] = vertical_render.normalize_halves(json.loads(halves))
+            except ValueError:
+                pass
         faces = _auto_frame_faces(project_id, proj, clip, opts)
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
+        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
         src = {"w": faces["w"], "h": faces["h"]}
     words = _clip_caption_words(proj, clip, opts)
     return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words,

@@ -24,7 +24,7 @@ const Vertical = (() => {
   ];
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, zipJob: null, capKey: "",
-    stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
+    half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
@@ -214,6 +214,7 @@ const Vertical = (() => {
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
     renderStream();
+    renderBg();
     const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
     const streamPos = ssp ? ssp.pos : null;
@@ -261,6 +262,165 @@ const Vertical = (() => {
     st.capKey = "";
   }
 
+  // ─── «Весь кадр»: the background behind the picture ─────────────────────────
+  const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
+  const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
+  const bgOf = () => (st.opts && st.opts.bg) || { mode: "blur", dim: 0 };
+  /** The picture of an «image» background, loaded once (null while it loads or when it is missing). */
+  function bgPicture(name) {
+    const key = `${ctx.pid()}/${name}`;
+    if (!st.bgImg || st.bgImg.key !== key) {
+      const img = new Image();
+      st.bgImg = { key, img, ok: false };
+      img.onload = () => { st.bgImg.ok = true; };
+      img.src = `/api/projects/${ctx.pid()}/vertical-bg/${name}`;
+    }
+    return st.bgImg.ok ? st.bgImg.img : null;
+  }
+  function drawBg(g, v, W, H, vw, vh) {
+    const bg = bgOf();
+    const pic = bg.mode === "image" && bg.image ? bgPicture(bg.image) : null;
+    if (bg.mode === "color" || bg.mode === "gradient") {
+      if (bg.mode === "gradient") {
+        const gr = g.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, `#${bg.c1}`); gr.addColorStop(1, `#${bg.c2 || bg.c1}`);
+        g.fillStyle = gr;
+      } else g.fillStyle = `#${bg.c1}`;
+      g.fillRect(0, 0, W, H);
+    } else if (pic) {
+      const s = Math.max(W / pic.width, H / pic.height);
+      g.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s);
+    } else {
+      const s = Math.max(W / vw, H / vh);
+      g.filter = "blur(8px) brightness(0.85)";
+      g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
+      g.filter = "none";
+    }
+    if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
+  }
+  function renderBg() {
+    const o = st.opts, box = $("vxBg");
+    const on = !!o && o.frame === "blur";
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    const bg = bgOf();
+    const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
+    pressed("vxBgMode", bg.mode);
+    pressed("vxBgDim", bg.dim || 0);
+    const sw = $("vxBgSw");
+    sw.hidden = !["color", "gradient"].includes(bg.mode);
+    sw.innerHTML = bg.mode === "color"
+      ? BG_SOLID.map((c) => `<button type="button" data-c1="${c}" aria-pressed="${bg.c1 === c}" style="background:#${c}" title="#${c}"></button>`).join("")
+      : bg.mode === "gradient"
+        ? BG_GRAD.map(([a, b, n]) => `<button type="button" class="grad" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}"></button>`).join("")
+        : "";
+    $("vxBgImg").hidden = bg.mode !== "image";
+    $("vxBgName").textContent = bg.mode === "image" ? (bg.image ? "Картинка завантажена." : "Обери картинку: JPG, PNG або WEBP до 12 МБ.") : "";
+  }
+  /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
+  function setBg(patch) {
+    const bg = { ...bgOf(), ...patch };
+    if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0]; }
+    if (patch.mode === "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
+    if (bg.mode === "blur" && !bg.dim) delete st.opts.bg; else st.opts.bg = bg;
+    renderBg();
+    save();
+  }
+  async function uploadBg(file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const r = await fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      setBg({ mode: "image", image: j.name });
+    } catch (e) {
+      ctx.toast("Не вдалося завантажити картинку: " + e.message, true);
+    }
+  }
+
+  // ─── Split screen: move the two halves by hand ──────────────────────────────
+  const HALF_KEYS = ["top", "bot"];
+  /** The split boxes at this moment of the clip (the part of «Авто», or the whole plan), or null when it is not a split now. */
+  function splitNow() {
+    const plan = st.plan && st.opts.frame !== "stream" ? st.plan.layout : null;
+    if (!plan) return null;
+    let lay = plan;
+    if (plan.kind === "mix") {
+      const t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+      lay = plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1];
+    }
+    return lay && lay.kind === "split" && lay.split && lay.split.length === 2 ? lay.split : null;
+  }
+  /** What one half shows, in source pixels: the same maths as the render's _split_chain and draw(). */
+  function halfCrop(box, vw, vh, delta) {
+    const [cx0, cy0, hf0] = box, [dx, dy, dz] = delta;
+    const cx = cx0 + dx, cy = cy0 + dy, hf = Math.max(0.08, hf0 / dz);
+    let ch = vh * hf, cw = Math.min(vw, ch * (360 / 320));
+    ch = Math.min(ch, cw * 320 / 360);
+    return { cw, ch };
+  }
+  const composeHalf = (saved, d) => [saved[0] + d[0], saved[1] + d[1], Math.min(3, saved[2] * d[2])];
+  /** Writes the live changes into the clip's settings and asks for the plan again. */
+  async function commitHalves() {
+    clearTimeout(st.halfTimer);
+    const live = st.half;
+    if (!Object.keys(live).length) return;
+    const saved = st.opts.halves || {};
+    const next = { ...saved };
+    for (const k of Object.keys(live)) next[k] = composeHalf(saved[k] || [0, 0, 1], live[k]).map((n) => Math.round(n * 10000) / 10000);
+    st.opts.halves = next;
+    save();
+    await loadPlan(true);
+    st.half = {};
+    renderControls();
+  }
+  async function resetHalves() {
+    st.half = {};
+    delete st.opts.halves;
+    save();
+    await loadPlan(true);
+    renderControls();
+  }
+  function splitDown(e, boxes) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const k = e.clientY - pr.top < pr.height / 2 ? 0 : 1, key = HALF_KEYS[k];
+    const x0 = e.clientX, y0 = e.clientY;
+    const start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
+    const { cw, ch } = halfCrop(boxes[k], v.videoWidth, v.videoHeight, start);
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      // the picture follows the finger: the crop window moves the other way
+      st.half[key] = [start[0] - ((ev.clientX - x0) * cw / pr.width) / v.videoWidth,
+        start[1] - ((ev.clientY - y0) * ch / (pr.height / 2)) / v.videoHeight, start[2]];
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      if (moved) { st.suppressClick = true; commitHalves(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  function splitWheel(e, boxes) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
+    const key = HALF_KEYS[e.clientY - pr.top < pr.height / 2 ? 0 : 1];
+    const cur = st.half[key] || [0, 0, 1];
+    const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
+    const z = Math.min(3 / saved[2], Math.max(1 / saved[2], cur[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    st.half[key] = [cur[0], cur[1], Math.round(z * 1000) / 1000];
+    clearTimeout(st.halfTimer);
+    st.halfTimer = setTimeout(commitHalves, 500);
+  }
+
   // ─── «Кого показувати» (Авто, two people in a shot) ─────────────────────────
   const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл" };
   const focusAt = (list, t) => { let w = "auto"; for (const [ft, fw] of list) { if (ft <= t + 1e-6) w = fw; else break; } return w; };
@@ -274,9 +434,20 @@ const Vertical = (() => {
     const now = focusAt(list, t);
     const at = `з ${fmtT(t)}`;
     if ($("vxFocusAt").textContent !== at) $("vxFocusAt").textContent = at;
-    const key = now + JSON.stringify(list);
+    const dur = Math.max(0.1, ctx.clip().end_sec - ctx.clip().start_sec);
+    $("vxTlPh").style.left = `${Math.min(100, (t / dur) * 100)}%`;
+    const hv = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
+    const key = now + JSON.stringify(list) + dur.toFixed(1);
     if (st.focusKey === key) return;
     st.focusKey = key;
+    $("vxTlEnd").textContent = fmtT(dur);
+    const segs = [[0, "auto"], ...list.filter(([ft]) => ft > 0.05)];
+    if (list.length && list[0][0] <= 0.05) segs[0] = [0, list[0][1]];
+    $("vxTl").innerHTML = segs.map(([ft, fw], i) => {
+      const end = i + 1 < segs.length ? segs[i + 1][0] : dur;
+      return `<i class="w-${fw}" style="flex:${Math.max(0.01, end - ft)}" title="${FOCUS_NAMES[fw]} з ${fmtT(ft)}">${FOCUS_NAMES[fw]}</i>`;
+    }).join("");
     document.querySelectorAll("#vxFocusPick button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === now)));
     $("vxFocusList").innerHTML = list.map(([ft, fw], i) =>
       `<button type="button" data-i="${i}" title="Прибрати цю позначку">${fmtT(ft)} · ${FOCUS_NAMES[fw]} ✕</button>`).join("");
@@ -423,13 +594,14 @@ const Vertical = (() => {
     const o = st.opts;
     const stream = o.frame === "stream";
     const focus = JSON.stringify(o.focus || []);
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}`;
+    const halves = JSON.stringify(o.halves || {});
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
     $("vxBusy").textContent = stream && !st.stream ? "Шукаю вебку на стрімі… (до 10 с)" : "Шукаю обличчя…";
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -481,10 +653,7 @@ const Vertical = (() => {
     const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
     g.filter = "none";
     if (lay.kind === "blur") {
-      const s = Math.max(W / vw, H / vh);
-      g.filter = "blur(8px) brightness(0.85)";
-      g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
-      g.filter = "none";
+      drawBg(g, v, W, H, vw, vh);
       const h = (W / vw) * vh;
       g.drawImage(v, 0, (H - h) / 2, W, h);
     } else if (lay.kind === "stream" && curSp()) {
@@ -492,7 +661,9 @@ const Vertical = (() => {
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
       else drawStream(g, v, sc ? scenePlan(sc) : curSp(), W, H);
     } else if (lay.kind === "split" && lay.split.length === 2) {
-      lay.split.forEach(([cx, cy, hf], k) => {
+      lay.split.forEach(([cx0, cy0, hf0], k) => {
+        const [ddx, ddy, dz] = st.half[HALF_KEYS[k]] || [0, 0, 1];  // a drag in progress, over what the server planned
+        const cx = cx0 + ddx, cy = cy0 + ddy, hf = Math.max(0.08, hf0 / dz);
         let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
         ch = Math.min(ch, cw * (H / 2) / W);
         const sx = Math.max(0, Math.min(vw - cw, cx * vw - cw / 2));
@@ -1174,6 +1345,8 @@ const Vertical = (() => {
     const th = sh && ["seam", "corner", "nick"].includes(sh.mode) ? null : textHit(e);
     if (th) { st.sel = null; if (streamOn()) renderSel(); textDown(e, th); return; }
     if (st.tsel) { selectText(null); st.suppressClick = true; return; }
+    const sb = splitNow();
+    if (sb) { splitDown(e, sb); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
     const hit = phoneHit(x0, y0);
@@ -1351,6 +1524,7 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
+    if (e.buttons === 0 && splitNow()) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
     if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
@@ -1360,6 +1534,8 @@ const Vertical = (() => {
 
   /** Mouse wheel over the webcam or the game: zoom (kept 0.5 s after the last notch). */
   function phoneWheel(e) {
+    const sb = splitNow();
+    if (sb) { e.preventDefault(); splitWheel(e, sb); return; }
     if (!streamOn()) return;
     const hit = phoneHit(...phoneXY(e));
     if (!hit || !hit.part) return;
@@ -1725,6 +1901,24 @@ const Vertical = (() => {
     $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
     $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });
+    $("vxTl").addEventListener("click", (e) => {
+      const r = $("vxTl").getBoundingClientRect(), c = ctx.clip();
+      ctx.video().currentTime = c.start_sec + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (c.end_sec - c.start_sec);
+    });
+    $("vxHalvesReset").addEventListener("click", resetHalves);
+    $("vxBgMode").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.dataset.v === "image" && !bgOf().image) $("vxBgFile").click();
+      setBg({ mode: b.dataset.v });
+    });
+    $("vxBgSw").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (b) setBg(b.dataset.c2 ? { c1: b.dataset.c1, c2: b.dataset.c2 } : { c1: b.dataset.c1 });
+    });
+    $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
+    $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
+    $("vxBgFile").addEventListener("change", (e) => { uploadBg(e.target.files[0]); e.target.value = ""; });
     $("vxFocusList").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-i]");
       if (b) setFocusList((st.opts.focus || []).filter((_, i) => i !== +b.dataset.i));
