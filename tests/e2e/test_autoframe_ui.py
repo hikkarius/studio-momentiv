@@ -169,3 +169,34 @@ def test_seconds_panel_old_open_ended_marks_still_work(page, studio, project, mo
     assert [s[2] for s in segs] == ["auto", "left", "both"]
     assert abs(segs[1][0] - 3) < 0.05 and abs(segs[2][0] - 7) < 0.05
     assert not page.errors
+
+
+def test_seconds_panel_move_and_zoom_the_crop_rectangle(page, studio, project, monkeypatch):
+    """The yellow rectangle on the whole frame is draggable like the picture on the phone; «Скинути рамки» undoes it."""
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelector('#vxSecBx .crop.drag')")
+    assert page.locator("#vxSecReset").is_disabled()
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10  # the middle is the person's own box: grab the rectangle higher up
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 6, steps=5)
+    page.mouse.up()
+    page.wait_for_function("!document.getElementById('vxSecReset').disabled", timeout=10000)
+    page.wait_for_timeout(800)
+    one = db.get_candidate_clips(PROJECT_ID)
+    one = next(c for c in one if c["review_status"] == "keep")["vertical_opts"]["halves"]["one"]
+    assert one[0] != 0 and one[2] == 1.0
+    # the corner zooms in when pulled inward
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    cx, cy = r["x"] + r["width"] - 10, r["y"] + r["height"] - 10  # the round handle sits inside the corner
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx - r["width"] * 0.3, cy - r["height"] * 0.3, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(1000)
+    page.wait_for_function("(() => { const h = Vertical.state().opts.halves; return h && h.one && h.one[2] > 1; })()", timeout=10000)
+    page.click("#vxSecReset")
+    page.wait_for_function("document.getElementById('vxSecReset').disabled")
+    assert "halves" not in (page.evaluate("Vertical.state().opts") or {}) or not page.evaluate("Vertical.state().opts.halves")
+    assert not page.errors

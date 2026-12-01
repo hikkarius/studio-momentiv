@@ -1336,6 +1336,8 @@ const Vertical = (() => {
     if (!st.opts || st.opts.frame !== "auto") { secOpen(false); return; }
     st.lastT = t;
     const dur = secDur(), segs = secCurSegs(), sel = secSel(segs);
+    const moved = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    if ($("vxSecReset").disabled === moved) $("vxSecReset").disabled = !moved;
     const live = st.secLive;
     const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
     $("vxSecLane").querySelector(".ph")?.style.setProperty("left", `${Math.min(100, (t / dur) * 100)}%`);
@@ -1376,7 +1378,7 @@ const Vertical = (() => {
         let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
         ch = Math.min(ch, cw * (H / 2) / W);
         const sx = Math.max(0, Math.min(vw - cw, cx * vw - cw / 2)), sy = Math.max(0, Math.min(vh - ch, cy * vh - ch * 0.42));
-        return [sx / vw, sy / vh, cw / vw, ch / vh];
+        return [sx / vw, sy / vh, cw / vw, ch / vh, HALF_KEYS[k]];
       });
     }
     if (lay.kind === "stream") return [];
@@ -1384,7 +1386,7 @@ const Vertical = (() => {
     const { cw, ch } = oneCrop(vw, vh, z);
     const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
     const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
-    return [[sx / vw, sy / vh, cw / vw, ch / vh]];
+    return [[sx / vw, sy / vh, cw / vw, ch / vh, "one"]];
   }
   /** Faces at clip time t from the plan's samples: left to right. */
   function peopleAt(t) {
@@ -1404,7 +1406,7 @@ const Vertical = (() => {
     const box = (r, cls, label, i) => `<${i == null ? "div" : "button type=\"button\" data-p=\"" + i + "\""} class="${cls}" style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%">${label ? `<span>${label}</span>` : ""}</${i == null ? "div" : "button"}>`;
     const people = peopleAt(t), two = people.length === 2;
     const segs = secCurSegs(), s = segs[secSel(segs)];
-    const html = cropRects(t, v.videoWidth, v.videoHeight).map((r) => box(r, "crop")).join("")
+    const html = cropRects(t, v.videoWidth, v.videoHeight).map((r) => box(r, "crop").replace("class=\"crop\"", `class="crop${r[4] ? " drag" : ""}" data-k="${r[4] || ""}"`).replace("</div>", r[4] ? "<i data-h=\"se\"></i></div>" : "</div>")).join("")
       + people.map(([cx, cy, w, h], i) => {
         const side = two ? (i === 0 ? "left" : "right") : "one";
         const r = [Math.max(0, cx - w / 2), Math.max(0, cy - h / 2), w, h];
@@ -1412,7 +1414,36 @@ const Vertical = (() => {
       }).join("");
     $("vxSecBx").innerHTML = html;
   }
+  /** The yellow rectangle is the phone's crop: move it (the picture shifts) or pull its corner (zoom), as on the phone. */
+  function secCropDown(e) {
+    const el = e.target.closest(".crop.drag");
+    if (!el || !el.dataset.k || e.button) return;
+    e.preventDefault();
+    const key = el.dataset.k, corner = !!e.target.closest("i[data-h]");
+    const src = $("vxSecSrc"), sr = src.getBoundingClientRect(), er = el.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY, start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
+    const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
+    try { src.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (corner) {
+        const s = 1 + ((ev.clientX - x0) / Math.max(1, er.width) + (ev.clientY - y0) / Math.max(1, er.height)) / 2;
+        const z = Math.min(3 / saved[2], Math.max(1 / saved[2], start[2] / Math.max(0.2, s)));
+        st.half[key] = [start[0], start[1], Math.round(z * 1000) / 1000];
+      } else st.half[key] = [start[0] + (ev.clientX - x0) / sr.width, start[1] + (ev.clientY - y0) / sr.height, start[2]];
+    };
+    const up = () => {
+      src.removeEventListener("pointermove", move);
+      src.removeEventListener("pointerup", up);
+      src.removeEventListener("pointercancel", up);
+      commitHalves();
+    };
+    src.addEventListener("pointermove", move);
+    src.addEventListener("pointerup", up);
+    src.addEventListener("pointercancel", up);
+  }
   function wireSec() {
+    $("vxSecSrc").addEventListener("pointerdown", secCropDown);
+    $("vxSecReset").addEventListener("click", resetHalves);
     $("vxSecOpen").addEventListener("click", () => secOpen(!st.sec));
     $("vxSecDone").addEventListener("click", () => { secOpen(false); $("vxSecOpen").focus(); });
     $("vxSecAuto").addEventListener("click", () => { st.secCuts = []; st.secSel = 0; secCommit([], []); });

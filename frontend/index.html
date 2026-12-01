@@ -882,9 +882,7 @@
                 <i class="vx-sph" id="vxSph"></i>
               </div>
               <div class="vx-sec" id="vxSecEd" hidden>
-                <div class="vx-sechead"><b>Кадр по секундах</b>
-                  <button type="button" class="ed-btn sm" id="vxSecAuto" title="Прибрати всі позначки: кадр сам обирає, кого показувати">Усе авто</button>
-                  <button type="button" class="ed-btn sm" id="vxSecDone">Готово</button></div>
+                <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint">Тягни білі ручки між відрізками й жовті рамки на кадрі</span></div>
                 <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
                 <div class="vx-lbl" id="vxSecWho"></div>
                 <div class="vx-sectiles" id="vxSecTiles" role="group" aria-label="Кого показувати в цьому відрізку">
@@ -900,7 +898,11 @@
                   <button type="button" class="ed-btn sm" id="vxSecDel">Прибрати відрізок</button>
                 </div>
                 <p class="vx-hint" id="vxSecNote"></p>
-                <p class="vx-hint">Тягни білу ручку між відрізками, щоб змінити, до якої секунди хто.</p>
+                <div class="vx-secfoot">
+                  <button type="button" class="ed-btn" id="vxSecAuto" title="Прибрати всі позначки: кадр сам обирає, кого показувати">Усе авто</button>
+                  <button type="button" class="ed-btn" id="vxSecReset" title="Повернути жовті рамки на місце" disabled>Скинути рамки</button>
+                  <button type="button" class="vx-big" id="vxSecDone">Готово</button>
+                </div>
               </div>
               <button type="button" class="vx-big vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>

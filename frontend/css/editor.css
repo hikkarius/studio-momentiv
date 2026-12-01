@@ -1152,6 +1152,8 @@
 .vx-secsrc[hidden] { display: none; }
 .vx-secsrc canvas { width: 100%; height: 100%; display: block; }
 .vx-secbx { position: absolute; inset: 0; pointer-events: none; }
+.vx-secbx .crop.drag { pointer-events: auto; cursor: move; touch-action: none; }
+.vx-secbx .crop i { position: absolute; right: 3px; bottom: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ed-accent); border: 2px solid var(--white); cursor: nwse-resize; }
 .vx-secbx .crop { position: absolute; border: 2px solid var(--ed-accent); border-radius: var(--r-sm); box-shadow: 0 0 0 1px rgb(var(--scrim-rgb) / .5); }
 .vx-secbx .person { position: absolute; border: 2px solid var(--white); border-radius: var(--r-sm); pointer-events: auto; cursor: pointer; background: none; padding: 0; color: var(--white); }
 .vx-secbx .person.left { border-color: var(--who-left); }
@@ -1163,7 +1165,10 @@
 .vx-sec { width: min(100%, 640px); flex: none; display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); }
 .vx-sec[hidden] { display: none; }
 .vx-sechead { display: flex; align-items: center; gap: 8px; }
-.vx-sechead b { flex: 1; font-size: var(--fs-md); }
+.vx-sechead b { font-size: var(--fs-md); }
+.vx-sechint { flex: 1; font-size: var(--fs-xs); color: var(--ed-faint); text-align: right; }
+.vx-secfoot { position: sticky; bottom: 0; display: flex; gap: 8px; align-items: center; margin: 2px -12px -10px; padding: 10px 12px; border-top: 1px solid var(--ed-line); background: var(--ed-panel2); border-radius: 0 0 var(--r-md) var(--r-md); }
+.vx-secfoot .vx-big { flex: 1; }
 .vx-seclane { position: relative; display: flex; height: 34px; border-radius: var(--r-sm); touch-action: none; user-select: none; }
 .vx-seclane .seg { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; border: 0; padding: 0 4px; font: 700 var(--fs-xs) var(--ed-sans); color: var(--white); cursor: pointer; background: var(--ed-sunk); }
 .vx-seclane .seg:first-child { border-radius: var(--r-sm) 0 0 var(--r-sm); }
