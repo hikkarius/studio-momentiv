@@ -1057,3 +1057,12 @@
 .ed-cols.vx-mode { grid-template-rows: minmax(0, 1fr); }
 #edVx.is-list { min-height: 0; }
 .vx-list { overscroll-behavior: contain; }
+/* Ukrainian helper translation for foreign-language videos */
+.ed-rtu, .vx-idea-u { display: block; color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
+.ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
+.ed-tr-l { color: var(--ed-accent-text); font-weight: 700; }
+.ed-trtext { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+.ed-trl { display: flex; gap: 10px; align-items: flex-start; }
+.ed-trt { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--ed-muted); background: var(--ed-sunk); border: 0; border-radius: var(--r-pill); padding: 3px 8px; cursor: pointer; }
+.ed-tro { font-size: var(--fs-sm); color: var(--ed-muted); }
+.ed-tru { font-size: var(--fs-md); }

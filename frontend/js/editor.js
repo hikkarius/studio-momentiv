@@ -12,7 +12,7 @@ const Editor = (() => {
   const $ = (id) => document.getElementById(id);
   const st = {
     project: null, clips: [], cur: -1, filter: "new", anchor: 0, tab: "text", sort: "score", mode: "table",
-    words: [], wordsFor: null, stopAt: null, backToStart: false, saveTimer: null,
+    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
     zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
@@ -112,7 +112,7 @@ const Editor = (() => {
       li.title = c.title || "";
       li.innerHTML = `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
           <span class="ed-num">№${c.num}</span><span class="ed-dur">${durLabel(len(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
-        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>
+        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${isStory(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
           : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
       // step 2 with nothing in work: a clip opens on step 1, where it can be taken «В роботі»
@@ -221,6 +221,7 @@ const Editor = (() => {
       .map((k) => `<span class="ed-sig" title="${esc(SIGNALS[k][1])}">${esc(SIGNALS[k][0])}</span>`).join("");
     $("edWhy").innerHTML = (sig ? `<span class="ed-sigs">${sig}</span>` : "") + (c.reason ? `<b>Чому:</b> ${esc(c.reason)}` : "");
     renderStory(c);
+    renderTranslation();
     $("edStartTc").textContent = fmt(c.start_sec);
     $("edEndTc").textContent = fmt(c.end_sec);
     renderPauses();
@@ -272,6 +273,58 @@ const Editor = (() => {
     if (!c) return;
     const inClip = t >= c.start_sec - 0.05 && t <= c.end_sec + 0.05;
     $("edTc").innerHTML = inClip ? `<b>${fmt(Math.max(0, t - c.start_sec))}</b> / ${fmt(len(c))}` : `<b>${fmt(t)}</b> поза кліпом`;
+  }
+
+  // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
+  const trTitle = (c) => (st.tr.foreign && c && st.tr.titles[String(c.clip_index)]) || "";
+
+  async function loadTranslation() {
+    st.tr = { foreign: false, titles: {}, clips: {} };
+    const key = st.project && st.project.id;
+    try {
+      const r = await api(`/api/projects/${key}/translation`);
+      if (!st.project || st.project.id !== key) return;
+      st.tr = { foreign: !!r.foreign, titles: r.titles || {}, clips: r.clips || {} };
+    } catch (_) { /* no translation is not an error */ }
+    renderList();
+    renderTranslation();
+  }
+
+  async function runTranslate(clipIndex) {
+    if (st.trBusy) return;
+    st.trBusy = true;
+    renderTranslation();
+    const key = st.project.id;
+    try {
+      const r = await api(`/api/projects/${key}/translate`, {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex }),
+      });
+      if (st.project && st.project.id === key) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      st.trBusy = false;
+      renderList();
+      renderTranslation();
+    }
+  }
+
+  /** «🌐 Переклад»: the title in Ukrainian under the clip title, and the spoken lines in the «Текст кліпу» tab. */
+  function renderTranslation() {
+    const c = clip();
+    const box = $("edTr"), body = $("edTrText");
+    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; return; }
+    const t = trTitle(c);
+    box.hidden = false;
+    box.innerHTML = t ? `<span class="ed-tr-l">🌐 Українською:</span> ${esc(t)}`
+      : `<button type="button" class="ed-btn sm" id="edTrTitles"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>`;
+    const lines = st.tr.clips[String(c.clip_index)];
+    body.hidden = false;
+    body.innerHTML = (lines
+      ? lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}">${fmt(l.start)}</button><div><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div></div>`).join("")
+      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+      `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
   }
 
   function renderWords() {
@@ -1387,10 +1440,19 @@ const Editor = (() => {
   }
 
   // ─── Open / close ──────────────────────────────────────────────────────────
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, .ed-trt");
+    if (!b) return;
+    if (b.id === "edTrTitles") runTranslate(null);
+    else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index); }
+    else seek(Number(b.dataset.t));
+  });
+
   function open(project, clips, route = null) {
     st.project = project;
     st.clips = clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
     assignNumbers();
+    loadTranslation();
     // open on the first shelf that has clips: new ones first, then the ones in work
     st.filter = SHELVES.find((f) => st.clips.some((c) => shelfOf(c) === f)) || "new";
     st.anchor = 0;

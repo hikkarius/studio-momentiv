@@ -30,6 +30,7 @@ import subtitles_generator
 import reactions
 import streamer
 import title_ideas
+import translation
 import vertical_render
 from backend import app_update, backup, db, job_runner, keep_awake, queue_runner, storage, support_report
 from constants import resolve_filter_mode
@@ -1009,6 +1010,89 @@ def make_title_ideas(project_id: str, clip_index: int):
         raise HTTPException(status_code=503, detail=str(e))
     updated = db.update_clip_fields(project_id, clip_index, title_variants=variants)
     return {"variants": variants, "clip": updated, "taste": db.title_choices()["total"]}
+
+
+def _translation_path(project_id: str) -> Path:
+    return _safe_project_output_dir(project_id) / "translation_uk.json"
+
+
+def _read_translation(project_id: str) -> Dict[str, Any]:
+    try:
+        data = json.loads(_translation_path(project_id).read_text(encoding="utf-8"))
+        if isinstance(data, dict):
+            return {"titles": data.get("titles") or {}, "clips": data.get("clips") or {}}
+    except (OSError, ValueError):
+        pass
+    return {"titles": {}, "clips": {}}
+
+
+def _write_translation(project_id: str, data: Dict[str, Any]) -> None:
+    path = _translation_path(project_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _project_lang(proj: Dict[str, Any]) -> tuple[str, list]:
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    return ((cached[2] if cached else "") or "uk"), (cached[0] if cached else [])
+
+
+@app.get("/api/projects/{project_id}/translation")
+def get_translation(project_id: str):
+    """Saved Ukrainian helper translations (titles of all clips, text of the clips opened so far)."""
+    _validate_project_id(project_id)
+    proj = db.get_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    lang, _ = _project_lang(proj)
+    saved = _read_translation(project_id)
+    return {"foreign": translation.is_foreign(lang), "lang": lang, **saved}
+
+
+class TranslateRequest(BaseModel):
+    clip_index: Optional[int] = None   # None = titles of all clips, else the text of this clip
+    force: bool = False
+
+
+@app.post("/api/projects/{project_id}/translate")
+def translate_to_ukrainian(project_id: str, payload: TranslateRequest):
+    """
+    Ukrainian helper translation for a foreign-language video, one Gemini call per request:
+    all clip titles together, or the spoken lines of one clip (plus its title).
+    """
+    _validate_project_id(project_id)
+    proj = db.get_project(project_id)
+    if not proj:
+        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    lang, segments = _project_lang(proj)
+    if not translation.is_foreign(lang):
+        raise HTTPException(status_code=400, detail="Відео вже українською, перекладати нічого.")
+    clips = db.get_candidate_clips(project_id)
+    saved = _read_translation(project_id)
+    try:
+        if payload.clip_index is None:
+            todo = {c["clip_index"]: str(c.get("title") or "") for c in clips
+                    if payload.force or str(c["clip_index"]) not in saved["titles"]}
+            if todo:
+                got = translation.translate_titles(todo, lang)
+                saved["titles"].update({str(i): t for i, t in got.items()})
+        else:
+            clip = next((c for c in clips if c["clip_index"] == payload.clip_index), None)
+            if not clip:
+                raise HTTPException(status_code=404, detail="Кліп не знайдено.")
+            lines = translation.clip_lines(segments, float(clip["start_sec"]), float(clip["end_sec"]))
+            if not lines:
+                raise HTTPException(status_code=409, detail="У кліпі немає розпізнаного тексту.")
+            key = str(payload.clip_index)
+            old = saved["clips"].get(key)
+            if payload.force or not old or [x["text"] for x in old] != [x["text"] for x in lines]:
+                saved["clips"][key] = translation.translate_lines(lines, lang)
+    except translation.TranslationError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    _write_translation(project_id, saved)
+    return {"foreign": True, "lang": lang, **saved}
 
 
 class TitleChoiceRequest(BaseModel):

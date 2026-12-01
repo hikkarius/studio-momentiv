@@ -1868,7 +1868,7 @@ const Vertical = (() => {
     $("vxIdeaList").innerHTML = list.map((v, i) => {
       const on = cur.trim() === v.text.trim();
       return `<button type="button" role="radio" class="vx-idea" data-i="${i}" aria-checked="${on}">` +
-        `<span class="vx-idea-t">${escapeText(v.text)}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
+        `<span class="vx-idea-t">${escapeText(v.text)}${v.uk ? `<small class="vx-idea-u">${escapeText(v.uk)}</small>` : ""}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
     }).join("");
     $("vxIdeaMore").textContent = list.length ? "↻ Ще 3 варіанти" : "Запропонувати 3 заголовки";
     $("vxIdeaMore").disabled = st.ideasBusy === ideaKey(c);
