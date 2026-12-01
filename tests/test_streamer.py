@@ -14,6 +14,9 @@ from fastapi.testclient import TestClient
 
 import streamer
 import vertical_render as vr
+
+# the e2e session fixture swaps detect_webcam for a fake while it runs: keep the real one
+_REAL_DETECT_WEBCAM = streamer.detect_webcam
 from backend import db, server
 from backend.server import app
 
@@ -527,7 +530,7 @@ def test_detect_webcam_takes_detector_tuples_with_landmarks(monkeypatch):
     monkeypatch.setattr(streamer, "_duration", lambda s: 60.0)
     monkeypatch.setattr(streamer, "_grab", lambda s, t, w, h: frame)
     monkeypatch.setattr(streamer, "find_cam_box", fake_find)
-    res = streamer.detect_webcam("x.mp4", samples=4)
+    res = _REAL_DETECT_WEBCAM("x.mp4", samples=4)
     assert res["cam"] == [0.0, 0.6, 0.2, 0.4]
     assert len(seen) == 4  # one confident face per frame, the weak one dropped
     cx, cy, fw, fh, k = seen[0]
