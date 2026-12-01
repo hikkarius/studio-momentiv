@@ -617,10 +617,16 @@ const Vertical = (() => {
       const s = Math.max(W / pic.width, H / pic.height);
       g.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s);
     } else {
+      // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
       const s = Math.max(W / vw, H / vh);
-      g.filter = "blur(8px) brightness(0.85)";
-      g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
-      g.filter = "none";
+      const sm = st.blurCv || (st.blurCv = document.createElement("canvas"));
+      const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+      if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
+      const sg = sm.getContext("2d");
+      sg.drawImage(v, (sw - vw * s / 24) / 2, (sh - vh * s / 24) / 2, vw * s / 24, vh * s / 24);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(sm, 0, 0, W, H);
+      g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);
     }
     if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
   }
@@ -822,16 +828,19 @@ const Vertical = (() => {
   function renderFocus(t) {
     renderHand();
     const box = $("vxFocus");
-    const on = st.opts && st.opts.frame === "auto" && st.plan && st.plan.layout.two;
+    const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
     if (box.hidden === on) box.hidden = !on;
     if (!on) return;
+    const two = !!st.plan.layout.two;
+    const nt = $("vxFocusNone");
+    if (nt.hidden === two) nt.hidden = !two;
     const list = st.opts.focus || [];
     const now = focusAt(list, t);
     const at = `з ${fmtT(t)}`;
     if ($("vxFocusAt").textContent !== at) $("vxFocusAt").textContent = at;
     const dur = Math.max(0.1, ctx.clip().end_sec - ctx.clip().start_sec);
     $("vxTlPh").style.left = `${Math.min(100, (t / dur) * 100)}%`;
-    const key = now + JSON.stringify(list) + dur.toFixed(1);
+    const key = now + JSON.stringify(list) + dur.toFixed(1) + two;
     if (st.focusKey === key) return;
     st.focusKey = key;
     $("vxTlEnd").textContent = fmtT(dur);
@@ -1081,6 +1090,9 @@ const Vertical = (() => {
     const W = cv.width, H = cv.height;
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh || v.readyState < 2) return;
+    // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
+    if (!v.paused && st.lastDrawT === v.currentTime) return;
+    st.lastDrawT = v.currentTime;
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
     const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
