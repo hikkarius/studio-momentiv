@@ -218,3 +218,13 @@ def test_people_samples_are_a_small_summary_of_the_faces():
     from backend.server import _people_samples
     out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]], [0.25, []]]})
     assert out == [[0.0, [[0.3, 0.4, 0.07, 0.18]]], [0.25, []]]  # a weak face is left out
+
+
+def test_mix_part_takes_the_cut_frame_itself():
+    # the next part starts a hair before its time, like the crop's switch, so the cut frame is never left
+    # with the previous part's framing (a one-frame flash of the old crop)
+    lay = vr.Layout("mix", keyframes=[(0.0, 0.3)], parts=[
+        {"t0": 0.0, "t1": 2.0, "kind": "one", "split": []},
+        {"t0": 2.0, "t1": 4.0, "kind": "split", "split": [(0.25, 0.3, 0.62), (0.75, 0.3, 0.62)]}])
+    g = vr.mix_graph(lay, 1920, 1080)
+    assert "trim=end=1.975" in g and "trim=start=1.975" in g

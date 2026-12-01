@@ -23,7 +23,8 @@ ROOT = Path(__file__).resolve().parent
 MODEL = ROOT / "assets" / "models" / "light_asd.onnx"
 FPS = 25            # the model wants 25 face crops and 100 MFCC rows a second
 CROP_SCALE = 0.40   # as in Light-ASD's own demo
-CHUNKS = (2, 4)     # seconds; scores of a few chunk lengths are averaged (the demo uses 1..6)
+CHUNKS = (2, 4)
+FACE_PX = 120     # face height (px) the crops are cut from; more only costs decoding time     # seconds; scores of a few chunk lengths are averaged (the demo uses 1..6)
 
 _session = None
 _session_lock = threading.Lock()
@@ -144,6 +145,48 @@ def _run(audio_feat, faces) -> List[float]:
     return score + [score[-1]] * (len(faces) - n)
 
 
+def _median(xs):
+    s = sorted(xs)
+    return s[len(s) // 2]
+
+
+def _read_crops(source, t0: float, dur: float, f0: int, group, times, sw: int, sh: int, tries) -> None:
+    """Face crops at 25 fps for the tracks of one stretch [t0, t0 + dur) (frame f0 is its first)."""
+    import time
+    import numpy as np
+    for dec in tries:
+        for tr in group:
+            tr["crops"] = []
+        cmd = ["ffmpeg", "-v", "error", *dec, "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", source, "-an",
+               "-vf", f"fps={FPS},scale={sw}:{sh},format=gray", "-f", "rawvideo", "-"]
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        fsize = sw * sh
+        k = f0
+        deadline = time.time() + max(120, dur * 10)
+        try:
+            while time.time() < deadline:
+                buf = proc.stdout.read(fsize)
+                if len(buf) < fsize:
+                    break
+                active = [tr for tr in group if tr["f0"] <= k < tr["f1"]]
+                if active:
+                    gray = np.frombuffer(buf, dtype=np.uint8).reshape(sh, sw)
+                    for tr in active:
+                        tr["crops"].append(_crop(gray, _box_at(tr["hits"], times, k / FPS), sw, sh))
+                k += 1
+        finally:
+            proc.stdout.close()
+            try:
+                proc.wait(timeout=60)
+            except subprocess.TimeoutExpired:
+                proc.kill()
+                proc.wait(timeout=10)
+        if k > f0 and proc.returncode == 0:
+            return
+        log.warning(f"Light-ASD: ffmpeg with decoder options {dec or 'default'} failed, trying the next way")
+    raise RuntimeError("ffmpeg не зміг прочитати кадри для визначення мовця")
+
+
 def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], people_of=None,
                 width: int = 1920, timings: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
     """
@@ -185,7 +228,10 @@ def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], pe
         if not idx:
             continue
         shot = [clean[i] for i in idx]
-        for p in people_of(shot):
+        people = people_of(shot)
+        if len(people) != 2:  # only a shot with two people needs to know which one talks
+            continue
+        for p in people:
             hits = {idx[j]: f for j, f in p["hits"].items()}
             f0 = int(np.ceil(max(s0, times[min(hits)] - 0.2) * FPS))
             f1 = int(np.floor(min(s1, times[max(hits)] + 0.45, dur) * FPS))
@@ -196,45 +242,26 @@ def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], pe
 
     t0 = time.time()
     src_w, src_h = int(faces["w"]), int(faces["h"])
-    sw = min(width, src_w)
-    sh = int(round(src_h * sw / src_w / 2)) * 2
     try:
         from hwdec import decode_tries
         tries = decode_tries(source)
     except ImportError:
         tries = [[]]
-    for dec in tries:
-        for tr in tracks:
-            tr["crops"] = []
-        cmd = ["ffmpeg", "-v", "error", *dec, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}", "-i", source, "-an",
-               "-vf", f"fps={FPS},scale={sw}:{sh},format=gray", "-f", "rawvideo", "-"]
-        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-        fsize = sw * sh
-        k = 0
-        deadline = time.time() + max(300, dur * 10)
-        try:
-            while time.time() < deadline:
-                buf = proc.stdout.read(fsize)
-                if len(buf) < fsize:
-                    break
-                active = [tr for tr in tracks if tr["f0"] <= k < tr["f1"]]
-                if active:
-                    gray = np.frombuffer(buf, dtype=np.uint8).reshape(sh, sw)
-                    for tr in active:
-                        tr["crops"].append(_crop(gray, _box_at(tr["hits"], times, k / FPS), sw, sh))
-                k += 1
-        finally:
-            proc.stdout.close()
-            try:
-                proc.wait(timeout=60)
-            except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait(timeout=10)
-        if k > 0 and proc.returncode == 0:
-            break
-        log.warning(f"Light-ASD: ffmpeg with decoder options {dec or 'default'} failed, trying the next way")
-    if k == 0:
-        raise RuntimeError("ffmpeg не зміг прочитати кадри для визначення мовця")
+    # Only the stretches with two people are decoded, each just big enough for the faces in it
+    # (the model sees 112 px crops: a face of ~120 px is plenty).
+    spans: List[List[Any]] = []
+    for tr in sorted(tracks, key=lambda tr: tr["f0"]):
+        if spans and tr["f0"] <= spans[-1][1]:
+            spans[-1][1] = max(spans[-1][1], tr["f1"])
+            spans[-1][2].append(tr)
+        else:
+            spans.append([tr["f0"], tr["f1"], [tr]])
+    for f0, f1, group in spans:
+        face_h = min(_median([f[3] for f in tr["hits"].values()]) for tr in group)
+        need = int(FACE_PX * src_w / max(1e-3, face_h * src_h))
+        sw = max(320, min(width, src_w, (need + 31) // 32 * 32))
+        sh = int(round(src_h * sw / src_w / 2)) * 2
+        _read_crops(source, start + f0 / FPS, (f1 - f0) / FPS, f0, group, times, sw, sh, tries)
     tm["frames"] = time.time() - t0
 
     t0 = time.time()

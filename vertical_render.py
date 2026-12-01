@@ -1452,6 +1452,9 @@ def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
 
 
+PART_EDGE = 0.025  # s; see mix_graph
+
+
 def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float = 1e9, lead: float = 0.0,
               tag: str = "m") -> str:
     """
@@ -1470,7 +1473,9 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
     if len(ps) == 1:
         tvar, a, b = tv(0.0, ps[0])
         return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg, layout.one)
-    starts = [0.0] + [p["t0"] - base for p in ps[1:]]
+    # a part starts PART_EDGE before its time, like the crop's switch at a cut, so the cut frame itself
+    # (whose time may come out a hair late) already gets the new part's framing
+    starts = [0.0] + [max(0.0, p["t0"] - base - PART_EDGE) for p in ps[1:]]
     out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
         rng = (f"start={starts[j]:.3f}" if j else "") + (":" if j and j < len(ps) - 1 else "") + \
