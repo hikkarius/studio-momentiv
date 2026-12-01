@@ -1323,14 +1323,12 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
     else:
         faces = _clip_faces(project_id, proj, clip)
-        layout = vertical_render.plan_layout(faces, opts["frame"], duration)
+        # with pauses taken out, the camera is planned on the cut timeline itself: each join is a shot
+        # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
+        layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
+                                             duration - pauses.removed(cuts) if cuts_rel else duration)
     if cuts_rel:
-        # the camera path and the captions move to the timeline without the pauses
-        if layout.keyframes:
-            keys: Dict[float, float] = {}
-            for t, x in layout.keyframes:
-                keys[round(pauses.map_time_clamped(t, cuts_rel), 3)] = x  # a move inside a cut lands on the cut
-            layout.keyframes = sorted(keys.items())
+        # the scenes and the captions move to the timeline without the pauses
         if layout.kind == "stream" and layout.stream.get("scenes"):
             moved = []
             for sc in layout.stream["scenes"]:

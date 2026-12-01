@@ -672,15 +672,45 @@ def plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[fl
             return Layout("blur", faces_found=found, note="Обличчя майже не видно, тому показую весь кадр.")
         return Layout("center", [(0.0, 0.5)], faces_found=found, note="Обличчя не знайдено, тому кадр по центру.")
 
-    keys = _track_keyframes(clean, [float(c) for c in faces.get("cuts") or []], cw, duration)
+    keys = _track_keyframes(clean, [float(c) for c in faces.get("cuts") or []], cw, duration,
+                            joins=[float(j) for j in faces.get("joins") or []])
     return Layout("track", keyframes=keys, faces_found=found, note=note)
 
 
+def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float, float]]) -> Dict[str, Any]:
+    """
+    Face samples of a clip moved onto the timeline without the pauses («Прибрати паузи»), so the camera is
+    planned for the video that is actually rendered. Samples inside a removed pause are dropped, camera cuts
+    inside one are dropped too, and every join becomes a shot boundary ("joins"): the jump cut there is
+    the place where the crop may switch, instead of gliding across it.
+    """
+    import pauses
+    if not cuts_rel:
+        return faces
+    samples = []
+    for t, fs in faces.get("samples") or []:
+        m = pauses.map_time(float(t), cuts_rel)
+        if m is not None:
+            samples.append([round(m, 3), fs])
+    cuts = []
+    for c in faces.get("cuts") or []:
+        m = pauses.map_time(float(c), cuts_rel)
+        if m is not None:
+            cuts.append(round(m, 3))
+    joins = []
+    for a, b in cuts_rel:
+        j = round(pauses.map_time_clamped(a, cuts_rel), 3)
+        if j > 0.05 and (not joins or j - joins[-1] > 0.05):
+            joins.append(j)
+    return {**faces, "samples": samples, "cuts": sorted(set(cuts)), "joins": joins}
+
+
 def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[float], cw: float,
-                     duration: float) -> List[Tuple[float, float]]:
+                     duration: float, joins: Sequence[float] = ()) -> List[Tuple[float, float]]:
     """
     Camera path for one followed person, like a calm camera operator:
       - at a camera cut in the source, the crop switches exactly on that frame (the jump hides in the cut);
+        the joins left by «Прибрати паузи» (joins) count as cuts too;
       - inside one shot it holds still while the face stays near the centre, and glides (~1 s, ease in/out) when it doesn't.
     """
     lo, hi = cw / 2, 1 - cw / 2
@@ -689,7 +719,7 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
     jump = cw * 0.65   # without detected cuts: a move this big is treated as a cut
 
     # Split samples into shots.
-    bounds = [0.0] + [c for c in cuts if 0 < c < duration] + [max(duration, clean[-1][0] + 1)]
+    bounds = [0.0] + sorted({c for c in [*cuts, *joins] if 0 < c < duration}) + [max(duration, clean[-1][0] + 1)]
     shots = []
     for s0, s1 in zip(bounds, bounds[1:]):
         idx = [i for i, (t, _) in enumerate(clean) if s0 <= t < s1]
@@ -772,8 +802,9 @@ def _ease(u: str) -> str:
     return f"({u})*({u})*(3-2*({u}))"
 
 
-def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int) -> str:
-    """ffmpeg expression for the crop's left edge: eased moves between keyframes, as a flat sum (no nesting)."""
+def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int, tvar: str = "t") -> str:
+    """ffmpeg expression for the crop's left edge: eased moves between keyframes, as a flat sum (no nesting).
+    tvar: the time it follows (an expression of t when the frames are a piece of the clip, see segment_crops)."""
     def px(cx: float) -> float:
         return max(0.0, min(src_w - crop_px, cx * src_w - crop_px / 2))
     base = px(keys[0][1])
@@ -783,14 +814,49 @@ def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int) -> st
         if abs(d) < 0.5:
             continue
         span = max(0.02, t1 - t0)
-        terms.append(f"{d:+.1f}*{_ease(f'clip((t-{t0:.3f})/{span:.3f},0,1)')}")
+        terms.append(f"{d:+.1f}*{_ease(f'clip(({tvar}-{t0:.3f})/{span:.3f},0,1)')}")
     return "".join(terms)
 
 
-def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str) -> str:
-    """filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles)."""
-    even = lambda v: max(2, int(v) // 2 * 2)
-    if layout.kind == "stream":
+def _even(v: float) -> int:
+    return max(2, int(v) // 2 * 2)
+
+
+def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tuple[float, float]],
+                  src_w: int, src_h: int):
+    """
+    «Прибрати паузи» + «Авто» framing: one crop per kept piece, applied before the pieces are joined.
+    keys are on the cut timeline. Each piece follows the camera only over its own stretch of that timeline
+    and holds the edge value in the bit it lends to a crossfade, so a switch at a join never lands on the
+    wrong piece, and a frame of rounding at each join can't pile up and shift the camera later on.
+    Returns crop(k, lead) for pauses.concat_filter: the filter for piece k whose first frame is lead
+    seconds before its kept start.
+    """
+    crop_px = _even(min(src_w, src_h * 9 / 16))
+    spans, pos = [], 0.0
+    for a, b in segments_rel:
+        spans.append((pos, pos + (b - a)))
+        pos += b - a
+    keys = list(keys) or [(0.0, 0.5)]
+
+    def crop(k: int, lead: float) -> str:
+        lo, hi = spans[k]
+        tvar = f"clip(t+{lo - lead:.3f},{lo:.3f},{max(lo, hi - 0.03):.3f})"
+        i0 = max([i for i, (t, _) in enumerate(keys) if t <= lo] or [0])
+        i1 = min([i for i, (t, _) in enumerate(keys) if t >= hi] or [len(keys) - 1])
+        win = keys[i0: i1 + 1] or keys[:1]
+        return f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(win, src_w, crop_px, tvar)}':y=0"
+    return crop
+
+
+def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
+                 precropped: bool = False) -> str:
+    """filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
+    precropped: the 9:16 crop of a «track» layout is already done on each piece (segment_crops)."""
+    even = _even
+    if layout.kind == "track" and precropped:
+        chain = f"[0:v]scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
+    elif layout.kind == "stream":
         import streamer
         chain = streamer.video_filter(layout.stream, src_w, src_h, OUT_FPS)
     elif layout.kind == "blur":
@@ -871,9 +937,14 @@ def render_vertical(
             import pauses
             audio = pauses.has_audio(source)
             segs = pauses.relative(pauses.kept_segments(0.0, dur, cuts_rel), 0.0)
+            vpost = None
+            if layout.kind == "track":
+                # crop each piece before joining: the camera stays in step with the jump cuts
+                vpost = segment_crops(layout.keyframes, segs, src_w, src_h)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True)
             # smooth joins first, the plain jump if this ffmpeg refuses them
-            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s) + ";" + fc.replace("[0:v]", "[cv]")
-                                         for s in (pauses.SMOOTH, 0)))
+            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
+                                         + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):

@@ -382,3 +382,72 @@ def test_render_vertical_with_cuts_real(tmp_path):
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
                                capture_output=True, text=True, timeout=20).stdout)
     assert 2.8 < dur < 3.3
+
+
+# ─── «Прибрати паузи» + «Авто»: the camera follows the cut timeline ──────────
+
+def _x_at(keys, t):
+    """Same easing as the render and the preview."""
+    for (t0, x0), (t1, x1) in zip(keys, keys[1:]):
+        if t0 <= t < t1:
+            u = (t - t0) / (t1 - t0)
+            return x0 + (x1 - x0) * u * u * (3 - 2 * u)
+    return keys[-1][1] if t >= keys[-1][0] else keys[0][1]
+
+
+def test_camera_cut_inside_a_removed_pause_switches_on_the_join():
+    # person right until the camera cut at 5.0 s, then person left; the pause 4.5–6.0 s is taken out
+    s = [[i * 0.25, [[0.7, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]
+    s += [[5 + i * 0.25, [[0.25, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]
+    faces = {"w": 1920, "h": 1080, "samples": s, "cuts": [5.0]}
+    cut = vr.faces_on_cut_timeline(faces, [(4.5, 6.0)])
+    assert cut["joins"] == [4.5] and cut["cuts"] == []          # the camera cut was inside the pause
+    keys = vr.plan_layout(cut, "auto", 8.5).keyframes
+    assert abs(_x_at(keys, 4.5) - 0.25) < 0.005                # the join frame already shows the new person
+    assert abs(_x_at(keys, 4.5 - 1 / 30) - 0.7) < 0.005         # the frame before still shows the old one
+    assert abs(_x_at(keys, 2.0) - 0.7) < 0.005                  # no slow drift towards the new person before it
+
+
+def test_without_pauses_the_faces_are_unchanged():
+    faces = {"w": 1920, "h": 1080, "samples": [[0.0, []]], "cuts": [1.0]}
+    assert vr.faces_on_cut_timeline(faces, []) is faces
+
+
+def test_segment_crops_hold_their_own_stretch():
+    keys = [(0.0, 0.7), (1.975, 0.7), (1.995, 0.25), (4.0, 0.25)]   # hard switch on the join at 2.0 s
+    crop = vr.segment_crops(keys, [(0.0, 2.0), (3.0, 5.0)], 1920, 1080)
+    first, second = crop(0, 0.0), crop(1, 0.08)
+    # piece 1 never reaches the switch (it is clamped before 2.0 s), piece 2 starts on the new framing
+    assert "clip(t+0.000,0.000,1.970)" in first            # clamped before the switch keys at 1.975 s
+    assert second == "crop=606:1080:x='177.0':y=0"          # only the new framing (x=0.25), no move in it
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_render_with_cuts_crops_each_piece_where_the_person_is(tmp_path):
+    """Real render: a white «person» jumps from left to right at a camera cut inside the removed pause;
+    every output frame must show it in the middle (with the old remapped keyframes it slid off-screen)."""
+    import numpy as np
+    src = tmp_path / "v.mp4"
+    box = "drawbox=x={x}:y=40:w=30:h=100:color=white:t=fill"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:d=6",
+                    "-f", "lavfi", "-i", "sine=frequency=300:d=6",
+                    "-vf", f"{box.format(x=60)}:enable='lt(t,2.5)',{box.format(x=540)}:enable='gte(t,2.5)'",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src)],
+                   check=True, timeout=60)
+    s = [[i * 0.25, [[75 / 640, 0.25, 0.05, 0.28, 0.9] if i * 0.25 < 2.5 else [555 / 640, 0.25, 0.05, 0.28, 0.9]]]
+         for i in range(24)]
+    faces = vr.faces_on_cut_timeline({"w": 640, "h": 360, "samples": s, "cuts": [2.5]}, [(2.2, 3.0)])
+    layout = vr.plan_layout(faces, "track", 5.2)
+    out = tmp_path / "v916.mp4"
+    vr.render_vertical(str(src), 0.0, 6.0, str(out), layout, None, cuts_rel=[(2.2, 3.0)])
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "scale=54:96,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, timeout=60).stdout
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 96, 54)
+    assert len(frames) > 100
+    bad = []
+    for i, f in enumerate(frames):
+        cols = f[10:40].mean(axis=0)
+        if cols.max() < 60 or not 12 <= int(cols.argmax()) <= 42:
+            bad.append(i)
+    # the crossfade at the join may blend two frames; nothing else may lose the person
+    assert len(bad) <= 4, bad
