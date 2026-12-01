@@ -94,3 +94,13 @@ def isolate_test_database(tmp_path, monkeypatch):
     db.init_db()
     yield test_db
     config_loader._assign_in_place(config_loader.app_config, saved_cfg)
+
+
+@pytest.fixture(autouse=True)
+def no_speaker_model(request, monkeypatch):
+    """Tests feed fake faces; Light-ASD would read the (fake) video again and replace who talks.
+    tests/test_active_speaker.py runs the model itself."""
+    if request.module.__name__.endswith("test_active_speaker"):
+        return
+    import active_speaker
+    monkeypatch.setattr(active_speaker, "available", lambda: False)

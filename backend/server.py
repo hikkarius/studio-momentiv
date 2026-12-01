@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 import ban_risk
 import music
+import active_speaker
 import pauses
 import profanity
 import subtitles_generator
@@ -1439,17 +1440,24 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once
+    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once.
+    # Who talks comes from Light-ASD (lips + sound) when it can run; a file made without it is made again.
     path = vdir / f"faces4_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
-    if path.exists():
+    asd = active_speaker.available()
+
+    def cached() -> Optional[Dict[str, Any]]:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            faces = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            return None
+        return faces if not asd or faces.get("speaker") in ("light-asd", "mouth") else None
+
+    if path.exists() and (faces := cached()) is not None:
+        return faces
     lock = _get_slice_path_lock(str(path))
     with lock:
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
+        if path.exists() and (faces := cached()) is not None:
+            return faces
         try:
             faces = vertical_render.detect_faces(source_path, clip["start_sec"], clip["end_sec"])
         except ImportError:
@@ -1457,6 +1465,12 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
+        if asd:
+            try:
+                faces = active_speaker.score_faces(source_path, clip["start_sec"], clip["end_sec"], faces)
+            except Exception as e:  # the mouth movement still tells who talks, only less surely
+                log.warning(f"Light-ASD failed for clip {clip['clip_index']}: {e}")
+                faces["speaker"] = "mouth"
         for old in [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
