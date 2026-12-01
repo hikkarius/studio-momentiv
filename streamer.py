@@ -130,7 +130,7 @@ def detect_webcam(source: str, samples: int = SAMPLES, width: int = 640) -> Dict
                 continue
             k = len(frames)
             frames.append(img.mean(axis=2).astype(np.float32))
-            for (x, y, fw, fh, score) in detect(img):
+            for x, y, fw, fh, score, *_ in detect(img):  # detect() also gives landmarks
                 if score >= 0.6:
                     faces.append(((x + fw / 2) / sw, (y + fh / 2) / sh, fw / sw, fh / sh, k))
     res = {"cam": None, "face": None, "w": src_w, "h": src_h, "note": ""}

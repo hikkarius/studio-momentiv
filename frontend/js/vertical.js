@@ -641,7 +641,14 @@ const Vertical = (() => {
         ? BG_GRAD.map(([a, b, n]) => `<button type="button" class="grad" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}"></button>`).join("")
         : "";
     $("vxBgImg").hidden = bg.mode !== "image";
-    $("vxBgName").textContent = bg.mode === "image" ? (bg.image ? "Картинка завантажена." : "Обери картинку: JPG, PNG або WEBP до 12 МБ.") : "";
+    const has = bg.mode === "image" && !!bg.image;
+    const thumb = $("vxBgThumb");
+    thumb.hidden = !has;
+    const src = has ? `/api/projects/${ctx.pid()}/vertical-bg/${bg.image}` : "";
+    if (has && thumb.getAttribute("src") !== src) thumb.src = src;
+    $("vxBgUp").textContent = has ? "Змінити картинку" : "＋ Завантажити картинку";
+    $("vxBgDel").hidden = !has;
+    $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "Обери картинку: JPG, PNG або WEBP до 12 МБ." : "";
   }
   /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
   function setBg(patch) {
@@ -2298,6 +2305,12 @@ const Vertical = (() => {
     });
     $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
     $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
+    $("vxBgDel").addEventListener("click", async () => {
+      if (!(await askConfirm("Прибрати свою картинку з фону цього кліпу? Фоном знову стане розмите відео.", { ok: "Прибрати", danger: true }))) return;
+      const { image, ...rest } = bgOf();
+      st.opts.bg = { ...rest, mode: "blur" };
+      setBg({ mode: "blur" });
+    });
     $("vxBgFile").addEventListener("change", (e) => { uploadBg(e.target.files[0]); e.target.value = ""; });
     $("vxFocusList").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-i]");

@@ -87,3 +87,42 @@ def test_whole_frame_background(page, studio, project, monkeypatch):
     page.wait_for_timeout(1000)
     assert "bg" not in _opts()
     assert not page.errors
+
+
+def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkeypatch, tmp_path):
+    import cv2
+    import numpy as np
+    pics = []
+    for i, color in enumerate(((0, 0, 255), (0, 255, 0))):
+        p = tmp_path / f"bg{i}.png"
+        cv2.imwrite(str(p), np.full((64, 36, 3), color, dtype=np.uint8))
+        pics.append(str(p))
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    page.locator("#vxBg").wait_for(state="visible")
+    with page.expect_file_chooser() as fc:
+        page.click("#vxBgMode button[data-v='image']")
+    fc.value.set_files(pics[0])
+    page.locator("#vxBgThumb").wait_for(state="visible")
+    page.wait_for_timeout(800)
+    first = _opts()["bg"]["image"]
+    assert page.locator("#vxBgUp").inner_text() == "Змінити картинку"
+    assert page.locator("#vxBgDel").is_visible()
+
+    with page.expect_file_chooser() as fc:
+        page.click("#vxBgUp")
+    fc.value.set_files(pics[1])
+    page.wait_for_function(f"!document.getElementById('vxBgThumb').src.endsWith('{first}')")
+    page.wait_for_timeout(800)
+    assert _opts()["bg"]["mode"] == "image" and _opts()["bg"]["image"] != first
+
+    page.click("#vxBgDel")  # asks first; «Скасувати» keeps the picture
+    page.click(".ask-dialog [data-a='no']")
+    page.wait_for_timeout(500)
+    assert _opts()["bg"]["mode"] == "image"
+    page.click("#vxBgDel")
+    page.click(".ask-dialog [data-a='yes']")
+    page.wait_for_timeout(1000)
+    assert "bg" not in _opts()
+    assert page.locator("#vxBgMode button[data-v='blur']").get_attribute("aria-pressed") == "true"
+    assert not page.errors

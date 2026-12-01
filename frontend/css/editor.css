@@ -696,6 +696,8 @@
 .vx-bg[hidden], .vx-bgimg[hidden], .vx-swatches[hidden] { display: none; }
 .vx-bgimg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vx-bgimg .vx-hint { margin: 0; }
+.vx-bgthumb { width: 36px; height: 64px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--ed-line); }
+.vx-bgthumb[hidden] { display: none; }
 .vx-swatches button.grad { width: 38px; border-radius: var(--r-md); }
 .vx-tlbox { position: relative; }
 .vx-tl { display: flex; height: 34px; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--ed-line); cursor: pointer; }
