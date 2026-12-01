@@ -350,9 +350,12 @@ def build_ass(
     part_label: Optional[str] = None,
     font: Optional[str] = None,
     hook_font: Optional[str] = None,
+    plate: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
+    plate («Унікалізація» → «Плашка»): {"text", "bg", "fg", "scale", "round" 0..1, "x", "y" (percent of the frame,
+    centre of the plate), "start", "end"}: a coloured plate with a phrase, on the clip timeline.
     part_label («Частина 1/2» of a long story): a small dark plate in the top right corner for the whole clip.
     font / hook_font: ids from FONT_CHOICES for the subtitles / the title (None keeps the style's own).
     size / hook_size scale the fonts; accent recolours the highlighted & key words; text_color the rest;
@@ -505,6 +508,27 @@ def build_ass(
                 events[before:] = [e.replace("{\\an7\\pos(0,0)", "{\\an7\\pos(0,0)" + fade, 1) for e in events[before:]]
         text = "\\N".join(" ".join(hwords[i] for i in ln) for ln in hlines)
         ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop)) + ")" + fade + "}" + text)
+
+    if plate and str(plate.get("text") or "").strip():
+        psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
+        pst = CaptionStyle("plate", "", "Montserrat Black", psz, True, 0, 0, "none", primary=plate["fg"], outline=0, shadow=0)
+        styles.append(_style_line("Plate", pst, align=8))
+        pwords = _ass_text(str(plate["text"]).strip().upper()).split()
+        pw = [text_width(pst.font, False, t, psz) for t in pwords]
+        psp = text_width(pst.font, False, " ", psz)
+        ppad = psz * 0.5
+        plines = wrap_lines(pw, psp, OUT_W * 0.86 - 2 * ppad)
+        lws = [sum(pw[i] for i in ln) + psp * (len(ln) - 1) for ln in plines]
+        bw, bh = max(lws), len(plines) * float(psz)
+        cx = OUT_W * max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
+        top = OUT_H * max(0.0, min(100.0, float(plate.get("y", 72)))) / 100 - bh / 2
+        top = max(ppad, min(OUT_H - bh - ppad, top))
+        cx = max(bw / 2 + ppad, min(OUT_W - bw / 2 - ppad, cx))
+        rect = (cx - bw / 2 - ppad, top - ppad * 0.8, cx + bw / 2 + ppad, top + bh + ppad * 0.8)
+        pa, pb = float(plate.get("start", 0.0)), min(float(plate.get("end", duration)), duration)
+        plates(3, pa, pb, [rect], plate["bg"], 0, (bh + 1.6 * ppad) / 2 * max(0.0, min(1.0, float(plate.get("round", 0.7)))), None, 0)
+        ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(cx)) + "," + str(int(top)) + ")}"
+           + "\\N".join(" ".join(pwords[i] for i in ln) for ln in plines))
 
     if part_label and part_label.strip():
         pst = CaptionStyle("part", "", "Montserrat Black", 44, True, 0, 0, "none", primary="FFFFFF", outline=0, shadow=0)
@@ -1421,7 +1445,8 @@ def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src
 
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
-                 precropped: bool = False) -> str:
+                 precropped: bool = False, fx: Optional[Dict[str, Any]] = None,
+                 plate_pic: Optional[Dict[str, Any]] = None) -> str:
     """filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
     precropped: the 9:16 crop of a «track» layout is already done on each piece (segment_crops)."""
     even = _even
@@ -1453,12 +1478,95 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
             f"[0:v]crop={crop_px}:{even(src_h)}:x='{_x_expr(keys, src_w, crop_px)}':y=0,"
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
         )
+    cur = "base"
+    effects = fx_graph(fx)
+    if effects:
+        chain += ";" + effects
+        cur = "fxo"
+    last = "pv" if plate_pic else "v"
     if ass_name:
-        chain += f";[base]ass={ass_name}:fontsdir={fonts_rel}[v]"
+        chain += f";[{cur}]ass={ass_name}:fontsdir={fonts_rel}[{last}]"
     else:
-        chain += ";[base]null[v]"
+        chain += f";[{cur}]null[{last}]"
+    if plate_pic:
+        chain += ";" + plate_overlay(plate_pic, "pv", "v")
     return chain
 
+
+
+# ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
+
+def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
+    """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
+    Order: mirror → blur → sharpen → range → filters → glow → soft light → vignette."""
+    fx = fx or {}
+    parts: List[str] = []
+    cur = src
+    count = [0]
+
+    def nxt() -> str:
+        count[0] += 1
+        return f"fx{count[0]}"
+
+    def simple(f: str) -> None:
+        nonlocal cur
+        out = nxt()
+        parts.append(f"[{cur}]{f}[{out}]")
+        cur = out
+
+    def mixed(inner: str, mode: str, opacity: float) -> None:
+        """Blends a processed copy of the picture over itself."""
+        nonlocal cur
+        a, b, c, out = nxt(), nxt(), nxt(), nxt()
+        parts.append(f"[{cur}]split=2[{a}][{b}]")
+        parts.append(f"[{b}]{inner}[{c}]")
+        parts.append(f"[{a}][{c}]blend=all_mode={mode}:all_opacity={opacity:.3f}[{out}]")
+        cur = out
+
+    if fx.get("mirror"):
+        simple("hflip")
+    h = fx.get("hdr") or {}
+    if h.get("on"):
+        v = lambda k: max(0.0, min(100.0, float(h.get(k, 0)))) / 100  # noqa: E731
+        if v("blur") > 0:
+            simple(f"gblur=sigma={0.4 + v('blur') * 5:.2f}")
+        if v("sharp") > 0:
+            size = 3 + 2 * int(round(v("size") * 5))  # 3..13, odd (ffmpeg: (lx/2+ly/2)*2 must stay under 25)
+            simple(f"unsharp=lx={size}:ly={size}:la={v('sharp') * 2.2:.2f}")
+        if v("range") > 0:
+            simple(f"eq=contrast={1 + v('range') * 0.35:.3f}:saturation={1 + v('range') * 0.3:.3f}:gamma_r={1 + v('range') * 0.04:.3f}")
+        if v("filters") > 0:
+            k = v("filters")
+            simple(f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=saturation={1 + k * 0.25:.3f}")
+        if v("glow") > 0:
+            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=7,scale={OUT_W}:{OUT_H}:flags=bilinear", "screen", v("glow") * 0.7)
+        if v("soft") > 0:
+            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=5,scale={OUT_W}:{OUT_H}:flags=bilinear", "softlight", v("soft"))
+    g = fx.get("vig") or {}
+    if g.get("on"):
+        power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
+        size = max(0.0, min(100.0, float(g.get("size", 60)))) / 100
+        # bigger «size» = bigger bright centre = a smaller lens angle
+        mixed(f"vignette=angle={0.25 + (1 - size) * 0.55:.3f}", "normal", power)
+    if not parts:
+        return ""
+    parts[-1] = parts[-1].rsplit("[", 1)[0] + f"[{dst}]"
+    return ";".join(parts)
+
+
+def plate_overlay(plate: Dict[str, Any], src: str, dst: str, input_idx: int = 1) -> str:
+    """[src] + the plate picture (input #input_idx) → [dst]; chroma key for a green background."""
+    w = int(OUT_W * (0.2 + max(0.0, min(100.0, float(plate.get("size", 55)))) / 100 * 0.8)) // 2 * 2
+    pic = f"[{input_idx}:v]format=rgba"
+    if plate.get("key"):
+        sim = 0.06 + max(0.0, min(100.0, float(plate.get("keysens", 40)))) / 100 * 0.34
+        pic += f",chromakey=0x00FF00:{sim:.3f}:0.08"
+    pic += f",scale={w}:-2:flags=lanczos,setsar=1[pl]"
+    x = max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
+    y = max(0.0, min(100.0, float(plate.get("y", 72)))) / 100
+    en = "" if plate.get("all", True) else f":enable='between(t,{plate['start']:.3f},{plate['end']:.3f})'"
+    return (f"{pic};[{src}][pl]overlay=x='max(0,min(W-w,{x:.4f}*W-w/2))':y='max(0,min(H-h,{y:.4f}*H-h/2))'"
+            f":format=auto{en}[{dst}]")
 
 # ─── 3. Rendering ─────────────────────────────────────────────────────────────
 
@@ -1481,9 +1589,11 @@ def render_vertical(
     has_nvenc: bool = False,
     timeout: int = 900,
     cuts_rel: Optional[Sequence[Tuple[float, float]]] = None,
+    fx: Optional[Dict[str, Any]] = None,
+    plate_pic: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Renders one vertical clip. Writes to a temp file and renames, so a half-written file is never served.
+    Renders one vertical clip. fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
@@ -1500,7 +1610,7 @@ def render_vertical(
             ass_name = "subs.ass"
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
         prepare_bg(layout, work)
-        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel)
+        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic)
         dur = max(0.5, end - start)
         amap = ["-map", "0:a?"]
         filters = [fc]
@@ -1513,14 +1623,19 @@ def render_vertical(
                 # crop each piece before joining: the camera stays in step with the jump cuts
                 vpost = (segment_crops(layout.keyframes, segs, src_w, src_h) if layout.kind == "track"
                          else segment_mix(layout, segs, src_w, src_h))
-                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
-            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{dur:.3f}",
+            extra: List[str] = []
+            if plate_pic:
+                pp = os.path.abspath(plate_pic["path"])
+                is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
+                extra = ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
+            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
                    "-filter_complex", fc, "-map", "[v]", *amap, *enc,
                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
             proc = subprocess.run(cmd, cwd=str(work), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
@@ -1545,10 +1660,10 @@ DEFAULT_OPTS: Dict[str, Any] = {"style": DEFAULT_STYLE, "frame": "auto", "pos": 
                                 "size": 1.0, "color": None, "text": None,
                                 "hook_text": None, "hook_style": "white", "hook_size": 1.0, "hook_full": False,
                                 "round": False, "stroke": None, "hook_round": False, "hook_stroke": None, "hook_pos": None,
-                                "stream_look": None, "focus": []}
+                                "stream_look": None, "focus": [], "fx": None}
 # The look a named template carries («Подкаст», «Стрім»). Per-clip things (word edits, the title text) stay with the clip.
 TEMPLATE_FIELDS = ("style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-                   "round", "stroke", "hook_round", "hook_stroke", "hook_pos")
+                   "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "fx")
 
 
 def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1556,6 +1671,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
     tpl.update({k: clean[k] for k in ("font", "hook_font") if k in clean})  # only when a font was picked
+    tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
     return tpl
@@ -1565,6 +1681,10 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
     """Clip options with the template's look put over them (word edits and the title text kept)."""
     merged = dict(normalize_opts(opts))
     look = template_of(template)
+    if not isinstance((template or {}).get("fx"), dict):
+        look.pop("fx", None)  # a template saved before «Унікалізація» keeps the clip's own effects
+    else:
+        look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
     for k in ("font", "hook_font"):
@@ -1578,6 +1698,51 @@ ACCENT_COLORS = ("FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF
 TEXT_COLORS = ("FFFFFF", "FFE14D", "FFF8EC")
 HOOK_STYLES = ("white", "black", "accent", "outline")
 STROKE_COLORS = ("000000", "FFFFFF")
+
+
+PLATE_COLORS = ("6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333")
+LIGHT_PLATES = ("FFFFFF", "E6C068")
+PLATE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm")
+HDR_KEYS = ("glow", "blur", "sharp", "range", "size", "soft", "filters")
+HDR_DEFAULTS = {"glow": 0, "blur": 0, "sharp": 30, "range": 0, "size": 50, "soft": 0, "filters": 0}
+
+
+def _pct(v: Any, default: float, lo: float = 0.0, hi: float = 100.0) -> float:
+    try:
+        return round(max(lo, min(hi, float(v))), 1)
+    except (TypeError, ValueError):
+        return default
+
+
+def normalize_fx(raw: Any) -> Dict[str, Any]:
+    """Cleans the «Унікалізація» settings. Mirror is on by default; HDR, vignette and plate are off until switched on."""
+    raw = raw if isinstance(raw, dict) else {}
+    h = raw.get("hdr") if isinstance(raw.get("hdr"), dict) else {}
+    g = raw.get("vig") if isinstance(raw.get("vig"), dict) else {}
+    pl = raw.get("plate") if isinstance(raw.get("plate"), dict) else None
+    out: Dict[str, Any] = {
+        "mirror": bool(raw.get("mirror", True)),
+        "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
+        "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
+        "plate": None,
+    }
+    if pl is not None:
+        text = pl.get("text")
+        color = str(pl.get("color") or "").upper().lstrip("#")
+        img = str(pl.get("img") or "")
+        a, b = _pct(pl.get("from", 0), 0, 0, 36000), _pct(pl.get("to", 3), 3, 0, 36000)
+        out["plate"] = {
+            "on": bool(pl.get("on", False)),
+            "text": str(text).strip()[:120] if isinstance(text, str) and text.strip() else None,
+            "color": color if color in PLATE_COLORS else PLATE_COLORS[0],
+            "size": _pct(pl.get("size", 55), 55), "round": _pct(pl.get("round", 70), 70),
+            "x": _pct(pl.get("x", 50), 50), "y": _pct(pl.get("y", 72), 72),
+            "all": bool(pl.get("all", True)), "from": min(a, b), "to": max(a, b, min(a, b) + 0.5),
+            "img": img if re.fullmatch(r"[\w.\-]{1,80}", img) and Path(img).suffix.lower() in PLATE_EXTS else None,
+            "key": bool(pl.get("key", False)), "keysens": _pct(pl.get("keysens", 40), 40),
+        }
+    return out
+
 
 
 def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
@@ -1643,6 +1808,7 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     bg = normalize_bg(raw.get("bg"))
     if bg:
         o["bg"] = bg
+    o["fx"] = normalize_fx(raw.get("fx"))
     edits = raw.get("edits") or {}
     clean: Dict[str, Dict[str, Any]] = {}
     if isinstance(edits, dict):
@@ -1663,6 +1829,8 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "") -> str:
+    if not subs and (opts.get("fx") or {}).get("plate"):
+        opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
     payload = json.dumps({"v": RENDER_VERSION, "s": round(start, 2), "e": round(end, 2), "o": opts, "subs": subs,
                           "t": (opts.get("hook_text") or title) if opts.get("hook") else ""}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

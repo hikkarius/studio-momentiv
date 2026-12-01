@@ -995,3 +995,27 @@
   .ed-rb { padding: 5px 9px; }
   .ed-rt { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 }
+
+/* «Унікалізація» */
+.fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.fx-card { background: var(--panel-alt); border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.fx-wide { grid-column: 1 / -1; }
+.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.fx-sls { display: flex; flex-direction: column; gap: 4px; }
+.fx-sls.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
+.fx-sl { display: grid; grid-template-columns: 104px minmax(0, 1fr) 34px; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.fx-sl input[type="range"] { accent-color: var(--accent); width: 100%; }
+.fx-sl output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
+.fx-card.off .fx-sls, .fx-card.off .fx-plate { opacity: .45; pointer-events: none; }
+.fx-plate { display: flex; flex-direction: column; gap: 10px; }
+.fx-plate input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; width: 100%; }
+.fx-when input { width: 64px; font: inherit; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 5px 6px; }
+.fx-keyrow { display: flex; flex-direction: column; gap: 6px; }
+@media (max-width: 760px) { .fx-grid, .fx-sls.two { grid-template-columns: minmax(0, 1fr); } }
+/* live look on the phone: the vignette, and the plate (text or picture) that can be dragged */
+.vx-vig { position: absolute; inset: 0; pointer-events: none; }
+.vx-plate { position: absolute; transform: translate(-50%, -50%); text-align: center; cursor: grab; touch-action: none; outline: 2px dashed rgb(255 255 255 / .6); outline-offset: 3px;
+  font: 900 calc(5cqw * var(--vx-ps, 1))/1.1 "VX Montserrat", sans-serif; text-transform: uppercase; padding: .5em; width: max-content; max-width: 86%; }
+.vx-plate.pic { padding: 0; background: none !important; }
+.vx-plate.pic img, .vx-plate.pic video { display: block; width: 100%; height: auto; }
+.vx-plate:active { cursor: grabbing; }

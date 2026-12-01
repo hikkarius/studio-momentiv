@@ -264,7 +264,7 @@ def test_vertical_plan_and_render_endpoints(tmp_path, monkeypatch):
         calls["detect"] += 1
         return faces
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None):
         calls["render"] += 1
         assert layout.kind == "track" and (ass_text is None or "МОЖНА" in ass_text)
         Path(output_path).write_bytes(b"mp4" * 1000)
@@ -352,7 +352,7 @@ def test_vertical_render_follows_cut_pauses(tmp_path, monkeypatch):
     faces = {"w": 1920, "h": 1080, "samples": [[i * 0.25, [[0.7, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]}
     seen = {}
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None):
         seen.update(cuts=cuts_rel, ass=ass_text, keys=layout.keyframes)
         Path(output_path).write_bytes(b"mp4" * 1000)
         return output_path

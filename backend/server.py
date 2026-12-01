@@ -1337,6 +1337,27 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                     moved.append({**sc, "start": round(a, 3), "end": round(b, 3)})
             layout.stream = {**layout.stream, "scenes": moved}
         duration -= pauses.removed(cuts)
+    fx = dict(opts["fx"])
+    if layout.kind == "stream":
+        fx["mirror"] = False  # a mirrored game screen would turn its texts around
+    plate_pic, plate_ass = None, None
+    plate = fx.get("plate") if subs else None  # a plate is a title: «Чисті відео» have none
+    if plate and plate.get("on"):
+        a, b = 0.0, duration
+        if not plate["all"]:
+            a, b = plate["from"], plate["to"]
+            if cuts_rel:
+                a, b = pauses.map_time_clamped(a, cuts_rel), pauses.map_time_clamped(b, cuts_rel)
+            a, b = max(0.0, a), min(duration, max(b, a + 0.3))
+        picture = _plate_file(project_id, plate["img"]) if plate.get("img") else None
+        if picture:
+            plate_pic = {**plate, "start": a, "end": b, "path": str(picture)}
+        else:
+            color = plate["color"]
+            plate_ass = {"text": plate.get("text") or opts.get("hook_text") or clip.get("title") or "", "bg": color,
+                         "fg": "111111" if color in vertical_render.LIGHT_PLATES else "FFFFFF",
+                         "scale": 0.6 + plate["size"] / 100 * 1.2, "round": plate["round"] / 100,
+                         "x": plate["x"], "y": plate["y"], "start": a, "end": b}
     ass = None
     if subs:
         words = _clip_caption_words(proj, clip, opts)
@@ -1352,7 +1373,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             round_plates=opts["round"], stroke=opts["stroke"],
             hook_round=opts["hook_round"], hook_stroke=opts["hook_stroke"],
             hook_pos=opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos"),
-            part_label=clip.get("part_label"),
+            part_label=clip.get("part_label"), plate=plate_ass,
             font=opts.get("font"), hook_font=opts.get("hook_font"),
         )
     elif clip.get("part_label"):
@@ -1363,7 +1384,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     with vertical_render.RENDER_LOCK:
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
-                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None)
+                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
         if old != path:
@@ -1562,6 +1583,41 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
     return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words,
             "part": {"n": clip["part"], "label": clip["part_label"], "start": clip["start_sec"], "end": clip["end_sec"]}
             if clip.get("part") else None}
+
+
+def _plates_dir(project_id: str) -> Path:
+    """The pictures chosen as «Плашка»: next to the project's folders (disk cleanup clears vertical/ only)."""
+    d = _safe_project_output_dir(project_id) / "plates"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _plate_file(project_id: str, name: str) -> Optional[Path]:
+    base = _plates_dir(project_id).resolve()
+    path = (base / name).resolve()
+    return path if path.is_relative_to(base) and path.is_file() else None
+
+
+@app.get("/api/projects/{project_id}/plates/{name}")
+def get_plate_image(project_id: str, name: str):
+    path = _plate_file(project_id, name)
+    if not path:
+        raise HTTPException(status_code=404, detail="Картинку плашки не знайдено.")
+    return FileResponse(path)
+
+
+@app.post("/api/projects/{project_id}/plate-image")
+async def upload_plate_image(project_id: str, file: UploadFile = File(...)):
+    """Saves a picture or short video for «Плашка» («Унікалізація»); the clip's options keep the returned name."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in vertical_render.PLATE_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібна картинка (PNG, JPG, WEBP, GIF) або коротке відео (MP4, MOV, WEBM).")
+    data = await file.read(25 * 1024 * 1024 + 1)
+    if len(data) > 25 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Файл завеликий для плашки: до 25 МБ.")
+    name = f"{hashlib.sha1(data).hexdigest()[:10]}{ext}"
+    (_plates_dir(project_id) / name).write_bytes(data)
+    return {"img": name}
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/vertical")

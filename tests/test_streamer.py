@@ -321,7 +321,7 @@ def test_stream_api_detects_once_moves_frame_and_renders(tmp_path, monkeypatch):
         calls["detect"] += 1
         return {"cam": CAM, "face": FACE, "w": 1920, "h": 1080, "note": ""}
 
-    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None):
+    def fake_render(source, start, end, output_path, layout, ass_text, has_nvenc=False, timeout=900, cuts_rel=None, fx=None, plate_pic=None):
         calls["render"].append(layout)
         calls["ass"].append(ass_text)
         Path(output_path).write_bytes(b"mp4" * 1000)

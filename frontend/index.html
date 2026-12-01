@@ -840,6 +840,8 @@
               <div class="vx-phone" id="vxPhone" role="button" tabindex="0" aria-label="Попередній вигляд вертикального кліпу. Клік: грати або пауза">
                   <canvas id="vxCanvas" width="360" height="640"></canvas>
                   <div class="vx-hook" id="vxHook" hidden></div>
+                  <div class="vx-vig" id="vxVig" hidden></div>
+                  <div class="vx-plate" id="vxPlate" hidden></div>
                   <div class="vx-part" id="vxPart" hidden></div>
                   <div class="vx-cap" id="vxCap"></div>
                   <div class="vx-bigplay" id="vxBigPlay" aria-hidden="true">▶</div>
@@ -879,6 +881,7 @@
               <button type="button" role="tab" data-t="hook" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Заголовок</button>
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span>Текст</button>
               <button type="button" role="tab" data-t="post" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span>Допис</button>
+              <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Унікалізація</button>
             </nav>
             <div class="vx-tp">
               <div class="vx-tplbar">
@@ -1108,6 +1111,54 @@
                   <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
                 </div>
                 <div class="ed-small">TikTok і Reels: увесь допис. Shorts показує лише назву до 100 знаків, тому туди йде заголовок-гачок.</div>
+              </section>
+              <section class="vx-pane vx-fx" data-t="fx" hidden>
+                <h3>Унікалізація</h3>
+                <p class="vx-lead">Невеликі зміни картинки, щоб відео не впізнавалось як повторне завантаження. Усе це йде лише у вертикальне 9:16, чистий 16:9 не змінюється.</p>
+                <div class="fx-grid">
+                  <div class="fx-card">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxMirror"> Віддзеркалення</label>
+                    <div class="ed-small">Відео перевертається ліво-право. Субтитри й заголовок не віддзеркалюються. На записі стріму не діє: гра має читатися.</div>
+                  </div>
+                  <div class="fx-card">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxVigOn"> Віньєтка</label>
+                    <div class="ed-small">Затемнення по краях кадру.</div>
+                    <div class="fx-sls" id="fxVigSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <div class="fx-head"><label class="vx-check vx-switch"><input type="checkbox" id="fxHdrOn"> 4K HDR</label>
+                      <button type="button" class="ed-btn sm" id="fxHdrReset">Скинути</button></div>
+                    <div class="ed-small">Яскравіші деталі й глибші кольори, як в CapCut. На телефоні тут видно не все (різкість і сяйво лише у готовому відео).</div>
+                    <div class="fx-sls two" id="fxHdrSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Плашка</label>
+                    <div class="ed-small">Фраза-акцент на кольоровій підкладці. Тягни її прямо на телефоні. Лише у відео із субтитрами (у «Чистих відео» її немає).</div>
+                    <div class="fx-plate" id="fxPlateSet">
+                      <input type="text" id="fxPlateText" maxlength="120" aria-label="Текст плашки" placeholder="Текст плашки (за замовчуванням заголовок кліпу)">
+                      <div class="vx-row"><div class="vx-lbl">Колір</div><div class="vx-swatches" id="fxPlateColor"></div></div>
+                      <div class="fx-sls" id="fxPlateSl"></div>
+                      <div class="vx-row"><div class="vx-lbl">Коли</div>
+                        <div class="vx-seg" id="fxPlateWhen">
+                          <button type="button" data-v="all">Увесь кліп</button>
+                          <button type="button" data-v="part">Від–до</button>
+                        </div>
+                        <span class="fx-when" id="fxPlateRange" hidden>
+                          <input type="number" id="fxPlateFrom" min="0" step="0.5" aria-label="Від, секунд"> –
+                          <input type="number" id="fxPlateTo" min="0" step="0.5" aria-label="До, секунд"> с
+                        </span></div>
+                      <div class="vx-row"><div class="vx-lbl">Своя картинка</div>
+                        <button type="button" class="ed-btn sm" id="fxPlatePick">＋ Картинка або відео</button>
+                        <button type="button" class="ed-btn sm" id="fxPlateClear" hidden>Прибрати картинку</button>
+                        <input type="file" id="fxPlateFile" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" hidden></div>
+                      <div class="fx-keyrow" id="fxKeyRow" hidden>
+                        <label class="vx-check"><input type="checkbox" id="fxPlateKey"> Прибрати зелений фон</label>
+                        <div class="fx-sls" id="fxKeySl"></div>
+                        <div class="ed-small">Зелений фон прибирається у готовому відео, на телефоні тут він лишається видно.</div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
               </section>
             </div>
           </div>
