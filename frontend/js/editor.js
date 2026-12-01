@@ -72,7 +72,6 @@ const Editor = (() => {
   const ordered = () => (st.sort === "time" ? byTime() : byScore());
   // Why the audience liked a clip (hints the AI got; set for stream recordings)
   const SIGNALS = {
-    replayed: ["📈 найчастіше переглядали", "Глядачі YouTube переглядали це місце найчастіше"],
     loud: ["😂 реакція залу", "Тут різко голосніше: сміх, оплески або крик"],
     chat: ["💬 чат вибухнув", "Під час стріму тут різко побільшало повідомлень у чаті"],
   };

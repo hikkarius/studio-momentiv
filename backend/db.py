@@ -181,7 +181,7 @@ def init_db():
             # the link the video was downloaded from ('' = a file from the computer)
             conn.execute("ALTER TABLE projects ADD COLUMN source_url TEXT NOT NULL DEFAULT '';")
         if "signals" not in columns:
-            # JSON: why the audience liked the clip, ["replayed" (YouTube), "loud" (laughter, applause), "chat"]
+            # JSON: why the audience liked the clip, ["loud" (laughter, applause), "chat"]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN signals TEXT NOT NULL DEFAULT '[]';")
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,

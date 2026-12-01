@@ -480,7 +480,7 @@ def _reaction_segments(project_id: str, source_path: str, segments: List[Dict[st
 def _reaction_hints(project_id: str, source_path: str) -> Dict[str, Any]:
     """Loud moments and chat spikes of a stream recording. Never fails the job."""
     import reactions
-    hints: Dict[str, Any] = {"loud": [], "chat": [], "replayed": []}
+    hints: Dict[str, Any] = {"loud": [], "chat": []}
     try:
         hints["loud"] = reactions.loudness_peaks(source_path)
         hints["chat"] = reactions.chat_spikes(reactions.load_chat(_chat_path(project_id)))
@@ -491,9 +491,9 @@ def _reaction_hints(project_id: str, source_path: str) -> Dict[str, Any]:
 
 def _mark_hints(project_id: str, segments: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[Dict[str, Any]]:
     import reactions
-    marked, n = reactions.mark_segments(segments, hints.get("loud", []), hints.get("chat", []), hints.get("replayed", []))
-    log.info(f"Reaction hints for {project_id}: {len(hints.get('loud', []))} loud, {len(hints.get('chat', []))} chat spikes, "
-             f"{len(hints.get('replayed', []))} re-watched parts → {n} marked lines")
+    marked, n = reactions.mark_segments(segments, hints.get("loud", []), hints.get("chat", []))
+    log.info(f"Reaction hints for {project_id}: {len(hints.get('loud', []))} loud, {len(hints.get('chat', []))} chat spikes "
+             f"→ {n} marked lines")
     return marked
 
 
@@ -502,7 +502,7 @@ def _apply_signals(clips: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[D
     import reactions
     return [
         {**c, "signals": reactions.clip_signals(float(c["start"]), float(c["end"]), hints.get("loud", []),
-                                                hints.get("chat", []), hints.get("replayed", []))}
+                                                hints.get("chat", []))}
         for c in clips
     ]
 
