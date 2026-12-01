@@ -28,6 +28,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import music as music_mod
+
 log = logging.getLogger("shorts_core")
 
 ROOT = Path(__file__).resolve().parent
@@ -1592,9 +1594,10 @@ def render_vertical(
     fx: Optional[Dict[str, Any]] = None,
     plate_pic: Optional[Dict[str, Any]] = None,
     mute_filter: str = "",
+    music: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Renders one vertical clip. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
+    Renders one vertical clip. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
@@ -1615,10 +1618,13 @@ def render_vertical(
         dur = max(0.5, end - start)
         amap = ["-map", "0:a?"]
         filters = [fc]
+        final_dur = dur
+        import pauses
+        has_source_audio = bool(music) and pauses.has_audio(source)
         if cuts_rel:
-            import pauses
             audio = pauses.has_audio(source)
             segs = pauses.relative(pauses.kept_segments(0.0, dur, cuts_rel), 0.0)
+            final_dur = max(0.5, sum(b - a for a, b in segs))
             vpost = None
             if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
@@ -1643,6 +1649,18 @@ def render_vertical(
                 pp = os.path.abspath(plate_pic["path"])
                 is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
                 extra = ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
+            if music:
+                # the track mixed under the speech (the swear-word mute stays on the speech only)
+                speech = None
+                if amap_now and amap_now[-1] in ("[ca]", "[cam]"):
+                    speech = amap_now[-1]
+                elif amap_now and has_source_audio:
+                    fc += f";[0:a]{mute_filter or 'anull'}[spm]"
+                    speech = "[spm]"
+                m_idx = 1 + (1 if plate_pic else 0)
+                fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
+                extra += music_mod.input_args(music, Path(music["path"]))
+                amap_now, af = ["-map", "[aout]"], []
             cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
                    "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
@@ -1678,7 +1696,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font") if k in clean})  # only when a font was picked
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -1816,6 +1834,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     bg = normalize_bg(raw.get("bg"))
     if bg:
         o["bg"] = bg
+    mus = music_mod.normalize(raw.get("music"))
+    if mus:
+        o["music"] = mus
     o["fx"] = normalize_fx(raw.get("fx"))
     edits = raw.get("edits") or {}
     clean: Dict[str, Dict[str, Any]] = {}

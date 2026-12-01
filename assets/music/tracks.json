@@ -1,0 +1,37 @@
+[
+ {
+  "file": "warm-wave.mp3",
+  "name": "Тепла хвиля",
+  "mood": "спокійний",
+  "seconds": 64,
+  "license": "CC0"
+ },
+ {
+  "file": "night-city.mp3",
+  "name": "Нічне місто",
+  "mood": "lo-fi",
+  "seconds": 49,
+  "license": "CC0"
+ },
+ {
+  "file": "morning-coffee.mp3",
+  "name": "Ранкова кава",
+  "mood": "легкий",
+  "seconds": 19,
+  "license": "CC0"
+ },
+ {
+  "file": "tension.mp3",
+  "name": "Напруга",
+  "mood": "драматичний",
+  "seconds": 21,
+  "license": "CC0"
+ },
+ {
+  "file": "open-space.mp3",
+  "name": "Простір",
+  "mood": "ембіент",
+  "seconds": 69,
+  "license": "CC0"
+ }
+]

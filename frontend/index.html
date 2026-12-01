@@ -46,6 +46,7 @@
 <symbol id="i-flame" viewBox="0 0 24 24"><path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/></symbol>
 <symbol id="i-type" viewBox="0 0 24 24"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" x2="15" y1="20" y2="20"/><line x1="12" x2="12" y1="4" y2="20"/></symbol>
 <symbol id="i-frame" viewBox="0 0 24 24"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></symbol>
+<symbol id="i-music" viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></symbol>
 <symbol id="i-pen" viewBox="0 0 24 24"><path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/></symbol>
 <symbol id="i-trash" viewBox="0 0 24 24"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></symbol>
 <symbol id="i-key" viewBox="0 0 24 24"><circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/></symbol>
@@ -857,6 +858,7 @@
                   <div class="vx-vig" id="vxVig" hidden></div>
                   <div class="vx-plate" id="vxPlate" hidden></div>
                   <div class="vx-part" id="vxPart" hidden></div>
+                  <div class="vx-music-badge" id="vxMusicBadge" hidden></div>
                   <div class="vx-cap" id="vxCap"></div>
                   <div class="vx-bigplay" id="vxBigPlay" aria-hidden="true">▶</div>
                   <div class="vx-busy" id="vxBusy" hidden>Шукаю обличчя…</div>
@@ -897,6 +899,7 @@
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span>Текст</button>
               <button type="button" role="tab" data-t="post" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span>Допис</button>
               <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Унікалізація</button>
+              <button type="button" role="tab" data-t="music" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></span>Музика</button>
             </nav>
             <div class="vx-tp">
               <section class="vx-pane" data-t="frame" hidden>
@@ -1161,6 +1164,29 @@
                         <div class="ed-small">Зелений фон прибирається у готовому відео, на телефоні тут він лишається видно.</div>
                       </div>
                     </div>
+                  </div>
+                </div>
+              </section>
+              <section class="vx-pane vx-music" data-t="music" hidden>
+                <h3>Музика</h3>
+                <p class="vx-lead">Тиха підкладка під розмову. Лише у вертикальному 9:16, чистий 16:9 лишається без музики.</p>
+                <div class="fx-grid">
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="mzOn"> Додати музику до цього кліпу</label>
+                    <div class="mz-tracks" id="mzTracks" role="radiogroup" aria-label="Трек"></div>
+                    <div class="vx-row"><button type="button" class="ed-btn sm" id="mzPick">＋ Свій трек</button>
+                      <input type="file" id="mzFile" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" hidden>
+                      <button type="button" class="ed-btn sm" id="mzDel" hidden>Видалити мій трек</button></div>
+                    <div class="ed-small">Вбудовані треки без авторських прав (CC0): їх можна у TikTok і YouTube. Більше безкоштовної музики: YouTube Audio Library. Свої треки (MP3, WAV, M4A) лишаються для всіх відео.</div>
+                  </div>
+                  <div class="fx-card fx-wide" id="mzSet">
+                    <div class="fx-sls">
+                      <label class="fx-sl"><span>Гучність</span><input type="range" id="mzVol" min="0" max="100" step="1" aria-label="Гучність музики"><output></output></label>
+                      <label class="fx-sl"><span>Швидкість</span><input type="range" id="mzSpeed" min="50" max="125" step="5" aria-label="Швидкість музики"><output></output></label>
+                      <label class="fx-sl"><span>З секунди</span><input type="range" id="mzStart" min="0" max="120" step="1" aria-label="З якої секунди треку почати"><output></output></label>
+                    </div>
+                    <label class="vx-check vx-switch"><input type="checkbox" id="mzDuck"> Притишувати, коли говорять</label>
+                    <div class="ed-small">Голос завжди чутно, у паузах музика голосніша. Наприкінці кліпу вона плавно стихає. У попередньому перегляді притишування не чути, лише у готовому відео.</div>
                   </div>
                 </div>
               </section>

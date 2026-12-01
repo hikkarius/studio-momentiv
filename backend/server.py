@@ -26,6 +26,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 import ban_risk
+import music
 import pauses
 import profanity
 import subtitles_generator
@@ -1361,6 +1362,57 @@ async def upload_vertical_bg(project_id: str, file: UploadFile = File(...)):
     return {"name": name}
 
 
+# ─── «Музика»: built-in tracks and the user's own (music.py) ──────────────────
+
+def _music_dir() -> Path:
+    return UPLOADS_DIR / "music"
+
+
+@app.get("/api/music")
+def list_music():
+    return {"library": music.library(), "mine": music.mine(_music_dir())}
+
+
+@app.get("/api/music/file")
+def get_music_file(id: str):
+    """The track itself, for the preview player in the «Музика» tab."""
+    path = music.resolve(id, _music_dir())
+    if not path:
+        raise HTTPException(status_code=404, detail="Трек не знайдено.")
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
+
+
+@app.post("/api/music/upload")
+async def upload_music(file: UploadFile = File(...)):
+    """Saves the user's own track (kept for all videos). Returns its id for opts.music.track."""
+    ext = Path(file.filename or "").suffix.lower()
+    if ext not in music.AUDIO_EXTS:
+        raise HTTPException(status_code=400, detail="Потрібен звуковий файл: MP3, WAV, M4A, AAC, OGG або FLAC.")
+    data = await file.read(music.MAX_UPLOAD + 1)
+    if len(data) > music.MAX_UPLOAD:
+        raise HTTPException(status_code=413, detail="Трек завеликий: до 40 МБ.")
+    if len(data) < 1000:
+        raise HTTPException(status_code=400, detail="Файл порожній.")
+    stem = re.sub(r"[^\w .\-]", "", Path(file.filename or "track").stem).strip(" .")[:60] or "track"
+    name = f"{hashlib.sha1(data).hexdigest()[:10]}_{stem}{ext}"
+    d = _music_dir()
+    d.mkdir(parents=True, exist_ok=True)
+    (d / name).write_bytes(data)
+    return {"id": "up:" + name, "name": music.display_name(name)}
+
+
+@app.delete("/api/music/{track_id:path}")
+def delete_music(track_id: str):
+    """Removes one of the user's own tracks (the built-in ones stay)."""
+    if not track_id.startswith("up:"):
+        raise HTTPException(status_code=400, detail="Вбудовані треки видалити не можна.")
+    path = music.resolve(track_id, _music_dir())
+    if not path:
+        raise HTTPException(status_code=404, detail="Трек не знайдено.")
+    path.unlink()
+    return {"mine": music.mine(_music_dir())}
+
+
 @app.get("/api/projects/{project_id}/vertical-bg/{name}")
 def get_vertical_bg(project_id: str, name: str):
     if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|png|webp)", name):
@@ -1538,12 +1590,18 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])
     if layout.kind == "stream":
         ass = streamer.nick_ass(ass, layout.stream)  # the streamer's nick is drawn even without subtitles
+    music_now = None
+    if music.active(opts.get("music")):
+        track = music.resolve(opts["music"]["track"], _music_dir())
+        if not track:
+            raise HTTPException(status_code=400, detail="Трек для фонової музики не знайдено. Обери інший на вкладці «Музика».")
+        music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
     with vertical_render.RENDER_LOCK:
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                             has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts))
+                                            mute_filter=_mute_filter(clip, cuts), music=music_now)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
         if old != path:
@@ -1917,7 +1975,7 @@ def vertical_status(project_id: str):
         ready = all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, c))
         look = vertical_render.template_of(c.get("vertical_opts"))
         out.append({"clip_index": c["clip_index"], "ready": ready,
-                    "template": next((n for n, shape in shapes if shape == {k: look[k] for k in shape}), None)})
+                    "template": next((n for n, shape in shapes if shape == {k: look.get(k) for k in shape}), None)})
     job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
                 and j["status"] == "running"), None)
     return {"clips": out, "job": {k: v for k, v in job.items() if k != "file"} if job else None}
