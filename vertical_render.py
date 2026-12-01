@@ -39,7 +39,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 6  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 7  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -1385,13 +1385,23 @@ def prepare_bg(layout: "Layout", work: Path) -> None:
         _write_gradient_png(work / _bg_file(bg), bg["c1"], bg.get("c2") or bg["c1"])
 
 
+BLUR_DOWN = 4  # the blurred background is made at 1/4 size (270×480) and stretched back: same look, ~10× less work
+
+
+def blurred_fill(brightness: float) -> str:
+    """Filter that fills the 9:16 frame with a blurred, darkened copy of its input. Blurring a 270×480 copy
+    with a 4× smaller radius looks like boxblur=25:2 at full size (the old way), but costs the CPU far less."""
+    w, h = OUT_W // BLUR_DOWN, OUT_H // BLUR_DOWN
+    return (f"scale={w}:{h}:force_original_aspect_ratio=increase,crop={w}:{h},boxblur={25 // BLUR_DOWN}:2,"
+            f"eq=brightness={brightness},scale={OUT_W}:{OUT_H}:flags=bicubic")
+
+
 def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
     """The whole frame over a blurred copy of itself (or over the user's background). Unlabelled input and output, 1080×1920."""
     mode = (bg or {}).get("mode", "blur")
     dim = float((bg or {}).get("dim") or 0)
     if mode == "blur":
-        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,"
-                f"eq=brightness=-0.08")
+        back = f"[{tag}bga]{blurred_fill(-0.08)}"
     else:
         # the picture sits on a copy of the clip (so it lasts as long as the clip), black underneath
         back = (f"[{tag}bga]scale={OUT_W}:{OUT_H},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{tag}bgz];"
