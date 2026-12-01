@@ -1189,3 +1189,13 @@
 .vx-secfld { display: inline-flex; align-items: center; gap: 4px; font-size: var(--fs-sm); color: var(--ed-muted); }
 .vx-secfld input { width: 64px; text-align: center; font: 500 var(--fs-sm) var(--ed-mono); background: var(--ed-panel); color: inherit; border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 4px; }
 #vxSecOpen { align-self: flex-start; }
+
+.vx-seclane { margin-top: 16px; }
+.vx-seclane .gap { position: absolute; bottom: 0; height: 34px; pointer-events: none; border-radius: var(--r-sm); background: repeating-linear-gradient(135deg, rgb(var(--scrim-rgb) / .55) 0 4px, transparent 4px 8px); box-shadow: inset 0 0 0 1px rgb(var(--scrim-rgb) / .35); }
+.vx-seclane .ph::after { content: attr(data-t); position: absolute; top: -18px; left: 50%; transform: translateX(-50%); padding: 0 5px; border-radius: var(--r-pill); background: var(--ed-accent); color: var(--ed-accent-ink); font: 700 var(--fs-xs) var(--ed-mono); white-space: nowrap; }
+.vx-secruler { position: relative; height: 16px; margin-top: -4px; color: var(--ed-faint); font: 500 var(--fs-xs) var(--ed-mono); }
+.vx-secruler i { position: absolute; top: 0; padding-top: 5px; font-style: normal; transform: translateX(-50%); }
+.vx-secruler i::before { content: ""; position: absolute; top: 0; left: 50%; width: 1px; height: 4px; background: var(--ed-line2); }
+.vx-secruler i:first-child { transform: none; }
+.vx-secruler i:last-child { transform: translateX(-100%); }
+.vx-secfoot .ed-btn.sm { min-width: 34px; }

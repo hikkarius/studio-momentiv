@@ -218,6 +218,9 @@ def test_people_samples_are_a_small_summary_of_the_faces():
     from backend.server import _people_samples
     out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]], [0.25, []]]})
     assert out == [[0.0, [[0.3, 0.4, 0.07, 0.18]]], [0.25, []]]  # a weak face is left out
+    # a speck next to a big face is not a person (the plan drops it too)
+    out = _people_samples({"samples": [[0.0, [[0.3, 0.4, 0.07, 0.18, 0.9, 0.2], [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]]]})
+    assert len(out[0][1]) == 1
 
 
 def test_mix_part_takes_the_cut_frame_itself():

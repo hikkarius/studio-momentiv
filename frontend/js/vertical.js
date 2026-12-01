@@ -1281,7 +1281,33 @@ const Vertical = (() => {
     if (st.secSel == null || st.secSel >= segs.length) st.secSel = Math.max(0, segs.findIndex((s) => st.lastT >= s.t0 && st.lastT < s.t1));
     return segs[st.secSel] ? st.secSel : 0;
   }
+  // undo / redo of everything the panel changes: the marks, the cuts and the hand-moved crops
+  const secSnap = () => JSON.parse(JSON.stringify({ focus: secList(), cuts: secCuts(), halves: (st.opts && st.opts.halves) || {} }));
+  const secHist = () => st.secHist || (st.secHist = { undo: [], redo: [] });
+  function secPush(snap) {
+    const h = secHist();
+    h.undo.push(snap || secSnap());
+    if (h.undo.length > 100) h.undo.shift();
+    h.redo.length = 0;
+  }
+  function secUndo(back) {
+    const h = secHist(), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
+    if (!from.length) return false;
+    to.push(secSnap());
+    const s = from.pop();
+    st.opts.focus = s.focus;
+    st.secCuts = s.cuts;
+    if (Object.keys(s.halves).length) st.opts.halves = s.halves; else delete st.opts.halves;
+    st.half = {};
+    st.secKey = "";
+    st.focusKey = "";
+    save();
+    loadPlan(true).then(() => { renderControls(); st.secKey = ""; });
+    ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
+    return true;
+  }
   function secCommit(list, cuts) {
+    secPush();
     st.secCuts = cuts;
     st.secKey = "";
     setFocusList(list);
@@ -1302,12 +1328,13 @@ const Vertical = (() => {
     if (Math.abs(t - a.t1) < 0.05) return;
     const cuts = secCuts().filter((c) => Math.abs(c - a.t1) > 0.05);
     cuts.push(t);
-    if (a.who === b.who) { st.secCuts = cuts; st.secKey = ""; return; }
+    if (a.who === b.who) { secPush(); st.secCuts = cuts; st.secKey = ""; return; }
     secCommit(t > a.t1 ? paintRange(secList(), a.t1, t, a.who, secDur()) : paintRange(secList(), t, a.t1, b.who, secDur()), cuts);
   }
   function secSplit(t) {
     const segs = secCurSegs(), i = segs.findIndex((s) => t > s.t0 + SEC_MIN && t < s.t1 - SEC_MIN);
     if (i < 0) { ctx.toast("Постав червону лінію всередину відрізка, не ближче ніж за 0,3 с до краю.", true); return; }
+    secPush();
     st.secCuts = [...secCuts(), r1(t)];
     st.secSel = i + 1;
     st.secKey = "";
@@ -1328,8 +1355,39 @@ const Vertical = (() => {
     $("vxSecOpen").setAttribute("aria-expanded", String(on));
     document.querySelector(".vx-screen").classList.toggle("sec", on);
     $("vxLane").hidden = on || $("vxLane").hidden;
-    if (on) { st.secSel = null; st.secDraw = ""; }
+    if (on) { st.secSel = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
     else { $("vxLane").dataset.key = ""; stripSync(); }
+  }
+  /** What the plan really shows at clip time t: one | split | blur. */
+  function layKindAt(t) {
+    const plan = st.plan && st.plan.layout;
+    if (!plan) return "one";
+    if (plan.kind === "mix") return (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]).kind;
+    return { split: "split", blur: "blur" }[plan.kind] || "one";
+  }
+  /** Parts [a, b] of a segment where its choice changes nothing: the shot has only one person on screen. */
+  function secGaps(s) {
+    if (s.who === "auto" || !st.plan) return [];
+    const runs = [];
+    let from = null;
+    for (let t = s.t0; t < s.t1 - 1e-6; t += 0.25) {
+      const two = peopleAt(t).length >= 2;
+      const ok = s.who === "both" ? layKindAt(t + 0.01) === "split" || two : two;
+      if (!ok && from === null) from = t;
+      if (ok && from !== null) { runs.push([from, t]); from = null; }
+    }
+    if (from !== null) runs.push([from, s.t1]);
+    return runs;
+  }
+  const fmtDur = (x) => `${x.toFixed(1).replace(".", ",")} с`;
+  function renderRuler(dur) {
+    const box = $("vxSecRuler");
+    if (box.dataset.dur === String(dur)) return;
+    box.dataset.dur = String(dur);
+    const step = [1, 2, 5, 10, 15, 30, 60].find((x) => dur / x <= 8) || 60;
+    let html = "";
+    for (let x = 0; x <= dur + 1e-6; x += step) html += `<i style="left:${(x / dur) * 100}%">${fmtLine(x)}</i>`;
+    box.innerHTML = html;
   }
   function renderSec(t) {
     if (!st.sec) return;
@@ -1340,12 +1398,18 @@ const Vertical = (() => {
     if ($("vxSecReset").disabled === moved) $("vxSecReset").disabled = !moved;
     const live = st.secLive;
     const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
-    $("vxSecLane").querySelector(".ph")?.style.setProperty("left", `${Math.min(100, (t / dur) * 100)}%`);
-    const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.plan && st.plan.layout.two]);
+    const phEl = $("vxSecLane").querySelector(".ph");
+    if (phEl) { phEl.style.left = `${Math.min(100, (t / dur) * 100)}%`; phEl.dataset.t = fmtT(t); }
+    const hs = secHist();
+    if ($("vxSecUndo").disabled === !!hs.undo.length) $("vxSecUndo").disabled = !hs.undo.length;
+    if ($("vxSecRedo").disabled === !!hs.redo.length) $("vxSecRedo").disabled = !hs.redo.length;
+    renderRuler(dur);
+    const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.planKey, st.plan && st.plan.layout.two]);
     if (st.secKey === key) return;
     st.secKey = key;
     const lane = $("vxSecLane");
-    lane.innerHTML = shown.map((s, i) => `<button type="button" class="seg w-${s.who}${i === sel ? " sel" : ""}" data-i="${i}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${SEC_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}">${s.t1 - s.t0 > 1.6 ? SEC_NAMES[s.who] : ""}</button>`).join("")
+    lane.innerHTML = shown.map((s, i) => `<button type="button" class="seg w-${s.who}${i === sel ? " sel" : ""}" data-i="${i}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${SEC_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}">${s.t1 - s.t0 > 3.2 ? `${SEC_NAMES[s.who]} · ${fmtDur(s.t1 - s.t0)}` : s.t1 - s.t0 > 1.6 ? SEC_NAMES[s.who] : ""}</button>`).join("")
+      + (live ? "" : shown.map((s) => secGaps(s).map(([a, b]) => `<i class="gap" style="left:${(a / dur) * 100}%;width:${((b - a) / dur) * 100}%" title="Тут в кадрі одна людина"></i>`).join("")).join(""))
       + shown.slice(0, -1).map((s, i) => `<i class="hd" data-i="${i}" style="left:${(s.t1 / dur) * 100}%" role="separator" aria-label="Межа між відрізками"></i>`).join("")
       + `<i class="ph" style="left:${Math.min(100, (t / dur) * 100)}%"></i>`;
     const s = shown[sel];
@@ -1359,8 +1423,11 @@ const Vertical = (() => {
     $("vxSecFrom").disabled = sel === 0;
     $("vxSecTo").disabled = sel === shown.length - 1;
     $("vxSecDel").disabled = shown.length < 2;
-    $("vxSecNote").textContent = st.plan && !st.plan.layout.two
-      ? "У цьому кліпі я бачу одну людину: вибір запишеться, але змінить кадр лише там, де в кадрі двоє." : "";
+    const gaps = secGaps(s), lost = gaps.reduce((x, [a, b]) => x + (b - a), 0), len = s.t1 - s.t0;
+    const nm = s.who === "both" ? "«Обидва»" : "вибір";
+    $("vxSecNote").textContent = !gaps.length ? ""
+      : lost >= len - 0.3 ? `Тут я бачу одну людину, тому ${nm} нічого не змінить.`
+        : `Тут ${nm} діє не скрізь: ${fmtDur(lost)} з ${fmtDur(len)} у кадрі одна людина (смужки на доріжці).`;
     $("vxSecNote").hidden = !$("vxSecNote").textContent;
   }
   /** The crop the phone shows at clip time t, as rectangles in fractions of the source frame (twin of paintFrame). */
@@ -1423,6 +1490,7 @@ const Vertical = (() => {
     const src = $("vxSecSrc"), sr = src.getBoundingClientRect(), er = el.getBoundingClientRect();
     const x0 = e.clientX, y0 = e.clientY, start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
     const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
+    const pre = secSnap();
     try { src.setPointerCapture(e.pointerId); } catch (_) {}
     const move = (ev) => {
       if (corner) {
@@ -1435,6 +1503,7 @@ const Vertical = (() => {
       src.removeEventListener("pointermove", move);
       src.removeEventListener("pointerup", up);
       src.removeEventListener("pointercancel", up);
+      if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush(pre);
       commitHalves();
     };
     src.addEventListener("pointermove", move);
@@ -1443,10 +1512,21 @@ const Vertical = (() => {
   }
   function wireSec() {
     $("vxSecSrc").addEventListener("pointerdown", secCropDown);
-    $("vxSecReset").addEventListener("click", resetHalves);
+    $("vxSecReset").addEventListener("click", () => { secPush(); resetHalves(); });
     $("vxSecOpen").addEventListener("click", () => secOpen(!st.sec));
     $("vxSecDone").addEventListener("click", () => { secOpen(false); $("vxSecOpen").focus(); });
-    $("vxSecAuto").addEventListener("click", () => { st.secCuts = []; st.secSel = 0; secCommit([], []); });
+    $("vxSecAuto").addEventListener("click", () => { st.secSel = 0; secCommit([], []); });
+    $("vxSecUndo").addEventListener("click", () => secUndo(true));
+    $("vxSecRedo").addEventListener("click", () => secUndo(false));
+    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while the panel is open (by key position: works with the Ukrainian layout); not in text fields
+    document.addEventListener("keydown", (e) => {
+      if (!st.sec || !(e.ctrlKey || e.metaKey) || e.altKey || $("edVx").hidden || $("editor").hidden) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+      if (e.code !== "KeyZ" && e.code !== "KeyY") return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      secUndo(!(e.code === "KeyY" || e.shiftKey));
+    }, true);
     $("vxSecTiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) secSetWho(secSel(secCurSegs()), b.dataset.v); });
     $("vxSecBx").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-p]");
@@ -2725,6 +2805,7 @@ const Vertical = (() => {
     st.selWord = null;
     st.secCuts = [];
     st.secSel = null;
+    st.secHist = { undo: [], redo: [] };
     if (st.sec) secOpen(false);
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;

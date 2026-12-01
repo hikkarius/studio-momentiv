@@ -884,6 +884,7 @@
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint">Тягни білі ручки між відрізками й жовті рамки на кадрі</span></div>
                 <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
+                <div class="vx-secruler" id="vxSecRuler" aria-hidden="true"></div>
                 <div class="vx-lbl" id="vxSecWho"></div>
                 <div class="vx-sectiles" id="vxSecTiles" role="group" aria-label="Кого показувати в цьому відрізку">
                   <button type="button" data-v="auto"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>Авто</button>
@@ -899,6 +900,8 @@
                 </div>
                 <p class="vx-hint" id="vxSecNote"></p>
                 <div class="vx-secfoot">
+                  <button type="button" class="ed-btn sm" id="vxSecUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
+                  <button type="button" class="ed-btn sm" id="vxSecRedo" title="Повернути (Ctrl+Y)" aria-label="Повернути" disabled>↷</button>
                   <button type="button" class="ed-btn" id="vxSecAuto" title="Прибрати всі позначки: кадр сам обирає, кого показувати">Усе авто</button>
                   <button type="button" class="ed-btn" id="vxSecReset" title="Повернути жовті рамки на місце" disabled>Скинути рамки</button>
                   <button type="button" class="vx-big" id="vxSecDone">Готово</button>

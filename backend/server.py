@@ -1796,8 +1796,11 @@ def _people_samples(faces: Dict[str, Any]) -> List[Any]:
     (fractions of the frame, clip-relative; the same samples «Авто» plans from)."""
     out = []
     for t, fs in faces.get("samples") or []:
+        fs = [f for f in fs if len(f) >= 5 and float(f[4]) >= 0.6]          # the same filter as plan_layout:
+        big = max((float(f[2]) * float(f[3]) for f in fs), default=0.0)      # a face much smaller than the biggest
+        fs = [f for f in fs if float(f[2]) * float(f[3]) >= 0.3 * big]       # one is not a person
         out.append([round(float(t), 2), [[round(float(f[0]), 4), round(float(f[1]), 4), round(float(f[2]), 4), round(float(f[3]), 4)]
-                                         for f in fs if len(f) >= 5 and float(f[4]) >= 0.5]])
+                                         for f in fs]])
     return out
 
 
