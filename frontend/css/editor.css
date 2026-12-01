@@ -636,6 +636,8 @@
 .vx-opts svg .cm { fill: var(--cam); }
 .vx-stream { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--ed-line2); background: var(--ed-panel2); }
 .vx-stream[hidden] { display: none; }
+.vx-focus { margin-top: 14px; }
+.vx-focus[hidden], .vx-focus .vx-seg:empty { display: none; }
 .vx-camst { margin: 0; font-size: var(--fs-md); line-height: 1.4; color: var(--ed-muted); }
 .vx-camst b { color: var(--ok); }
 .vx-camst b.no { color: var(--warn); }

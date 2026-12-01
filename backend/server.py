@@ -1242,7 +1242,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    path = vdir / f"faces2_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
+    # faces3: with mouth movement (who talks); older files are found again once
+    path = vdir / f"faces3_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -1259,13 +1260,25 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
-        for old in [*vdir.glob(f"faces_{clip['clip_index']}_*.json"), *vdir.glob(f"faces2_{clip['clip_index']}_*.json")]:
+        for old in [p for v in ("faces", "faces2", "faces3") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
             except OSError:
                 pass
         path.write_text(json.dumps(faces), encoding="utf-8")
         return faces
+
+
+def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """Face samples plus what «Авто» weighs with them: when someone speaks (from the transcript) and the
+    user's «Кого показувати» choices. Clip-relative times."""
+    faces = dict(_clip_faces(project_id, proj, clip))
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    if cached:
+        words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
+        faces["speech"] = vertical_render.speech_spans(words)
+    faces["focus"] = opts.get("focus") or []
+    return faces
 
 
 def _clip_caption_words(proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
@@ -1322,7 +1335,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     if stream_info:
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
     else:
-        faces = _clip_faces(project_id, proj, clip)
+        faces = _auto_frame_faces(project_id, proj, clip, opts)
         # with pauses taken out, the camera is planned on the cut timeline itself: each join is a shot
         # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
         layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
@@ -1530,7 +1543,8 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
-def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0):
+def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
+                      focus: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1542,7 +1556,12 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
         src = {"w": info["w"], "h": info["h"]}
     else:
-        faces = _clip_faces(project_id, proj, clip)
+        if focus is not None:  # the choice the user just made (its save may still be on the way)
+            try:
+                opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
+            except ValueError:
+                pass
+        faces = _auto_frame_faces(project_id, proj, clip, opts)
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
         src = {"w": faces["w"], "h": faces["h"]}
     words = _clip_caption_words(proj, clip, opts)

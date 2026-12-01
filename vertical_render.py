@@ -36,7 +36,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 5  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 6  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -149,6 +149,18 @@ def clip_words(
             "key": key,
         })
     return out
+
+
+def speech_spans(words: Sequence[Dict[str, Any]], gap: float = 0.35) -> List[Tuple[float, float]]:
+    """When someone speaks: clip words merged into spans (a breath shorter than gap doesn't split them)."""
+    spans: List[List[float]] = []
+    for w in sorted(words, key=lambda w: float(w["start"])):
+        a, b = float(w["start"]), float(w["end"])
+        if spans and a - spans[-1][1] <= gap:
+            spans[-1][1] = max(spans[-1][1], b)
+        else:
+            spans.append([a, b])
+    return [(round(a, 3), round(b, 3)) for a, b in spans]
 
 
 def chunk_words(words: Sequence[Dict[str, Any]], max_words: int, max_chars: int, max_gap: float = 0.7) -> List[List[Dict[str, Any]]]:
@@ -502,11 +514,18 @@ class Layout:
     faces_found: float = 0.0                    # share of samples with a face
     note: str = ""
     stream: Dict[str, Any] = field(default_factory=dict)  # streamer.plan() for kind=stream
+    # kind=mix («Авто» that changes along the clip): [{"t0", "t1", "kind": one|split|blur, "split": [...]}];
+    # "one" parts follow keyframes
+    parts: List[Dict[str, Any]] = field(default_factory=list)
+    two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
 
     def to_dict(self) -> Dict[str, Any]:
+        box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
         return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
-                "split": [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in self.split],
-                "faces_found": round(self.faces_found, 2), "note": self.note, "stream": self.stream}
+                "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
+                "stream": self.stream, "two": self.two,
+                "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
+                          for p in self.parts]}
 
 def probe_size(path: str) -> Tuple[int, int]:
     out = subprocess.run(
@@ -531,6 +550,8 @@ _detector_lock = threading.Lock()
 
 
 def _make_detector(w: int, h: int):
+    """detect(img) → [(x, y, w, h, score, landmarks or None)] in pixels; landmarks: 5 (x, y) points of YuNet
+    (right eye, left eye, nose tip, right and left mouth corner)."""
     import cv2  # local import: the rest of the app works without OpenCV
     if YUNET_MODEL.exists() and hasattr(cv2, "FaceDetectorYN"):
         det = cv2.FaceDetectorYN.create(str(YUNET_MODEL), "", (w, h), 0.6, 0.3, 5000)
@@ -539,7 +560,8 @@ def _make_detector(w: int, h: int):
             _, faces = det.detect(img)
             if faces is None:
                 return []
-            return [(float(f[0]), float(f[1]), float(f[2]), float(f[3]), float(f[-1])) for f in faces]
+            return [(float(f[0]), float(f[1]), float(f[2]), float(f[3]), float(f[-1]), [float(v) for v in f[4:14]])
+                    for f in faces]
         return detect
     cascade = cv2.CascadeClassifier(os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml"))
     log.warning("YuNet model missing, falling back to Haar cascade face detection")
@@ -547,42 +569,97 @@ def _make_detector(w: int, h: int):
     def detect_haar(img):
         gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
         found = cascade.detectMultiScale(gray, 1.1, 5, minSize=(24, 24))
-        return [(float(x), float(y), float(fw), float(fh), 0.8) for (x, y, fw, fh) in found]
+        return [(float(x), float(y), float(fw), float(fh), 0.8, None) for (x, y, fw, fh) in found]
     return detect_haar
+
+
+def _mouth_patch(gray, lm):
+    """The mouth area of one face, warped to a fixed 32×16 patch (so head moves and size don't count)."""
+    import cv2
+    import numpy as np
+    nx, ny, rx, ry, lx, ly = lm[4], lm[5], lm[6], lm[7], lm[8], lm[9]
+    mw = max(4.0, abs(lx - rx))
+    cx, my = (rx + lx) / 2, (ry + ly) / 2
+    d = max(3.0, my - ny)
+    x0, x1, y0, y1 = cx - mw * 0.8, cx + mw * 0.8, ny + d * 0.35, my + d * 1.3
+    m = np.float32([[(x1 - x0) / 32, 0, x0], [0, (y1 - y0) / 16, y0]])
+    return cv2.warpAffine(gray, m, (32, 16), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_LINEAR).astype(np.float32)
+
+
+def mouth_motion(gray_a, faces_a, gray_b, faces_b) -> List[Optional[float]]:
+    """
+    How much each face's mouth moves between two frames 1/8 s apart (talking makes it big, listening keeps it
+    small). The face is found again on the second frame and both mouth patches are cut relative to their own
+    landmarks, so a nod or a turn of the head doesn't look like speech. None: can't tell for that face.
+    """
+    import numpy as np
+    out: List[Optional[float]] = []
+    for f in faces_a:
+        lm = f[5]
+        if not lm:
+            out.append(None)
+            continue
+        twin = min(faces_b, key=lambda g: abs(g[0] - f[0]) + abs(g[1] - f[1]), default=None)
+        if twin is None or not twin[5] or abs(twin[0] - f[0]) > f[2] * 0.5 or abs(twin[1] - f[1]) > f[3] * 0.5:
+            out.append(None)
+            continue
+        pa, pb = _mouth_patch(gray_a, lm), _mouth_patch(gray_b, twin[5])
+        out.append(round(float(np.abs(pa - pb).mean() / (pa.std() + 4.0)), 3))
+    return out
 
 
 def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0, width: int = 640) -> Dict[str, Any]:
     """
     Samples frames from [start, end] and finds faces.
-    Returns {"w", "h", "samples": [[t, [[cx, cy, w, h, score], ...]], ...]} with fractions of the frame.
+    Returns {"w", "h", "samples": [[t, [[cx, cy, w, h, score, mouth], ...]], ...], "cuts": [...]} with fractions of
+    the frame. mouth: how much the mouth moves right after that frame (see mouth_motion), -1 when unknown; it
+    tells the one who talks from the one who listens.
+    Frames come in pairs 1/8 s apart (twice sample_fps); the camera cuts are found at the same time in another
+    ffmpeg, so the whole thing costs about one pass over the clip.
     """
+    import cv2
     import numpy as np
     src_w, src_h = probe_size(source)
     sw = width
     sh = int(round(src_h * sw / src_w / 2)) * 2
     dur = max(0.5, end - start)
+    cuts: List[float] = []
+
+    def find_cuts() -> None:
+        try:
+            cuts.extend(detect_cuts(source, start, end))
+        except Exception as e:  # cuts only make the camera smarter; never fail the plan because of them
+            log.warning(f"Scene cut detection failed: {e}")
+    cut_thread = threading.Thread(target=find_cuts, daemon=True)
+    cut_thread.start()
+    pair_fps = sample_fps * 2
     cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{dur:.3f}",
-           "-vf", f"fps={sample_fps},scale={sw}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
+           "-vf", f"fps={pair_fps},scale={sw}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     proc = subprocess.run(cmd, capture_output=True, timeout=300)
     if proc.returncode != 0:
+        cut_thread.join(timeout=300)
         raise RuntimeError("ffmpeg не зміг прочитати кадри: " + proc.stderr.decode("utf-8", "replace")[-300:])
     frame_bytes = sw * sh * 3
     n = len(proc.stdout) // frame_bytes
+    frame = lambda i: np.frombuffer(proc.stdout, dtype=np.uint8, count=frame_bytes, offset=i * frame_bytes).reshape(sh, sw, 3)
     samples: List[List[Any]] = []
     with _detector_lock:
         detect = _make_detector(sw, sh)
-        for i in range(n):
-            img = np.frombuffer(proc.stdout, dtype=np.uint8, count=frame_bytes, offset=i * frame_bytes).reshape(sh, sw, 3)
+        for i in range(0, n, 2):
+            img = frame(i)
+            found = detect(img)
+            mouths: List[Optional[float]] = [None] * len(found)
+            if found and i + 1 < n and any(f[5] for f in found):
+                nxt = frame(i + 1)
+                mouths = mouth_motion(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), found,
+                                      cv2.cvtColor(nxt, cv2.COLOR_BGR2GRAY), detect(nxt))
             faces = []
-            for (x, y, fw, fh, score) in detect(img):
-                faces.append([round((x + fw / 2) / sw, 4), round((y + fh / 2) / sh, 4), round(fw / sw, 4), round(fh / sh, 4), round(score, 3)])
-            samples.append([round(i / sample_fps, 3), faces])
-    try:
-        cuts = detect_cuts(source, start, end)
-    except Exception as e:  # cuts only make the camera smarter; never fail the plan because of them
-        log.warning(f"Scene cut detection failed: {e}")
-        cuts = []
-    return {"w": src_w, "h": src_h, "samples": samples, "cuts": cuts}
+            for (x, y, fw, fh, score, _), m in zip(found, mouths):
+                faces.append([round((x + fw / 2) / sw, 4), round((y + fh / 2) / sh, 4), round(fw / sw, 4), round(fh / sh, 4),
+                              round(score, 3), -1 if m is None else m])
+            samples.append([round(i / pair_fps, 3), faces])
+    cut_thread.join(timeout=300)
+    return {"w": src_w, "h": src_h, "samples": samples, "cuts": sorted(set(cuts))}
 
 
 _PTS_RE = re.compile(r"pts_time:([0-9.]+)")
@@ -642,8 +719,13 @@ def plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[fl
     with_face = sum(1 for _, fs in clean if fs)
     found = with_face / len(clean)
 
+    if mode == "auto":
+        if found < 0.25:
+            return Layout("blur", faces_found=found, note="Обличчя майже не видно, тому показую весь кадр.")
+        return _plan_auto(clean, faces, cw, duration, found)
+
     # Two people talking (podcast, one camera): two close-ish faces of similar size, far apart, in most samples.
-    if mode in ("auto", "split"):
+    if mode == "split":
         pairs = []
         for _, fs in clean:
             big = [f for f in fs if f[3] >= 0.10]  # background people are small; skip them
@@ -677,6 +759,256 @@ def plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[fl
     return Layout("track", keyframes=keys, faces_found=found, note=note)
 
 
+# ─── Smart «Авто»: who is in each shot, who talks ────────────────────────────
+
+FOCUS_CHOICES = ("auto", "left", "right", "both")
+SPEAKER_RATIO = 1.4      # one mouth moves this much more than the other's: that one talks
+MOUTH_QUIET = 0.25       # both mouths below this (smoothed): nobody visibly talks, keep what is on screen
+MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or a laugh of the listener)
+MIN_BLUR_SHOT = 1.0      # s; a shot this long without faces (a graphic, the table) is shown whole
+
+
+def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]:
+    """
+    The people of one shot: faces of neighbouring samples are linked into tracks by where they sit.
+    Background people (much smaller than the main ones) and faces seen only now and then are dropped.
+    Returns at most the 2 biggest, left to right: {"cx", "cy", "h", "w", "hits": {sample index: face}}.
+    """
+    tracks: List[Dict[str, Any]] = []
+    for j, (_, fs) in enumerate(shot):
+        taken = set()
+        for f in sorted(fs, key=lambda f: f[2] * f[3], reverse=True):
+            best = None
+            for k, tr in enumerate(tracks):
+                if k in taken or tr["last"] < j - 8:
+                    continue
+                d = abs(f[0] - tr["x"])
+                if d < max(0.06, tr["fw"] * 1.3) and (best is None or d < best[0]):
+                    best = (d, k)
+            if best is None:
+                tracks.append({"x": f[0], "fw": f[2], "last": j, "hits": {j: f}})
+                taken.add(len(tracks) - 1)
+            else:
+                tr = tracks[best[1]]
+                tr.update(x=f[0], fw=f[2], last=j)
+                tr["hits"][j] = f
+                taken.add(best[1])
+    need = max(2, int(0.3 * len(shot) + 0.999))
+    people = []
+    for tr in tracks:
+        if len(tr["hits"]) < need:
+            continue
+        hs = list(tr["hits"].values())
+        people.append({"cx": _median([f[0] for f in hs]), "cy": _median([f[1] for f in hs]),
+                       "h": _median([f[3] for f in hs]), "w": _median([f[2] for f in hs]), "hits": tr["hits"]})
+    if not people:
+        return []
+    top = max(p["h"] for p in people)
+    people = [p for p in people if p["h"] >= 0.45 * top and p["h"] >= 0.05]
+    people = sorted(people, key=lambda p: p["h"] * p["w"], reverse=True)[:2]
+    return sorted(people, key=lambda p: p["cx"])
+
+
+def _together(a: Dict[str, Any], b: Dict[str, Any], cw: float) -> bool:
+    """Both faces fit into one 9:16 crop with a little air around them."""
+    return abs(b["cx"] - a["cx"]) + max(a["w"], b["w"]) * 1.4 <= cw * 0.95
+
+
+def _in(t: float, spans: Optional[Sequence[Tuple[float, float]]], pad: float = 0.0) -> bool:
+    return any(a - pad <= t <= b + pad for a, b in spans or [])
+
+
+def _focus_at(t: float, focus: Sequence[Tuple[float, str]]) -> str:
+    who = "auto"
+    for ft, w in focus:
+        if ft <= t + 1e-6:
+            who = w
+        else:
+            break
+    return who
+
+
+def _runs(labels: List[Any]) -> List[List[int]]:
+    """[start, end) index runs of equal labels."""
+    out: List[List[int]] = []
+    for i, lb in enumerate(labels):
+        if out and labels[out[-1][0]] == lb:
+            out[-1][1] = i + 1
+        else:
+            out.append([i, i + 1])
+    return out
+
+
+def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Dict[str, Any]],
+                    speech: Optional[Sequence[Tuple[float, float]]], focus: Sequence[Tuple[float, str]]) -> List[Any]:
+    """
+    Per sample of a two-person shot: 0 (left person), 1 (right person) or "both" (split screen).
+    The one whose mouth moves clearly more while someone speaks is on screen; both talking, or no telling
+    who, is the split screen. The user's choice («Кого показувати») wins from its moment on.
+    """
+    n = len(shot)
+    times = [t for t, _ in shot]
+
+    def mouth(k: int, j: int) -> Optional[float]:
+        vals = [people[k]["hits"][i][5] for i in range(n) if abs(times[i] - times[j]) <= 0.75 and i in people[k]["hits"]
+                and len(people[k]["hits"][i]) > 5 and people[k]["hits"][i][5] >= 0]
+        return sum(vals) / len(vals) if vals else None
+
+    auto: List[Any] = []
+    for j in range(n):
+        if speech is not None and not _in(times[j], speech, 0.25):
+            auto.append(None)
+            continue
+        a, b = mouth(0, j), mouth(1, j)
+        if a is None or b is None:
+            auto.append(None if a is None and b is None else (0 if b is None else 1) if max(a or 0, b or 0) >= MOUTH_QUIET else None)
+        elif max(a, b) < MOUTH_QUIET:
+            auto.append(None)
+        elif a >= SPEAKER_RATIO * b:
+            auto.append(0)
+        elif b >= SPEAKER_RATIO * a:
+            auto.append(1)
+        else:
+            auto.append("both")
+    # quiet moments keep what was on screen; a shot that starts quiet takes its first answer
+    first = next((x for x in auto if x is not None), "both")
+    last: Any = first
+    for j in range(n):
+        if auto[j] is None:
+            auto[j] = last
+        last = auto[j]
+    # a turn shorter than MIN_SPEAKER_RUN joins the one before it (the first one: the one after it)
+    period = (times[-1] - times[0]) / max(1, n - 1) if n > 1 else 0.25
+    changed = True
+    while changed:
+        changed = False
+        runs = _runs(auto)
+        if len(runs) < 2:
+            break
+        for r_i, (a0, a1) in enumerate(runs):
+            if (a1 - a0) * period < MIN_SPEAKER_RUN:
+                fill = auto[runs[r_i - 1][0]] if r_i > 0 else auto[runs[r_i + 1][0]]
+                for j in range(a0, a1):
+                    auto[j] = fill
+                changed = True
+                break
+    out = []
+    for j in range(n):
+        who = _focus_at(times[j], focus)
+        out.append({"left": 0, "right": 1, "both": "both"}.get(who, auto[j]))
+    return out
+
+
+def _snap_to_speech(t: float, lo: float, hi: float, speech: Optional[Sequence[Tuple[float, float]]]) -> float:
+    """A switch to the other person lands on the start of a phrase nearby, if there is one."""
+    best = None
+    for a, _ in speech or []:
+        if lo < a < hi and t - 0.6 <= a <= t + 0.3 and (best is None or abs(a - t) < abs(best - t)):
+            best = a
+    return best if best is not None else t
+
+
+def _split_boxes(a: Dict[str, Any], b: Dict[str, Any]) -> List[Tuple[float, float, float]]:
+    return [(p["cx"], p["cy"], max(0.62, min(1.0, p["h"] * 3.2))) for p in (a, b)]
+
+
+def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, Any], cw: float, duration: float,
+               found: float) -> Layout:
+    """
+    «Авто», planned shot by shot (a shot: between two camera cuts, or two joins of «Прибрати паузи»):
+      - one person in the shot: the crop follows that person;
+      - two people far apart: the one who talks is on screen; both talk (or no telling who): split screen,
+        left person on top; two people close together: one crop for both;
+      - nobody (a graphic, the table): the whole frame on a blurred background.
+    faces may carry "speech" ([(start, end)] when someone speaks) and "focus" ([(t, "auto"|"left"|"right"|"both")],
+    the user's «Кого показувати» from that moment on).
+    """
+    cuts = [float(c) for c in faces.get("cuts") or []]
+    joins = [float(j) for j in faces.get("joins") or []]
+    speech = [(float(a), float(b)) for a, b in faces["speech"]] if faces.get("speech") is not None else None
+    focus = sorted((float(t), str(w)) for t, w in faces.get("focus") or [] if w in FOCUS_CHOICES)
+    end = max(duration, clean[-1][0] + 0.25)
+    bounds = [0.0] + sorted({c for c in [*cuts, *joins] if 0 < c < duration}) + [end]
+
+    track: List[Tuple[float, List[List[float]]]] = []  # what the single crop follows, per sample
+    parts: List[Dict[str, Any]] = []                     # {"t0", "t1", "kind": one|split|blur, "split"}
+    switches: List[float] = []
+    two = False
+
+    def add(t0: float, t1: float, kind: str, split: Optional[List[Tuple[float, float, float]]] = None) -> None:
+        if t1 - t0 <= 1e-3:
+            return
+        if parts and parts[-1]["kind"] == kind and (kind != "split" or parts[-1]["split"] == split):
+            parts[-1]["t1"] = t1
+        else:
+            parts.append({"t0": t0, "t1": t1, "kind": kind, "split": split or []})
+
+    for s0, s1 in zip(bounds, bounds[1:]):
+        shot = [(t, fs) for t, fs in clean if s0 <= t < s1]
+        if not shot:
+            add(s0, s1, parts[-1]["kind"] if parts else "one", parts[-1]["split"] if parts else None)
+            continue
+        people = _people(shot)
+        if not people:
+            track.extend((t, []) for t, _ in shot)
+            add(s0, s1, "blur" if s1 - s0 >= MIN_BLUR_SHOT else (parts[-1]["kind"] if parts else "one"),
+                parts[-1]["split"] if parts else None)
+            continue
+        if len(people) == 2:
+            a, b = people
+            both_seen = sum(1 for j in range(len(shot)) if j in a["hits"] and j in b["hits"])
+            either = sum(1 for j in range(len(shot)) if j in a["hits"] or j in b["hits"])
+            if both_seen < 0.4 * either:
+                # two faces, but not at the same time: one person moving (or a cut nobody found);
+                # the single crop picks who to follow sample by sample
+                track.extend(shot)
+                add(s0, s1, "one")
+                continue
+        if len(people) == 1:
+            p = people[0]
+            track.extend((t, [p["hits"][j]] if j in p["hits"] else []) for j, (t, _) in enumerate(shot))
+            add(s0, s1, "one")
+            continue
+        two = True
+        a, b = people
+        labels = _speaker_labels(shot, people, speech, focus)
+        if _together(a, b, cw):
+            # one crop holds both; «left»/«right» still pick one of them
+            for j, (t, _) in enumerate(shot):
+                lb = labels[j] if _focus_at(t, focus) in ("left", "right") else "both"
+                if lb == "both":
+                    fa, fb = a["hits"].get(j), b["hits"].get(j)
+                    xa, xb = fa[0] if fa else a["cx"], fb[0] if fb else b["cx"]
+                    track.append((t, [[(xa + xb) / 2, (a["cy"] + b["cy"]) / 2, max(a["w"], b["w"]), max(a["h"], b["h"]), 1.0]]))
+                else:
+                    f = people[lb]["hits"].get(j)
+                    track.append((t, [f] if f else []))
+            add(s0, s1, "one")
+            continue
+        boxes = _split_boxes(a, b)
+        for r0, r1 in _runs(labels):
+            lb = labels[r0]
+            t0 = s0 if r0 == 0 else _snap_to_speech((shot[r0 - 1][0] + shot[r0][0]) / 2, s0, s1, speech)
+            t1 = s1 if r1 == len(shot) else _snap_to_speech((shot[r1 - 1][0] + shot[r1][0]) / 2, s0, s1, speech)
+            if r0 > 0:
+                switches.append(t0)
+            for j in range(r0, r1):
+                f = people[lb]["hits"].get(j) if lb != "both" else None
+                track.append((shot[j][0], [f] if f else []))
+            add(t0, t1, "split" if lb == "both" else "one", boxes if lb == "both" else None)
+
+    keys = _track_keyframes(track, cuts, cw, duration, joins=sorted({*joins, *switches})) if track else [(0.0, 0.5)]
+    kinds = {p["kind"] for p in parts}
+    if kinds <= {"one"}:
+        return Layout("track", keyframes=keys, faces_found=found, two=two)
+    if kinds == {"split"} and len(parts) == 1:
+        return Layout("split", split=parts[0]["split"], faces_found=found, two=two)
+    if kinds == {"blur"}:
+        return Layout("blur", faces_found=found, two=two)
+    parts[-1]["t1"] = max(parts[-1]["t1"], duration)
+    return Layout("mix", keyframes=keys, faces_found=found, two=two, parts=parts)
+
+
 def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float, float]]) -> Dict[str, Any]:
     """
     Face samples of a clip moved onto the timeline without the pauses («Прибрати паузи»), so the camera is
@@ -702,7 +1034,14 @@ def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float,
         j = round(pauses.map_time_clamped(a, cuts_rel), 3)
         if j > 0.05 and (not joins or j - joins[-1] > 0.05):
             joins.append(j)
-    return {**faces, "samples": samples, "cuts": sorted(set(cuts)), "joins": joins}
+    out = {**faces, "samples": samples, "cuts": sorted(set(cuts)), "joins": joins}
+    if faces.get("speech") is not None:
+        speech = [(pauses.map_time_clamped(float(a), cuts_rel), pauses.map_time_clamped(float(b), cuts_rel))
+                  for a, b in faces["speech"]]
+        out["speech"] = [(round(a, 3), round(b, 3)) for a, b in speech if b - a > 0.02]
+    if faces.get("focus"):
+        out["focus"] = [(round(pauses.map_time_clamped(float(t), cuts_rel), 3), w) for t, w in faces["focus"]]
+    return out
 
 
 def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[float], cw: float,
@@ -842,11 +1181,91 @@ def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tu
     def crop(k: int, lead: float) -> str:
         lo, hi = spans[k]
         tvar = f"clip(t+{lo - lead:.3f},{lo:.3f},{max(lo, hi - 0.03):.3f})"
-        i0 = max([i for i, (t, _) in enumerate(keys) if t <= lo] or [0])
-        i1 = min([i for i, (t, _) in enumerate(keys) if t >= hi] or [len(keys) - 1])
-        win = keys[i0: i1 + 1] or keys[:1]
-        return f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(win, src_w, crop_px, tvar)}':y=0"
+        return f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0"
     return crop
+
+
+def _key_window(keys: Sequence[Tuple[float, float]], lo: float, hi: float) -> List[Tuple[float, float]]:
+    """The keyframes that matter between lo and hi (the expression stays short)."""
+    keys = list(keys) or [(0.0, 0.5)]
+    i0 = max([i for i, (t, _) in enumerate(keys) if t <= lo] or [0])
+    i1 = min([i for i, (t, _) in enumerate(keys) if t >= hi] or [len(keys) - 1])
+    return keys[i0: i1 + 1] or keys[:1]
+
+
+def _split_chain(split: Sequence[Tuple[float, float, float]], src_w: int, src_h: int, tag: str) -> str:
+    """Two people stacked (top: first box). Unlabelled input and output, 1080×1920."""
+    parts = []
+    for name, (cx, cy, hf) in zip(("t", "b"), split):
+        ch = _even(src_h * hf)
+        cwp = _even(min(src_w, ch * OUT_W / (OUT_H / 2)))
+        ch = _even(min(ch, cwp * (OUT_H / 2) / OUT_W))
+        x = max(0, min(src_w - cwp, int(cx * src_w - cwp / 2)))
+        y = max(0, min(src_h - ch, int(cy * src_h - ch * 0.42)))
+        parts.append(f"[{tag}{name}i]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos,setsar=1[{tag}{name}]")
+    return f"split=2[{tag}ti][{tag}bi];" + ";".join(parts) + f";[{tag}t][{tag}b]vstack=2"
+
+
+def _blur_chain(tag: str) -> str:
+    """The whole frame over a blurred copy of itself. Unlabelled input and output, 1080×1920."""
+    return (f"split=2[{tag}bga][{tag}fga];"
+            f"[{tag}bga]scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},boxblur=25:2,eq=brightness=-0.08[{tag}bg];"
+            f"[{tag}fga]scale={OUT_W}:-2:flags=lanczos[{tag}fg];"
+            f"[{tag}bg][{tag}fg]overlay=(W-w)/2:(H-h)/2")
+
+
+def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w: int, src_h: int,
+                lo: float, hi: float, tvar: str, tag: str) -> str:
+    """One part of a «mix» plan over [lo, hi] of the timeline, as 1080×1920 (tvar: that timeline's time)."""
+    if part["kind"] == "split" and len(part.get("split") or []) == 2:
+        return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
+    if part["kind"] == "blur":
+        return _blur_chain(tag) + ",setsar=1,format=yuv420p"
+    crop_px = _even(min(src_w, src_h * 9 / 16))
+    return (f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0,"
+            f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
+
+
+def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float = 1e9, lead: float = 0.0,
+              tag: str = "m") -> str:
+    """
+    A «mix» plan (one person / split screen / whole frame changing along the clip) for the stretch [lo, hi] of
+    the timeline, whose first frame is lead seconds before lo (the bit lent to a crossfade, it keeps the edge
+    part). Each part gets its own crop over its own frames (trim) and the pieces are joined again (concat).
+    Unlabelled input and output, 1080×1920.
+    """
+    ps = [p for p in layout.parts if p["t1"] > lo + 1e-3 and p["t0"] < hi - 1e-3] or layout.parts[:1]
+    base = lo - lead  # timeline time of the input's first frame
+
+    def tv(start_local: float, p: Dict[str, Any]) -> Tuple[str, float, float]:
+        a, b = max(lo, p["t0"]), min(hi, p["t1"])
+        return f"clip(t+{base + start_local:.3f},{a:.3f},{max(a, b - 0.03):.3f})", a, b
+
+    if len(ps) == 1:
+        tvar, a, b = tv(0.0, ps[0])
+        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag)
+    starts = [0.0] + [p["t0"] - base for p in ps[1:]]
+    out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
+    for j, p in enumerate(ps):
+        rng = (f"start={starts[j]:.3f}" if j else "") + (":" if j and j < len(ps) - 1 else "") + \
+              (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
+        tvar, a, b = tv(starts[j], p)
+        out.append(f"[{tag}i{j}]trim={rng},setpts=PTS-STARTPTS,"
+                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}") + f"[{tag}o{j}]")
+    return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
+
+
+def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src_w: int, src_h: int):
+    """Like segment_crops for a «mix» plan: piece k of «Прибрати паузи» gets its parts as 1080×1920."""
+    spans, pos = [], 0.0
+    for a, b in segments_rel:
+        spans.append((pos, pos + (b - a)))
+        pos += b - a
+
+    def chain(k: int, lead: float) -> str:
+        lo, hi = spans[k]
+        return mix_graph(layout, src_w, src_h, lo, hi, lead, tag=f"p{k}") + f",fps={OUT_FPS}"
+    return chain
 
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
@@ -856,6 +1275,10 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
     even = _even
     if layout.kind == "track" and precropped:
         chain = f"[0:v]scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
+    elif layout.kind == "mix" and precropped:
+        chain = f"[0:v]setsar=1,fps={OUT_FPS}[base]"
+    elif layout.kind == "mix":
+        chain = "[0:v]" + mix_graph(layout, src_w, src_h) + f",fps={OUT_FPS}[base]"
     elif layout.kind == "stream":
         import streamer
         chain = streamer.video_filter(layout.stream, src_w, src_h, OUT_FPS)
@@ -938,9 +1361,10 @@ def render_vertical(
             audio = pauses.has_audio(source)
             segs = pauses.relative(pauses.kept_segments(0.0, dur, cuts_rel), 0.0)
             vpost = None
-            if layout.kind == "track":
+            if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
-                vpost = segment_crops(layout.keyframes, segs, src_w, src_h)
+                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h) if layout.kind == "track"
+                         else segment_mix(layout, segs, src_w, src_h))
                 fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True)
             # smooth joins first, the plain jump if this ffmpeg refuses them
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
@@ -973,7 +1397,7 @@ DEFAULT_OPTS: Dict[str, Any] = {"style": DEFAULT_STYLE, "frame": "auto", "pos": 
                                 "size": 1.0, "color": None, "text": None,
                                 "hook_text": None, "hook_style": "white", "hook_size": 1.0, "hook_full": False,
                                 "round": False, "stroke": None, "hook_round": False, "hook_stroke": None, "hook_pos": None,
-                                "stream_look": None}
+                                "stream_look": None, "focus": []}
 # The look a named template carries («Подкаст», «Стрім»). Per-clip things (word edits, the title text) stay with the clip.
 TEMPLATE_FIELDS = ("style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
                    "round", "stroke", "hook_round", "hook_stroke", "hook_pos")
@@ -1048,6 +1472,16 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     for k in ("stroke", "hook_stroke"):
         v = str(raw.get(k) or "").upper().lstrip("#")
         o[k] = v if v in STROKE_COLORS else None
+    # «Кого показувати» in «Авто»: [[t, who], ...], clip seconds, each from t until the next one
+    focus: Dict[float, str] = {}
+    for item in (raw.get("focus") if isinstance(raw.get("focus"), list) else [])[:50]:
+        try:
+            t, who = round(max(0.0, min(36000.0, float(item[0]))), 1), str(item[1])
+        except (TypeError, ValueError, IndexError):
+            continue
+        if who in FOCUS_CHOICES:
+            focus[t] = who
+    o["focus"] = [[t, focus[t]] for t in sorted(focus)]
     edits = raw.get("edits") or {}
     clean: Dict[str, Dict[str, Any]] = {}
     if isinstance(edits, dict):

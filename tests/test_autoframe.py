@@ -1,0 +1,202 @@
+"""Smart «Авто» framing: who is in each shot, who talks, split screen when both do, «Кого показувати»."""
+import shutil
+import subprocess
+
+import pytest
+
+import vertical_render as vr
+
+LEFT, RIGHT = 0.25, 0.75
+
+
+def face(x, mouth=-1, h=0.18):
+    return [x, 0.4, 0.07, h, 0.9, mouth]
+
+
+def two_shot(t0, t1, mouth_l, mouth_r, step=0.25):
+    """Samples of a wide shot with two people; mouth_l/r: f(t) → mouth movement."""
+    out, t = [], t0
+    while t < t1 - 1e-6:
+        out.append([round(t, 3), [face(LEFT, mouth_l(t)), face(RIGHT, mouth_r(t))]])
+        t += step
+    return out
+
+
+TALK, QUIET = (lambda t: 0.8), (lambda t: 0.1)
+
+
+def plan(samples, duration, **extra):
+    return vr.plan_layout({"w": 1920, "h": 1080, "samples": samples, "cuts": extra.pop("cuts", []), **extra}, "auto", duration)
+
+
+def part_at(lay, t):
+    return next(p for p in lay.parts if p["t0"] <= t < p["t1"])
+
+
+def x_at(keys, t):
+    for (t0, x0), (t1, x1) in zip(keys, keys[1:]):
+        if t0 <= t < t1:
+            u = (t - t0) / (t1 - t0)
+            return x0 + (x1 - x0) * u * u * (3 - 2 * u)
+    return keys[-1][1] if t >= keys[-1][0] else keys[0][1]
+
+
+def test_two_people_the_one_who_talks_is_on_screen():
+    # left person talks for 4 s, then the right one answers
+    s = two_shot(0, 4, TALK, QUIET) + two_shot(4, 8, QUIET, TALK)
+    lay = plan(s, 8)
+    assert lay.kind == "track" and lay.two
+    assert abs(x_at(lay.keyframes, 2) - LEFT) < 0.02
+    assert abs(x_at(lay.keyframes, 6) - RIGHT) < 0.02
+    switch = [k for k in lay.keyframes if abs(k[1] - RIGHT) < 0.01][0][0]
+    assert 3.5 <= switch <= 4.3  # a hard switch at the turn, not a pan across the table
+
+
+def test_both_talking_is_split_screen_only_while_they_do():
+    s = two_shot(0, 4, TALK, QUIET) + two_shot(4, 8, TALK, TALK)
+    lay = plan(s, 8)
+    assert lay.kind == "mix"
+    assert part_at(lay, 1)["kind"] == "one"
+    sp = part_at(lay, 6)
+    assert sp["kind"] == "split" and sp["split"][0][0] < sp["split"][1][0]  # left person on top
+    assert 3.5 <= sp["t0"] <= 4.3
+
+
+def test_no_telling_who_talks_falls_back_to_split():
+    # old cached faces without mouth data: both people stay visible, like before
+    s = two_shot(0, 5, lambda t: -1, lambda t: -1)
+    lay = plan(s, 5)
+    assert lay.kind == "split" and lay.two
+
+
+def test_a_short_yes_of_the_listener_does_not_move_the_camera():
+    s = two_shot(0, 3, TALK, QUIET) + two_shot(3, 3.75, QUIET, TALK) + two_shot(3.75, 7, TALK, QUIET)
+    lay = plan(s, 7)
+    assert lay.kind == "track"
+    assert all(abs(x - LEFT) < 0.02 for _, x in lay.keyframes)
+
+
+def test_silence_keeps_who_is_on_screen():
+    # right person talks, then silence where the left one fidgets with the mouth: no speech → no switch
+    s = two_shot(0, 4, QUIET, TALK) + two_shot(4, 7, TALK, QUIET)
+    lay = plan(s, 7, speech=[(0.0, 3.9)])
+    assert all(abs(x - RIGHT) < 0.02 for _, x in lay.keyframes)
+
+
+def test_multicam_close_ups_stay_whole_and_only_the_wide_shot_is_split():
+    """The bad clip: a static split on every shot showed a mic arm in the close-ups."""
+    close_her = [[t / 4, [face(0.6, 0.5, h=0.42)]] for t in range(0, 6)]             # 0-1.5 s
+    wide = two_shot(1.5, 6, lambda t: -1, lambda t: -1)                             # 1.5-6 s
+    close_him = [[6 + t / 4, [face(0.45, 0.5, h=0.4)]] for t in range(0, 12)]        # 6-9 s
+    lay = plan(close_her + wide + close_him, 9, cuts=[1.5, 6.0])
+    assert lay.kind == "mix"
+    assert part_at(lay, 0.5)["kind"] == "one" and abs(x_at(lay.keyframes, 0.5) - 0.6) < 0.02
+    assert part_at(lay, 3)["kind"] == "split"
+    assert part_at(lay, 7)["kind"] == "one" and abs(x_at(lay.keyframes, 7) - 0.45) < 0.02
+    assert part_at(lay, 3)["t0"] == pytest.approx(1.5) and part_at(lay, 7)["t0"] == pytest.approx(6.0)
+
+
+def test_shot_without_faces_shows_the_whole_frame():
+    s = [[t / 4, [face(0.6, 0.5)]] for t in range(0, 12)] + [[3 + t / 4, []] for t in range(0, 8)]
+    lay = plan(s, 5, cuts=[3.0])
+    assert lay.kind == "mix" and part_at(lay, 4)["kind"] == "blur"
+
+
+def test_users_choice_wins_from_its_moment():
+    s = two_shot(0, 8, TALK, QUIET)
+    lay = plan(s, 8, focus=[[4.0, "right"]])
+    assert abs(x_at(lay.keyframes, 2) - LEFT) < 0.02
+    assert abs(x_at(lay.keyframes, 6) - RIGHT) < 0.02
+    lay = plan(s, 8, focus=[[0.0, "both"], [5.0, "auto"]])
+    assert part_at(lay, 2)["kind"] == "split" and part_at(lay, 6)["kind"] == "one"
+
+
+def test_two_people_close_together_share_one_crop():
+    s = [[t / 4, [face(0.45, 0.8), face(0.55, 0.1)]] for t in range(0, 20)]
+    lay = plan(s, 5)
+    assert lay.kind == "track" and abs(lay.keyframes[0][1] - 0.5) < 0.02
+
+
+def test_focus_and_speech_move_to_the_cut_timeline():
+    f = vr.faces_on_cut_timeline({"w": 1920, "h": 1080, "samples": [], "speech": [(0.0, 1.0), (3.0, 4.0)],
+                                  "focus": [[3.5, "left"]]}, [(1.5, 2.5)])
+    assert f["speech"] == [(0.0, 1.0), (2.0, 3.0)]
+    assert f["focus"] == [(2.5, "left")]
+
+
+def test_speech_spans_merge_words():
+    words = [{"start": 0.0, "end": 0.4}, {"start": 0.5, "end": 0.9}, {"start": 2.0, "end": 2.3}]
+    assert vr.speech_spans(words) == [(0.0, 0.9), (2.0, 2.3)]
+
+
+def test_normalize_focus():
+    o = vr.normalize_opts({"focus": [[3.04, "right"], [1, "left"], [2, "nobody"], ["x", "both"], [3.0, "both"]]})
+    assert o["focus"] == [[1.0, "left"], [3.0, "both"]]
+    assert vr.normalize_opts({"focus": "right"})["focus"] == []
+    assert "focus" not in vr.template_of({"focus": [[1, "left"]]})
+    a = vr.cache_key(0, 5, vr.normalize_opts({}), True)
+    assert a != vr.cache_key(0, 5, vr.normalize_opts({"focus": [[1, "left"]]}), True)
+
+
+def test_mouth_motion_tells_talking_from_listening():
+    np = pytest.importorskip("numpy")
+    rng = np.random.default_rng(1)
+    a = rng.integers(60, 200, (360, 640)).astype(np.uint8)
+    b = a.copy()
+    lm = lambda x: [x - 15, 150, x + 15, 150, x, 170, x - 15, 190, x + 15, 190]  # eyes, nose, mouth corners
+    talker, listener = (285, 140, 70, 90, 0.9, lm(320)), (485, 140, 70, 90, 0.9, lm(520))
+    b[180:215, 300:340] = 255 - b[180:215, 300:340]  # the talker's mouth opens
+    m = vr.mouth_motion(a, [talker, listener], b, [talker, listener])
+    assert m[0] > 0.5 and m[1] < 0.05
+    assert vr.mouth_motion(a, [talker], b, []) == [None]  # the face is gone on the next frame
+
+
+# ─── Real render of a «mix» plan ─────────────────────────────────────────────
+
+needs_ffmpeg = pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg not installed")
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("cuts", [None, [(1.7, 2.3)]])
+def test_render_mix_real(tmp_path, cuts):
+    np = pytest.importorskip("numpy")
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=black:size=640x360:rate=25:d=6",
+                    "-f", "lavfi", "-i", "sine=frequency=300:d=6",
+                    "-vf", "drawbox=x=60:y=40:w=30:h=100:color=white:t=fill,drawbox=x=540:y=40:w=30:h=100:color=white:t=fill",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src)],
+                   check=True, timeout=60)
+    dur = 6.0 - (0.6 if cuts else 0.0)
+    lay = vr.Layout("mix", keyframes=[(0.0, 75 / 640)], parts=[
+        {"t0": 0.0, "t1": 1.5, "kind": "one", "split": []},
+        {"t0": 1.5, "t1": 3.5, "kind": "split", "split": [(75 / 640, 0.25, 0.62), (555 / 640, 0.25, 0.62)]},
+        {"t0": 3.5, "t1": dur, "kind": "blur", "split": []}])
+    out = tmp_path / "v916.mp4"
+    vr.render_vertical(str(src), 0.0, 6.0, str(out), lay, None, cuts_rel=cuts)
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "scale=54:96,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, timeout=60).stdout
+    frames = np.frombuffer(raw, dtype=np.uint8).reshape(-1, 96, 54)
+    assert abs(len(frames) - dur * 30) <= 3
+    lit = lambda f: (f > 128).mean()
+    one, split, whole = frames[int(0.7 * 30)], frames[int(2.8 * 30)], frames[int(4.5 * 30)]
+    assert lit(one[:, 15:40]) > 0.06                             # one person, big, in the middle
+    assert lit(split[:48]) > 0.05 and lit(split[48:]) > 0.05     # one person in each half
+    assert lit(whole) < 0.05                                     # the whole frame: two small boxes
+
+
+# ─── API ─────────────────────────────────────────────────────────────────────
+
+def test_plan_endpoint_takes_the_focus_choice_right_away(tmp_path, monkeypatch):
+    import json
+    from tests.test_vertical_render import _project_with_clip, client, server
+    pid, idx, _ = _project_with_clip(tmp_path)
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 1920, "h": 1080, "cuts": [],
+                                                              "samples": two_shot(0, 5, TALK, QUIET)})
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: None)
+    url = f"/api/projects/{pid}/clips/{idx}/vertical-plan"
+    lay = client.get(url).json()["layout"]
+    assert lay["kind"] == "track" and lay["two"] and abs(lay["keyframes"][0][1] - LEFT) < 0.02
+    lay = client.get(url, params={"focus": json.dumps([[0, "right"]])}).json()["layout"]
+    assert abs(lay["keyframes"][0][1] - RIGHT) < 0.02
+    lay = client.get(url, params={"focus": "not json"}).json()["layout"]
+    assert abs(lay["keyframes"][0][1] - LEFT) < 0.02

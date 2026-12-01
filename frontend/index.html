@@ -918,6 +918,17 @@
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
                     <span><b>Стрім: вебка + гра</b><small>Для записів стрімів: обличчя стрімера окремо, гра окремо.</small></span></button>
                 </div>
+                <div class="vx-row vx-focus" id="vxFocus" hidden>
+                  <div class="vx-lbl">Кого показувати <span id="vxFocusAt"></span></div>
+                  <div class="vx-seg" id="vxFocusPick">
+                    <button type="button" data-v="auto" title="Кадр сам показує того, хто говорить; говорять обоє: екран навпіл">Хто говорить</button>
+                    <button type="button" data-v="left">Лівого</button>
+                    <button type="button" data-v="right">Правого</button>
+                    <button type="button" data-v="both">Обох навпіл</button>
+                  </div>
+                  <div class="vx-seg" id="vxFocusList"></div>
+                  <p class="vx-hint">Постав відео на потрібну секунду й обери, кого показувати. Вибір діє до наступної позначки.</p>
+                </div>
                 <div class="vx-stream" id="vxStream" hidden>
                   <p class="vx-camst" id="vxCamSt" role="status"></p>
                   <div class="vx-cambtns">
