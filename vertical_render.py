@@ -29,6 +29,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import music as music_mod
+from hwdec import run_decoding
 
 log = logging.getLogger("shorts_core")
 
@@ -712,8 +713,8 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
     Returns {"w", "h", "samples": [[t, [[cx, cy, w, h, score, mouth], ...]], ...], "cuts": [...]} with fractions of
     the frame. mouth: how much the mouth moves right after that frame (see mouth_motion), -1 when unknown; it
     tells the one who talks from the one who listens.
-    Frames come in pairs 1/8 s apart (twice sample_fps); the camera cuts are found at the same time in another
-    ffmpeg, so the whole thing costs about one pass over the clip.
+    Frames come in pairs 1/8 s apart (twice sample_fps); the camera cuts are found in the same ffmpeg run, so the
+    whole thing costs one decode of the clip.
     """
     import cv2
     import numpy as np
@@ -721,22 +722,19 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
     sw = width
     sh = int(round(src_h * sw / src_w / 2)) * 2
     dur = max(0.5, end - start)
-    cuts: List[float] = []
-
-    def find_cuts() -> None:
-        try:
-            cuts.extend(detect_cuts(source, start, end))
-        except Exception as e:  # cuts only make the camera smarter; never fail the plan because of them
-            log.warning(f"Scene cut detection failed: {e}")
-    cut_thread = threading.Thread(target=find_cuts, daemon=True)
-    cut_thread.start()
     pair_fps = sample_fps * 2
-    cmd = ["ffmpeg", "-v", "error", "-ss", f"{start:.3f}", "-i", source, "-t", f"{dur:.3f}",
-           "-vf", f"fps={pair_fps},scale={sw}:{sh}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    proc = subprocess.run(cmd, capture_output=True, timeout=300)
+    # One decode for both jobs (a 4K source costs most in decoding): small frames for the faces go to the pipe,
+    # the scene score of every frame is printed for the camera cuts. -t before -i: the decoder stops at the clip's end.
+    graph = (f"[0:v]split[fa][ca];[fa]fps={pair_fps},scale={sw}:{sh},format=bgr24[faces];"
+             f"[ca]scale=192:-2,{_SCENE_PRINT}[cuts]")
+    proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+                                    "-i", source, "-an", "-filter_complex", graph,
+                                    "-map", "[faces]", "-f", "rawvideo", "-", "-map", "[cuts]", "-f", "null", "-"],
+                        timeout=max(300, int(dur * 10)), source=source)
     if proc.returncode != 0:
-        cut_thread.join(timeout=300)
-        raise RuntimeError("ffmpeg не зміг прочитати кадри: " + proc.stderr.decode("utf-8", "replace")[-300:])
+        tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-3:]
+        raise RuntimeError("ffmpeg не зміг прочитати кадри: " + " ".join(tail)[-300:])
+    cuts = _cut_times(proc.stderr.decode("utf-8", "replace"), dur)
     frame_bytes = sw * sh * 3
     n = len(proc.stdout) // frame_bytes
     frame = lambda i: np.frombuffer(proc.stdout, dtype=np.uint8, count=frame_bytes, offset=i * frame_bytes).reshape(sh, sw, 3)
@@ -756,28 +754,43 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
                 faces.append([round((x + fw / 2) / sw, 4), round((y + fh / 2) / sh, 4), round(fw / sw, 4), round(fh / sh, 4),
                               round(score, 3), -1 if m is None else m])
             samples.append([round(i / pair_fps, 3), faces])
-    cut_thread.join(timeout=300)
     return {"w": src_w, "h": src_h, "samples": samples, "cuts": sorted(set(cuts))}
 
 
 _PTS_RE = re.compile(r"pts_time:([0-9.]+)")
 
 
-def detect_cuts(source: str, start: float, end: float, threshold: float = 0.3) -> List[float]:
-    """Exact times (relative to start) where the source switches camera, via ffmpeg's scene score."""
-    dur = max(0.5, end - start)
-    cmd = ["ffmpeg", "-hide_banner", "-nostats", "-ss", f"{start:.3f}", "-i", source, "-t", f"{dur:.3f}", "-an",
-           "-vf", f"scale=192:-2,select='gt(scene,{threshold})',showinfo", "-f", "null", "-"]
-    proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
-    out = []
-    for line in (proc.stderr or "").splitlines():
-        if "Parsed_showinfo" in line:
-            m = _PTS_RE.search(line)
-            if m:
-                t = float(m.group(1))
-                if 0.1 < t < dur - 0.1:
-                    out.append(round(t, 3))
+CUT_THRESHOLD = 0.3
+
+
+# Every frame passes with its scene score printed (select itself would let almost none through, and ffmpeg 9 fails
+# an output that got no frame).
+_SCENE_PRINT = "select='gte(scene,0)',metadata=print:key=lavfi.scene_score"
+_SCORE_RE = re.compile(r"lavfi\.scene_score=([0-9.]+)")
+
+
+def _cut_times(stderr: str, dur: float, threshold: float = CUT_THRESHOLD) -> List[float]:
+    out, t = [], None
+    for line in stderr.splitlines():
+        m = _PTS_RE.search(line)
+        if m:
+            t = float(m.group(1))
+            continue
+        m = _SCORE_RE.search(line)
+        if m and t is not None and float(m.group(1)) > threshold and 0.1 < t < dur - 0.1:
+            out.append(round(t, 3))
     return sorted(set(out))
+
+
+def detect_cuts(source: str, start: float, end: float, threshold: float = CUT_THRESHOLD) -> List[float]:
+    """Exact times (relative to start) where the source switches camera, via ffmpeg's scene score.
+    -t goes before -i: as an output option with select letting almost no frame through it never ended, and ffmpeg
+    decoded the rest of a 2-hour 4K video until the timeout."""
+    dur = max(0.5, end - start)
+    proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+                                    "-i", source, "-an", "-vf", f"scale=192:-2,{_SCENE_PRINT}",
+                                    "-f", "null", "-"], timeout=max(300, int(dur * 10)), source=source)
+    return _cut_times(proc.stderr.decode("utf-8", "replace"), dur, threshold)
 
 
 def _crop_w_frac(src_w: int, src_h: int) -> float:
@@ -1661,10 +1674,11 @@ def render_vertical(
                 fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
                 extra += music_mod.input_args(music, Path(music["path"]))
                 amap_now, af = ["-map", "[aout]"], []
-            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
-                   "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
-                   "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
-            proc = subprocess.run(cmd, cwd=str(work), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+            cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
+                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
+                "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
+            proc = run_decoding(cmd, timeout=timeout, source=source, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
                 os.replace(tmp_out, out)
                 return str(out)

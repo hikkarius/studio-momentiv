@@ -1741,7 +1741,7 @@ const Editor = (() => {
     $("edProjTitle").textContent = project.title || "Відео";
     $("edProjMeta").textContent = `${fmtS(project.duration || 0)} · ${clips.length} кліпів`;
     const v = video();
-    v.src = `/api/media?path=${encodeURIComponent(project.source_path)}`;
+    v.src = `/api/media?path=${encodeURIComponent(project.preview_path || project.source_path)}`;
     v.load();
     $("editor").hidden = false;
     document.body.style.overflow = "hidden";

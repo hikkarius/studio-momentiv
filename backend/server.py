@@ -35,7 +35,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import app_update, backup, db, job_runner, keep_awake, queue_runner, storage, support_report
+from backend import app_update, backup, db, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -138,6 +138,8 @@ async def lifespan(app: FastAPI):
         log.warning(f"Автоприбирання не вдалося: {e}")
     queue_runner.start()
     backup.start()
+    # the GPU check (NVENC, hardware decoding) once at start, off the request path
+    threading.Thread(target=app_state.get_gpu_capabilities, name="GpuProbe", daemon=True).start()
     _start_whisper_housekeeping()
     log.info("AI Video Moments Studio Backend started.")
     yield
@@ -572,6 +574,13 @@ def get_project_details(project_id: str):
             "duration_formatted": f"{dur} сек",
         })
 
+    # a 4K source plays from its light 720p copy once it is made (the original is still used for every file)
+    proj = dict(proj)
+    pdir = OUTPUT_DIR / project_id
+    light = preview_proxy.ready(pdir)
+    proj["preview_path"] = str(light) if light else proj.get("source_path")
+    if not light:
+        preview_proxy.request(proj.get("source_path") or "", pdir)
     return {
         "project": proj,
         "clips": formatted_clips,

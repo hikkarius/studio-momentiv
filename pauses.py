@@ -21,6 +21,8 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
+from hwdec import run_decoding
+
 log = logging.getLogger("shorts_core")
 
 LEVEL_RATE = 50          # loudness values per second
@@ -275,9 +277,18 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
     a hard cut and the subtitles stay in sync. smooth = 0: plain concat.
     vpost(k, lead): extra video filter for piece k, whose first frame is lead seconds before its kept start
     (the 9:16 crop per piece, see vertical_render.segment_crops).
+    The input is split explicitly (split/asplit): naming [0:v] once per piece makes ffmpeg queue every decoded
+    frame for each piece, which on a 4K source fills gigabytes of memory in seconds.
     """
     post = (lambda k, lead: "," + vpost(k, lead)) if vpost else (lambda k, lead: "")
     n = len(segments_rel)
+    head = []
+    if n > 1:
+        head.append(f"[{vin}]split={n}" + "".join(f"[pv{k}]" for k in range(n)))
+        if audio:
+            head.append(f"[{ain}]asplit={n}" + "".join(f"[pa{k}]" for k in range(n)))
+    vsrc = (lambda k: f"pv{k}") if n > 1 else (lambda k: vin)
+    asrc = (lambda k: f"pa{k}") if n > 1 else (lambda k: ain)
     # half-overlap at each join, never more than half of the removed gap
     ext = [0.0] * max(0, n - 1)
     if smooth > 0:
@@ -285,24 +296,24 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
             gap = segments_rel[k + 1][0] - segments_rel[k][1]
             ext[k] = round(max(0.0, min(smooth / 2, gap / 2 - 0.01)), 3)
     if n < 2 or not any(e >= 0.02 for e in ext):
-        parts, ins = [], []
+        parts, ins = list(head), []
         for k, (a, b) in enumerate(segments_rel):
-            parts.append(f"[{vin}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS{post(k, 0.0)}[v{k}]")
+            parts.append(f"[{vsrc(k)}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS{post(k, 0.0)}[v{k}]")
             ins.append(f"[v{k}]")
             if audio:
-                parts.append(f"[{ain}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
+                parts.append(f"[{asrc(k)}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
                 ins.append(f"[a{k}]")
         parts.append("".join(ins) + f"concat=n={n}:v=1:a={1 if audio else 0}[cv]" + ("[ca]" if audio else ""))
         return ";".join(parts)
 
-    parts, lens = [], []
+    parts, lens = list(head), []
     for k, (a, b) in enumerate(segments_rel):
         a2 = a - (ext[k - 1] if k > 0 else 0.0)
         b2 = b + (ext[k] if k < n - 1 else 0.0)
         lens.append(b2 - a2)
-        parts.append(f"[{vin}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
+        parts.append(f"[{vsrc(k)}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
         if audio:
-            parts.append(f"[{ain}]atrim=start={a2:.3f}:end={b2:.3f},asetpts=PTS-STARTPTS[a{k}]")
+            parts.append(f"[{asrc(k)}]atrim=start={a2:.3f}:end={b2:.3f},asetpts=PTS-STARTPTS[a{k}]")
     vprev, aprev, total = "v0", "a0", lens[0]
     for k in range(1, n):
         d = 2 * ext[k - 1]
@@ -339,10 +350,11 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     last = ""
     try:
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
-            cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
-                   "-filter_complex", fc, "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
-                   *enc, "-movflags", "+faststart", str(tmp.resolve())]
-            proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
+            cmd = lambda hw, fc=fc, enc=enc: [
+                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
+                "-filter_complex", fc, "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
+                *enc, "-movflags", "+faststart", str(tmp.resolve())]
+            proc = run_decoding(cmd, timeout=timeout, source=source, text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(tmp, out)
                 return str(out)
