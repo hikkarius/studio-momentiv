@@ -126,3 +126,49 @@ def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkey
     assert "bg" not in _opts()
     assert page.locator("#vxBgMode button[data-v='blur']").get_attribute("aria-pressed") == "true"
     assert not page.errors
+
+
+def test_single_person_crop_moves_by_hand(page, studio, project, monkeypatch):
+    """One person on screen: «Авто» follows the face, and the crop can still be dragged and zoomed by hand."""
+    samples = [[round(i / 4, 3), [[0.3, 0.35, 0.1, 0.2, 0.95, -1]]] for i in range(100)]
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": samples})
+    _forget_faces()
+    try:
+        _drag_and_zoom_single_crop(page, studio)
+    finally:
+        _forget_faces()  # the next tests fake their own faces
+
+
+def _forget_faces():
+    from backend import server
+    for old in server._vertical_dir(PROJECT_ID).glob("faces*.json"):  # cached by the server
+        old.unlink()
+
+
+def _drag_and_zoom_single_crop(page, studio):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxHand").wait_for(state="visible", timeout=20000)
+    page.wait_for_function("document.querySelector('#vxNote').innerText.includes('слідкує')", timeout=20000)
+    page.locator("#vxFocus").wait_for(state="hidden", timeout=5000)  # one person: no «Кого показувати»
+    assert page.locator("#vxHalvesReset").is_disabled()
+    ph = page.locator("#vxPhone").bounding_box()
+    x, y = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 40, y, steps=5)
+    page.mouse.up()
+    page.wait_for_function("!document.getElementById('vxHalvesReset').disabled", timeout=10000)
+    page.wait_for_timeout(700)
+    one = _opts()["halves"]["one"]
+    assert one[0] > 0 and one[2] == 1.0  # dragged left: the crop moved right
+    page.mouse.wheel(0, -200)
+    page.wait_for_timeout(1500)
+    assert _opts()["halves"]["one"][2] > 1.0
+    page.click("#vxHalvesReset")
+    page.wait_for_function("document.getElementById('vxHalvesReset').disabled")
+    page.wait_for_timeout(700)
+    assert "halves" not in _opts()
+    assert not page.errors

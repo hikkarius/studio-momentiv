@@ -743,6 +743,59 @@ const Vertical = (() => {
     ph.addEventListener("pointerup", up);
     ph.addEventListener("pointercancel", up);
   }
+  /** «Авто» shows one crop at this moment (one person): it can be moved and zoomed by hand too. */
+  function oneNow() {
+    const plan = st.plan && st.opts && st.opts.frame === "auto" ? st.plan.layout : null;
+    if (!plan) return false;
+    if (plan.kind === "mix") {
+      const t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+      const p = plan.parts.find((q) => t < q.t1) || plan.parts[plan.parts.length - 1];
+      return !!p && p.kind === "one";
+    }
+    return plan.kind === "track" || plan.kind === "center";
+  }
+  /** The single crop in source pixels: the same maths as the render's _one_crop and draw(). */
+  function oneCrop(vw, vh, z) {
+    const cw = Math.min(vw, vh * 9 / 16) / Math.max(1, z);
+    return { cw, ch: Math.min(vh, cw * 16 / 9) };
+  }
+  const oneOf = () => {
+    const saved = (st.plan && st.plan.layout.one) || [0, 0, 1], live = st.half.one;
+    return live ? composeHalf(saved, live) : saved;
+  };
+  function oneDown(e) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const x0 = e.clientX, y0 = e.clientY;
+    const start = st.half.one ? [...st.half.one] : [0, 0, 1];
+    const { cw, ch } = oneCrop(v.videoWidth, v.videoHeight, oneOf()[2]);
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      st.half.one = [start[0] - ((ev.clientX - x0) * cw / pr.width) / v.videoWidth,
+        start[1] - ((ev.clientY - y0) * ch / pr.height) / v.videoHeight, start[2]];
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      if (moved) { st.suppressClick = true; commitHalves(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  function oneWheel(e) {
+    const cur = st.half.one || [0, 0, 1];
+    const saved = (st.opts.halves && st.opts.halves.one) || [0, 0, 1];
+    const z = Math.min(3 / saved[2], Math.max(1 / saved[2], cur[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
+    st.half.one = [cur[0], cur[1], Math.round(z * 1000) / 1000];
+    clearTimeout(st.halfTimer);
+    st.halfTimer = setTimeout(commitHalves, 500);
+  }
   function splitWheel(e, boxes) {
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
     const key = HALF_KEYS[e.clientY - pr.top < pr.height / 2 ? 0 : 1];
@@ -758,7 +811,16 @@ const Vertical = (() => {
   const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл" };
   const focusAt = (list, t) => { let w = "auto"; for (const [ft, fw] of list) { if (ft <= t + 1e-6) w = fw; else break; } return w; };
   /** The choices row: shown for «Авто» when some shot has two people; the pressed button is what plays now. */
+  function renderHand() {
+    const box = $("vxHand");
+    const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    const hv = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
+  }
   function renderFocus(t) {
+    renderHand();
     const box = $("vxFocus");
     const on = st.opts && st.opts.frame === "auto" && st.plan && st.plan.layout.two;
     if (box.hidden === on) box.hidden = !on;
@@ -769,8 +831,6 @@ const Vertical = (() => {
     if ($("vxFocusAt").textContent !== at) $("vxFocusAt").textContent = at;
     const dur = Math.max(0.1, ctx.clip().end_sec - ctx.clip().start_sec);
     $("vxTlPh").style.left = `${Math.min(100, (t / dur) * 100)}%`;
-    const hv = !!(st.opts.halves && Object.keys(st.opts.halves).length);
-    if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
     const key = now + JSON.stringify(list) + dur.toFixed(1);
     if (st.focusKey === key) return;
     st.focusKey = key;
@@ -1047,9 +1107,11 @@ const Vertical = (() => {
         g.drawImage(v, sx, sy, cw, ch, 0, k * H / 2, W, H / 2);
       });
     } else {
-      const cw = Math.min(vw, vh * 9 / 16);
-      const sx = Math.max(0, Math.min(vw - cw, cropX(lay.keyframes, t) * vw - cw / 2));
-      g.drawImage(v, sx, 0, cw, vh, 0, 0, W, H);
+      const [dx, dy, z] = oneOf();  // moved and zoomed by hand (saved + a drag in progress)
+      const { cw, ch } = oneCrop(vw, vh, z);
+      const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
+      const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
+      g.drawImage(v, sx, sy, cw, ch, 0, 0, W, H);
     }
     renderFocus(t);
     drawCaption(t, v.paused);
@@ -1723,6 +1785,7 @@ const Vertical = (() => {
     if (st.tsel) { selectText(null); st.suppressClick = true; return; }
     const sb = splitNow();
     if (sb) { splitDown(e, sb); return; }
+    if (oneNow()) { oneDown(e); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
     const hit = phoneHit(x0, y0);
@@ -1900,7 +1963,7 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
-    if (e.buttons === 0 && splitNow()) { ph.style.cursor = "grab"; return; }
+    if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
     if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
@@ -1912,6 +1975,7 @@ const Vertical = (() => {
   function phoneWheel(e) {
     const sb = splitNow();
     if (sb) { e.preventDefault(); splitWheel(e, sb); return; }
+    if (oneNow()) { e.preventDefault(); oneWheel(e); return; }
     if (!streamOn()) return;
     const hit = phoneHit(...phoneXY(e));
     if (!hit || !hit.part) return;

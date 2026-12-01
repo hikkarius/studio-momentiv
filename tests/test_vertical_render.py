@@ -497,3 +497,30 @@ def test_front_end_font_list_matches_the_server():
     js = (Path(vr.__file__).parent / "frontend" / "js" / "vertical.js").read_text(encoding="utf-8")
     block = js.split("const FONTS = [")[1].split("];")[0]
     assert re.findall(r'\["(\w+)", "[^"]+", "(cyr|lat)"\]', block) == [(i, v[2]) for i, v in vr.FONT_CHOICES.items()]
+
+
+def _scene_log(scores):
+    return "\n".join(f"pts_time:{i / 25:.3f}\nlavfi.scene_score={s}" for i, s in enumerate(scores))
+
+
+def test_weak_cut_counts_when_it_is_a_lone_spike():
+    # two cameras on the same backdrop: a cut scores only ~0.24, every other frame ~0.01
+    quiet = [0.01] * 100
+    quiet[50] = 0.24
+    assert vr._cut_times(_scene_log(quiet), 4.0) == [2.0]
+    # motion: several frames around 0.2 in a row is not a cut
+    moving = [0.01] * 100
+    for i in range(48, 54):
+        moving[i] = 0.2
+    assert vr._cut_times(_scene_log(moving), 4.0) == []
+
+
+def test_single_crop_moved_and_zoomed_by_hand():
+    lay = vr.finish_layout(vr.Layout("track", [(0.0, 0.5)]), {"halves": {"one": [0.1, -0.1, 2.0]}})
+    assert lay.one == [0.1, -0.1, 2.0] and lay.to_dict()["one"] == [0.1, -0.1, 2.0]
+    f = vr.video_filter(lay, 3840, 2160, None, "f")
+    # half the width and height of the plain 9:16 crop, shifted right and up
+    assert "crop=606:1076:x='2001.0':y=326" in f
+    plain = vr.video_filter(vr.Layout("track", [(0.0, 0.5)]), 3840, 2160, None, "f")
+    assert "crop=1214:2160:x='1313.0':y=0" in plain
+    assert vr.normalize_halves({"one": [0, 0, 1]}) == {}

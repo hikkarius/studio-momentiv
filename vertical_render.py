@@ -39,7 +39,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 7  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 8  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -569,25 +569,28 @@ class Layout:
     parts: List[Dict[str, Any]] = field(default_factory=list)
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
     bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
+    one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
         return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
-                "stream": self.stream, "two": self.two,
+                "stream": self.stream, "two": self.two, "one": list(self.one),
                 "bg": {k: v for k, v in self.bg.items() if k != "path"},
                 "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
                           for p in self.parts]}
 
 HALF_KEYS = ("top", "bot")
+HAND_KEYS = (*HALF_KEYS, "one")  # "one": the single crop of «Авто» (one person on screen)
 
 
 def normalize_halves(raw: Any) -> Dict[str, List[float]]:
-    """Hand-moved halves of the split screen: {"top": [dx, dy, zoom], "bot": [...]}, dx/dy in source fractions."""
+    """Hand-moved halves of the split screen: {"top": [dx, dy, zoom], "bot": [...]}, dx/dy in source fractions;
+    "one": the same for the single crop (one person on screen)."""
     out: Dict[str, List[float]] = {}
     if not isinstance(raw, dict):
         return out
-    for k in HALF_KEYS:
+    for k in HAND_KEYS:
         try:
             dx, dy, z = (float(v) for v in raw[k][:3])
         except (KeyError, TypeError, ValueError, IndexError):
@@ -608,6 +611,8 @@ def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] =
             dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
             out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
         return out
+    if "one" in halves:
+        layout.one = list(halves["one"])
     if halves:
         if len(layout.split) == 2:
             layout.split = adj(layout.split)
@@ -761,6 +766,8 @@ _PTS_RE = re.compile(r"pts_time:([0-9.]+)")
 
 
 CUT_THRESHOLD = 0.3
+CUT_SPIKE = 0.15         # a weaker cut counts when it is a one-frame spike ...
+CUT_SPIKE_RATIO = 3.0    # ... this many times above every frame around it
 
 
 # Every frame passes with its scene score printed (select itself would let almost none through, and ffmpeg 9 fails
@@ -770,14 +777,26 @@ _SCORE_RE = re.compile(r"lavfi\.scene_score=([0-9.]+)")
 
 
 def _cut_times(stderr: str, dur: float, threshold: float = CUT_THRESHOLD) -> List[float]:
-    out, t = [], None
+    """Camera cuts from the scene score of every frame: a score over threshold, or a lone spike over
+    CUT_SPIKE that stands far above its neighbours (two cameras on the same set, e.g. one backdrop,
+    score only ~0.2 at a cut, while motion raises the score over several frames, not one)."""
+    pts: List[Tuple[float, float]] = []
+    t = None
     for line in stderr.splitlines():
         m = _PTS_RE.search(line)
         if m:
             t = float(m.group(1))
             continue
         m = _SCORE_RE.search(line)
-        if m and t is not None and float(m.group(1)) > threshold and 0.1 < t < dur - 0.1:
+        if m and t is not None:
+            pts.append((t, float(m.group(1))))
+            t = None
+    out = []
+    for i, (t, sc) in enumerate(pts):
+        if not 0.1 < t < dur - 0.1:
+            continue
+        near = [pts[j][1] for j in range(max(0, i - 3), min(len(pts), i + 4)) if j != i]
+        if sc > threshold or (sc > CUT_SPIKE and sc >= CUT_SPIKE_RATIO * max(near or [0.0])):
             out.append(round(t, 3))
     return sorted(set(out))
 
@@ -1273,7 +1292,7 @@ def _even(v: float) -> int:
 
 
 def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tuple[float, float]],
-                  src_w: int, src_h: int):
+                  src_w: int, src_h: int, one: Optional[Sequence[float]] = None):
     """
     «Прибрати паузи» + «Авто» framing: one crop per kept piece, applied before the pieces are joined.
     keys are on the cut timeline. Each piece follows the camera only over its own stretch of that timeline
@@ -1282,7 +1301,6 @@ def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tu
     Returns crop(k, lead) for pauses.concat_filter: the filter for piece k whose first frame is lead
     seconds before its kept start.
     """
-    crop_px = _even(min(src_w, src_h * 9 / 16))
     spans, pos = [], 0.0
     for a, b in segments_rel:
         spans.append((pos, pos + (b - a)))
@@ -1292,8 +1310,20 @@ def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tu
     def crop(k: int, lead: float) -> str:
         lo, hi = spans[k]
         tvar = f"clip(t+{lo - lead:.3f},{lo:.3f},{max(lo, hi - 0.03):.3f})"
-        return f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0"
+        return _one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar)
     return crop
+
+
+def _one_crop(keys: Sequence[Tuple[float, float]], src_w: int, src_h: int, one: Optional[Sequence[float]] = None,
+              tvar: str = "t") -> str:
+    """The single 9:16 crop following keys (unlabelled filter), moved and zoomed by hand (one = [dx, dy, zoom])."""
+    dx, dy, z = (list(one) if one else [0.0, 0.0, 1.0])[:3]
+    z = max(1.0, z)
+    crop_px = _even(min(src_w, src_h * 9 / 16) / z)
+    ch = _even(src_h) if z < 1.001 else _even(min(src_h, crop_px * 16 / 9))
+    y = int(max(0, min(src_h - ch, (0.5 + dy) * src_h - ch / 2)))
+    keys = [(t, x + dx) for t, x in (keys or [(0.0, 0.5)])]
+    return f"crop={crop_px}:{ch}:x='{_x_expr(keys, src_w, crop_px, tvar)}':y={y}"
 
 
 def _key_window(keys: Sequence[Tuple[float, float]], lo: float, hi: float) -> List[Tuple[float, float]]:
@@ -1416,14 +1446,14 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
 
 
 def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w: int, src_h: int,
-                lo: float, hi: float, tvar: str, tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
+                lo: float, hi: float, tvar: str, tag: str, bg: Optional[Dict[str, Any]] = None,
+                one: Optional[Sequence[float]] = None) -> str:
     """One part of a «mix» plan over [lo, hi] of the timeline, as 1080×1920 (tvar: that timeline's time)."""
     if part["kind"] == "split" and len(part.get("split") or []) == 2:
         return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
     if part["kind"] == "blur":
         return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
-    crop_px = _even(min(src_w, src_h * 9 / 16))
-    return (f"crop={crop_px}:{_even(src_h)}:x='{_x_expr(_key_window(keys, lo, hi), src_w, crop_px, tvar)}':y=0,"
+    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar) + ","
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
 
 
@@ -1444,7 +1474,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
 
     if len(ps) == 1:
         tvar, a, b = tv(0.0, ps[0])
-        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg)
+        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg, layout.one)
     starts = [0.0] + [p["t0"] - base for p in ps[1:]]
     out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
@@ -1452,7 +1482,7 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
               (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
         tvar, a, b = tv(starts[j], p)
         out.append(f"[{tag}i{j}]trim={rng},setpts=PTS-STARTPTS,"
-                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg) + f"[{tag}o{j}]")
+                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg, layout.one) + f"[{tag}o{j}]")
     return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
 
 
@@ -1497,10 +1527,8 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
             parts.append(f"[{name}in]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos,setsar=1[{name}]")
         chain = "[0:v]split=2[topin][botin];" + ";".join(parts) + f";[top][bot]vstack=2,fps={OUT_FPS}[base]"
     else:
-        crop_px = even(min(src_w, src_h * 9 / 16))
-        keys = layout.keyframes or [(0.0, 0.5)]
         chain = (
-            f"[0:v]crop={crop_px}:{even(src_h)}:x='{_x_expr(keys, src_w, crop_px)}':y=0,"
+            f"[0:v]{_one_crop(layout.keyframes, src_w, src_h, layout.one)},"
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
         )
     cur = "base"
@@ -1651,7 +1679,7 @@ def render_vertical(
             vpost = None
             if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
-                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h) if layout.kind == "track"
+                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h, layout.one) if layout.kind == "track"
                          else segment_mix(layout, segs, src_w, src_h))
                 fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them

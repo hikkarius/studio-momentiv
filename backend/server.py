@@ -1439,8 +1439,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    # faces3: with mouth movement (who talks); older files are found again once
-    path = vdir / f"faces3_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
+    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once
+    path = vdir / f"faces4_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
@@ -1457,7 +1457,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
-        for old in [p for v in ("faces", "faces2", "faces3") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
+        for old in [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
             except OSError:
