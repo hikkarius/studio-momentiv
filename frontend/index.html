@@ -38,6 +38,7 @@
 <symbol id="i-scissors" viewBox="0 0 24 24"><circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/></symbol>
 <symbol id="i-spark" viewBox="0 0 24 24"><path d="M9.94 15.5A2 2 0 0 0 8.5 14.06l-6.13-1.58a.5.5 0 0 1 0-.96L8.5 9.94A2 2 0 0 0 9.94 8.5l1.58-6.13a.5.5 0 0 1 .96 0L14.06 8.5A2 2 0 0 0 15.5 9.94l6.13 1.58a.5.5 0 0 1 0 .96L15.5 14.06a2 2 0 0 0-1.44 1.44l-1.58 6.13a.5.5 0 0 1-.96 0z"/></symbol>
 <symbol id="i-disk" viewBox="0 0 24 24"><line x1="22" x2="2" y1="12" y2="12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/><line x1="6" x2="6.01" y1="16" y2="16"/></symbol>
+<symbol id="i-volume-x" viewBox="0 0 24 24"><path d="M11 4.7a.7.7 0 0 0-1.2-.5L6.4 7.6A1.4 1.4 0 0 1 5.4 8H3a1 1 0 0 0-1 1v6a1 1 0 0 0 1 1h2.4a1.4 1.4 0 0 1 1 .4l3.4 3.4a.7.7 0 0 0 1.2-.5z"/><path d="m22 9-6 6"/><path d="m16 9 6 6"/></symbol>
 <symbol id="i-shield" viewBox="0 0 24 24"><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/></symbol>
 <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></symbol>
 <symbol id="i-phone" viewBox="0 0 24 24"><rect width="14" height="20" x="5" y="2" rx="2"/><path d="M12 18h.01"/></symbol>
@@ -762,6 +763,7 @@
               <div class="ed-small" id="edTrackHint"><kbd>колесо</kbd>: гортати · <kbd>Ctrl</kbd>+<kbd>колесо</kbd>: масштаб · клік по слову: почати / закінчити</div>
             </div>
             <div class="ed-pausebar" id="edPauseBar" hidden></div>
+            <div class="ed-pausebar ed-mutebar" id="edMuteBar" hidden></div>
           </div>
           <div class="ed-controls">
             <button class="ed-play" id="edPlay" type="button" title="Грати або пауза (Пробіл)" aria-label="Грати">▶</button>
@@ -1095,6 +1097,7 @@
                 <h3>Допис</h3>
                 <p class="vx-lead">Текст під відео для TikTok, Reels і Shorts.</p>
                 <p class="vx-posthook" id="vxPostHook"></p>
+                <div class="vx-risk" id="vxRisk"></div>
                 <div class="ed-field">
                   <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
                   <input id="edTitle" type="text" maxlength="200">

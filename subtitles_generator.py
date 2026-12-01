@@ -78,6 +78,7 @@ def generate_srt_for_clip(
     end_sec: float,
     target_words_per_cue: int = 3,
     cuts: Optional[Sequence[Sequence[float]]] = None,
+    mutes: Optional[Sequence[Sequence[Any]]] = None,
 ) -> str:
     """
     Generates a full .SRT string for a clip slice [start_sec, end_sec].
@@ -96,6 +97,9 @@ def generate_srt_for_clip(
     if cached:
         segments, words, _ = cached
 
+    if mutes and words:
+        import profanity  # muted words are starred out in the text too: «с**а»
+        words = profanity.mask_caption_words(words, mutes)
     if cuts:
         import pauses
         cl = pauses.normalize_cuts(cuts, start_sec, end_sec)
@@ -194,6 +198,7 @@ def write_clip_srt_file(
     output_path: str,
     target_words_per_cue: int = 3,
     cuts: Optional[Sequence[Sequence[float]]] = None,
+    mutes: Optional[Sequence[Sequence[Any]]] = None,
 ) -> str:
     """Generates SRT content and writes it directly to disk (UTF-8)."""
     srt_content = generate_srt_for_clip(
@@ -202,6 +207,7 @@ def write_clip_srt_file(
         end_sec=end_sec,
         target_words_per_cue=target_words_per_cue,
         cuts=cuts,
+        mutes=mutes,
     )
     p = Path(output_path)
     p.parent.mkdir(parents=True, exist_ok=True)
@@ -234,7 +240,8 @@ def create_all_subtitles_zip(
                 start_sec=start_s,
                 end_sec=end_s,
                 target_words_per_cue=3,
-                cuts=c.get("cuts"),
+                cuts=None if c.get("cuts_off") else c.get("cuts"),
+                mutes=None if c.get("mutes_off") else c.get("mutes"),
             )
             arcname = f"clip_{idx:02d}_{int(start_s)}s_{safe_title}.srt"
             zf.writestr(arcname, srt_text.encode("utf-8"))

@@ -25,7 +25,9 @@ from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
+import ban_risk
 import pauses
+import profanity
 import subtitles_generator
 import reactions
 import streamer
@@ -803,10 +805,25 @@ def _clip_cuts(clip: Dict[str, Any]) -> List[tuple]:
     return pauses.normalize_cuts(clip.get("cuts"), float(clip["start_sec"]), float(clip["end_sec"]))
 
 
+def _clip_mutes(clip: Dict[str, Any]) -> List[tuple]:
+    """The clip's muted words (swear / risky), cleaned against its bounds; none while the user has switched them off."""
+    if clip.get("mutes_off"):
+        return []
+    return profanity.normalize_mutes(clip.get("mutes"), float(clip["start_sec"]), float(clip["end_sec"]))
+
+
+def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
+    """ffmpeg audio filter that silences the clip's muted words on the finished (cut) timeline."""
+    mutes = _clip_mutes(clip)
+    start = float(clip["start_sec"])
+    return profanity.volume_filter(profanity.on_output_timeline(mutes, start, pauses.relative(cuts, start) or None))
+
+
 def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False) -> tuple[str, str]:
-    """The 16:9 clip to hand out: without its cut pauses when it has any (re-encoded), else the lossless slice."""
+    """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice."""
     cuts = [] if raw else _clip_cuts(clip)
-    if not cuts:
+    mutes = [] if raw else _clip_mutes(clip)
+    if not cuts and not mutes:
         return _ensure_clip_slice(project_id, proj, clip)
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
@@ -814,7 +831,7 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     slices_dir = _safe_project_output_dir(project_id) / "slices"
     slices_dir.mkdir(parents=True, exist_ok=True)
     stem = _clip_file_stem(clip)
-    path = slices_dir / f"{stem}_cut{pauses.cuts_key(cuts)}.mp4"
+    path = slices_dir / f"{stem}_cut{pauses.cuts_key(cuts) if cuts else 'x'}{profanity.mutes_key(mutes)}.mp4"
     lock = _get_slice_path_lock(str(path))
     with lock:
         if not path.exists():
@@ -824,8 +841,9 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                 except OSError:
                     pass
             pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
-                                    has_nvenc=app_state.get_gpu_capabilities().has_nvenc)
-    return str(path), _download_name(project_id, clip, "без пауз")
+                                    has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
+                                    mute_filter=_mute_filter(clip, cuts))
+    return str(path), _download_name(project_id, clip, "без пауз" if cuts else "заглушено")
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/download")
@@ -869,6 +887,8 @@ class ClipUpdateRequest(BaseModel):
     vertical_opts: Optional[Dict[str, Any]] = None
     cuts: Optional[List[List[float]]] = Field(default=None, max_length=300)
     cuts_off: Optional[bool] = None  # True = keep the cuts saved but cut nothing
+    mutes: Optional[List[List[Any]]] = Field(default=None, max_length=300)  # [[start, end, kind], ...]
+    mutes_off: Optional[bool] = None  # True = keep the mutes saved but mute nothing
     reserve: Optional[bool] = None  # False = «⬆ Перенести в Нові»
 
 
@@ -879,6 +899,8 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
     fields = payload.model_dump(exclude_none=True)
     if "cuts" in fields:
         fields["cuts"] = pauses.normalize_cuts(fields["cuts"], float(current["start_sec"]), float(current["end_sec"]))
+    if "mutes" in fields:
+        fields["mutes"] = profanity.normalize_mutes(fields["mutes"], float(current["start_sec"]), float(current["end_sec"]))
     if "vertical_opts" in fields:
         fields["vertical_opts"] = vertical_render.normalize_opts(fields["vertical_opts"])
     if fields.get("review_status"):
@@ -985,6 +1007,50 @@ def cut_clip_pauses(project_id: str, clip_index: int, payload: PausesRequest):
     updated = db.update_clip_fields(project_id, clip_index, cuts=cuts, cuts_off=False)
     return {"cuts": [list(c) for c in cuts], "count": len(cuts), "removed_sec": pauses.removed(cuts),
             "clip": updated, "by": "audio" if levels else "words"}
+
+
+class MutesDetectRequest(BaseModel):
+    include_risky: bool = True  # also mute the platform-risky topics (drugs, killing…), not only swearing
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/mutes/detect")
+def detect_clip_mutes(project_id: str, clip_index: int, payload: MutesDetectRequest):
+    """«Заглушити мат»: finds swear and risky words in the clip's transcript and saves them as mutes (own marks stay)."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    if not cached or not cached[1]:
+        raise HTTPException(status_code=409, detail="Немає транскрипції зі словами, тож мат не знайти.")
+    found = profanity.find_flagged(cached[1], start, end, include_risky=payload.include_risky)
+    own = [m for m in profanity.normalize_mutes(clip.get("mutes"), start, end) if m[2] == "own"]
+    mutes = profanity.normalize_mutes([*found, *own], start, end)
+    updated = db.update_clip_fields(project_id, clip_index, mutes=mutes, mutes_off=False)
+    return {"mutes": [list(m) for m in mutes], "swear": sum(1 for m in found if m[2] == "swear"),
+            "risky": sum(1 for m in found if m[2] == "risky"), "clip": updated}
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/ban-risk")
+def clip_ban_risk(project_id: str, clip_index: int):
+    """AI score (0–100) of how likely the clip is to be limited or banned, with short reasons; stored on the clip."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    words = cached[1] if cached else []
+    lang = (cached[2] if cached else "") or "uk"
+    text = title_ideas.clip_text_from_words(words, start, end)
+    flagged = profanity.find_flagged(words, start, end)
+    labels = [str(w.get("word", "")).strip() for w in words
+              if start <= float(w.get("start", -1)) <= end and profanity.classify(w.get("word"))]
+    found = {"swear": sum(1 for m in flagged if m[2] == "swear"), "risky": sum(1 for m in flagged if m[2] == "risky"),
+             "words": labels[:20], "muted": bool(_clip_mutes(clip))}
+    try:
+        result = ban_risk.assess(text, str(clip.get("title") or ""), str(clip.get("caption") or ""),
+                                 clip.get("hashtags") or [], lang, found)
+    except ban_risk.BanRiskError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    result["found"] = found
+    updated = db.update_clip_fields(project_id, clip_index, ban_risk=result)
+    return {"risk": result, "clip": updated}
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/pauses/preview")
@@ -1165,7 +1231,7 @@ def export_selected_zip(project_id: str, clips: str = ""):
                 zf.write(slice_path, arcname=slice_name)
                 srt = subtitles_generator.generate_srt_for_clip(
                     video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
-                    cuts=_clip_cuts(c),
+                    cuts=_clip_cuts(c), mutes=_clip_mutes(c),
                 )
                 zf.writestr(slice_name[:-4] + ".srt", srt)
                 s_m, s_s = divmod(int(c["start_sec"]), 60)
@@ -1218,6 +1284,7 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
         output_path=output_srt_path,
         target_words_per_cue=3,
         cuts=_clip_cuts(target_clip),
+        mutes=_clip_mutes(target_clip),
     )
 
     return FileResponse(
@@ -1384,6 +1451,7 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
     subs = subs and opts["style"] != "none"
     cuts = _clip_cuts(clip)
     key = vertical_render.cache_key(clip["start_sec"], clip["end_sec"], opts, subs, clip.get("title", "")) + pauses.cuts_key(cuts)
+    key += profanity.mutes_key(_clip_mutes(clip))
     if opts["frame"] == "stream":
         proj = proj or db.get_project(project_id)
         if proj:
@@ -1398,6 +1466,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     subs = subs and opts["style"] != "none"
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
+    mutes_now = _clip_mutes(clip)
     stream_info = _stream_info(project_id, proj) if opts["frame"] == "stream" else None
     idx = clip["clip_index"]
     vdir = _vertical_dir(project_id)
@@ -1448,6 +1517,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     ass = None
     if subs:
         words = _clip_caption_words(proj, clip, opts)
+        if mutes_now:  # muted words are starred out in the captions: «с**а»
+            words = profanity.mask_caption_words(words, mutes_now, float(clip["start_sec"]))
         if cuts_rel:
             words = pauses.remap_words(words, cuts_rel)
         pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))
@@ -1471,7 +1542,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     with vertical_render.RENDER_LOCK:
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
-                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic)
+                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
+                                            mute_filter=_mute_filter(clip, cuts))
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
         if old != path:
@@ -1989,7 +2061,7 @@ def _run_top(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Di
             job["current"] = c.get("title", "")
             if payload.vertical:
                 files.append(_ensure_vertical(project_id, proj, c, True)[0])
-            elif _clip_cuts(c):
+            elif _clip_cuts(c) or _clip_mutes(c):
                 files.append(_ensure_clip_file(project_id, proj, c)[0])
             else:  # no pauses cut: straight from the source, to the frame
                 if not os.path.exists(proj["source_path"]):

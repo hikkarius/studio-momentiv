@@ -1086,3 +1086,33 @@
 .ed-trt { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--ed-muted); background: var(--ed-sunk); border: 0; border-radius: var(--r-pill); padding: 3px 8px; cursor: pointer; }
 .ed-tro { font-size: var(--fs-sm); color: var(--ed-muted); }
 .ed-tru { font-size: var(--fs-md); }
+
+/* Muted words: a speaker mark above the wave and a band on it (swear = red, risky = amber, own = accent) */
+.ed-track .mu { position: absolute; top: calc(var(--wt) - 21px); height: 17px; min-width: 20px; box-sizing: border-box; z-index: 4; cursor: pointer; border-radius: 9px;
+  display: grid; place-items: center; background: var(--danger-solid); color: var(--white); }
+.ed-track .mu .i { width: 11px; height: 11px; }
+.ed-track .mu.risky { background: var(--warn); color: #1a1300; }
+.ed-track .mu.own { background: var(--ed-accent); color: var(--ed-accent-ink); }
+.ed-track .mu:hover { outline: 2px solid var(--white); }
+.ed-track .mu.off { opacity: .4; }
+.ed-track .muw { position: absolute; top: var(--wt); height: 30px; z-index: 2; pointer-events: none; background: rgb(var(--danger-rgb) / .38); border-left: 1px solid var(--danger); border-right: 1px solid var(--danger); }
+.ed-track .muw.risky { background: rgb(var(--warn-rgb, 230 170 40) / .4); border-color: var(--warn); }
+.ed-track .muw.own { background: rgb(var(--accent-rgb) / .35); border-color: var(--ed-accent); }
+.ed-track .muw.off { opacity: .35; }
+.ed-mutebar { margin-top: 6px; }
+.ed-mutebar .ed-act .i { width: 14px; height: 14px; }
+.ed-mutebar .res b { color: var(--danger); font-weight: 700; }
+/* «Ризик бану» in the post tab */
+.vx-risk { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); font-size: var(--fs-md); color: var(--ed-muted); }
+.vx-risk p { margin: 0; }
+.vx-risk ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
+.vx-risk i { font-style: normal; color: var(--ed-accent-text); }
+.vx-risk .adv b { color: var(--ed-fg); }
+.vx-risk-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--ed-fg); }
+.vx-risk .lv.low { color: var(--ok-text, var(--ok-solid)); }
+.vx-risk .lv.medium { color: var(--warn); }
+.vx-risk .lv.high { color: var(--danger); }
+.vx-meter { height: 8px; border-radius: 4px; background: var(--ed-line); overflow: hidden; }
+.vx-meter i { display: block; height: 100%; border-radius: 4px; background: var(--ok-solid); }
+.vx-meter i.medium { background: var(--warn); }
+.vx-meter i.high { background: var(--danger-solid); }

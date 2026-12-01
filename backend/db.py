@@ -124,6 +124,16 @@ def init_db():
             # 1 = the pause cuts are switched off for this clip (they stay saved, nothing is cut)
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts_off INTEGER NOT NULL DEFAULT 0;")
 
+        if "ban_risk" not in columns:
+            # JSON: the AI's ban-risk score for the clip (see ban_risk.py), {} until asked
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN ban_risk TEXT NOT NULL DEFAULT '{}';")
+        if "mutes" not in columns:
+            # JSON: sound muted on swear / risky words, [[start, end, kind], ...] in absolute seconds
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN mutes TEXT NOT NULL DEFAULT '[]';")
+        if "mutes_off" not in columns:
+            # 1 = the mutes are switched off for this clip (they stay saved, nothing is muted)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN mutes_off INTEGER NOT NULL DEFAULT 0;")
+
         if "reserve" not in columns:
             # 1 = «Запас»: a weaker clip, kept out of «Нові» so the shelf is not flooded
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN reserve INTEGER NOT NULL DEFAULT 0;")
@@ -402,6 +412,16 @@ def _clip_row(row: Any) -> Dict[str, Any]:
     except Exception:
         d["cuts"] = []
     try:
+        mutes = json.loads(d.get("mutes") or "[]")
+        d["mutes"] = mutes if isinstance(mutes, list) else []
+    except Exception:
+        d["mutes"] = []
+    try:
+        br = json.loads(d.get("ban_risk") or "{}")
+        d["ban_risk"] = br if isinstance(br, dict) else {}
+    except Exception:
+        d["ban_risk"] = {}
+    try:
         tv = json.loads(d.get("title_variants") or "[]")
         d["title_variants"] = tv if isinstance(tv, list) else []
     except Exception:
@@ -479,6 +499,15 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
     if fields.get("cuts") is not None:
         sets.append("cuts = ?")
         values.append(json.dumps([[float(a), float(b)] for a, b in fields["cuts"]]))
+    if fields.get("ban_risk") is not None:
+        sets.append("ban_risk = ?")
+        values.append(json.dumps(fields["ban_risk"], ensure_ascii=False))
+    if fields.get("mutes") is not None:
+        sets.append("mutes = ?")
+        values.append(json.dumps([[float(m[0]), float(m[1]), str(m[2]) if len(m) > 2 else "own"] for m in fields["mutes"]]))
+    if fields.get("mutes_off") is not None:
+        sets.append("mutes_off = ?")
+        values.append(1 if fields["mutes_off"] else 0)
     if fields.get("cuts_off") is not None:
         sets.append("cuts_off = ?")
         values.append(1 if fields["cuts_off"] else 0)

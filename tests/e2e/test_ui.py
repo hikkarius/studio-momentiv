@@ -208,6 +208,52 @@ def test_manual_pause_editing(page, studio, project):
     assert not page.errors
 
 
+def test_muted_words_marks_and_switch(page, studio, project):
+    """Muted words show on the track; a click on the mark gives the sound back; own words by clicking; the master switch; the risk card."""
+    db.update_clip_fields(PROJECT_ID, 2, mutes=[[44.0, 44.5, "swear"], [46.0, 46.5, "risky"]], mutes_off=False,
+                          ban_risk={"score": 72, "level": "high", "label": "Високий", "summary": "Є небезпечні теми.",
+                                    "reasons": [{"topic": "Наркотики", "quote": "слово", "why": "обмежують", "fix": "заглушити"}],
+                                    "advice": "Заглуши слово.", "found": {"swear": 1, "risky": 1}})
+    open_editor(page, studio)
+    page.locator("#edTrack .mu").first.wait_for(state="visible")
+    assert page.locator("#edTrack .mu").count() == 2 and page.locator("#edTrack .mu.risky").count() == 1
+    assert page.locator("#edMp4Raw").is_visible() and "заглушено" in page.locator("#edMp4Lab").inner_text()
+    page.locator("#edTrack .mu").first.click()
+    assert wait_for(page, lambda: len(clip(2)["mutes"]) == 1)
+    # «＋ Слова вручну»: a click on a word of the track mutes it
+    page.click("#edMuteBar button[data-a='mown']")
+    pos = page.evaluate("""() => { const t = document.getElementById('edTrack').getBoundingClientRect();
+      for (const e of document.querySelectorAll('#edTrack .phr .w')) {
+        const r = e.getBoundingClientRect(), n = parseInt(e.textContent.replace(/\\D/g, ''), 10);
+        const x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (n >= 72 && n <= 84 && r.left > t.left + 40 && r.right < t.right - 40 && document.elementFromPoint(x, y) === e) return [x, y];
+      }
+      return null; }""")
+    assert pos
+    page.mouse.click(pos[0], pos[1])
+    assert wait_for(page, lambda: len(clip(2)["mutes"]) == 2 and clip(2)["mutes"][0][2] == "own")
+    page.click("#edMuteBar button[data-a='mown']")
+    page.click("#edMuteBar button[data-a='mtoggle']")
+    assert wait_for(page, lambda: clip(2)["mutes_off"] == 1)
+    assert page.locator("#edTrack .mu.off").count() == 2 and len(clip(2)["mutes"]) == 2
+    page.click("#edMuteBar button[data-a='mtoggle']")
+    assert wait_for(page, lambda: clip(2)["mutes_off"] == 0)
+    page.click("#edMuteBar button[data-a='mall']")
+    assert wait_for(page, lambda: clip(2)["mutes"] == [])
+    assert not page.errors
+
+
+def test_ban_risk_card_in_the_post_tab(page, studio, project):
+    db.update_clip_fields(PROJECT_ID, 2, ban_risk={"score": 72, "level": "high", "label": "Високий", "summary": "Є небезпечні теми.",
+                                                   "reasons": [{"topic": "Наркотики", "quote": "слово", "why": "обмежують", "fix": "заглушити"}],
+                                                   "advice": "Заглуши слово.", "found": {"swear": 1, "risky": 1}})
+    open_editor(page, studio)
+    text = page.locator("#vxRisk").inner_text()
+    assert "Високий" in text and "72/100" in text and "Наркотики" in text and "Заглуши слово." in text
+    assert page.locator("#vxRisk .vx-meter i.high").count() == 1
+    assert not page.errors
+
+
 def test_sort_best_or_in_order(page, studio, project):
     open_editor(page, studio)
     first = lambda: page.locator("#edList .ed-row").first.inner_text()

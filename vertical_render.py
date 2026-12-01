@@ -1591,9 +1591,10 @@ def render_vertical(
     cuts_rel: Optional[Sequence[Tuple[float, float]]] = None,
     fx: Optional[Dict[str, Any]] = None,
     plate_pic: Optional[Dict[str, Any]] = None,
+    mute_filter: str = "",
 ) -> str:
     """
-    Renders one vertical clip. fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
+    Renders one vertical clip. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
@@ -1630,13 +1631,20 @@ def render_vertical(
             amap = ["-map", "[ca]"] if audio else []
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
+            amap_now, af = list(amap), []
+            if mute_filter and amap_now:
+                if amap_now[-1] == "[ca]":
+                    fc += f";[ca]{mute_filter}[cam]"
+                    amap_now = ["-map", "[cam]"]
+                else:
+                    af = ["-af", mute_filter]
             extra: List[str] = []
             if plate_pic:
                 pp = os.path.abspath(plate_pic["path"])
                 is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
                 extra = ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
             cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
-                   "-filter_complex", fc, "-map", "[v]", *amap, *enc,
+                   "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
                    "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
             proc = subprocess.run(cmd, cwd=str(work), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:

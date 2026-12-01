@@ -323,11 +323,13 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
 
 
 def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut], output_path: str,
-                     has_nvenc: bool = False, timeout: int = 600) -> str:
-    """The plain 16:9 clip with the pauses taken out (re-encoded, high quality)."""
+                     has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "") -> str:
+    """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline)."""
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
     filters = [concat_filter(segs, audio), concat_filter(segs, audio, smooth=0)]
+    if audio and mute_filter:
+        filters = [f + f";[ca]{mute_filter}[cam]" for f in filters]
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f"tmp_{uuid.uuid4().hex[:6]}_{out.name}")
@@ -338,7 +340,7 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     try:
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
             cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
-                   "-filter_complex", fc, "-map", "[cv]", *(["-map", "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
+                   "-filter_complex", fc, "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                    *enc, "-movflags", "+faststart", str(tmp.resolve())]
             proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout)
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1000:
