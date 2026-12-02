@@ -154,6 +154,7 @@ def _read_crops(source, t0: float, dur: float, f0: int, group, times, sw: int, s
     """Face crops at 25 fps for the tracks of one stretch [t0, t0 + dur) (frame f0 is its first)."""
     import time
     import numpy as np
+    gpu_failed = False
     for dec in tries:
         for tr in group:
             tr["crops"] = []
@@ -182,8 +183,12 @@ def _read_crops(source, t0: float, dur: float, f0: int, group, times, sw: int, s
                 proc.kill()
                 proc.wait(timeout=10)
         if k > f0 and proc.returncode == 0:
+            if gpu_failed:
+                import hwdec
+                hwdec.gpu_failed(source)
             return
         log.warning(f"Light-ASD: ffmpeg with decoder options {dec or 'default'} failed, trying the next way")
+        gpu_failed = gpu_failed or "-hwaccel" in dec
     raise RuntimeError("ffmpeg не зміг прочитати кадри для визначення мовця")
 
 

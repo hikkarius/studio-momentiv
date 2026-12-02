@@ -62,11 +62,18 @@ def test_faces_and_cuts_in_one_decode_that_stops_at_the_clip_end(tmp_path, monke
     assert vr.detect_cuts(str(src), 2.0, 6.0) == [2.0]
 
 
+@pytest.fixture(autouse=True)
+def _fresh_gpu_memory(monkeypatch):
+    monkeypatch.setattr(hwdec, "_gpu_good", set())
+    monkeypatch.setattr(hwdec, "_gpu_bad", set())
+
+
 def test_av1_decoders(monkeypatch):
     """AV1: the GPU needs ffmpeg's own «av1» decoder; on the CPU libdav1d, not the slow libaom ffmpeg picks itself."""
     monkeypatch.setattr(hwdec, "video_codec", lambda s: "av1")
     monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libdav1d", "libaom-av1", "av1"})
     monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    hwdec._gpu_good.add("av1")  # this GPU passed the test decode
     assert hwdec.decode_tries("x.webm") == [["-hwaccel", "auto", "-c:v", "av1"], ["-c:v", "libdav1d"], []]
     monkeypatch.setitem(hwdec.HWDEC, "on", False)
     assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
@@ -75,6 +82,61 @@ def test_av1_decoders(monkeypatch):
     monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
     monkeypatch.setitem(hwdec.HWDEC, "on", True)
     assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "auto"], []]
+
+
+def test_gpu_without_av1_decoding_is_skipped_after_a_quick_test(monkeypatch):
+    """GTX 1650 and older can't decode AV1: one short test decode, then straight to libdav1d (no 90 s failed run)."""
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "av1")
+    monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libdav1d", "av1"})
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if "-hwaccel" in cmd else 0, b"", b"")
+    monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
+    assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
+    assert len(calls) == 1 and "-xerror" in calls[0] and "-frames:v" in calls[0]
+    hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x.webm"], timeout=5, source="x.webm")
+    assert calls[1:] == [["ffmpeg", "-c:v", "libdav1d", "-i", "x.webm"]]  # tested once, remembered
+
+
+def test_a_codec_the_gpu_failed_on_stays_on_the_cpu(monkeypatch):
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    calls = []
+
+    def fake_run(cmd, **kw):
+        calls.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1 if "-hwaccel" in cmd else 0, b"", b"")
+    monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
+    hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5, source="x.mp4")
+    assert len(calls) == 2 and "h264" in hwdec._gpu_bad
+    calls.clear()
+    hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5, source="x.mp4")
+    assert calls == [["ffmpeg", "-i", "x"]]
+
+
+def test_a_run_that_fails_everywhere_keeps_the_gpu(monkeypatch):
+    """A bad filter fails on the CPU too: that says nothing about the GPU."""
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b""))
+    hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5, source="x.mp4")
+    assert not hwdec._gpu_bad
+
+
+def test_closed_connection_noise_stays_out_of_the_console():
+    import logging
+    import logger as studio_logger
+    f = studio_logger._ClosedConnectionNoise()
+
+    def rec(name, exc, msg):
+        return logging.LogRecord(name, logging.ERROR, __file__, 1, msg, None, (type(exc), exc, None))
+    assert not f.filter(rec("asyncio", ConnectionResetError(10054, "x"),
+                            "Exception in callback _ProactorBasePipeTransport._call_connection_lost(None)"))
+    assert f.filter(rec("asyncio", ValueError("x"), "Exception in callback something_else"))
+    assert f.filter(rec("shorts_core", ConnectionResetError(), "_call_connection_lost"))
 
 
 @needs_ffmpeg

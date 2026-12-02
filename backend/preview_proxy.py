@@ -82,12 +82,14 @@ def commands(source: str, out: str, gpu: bool) -> List[List[str]]:
     x264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26", "-g", "50", "-pix_fmt", "yuv420p"]
     head = ["ffmpeg", "-y", "-v", "error", "-nostdin"]
     cmds = []
+    tries = hwdec.decode_tries(source)
+    gpu_dec = "-hwaccel" in tries[0]  # off when this GPU can't decode the codec (AV1 before RTX 30xx)
     if gpu:
-        # all on the GPU: decode, scale, encode
-        cmds.append([*head, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", *(["-c:v", "av1"] if av1 else []),
-                     "-i", source, "-vf", f"scale_cuda={tw}:{th}:format=nv12", *nv, *tail])
-        cmds.append([*head, *hwdec.decode_tries(source)[0], "-i", source, "-vf", f"scale={tw}:{th}", *nv, *tail])
-    for dec in hwdec.decode_tries(source)[(1 if hwdec.HWDEC["on"] else 0):]:
+        if gpu_dec:  # all on the GPU: decode, scale, encode
+            cmds.append([*head, "-hwaccel", "cuda", "-hwaccel_output_format", "cuda", *(["-c:v", "av1"] if av1 else []),
+                         "-i", source, "-vf", f"scale_cuda={tw}:{th}:format=nv12", *nv, *tail])
+        cmds.append([*head, *tries[0], "-i", source, "-vf", f"scale={tw}:{th}", *nv, *tail])
+    for dec in tries[(1 if gpu_dec else 0):]:
         cmds.append([*head, *dec, "-i", source, "-vf", f"scale={tw}:{th}", *x264, *tail])
     return cmds
 

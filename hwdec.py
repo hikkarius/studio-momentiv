@@ -7,7 +7,9 @@ A 4K AV1 or VP9 source costs most in decoding. Every decoder gives the very same
   by itself.
 - CPU and AV1: libdav1d. Left to itself the Windows ffmpeg build picks libaom, many times slower on 4K (a 30 s
   clip could take minutes).
-Any run that fails with the GPU is repeated on the CPU.
+Any run that fails with the GPU is repeated on the CPU, and that codec stays on the CPU until the studio restarts.
+Not every NVIDIA card decodes AV1 (only RTX 30xx and newer): on a GTX 1650 the GPU run of an AV1 source failed only
+after ~90 s, every render. So before the first AV1 run a few frames are decoded as a test (_gpu_decodes).
 """
 from __future__ import annotations
 
@@ -24,6 +26,8 @@ HWDEC = {"on": False}
 _lock = threading.Lock()
 _codecs: Dict[Tuple[str, float], str] = {}
 _decoders: Optional[set] = None
+_gpu_good: set = set()  # codecs the GPU decoded here
+_gpu_bad: set = set()   # codecs it failed on: the CPU from now on
 
 
 def available_decoders() -> set:
@@ -59,13 +63,53 @@ def video_codec(source: str) -> str:
     return codec
 
 
+def _gpu_args(codec: str) -> List[str]:
+    return ["-hwaccel", "auto", *(["-c:v", "av1"] if codec == "av1" else [])]
+
+
+def _gpu_decodes(source: str, codec: str) -> bool:
+    """Whether the GPU decodes this codec here. Only AV1 is tested up front: for the other codecs ffmpeg quietly
+    falls back to the CPU by itself, but its own «av1» decoder has no CPU path and just fails, slowly."""
+    if codec != "av1":
+        return codec not in _gpu_bad
+    with _lock:
+        if codec in _gpu_bad or codec in _gpu_good:
+            return codec in _gpu_good
+    try:
+        ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_gpu_args(codec), "-i", source,
+                             "-map", "0:v:0", "-frames:v", "3", "-f", "null", "-"],
+                            capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    mark_gpu(codec, ok)
+    return ok
+
+
+def mark_gpu(codec: str, ok: bool) -> None:
+    """Remembers until restart whether the GPU decodes this codec."""
+    with _lock:
+        if ok:
+            _gpu_good.add(codec)
+            return
+        if codec in _gpu_bad:
+            return
+        _gpu_bad.add(codec)
+        _gpu_good.discard(codec)
+    log.warning(f"The GPU does not decode {codec or 'this video'} here: the processor decodes it from now on")
+
+
+def gpu_failed(source: Optional[str]) -> None:
+    """Call when a run failed the GPU way and the very same run then worked on the CPU."""
+    mark_gpu(video_codec(source) if source else "", False)
+
+
 def decode_tries(source: Optional[str]) -> List[List[str]]:
     """ffmpeg input options (before the source's -i), best first."""
     codec = video_codec(source) if source else ""
     cpu = ["-c:v", "libdav1d"] if codec == "av1" and "libdav1d" in available_decoders() else []
     tries = []
-    if HWDEC["on"]:
-        tries.append(["-hwaccel", "auto", *(["-c:v", "av1"] if codec == "av1" else [])])
+    if HWDEC["on"] and _gpu_decodes(source or "", codec):
+        tries.append(_gpu_args(codec))
     tries.append(cpu)
     if cpu:
         tries.append([])  # whatever this ffmpeg picks by itself
@@ -77,9 +121,13 @@ def run_decoding(build: Callable[[List[str]], List[str]], timeout: int, source: 
     """Runs the ffmpeg command build(dec_args) (dec_args go right before the source's -i), with the best way to
     decode source first, then the next one if that run fails. Output is captured; kw goes to subprocess.run."""
     proc = None
+    gpu_failed_here = False
     for dec in decode_tries(source):
         proc = subprocess.run(build(dec), capture_output=True, timeout=timeout, **kw)
         if proc.returncode == 0:
+            if gpu_failed_here:  # the same command worked on the CPU: it was the GPU
+                gpu_failed(source)
             return proc
         log.warning(f"ffmpeg run with decoder options {dec or 'default'} failed, trying the next way")
+        gpu_failed_here = gpu_failed_here or "-hwaccel" in dec
     return proc

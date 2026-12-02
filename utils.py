@@ -540,7 +540,9 @@ def probe_gpu_capabilities() -> GpuCapabilities:
     except Exception:
         pass
 
-    # 2. Probe FFmpeg NVENC functionality
+    # 2. Probe FFmpeg NVENC functionality. The first use of the card can take a while (driver start, Whisper
+    # loading onto the same GPU), so the wait is generous; why it failed goes to the log («Зібрати звіт»).
+    nvenc_why = ""
     try:
         test_cmd = [
             "ffmpeg", "-hide_banner", "-loglevel", "error",
@@ -548,11 +550,13 @@ def probe_gpu_capabilities() -> GpuCapabilities:
             "-c:v", "h264_nvenc",
             "-f", "null", "-",
         ]
-        res = subprocess.run(test_cmd, capture_output=True, timeout=5)
-        if res.returncode == 0:
-            has_nvenc = True
-    except Exception:
-        has_nvenc = False
+        res = subprocess.run(test_cmd, capture_output=True, timeout=30)
+        has_nvenc = res.returncode == 0
+        nvenc_why = (res.stderr or b"").decode("utf-8", "replace").strip()[-300:] if isinstance(res.stderr, bytes) else str(res.stderr or "")
+    except Exception as e:
+        nvenc_why = str(e)
+    if not has_nvenc and gpu_name:
+        log.warning(f"NVENC is not usable on {gpu_name}, clips render on the processor: {nvenc_why or 'no reason given'}")
 
     # 3. Probe CUDA functionality (prefer CTranslate2 used by faster-whisper, fallback to PyTorch)
     has_cuda = False

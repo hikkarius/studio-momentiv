@@ -73,6 +73,16 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(log_entry, ensure_ascii=False)
 
 
+class _ClosedConnectionNoise(logging.Filter):
+    """Drops asyncio's «_call_connection_lost … ConnectionResetError [WinError 10054]» tracebacks: on Windows that is
+    only the window or browser dropping a connection it no longer needs (a video seek, a closed tab)."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        exc = record.exc_info[1] if record.exc_info else None
+        return not (record.name == "asyncio" and isinstance(exc, (ConnectionResetError, ConnectionAbortedError))
+                    and "_call_connection_lost" in record.getMessage())
+
+
 _setup_lock = threading.Lock()
 _is_configured = False
 
@@ -146,6 +156,9 @@ def setup_logging(
         # Remove any existing handlers to prevent duplicates during reconfiguration
         for handler in list(root_logger.handlers):
             root_logger.removeHandler(handler)
+        asyncio_logger = logging.getLogger("asyncio")
+        if not any(isinstance(f, _ClosedConnectionNoise) for f in asyncio_logger.filters):
+            asyncio_logger.addFilter(_ClosedConnectionNoise())
 
         # Console handler
         console_handler = logging.StreamHandler(sys.stdout)
