@@ -2977,8 +2977,44 @@ const Vertical = (() => {
     sync();
   }
 
+  // the settings panel's width: drag the handle on its left edge, double-click to reset, remembered
+  function wireSideResize() {
+    const h = $("vxResize"), studio = h && h.parentElement;
+    if (!h || !studio) return;
+    const KEY = "studio-vx-side", MIN = 360;
+    const maxW = () => Math.max(MIN, Math.min(820, Math.round(studio.clientWidth * 0.6)));
+    const apply = (w) => {
+      if (w == null) studio.style.removeProperty("--vx-side");
+      else studio.style.setProperty("--vx-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
+    };
+    const save = () => { try { const v = studio.style.getPropertyValue("--vx-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) {} };
+    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) {}
+    h.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      h.classList.add("drag");
+    });
+    h.addEventListener("pointermove", (e) => {
+      if (!h.classList.contains("drag")) return;
+      apply(studio.getBoundingClientRect().right - e.clientX);
+    });
+    const end = () => { if (h.classList.contains("drag")) { h.classList.remove("drag"); save(); } };
+    h.addEventListener("pointerup", end);
+    h.addEventListener("pointercancel", end);
+    h.addEventListener("dblclick", () => { apply(null); save(); });
+    h.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      apply(h.parentElement.querySelector(".vx-tp").getBoundingClientRect().width + (e.key === "ArrowLeft" ? 24 : -24));
+      save();
+    });
+    window.addEventListener("resize", () => { const v = parseInt(studio.style.getPropertyValue("--vx-side"), 10); if (v) apply(v); });
+  }
+
   function attach(context) {
     ctx = context;
+    wireSideResize();
     // the nick is measured with the same fonts the render uses: load them before the first measure
     if (document.fonts && document.fonts.load) {
       Promise.all(Object.values(NICK_STYLES).map(([wt, font, size]) => document.fonts.load(`${wt} ${size}px "${font}"`).catch(() => null)))
