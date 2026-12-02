@@ -36,7 +36,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import backup, db, job_runner, keep_awake, preview_proxy, queue_runner, settings_routes, storage
+from backend import backup, db, job_runner, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -244,41 +244,6 @@ class AnalyzeRequest(BaseModel):
     @classmethod
     def validate_filter_mode(cls, v: str) -> str:
         return resolve_filter_mode(v).value
-
-
-class QueueAddRequest(BaseModel):
-    urls: List[str] = Field(default_factory=list, max_length=50)
-    project_ids: List[str] = Field(default_factory=list, max_length=50)
-    clips_count: int = Field(default=0, ge=0, le=100)   # 0 = auto by video length
-    filter_mode: str = "Viral Hooks"
-    language: str = ""   # '' = the language from the settings
-    stories: str = Field(default="", pattern=r"^(|on|off)$")  # «Довгі історії»: '' = the default from the settings
-    framing: str = Field(default="", pattern=r"^(|auto|blur|stream)$")  # framing of vertical clips: '' = not chosen
-    quality: str = Field(default="", pattern=r"^(|best|1080|720)$")     # source quality from a link: '' = the setting
-
-    @field_validator("language")
-    @classmethod
-    def validate_language(cls, v: str) -> str:
-        v = (v or "").strip().lower()
-        if v and not is_supported(v):
-            raise ValueError("Невідома мова відео.")
-        return v
-
-    @field_validator("filter_mode")
-    @classmethod
-    def validate_filter_mode(cls, v: str) -> str:
-        return resolve_filter_mode(v).value
-
-
-class QueueMoveRequest(BaseModel):
-    direction: int = Field(ge=-1, le=1)
-
-
-class StorageCleanupRequest(BaseModel):
-    junk: bool = False
-    clips: bool = False
-    older_than_days: int = Field(default=0, ge=0, le=3650)
-    project_ids: Optional[List[str]] = None
 
 
 class TrimClipRequest(BaseModel):
@@ -2257,167 +2222,6 @@ def _after_bounds_change(project_id: str, clip_index: int, updated_clip: Dict[st
 
 # ─── Safe Media Streaming (HTTP 206 Range Requests) ───────────────────────────
 
-# ─── Processing queue ─────────────────────────────────────────────────────────
-
-@app.get("/api/queue")
-def get_queue():
-    items = [queue_runner.public_item(i) for i in db.list_queue_items()]
-    active = any(i["status"] in db.QUEUE_ACTIVE or i["status"] in db.QUEUE_PENDING for i in items)
-    paused = [i for i in items if i["status"] == "limit"]
-    return {
-        "items": items, "active": active, "disk": storage.disk_status(UPLOADS_DIR),
-        # Gemini limit pause: when the queue goes on by itself, and whether it is the per-day limit
-        "paused_until": db.queue_paused_until(),
-        "limit_daily": bool(paused and paused[0].get("limit_daily")),
-        # '' = Gemini limit, 'overload' = Google's servers were overloaded
-        "limit_reason": (paused[0].get("limit_reason") or "") if paused else "",
-        "keep_awake": keep_awake.is_active(),
-    }
-
-
-@app.get("/api/disk")
-def get_disk():
-    """Free space for the home page notice and the check before sending files."""
-    return {**storage.disk_status(UPLOADS_DIR), "reserve": storage.SPACE_RESERVE_BYTES}
-
-
-@app.post("/api/queue")
-def add_to_queue(payload: QueueAddRequest):
-    """Adds links and/or already uploaded videos to the processing queue."""
-    urls = [u.strip() for u in payload.urls if u and u.strip()]
-    bad = [u for u in urls if not (u.startswith("http://") or u.startswith("https://"))]
-    if bad:
-        raise HTTPException(status_code=400, detail=f"Некоректне посилання: {bad[0][:120]}")
-    if not urls and not payload.project_ids:
-        raise HTTPException(status_code=400, detail="Додайте хоча б одне посилання або відео.")
-
-    busy = {i["project_id"] for i in db.list_queue_items()
-            if i["project_id"] and (i["status"] in db.QUEUE_PENDING or i["status"] in db.QUEUE_ACTIVE)}
-    added = []
-    for url in dict.fromkeys(urls):
-        added.append(db.add_queue_item(queue_runner.new_item_id(), source_url=url, title=url,
-                                       clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories,
-                                       framing=payload.framing, quality=payload.quality))
-    for pid in dict.fromkeys(payload.project_ids):
-        _validate_project_id(pid)
-        proj = db.get_project(pid)
-        if not proj:
-            raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-        if pid in busy:
-            continue
-        added.append(db.add_queue_item(queue_runner.new_item_id(), project_id=pid, title=proj.get("title") or pid,
-                                       clips_count=payload.clips_count, filter_mode=payload.filter_mode,
-                                       language=payload.language, stories=payload.stories,
-                                       framing=payload.framing))
-    queue_runner.notify()
-    return {"added": added}
-
-
-@app.delete("/api/queue/{item_id}")
-def remove_from_queue(item_id: str):
-    item = db.get_queue_item(item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="У черзі такого немає.")
-    if item["status"] in db.QUEUE_ACTIVE:
-        raise HTTPException(status_code=409, detail="Це відео зараз обробляється: спершу натисни «Скасувати».")
-    db.delete_queue_item(item_id)
-    return {"status": "removed"}
-
-
-@app.post("/api/queue/{item_id}/cancel")
-def cancel_queue_item(item_id: str):
-    """«Скасувати» on a card: a waiting video leaves the queue, a running one stops at its next
-    progress report (seconds, or up to a minute on a slow graphics card) and can be started again."""
-    item = db.get_queue_item(item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="У черзі такого немає.")
-    if item["status"] in db.QUEUE_PENDING:
-        db.delete_queue_item(item_id)
-        return {"status": "removed"}
-    if not queue_runner.request_cancel(item_id):
-        raise HTTPException(status_code=409, detail="Це відео вже не обробляється.")
-    return {"status": "cancelling"}
-
-
-@app.post("/api/queue/{item_id}/retry")
-def retry_queue_item(item_id: str):
-    item = db.get_queue_item(item_id)
-    if not item:
-        raise HTTPException(status_code=404, detail="У черзі такого немає.")
-    if item["status"] not in ("failed", "cancelled"):
-        raise HTTPException(status_code=409, detail="Повторити можна лише те, що не вдалося або скасоване.")
-    db.delete_queue_item(item_id)
-    new = db.add_queue_item(queue_runner.new_item_id(), source_url=item["source_url"], project_id=item["project_id"],
-                            title=item["title"], clips_count=item["clips_count"], filter_mode=item["filter_mode"],
-                            language=item.get("language") or "",
-                            stories=item.get("stories") or "", framing=item.get("framing") or "",
-                            quality=item.get("quality") or "")
-    queue_runner.notify()
-    return {"item": new}
-
-
-@app.post("/api/queue/{item_id}/resume")
-def resume_queue_item(item_id: str):
-    """«Спробувати зараз» on an item paused by the Gemini limit."""
-    if not db.resume_queue_item_now(item_id):
-        raise HTTPException(status_code=409, detail="Це відео не чекає ліміт Gemini.")
-    queue_runner.notify()
-    return {"item": db.get_queue_item(item_id)}
-
-
-@app.post("/api/queue/{item_id}/move")
-def move_queue_item(item_id: str, payload: QueueMoveRequest):
-    if not db.move_queue_item(item_id, payload.direction):
-        raise HTTPException(status_code=409, detail="Пересунути не вийшло.")
-    return {"status": "moved"}
-
-
-@app.post("/api/queue/clear-finished")
-def clear_finished_queue():
-    return {"removed": db.clear_finished_queue_items()}
-
-
-# ─── Disk space ───────────────────────────────────────────────────────────────
-
-@app.get("/api/storage")
-def get_storage():
-    return storage.scan(UPLOADS_DIR, OUTPUT_DIR)
-
-
-@app.post("/api/storage/cleanup")
-def cleanup_storage(payload: StorageCleanupRequest):
-    if not payload.junk and not payload.clips:
-        raise HTTPException(status_code=400, detail="Нічого не вибрано для прибирання.")
-    for pid in payload.project_ids or []:
-        _validate_project_id(pid)
-    result = storage.cleanup(UPLOADS_DIR, OUTPUT_DIR, junk=payload.junk, clips=payload.clips,
-                             older_than_days=payload.older_than_days, project_ids=payload.project_ids)
-    return {**result, "storage": storage.scan(UPLOADS_DIR, OUTPUT_DIR)}
-
-
-class RemoveSourcesRequest(BaseModel):
-    project_ids: List[str] = Field(min_length=1, max_length=500)
-
-
-@app.post("/api/storage/delete-finished")
-def delete_finished_videos(payload: RemoveSourcesRequest):
-    """«Видалити відео, з якими закінчив»: deletes whole finished projects, the same way as «Видалити відео»."""
-    for pid in payload.project_ids:
-        _validate_project_id(pid)
-    try:
-        ids = storage.check_finished(UPLOADS_DIR, payload.project_ids, busy=db.busy_project_ids())
-    except storage.NotRemovable as e:
-        raise HTTPException(status_code=400, detail=str(e))
-    before = storage.scan(UPLOADS_DIR, OUTPUT_DIR)
-    sizes = {p["id"]: p["total_bytes"] for p in before["projects"]}
-    for pid in ids:
-        _purge_project(pid)
-        log.info(f"Видалено відео, з яким закінчили: {pid}")
-    after = storage.scan(UPLOADS_DIR, OUTPUT_DIR)
-    return {"deleted": len(ids), "freed_bytes": sum(sizes.get(pid, 0) for pid in ids), "storage": after}
-
-
 @app.get("/api/media")
 def stream_media(path: str, request: Request):
     """Streams safe media files with HTTP Range support, strict path containment, and anti-XSS headers."""
@@ -2510,6 +2314,7 @@ def stream_media(path: str, request: Request):
 # ─── Static Files & SPA Mounting ──────────────────────────────────────────────
 
 app.include_router(settings_routes.router)
+app.include_router(queue_routes.router)
 
 static_dir = os.path.abspath("frontend")
 if os.path.exists(static_dir):
