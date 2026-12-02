@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -174,6 +174,33 @@ app.add_middleware(
     expose_headers=["Content-Disposition", "Content-Range", "Accept-Ranges", "Content-Length"],
 )
 
+
+
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}   # "testserver" = FastAPI TestClient
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _host_name(host_header: str) -> str:
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):                       # [::1]:8000
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+@app.middleware("http")
+async def local_only_guard(request: Request, call_next):
+    """Protects the local server from web pages open in the same browser:
+    - Host must be localhost / 127.0.0.1 (blocks DNS rebinding: an evil site cannot read the studio's data);
+    - a state-changing request that comes from another site (Origin / Sec-Fetch-Site) is refused (CSRF:
+      CORS alone does not stop «simple» POSTs, the server would still run them)."""
+    if _host_name(request.headers.get("host", "")) not in _LOCAL_HOSTS:
+        return JSONResponse({"detail": "Недозволений Host."}, status_code=403)
+    if request.method not in _SAFE_METHODS:
+        origin = request.headers.get("origin")
+        site = request.headers.get("sec-fetch-site", "")
+        if (origin and origin.rstrip("/") not in ALLOWED_CORS_ORIGINS) or site == "cross-site":
+            return JSONResponse({"detail": "Запит з чужого сайту заборонено."}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
