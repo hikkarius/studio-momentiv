@@ -121,7 +121,7 @@ def test_home_card_menu_keyboard(page, studio, project):
     menu.wait_for(state="visible")
     for _ in range(4):
         page.keyboard.press("Tab")
-    assert menu.is_hidden()
+    menu.wait_for(state="hidden")  # the menu closes a tick after the focus has left (home.js: focusout + setTimeout)
 
 
 def test_home_card_opens_with_space(page, studio, project):
