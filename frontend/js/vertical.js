@@ -1161,6 +1161,7 @@ const Vertical = (() => {
     if ($("vxTc").textContent !== tc) { $("vxTc").textContent = tc; $("vxStrip").setAttribute("aria-valuetext", tc); }
     const dur = c.end_sec - c.start_sec;
     if (!st.scrubbing) setPlayhead(t, dur);
+    if (st.fs) fsProgress(t, dur);
     const now = performance.now();
     if (now - (st.stripChk || 0) > 400) { st.stripChk = now; stripSync(); }
   }
@@ -3152,11 +3153,83 @@ const Vertical = (() => {
       const paused = ctx.video().paused;
       $("vxPlay").textContent = paused ? "▶" : "❚❚";
       $("vxPlay").setAttribute("aria-label", paused ? "Грати" : "Пауза");
+      $("vxFsPlay").textContent = paused ? "▶" : "❚❚";
+      $("vxFsPlay").setAttribute("aria-label", paused ? "Грати" : "Пауза");
+      fsWake();
       $("vxPhone").classList.toggle("playing", !paused);
       renderSel();
     };
     ctx.video().addEventListener("play", onPlay);
     ctx.video().addEventListener("pause", onPlay);
+    initFullscreen(toggle);
+  }
+
+  /** Full-screen preview: the vertical frame alone on black; controls fade after 2 s without movement (while playing). */
+  function fsProgress(t, dur) {
+    $("vxFsFill").style.width = (dur > 0 ? Math.min(100, (t / dur) * 100) : 0) + "%";
+    const tc = `${fmtT(t)} / ${fmtT(dur)}`;
+    if ($("vxFsTc").textContent !== tc) $("vxFsTc").textContent = tc;
+  }
+  function fsWake() {
+    const sc = document.querySelector(".vx-screen");
+    if (!sc || !st.fs) return;
+    sc.classList.remove("idle");
+    clearTimeout(st.fsIdle);
+    if (!ctx.video().paused) st.fsIdle = setTimeout(() => sc.classList.add("idle"), 2000);
+  }
+  function fsSet(on) {
+    const sc = document.querySelector(".vx-screen");
+    if (!sc || !!st.fs === on) return;
+    st.fs = on;
+    sc.classList.toggle("fs", on);
+    clearTimeout(st.fsIdle);
+    sc.classList.remove("idle");
+    if (on) {
+      st.lastDrawT = -1;
+      const c = ctx.clip();
+      fsProgress(Math.max(0, ctx.video().currentTime - c.start_sec), c.end_sec - c.start_sec);
+      fsWake();
+      $("vxFsClose").focus({ preventScroll: true });
+    } else {
+      $("vxFsBtn").focus({ preventScroll: true });
+    }
+  }
+  function initFullscreen(toggle) {
+    const sc = document.querySelector(".vx-screen");
+    $("vxFsBtn").addEventListener("click", (e) => { e.stopPropagation(); fsSet(true); });
+    ["pointerdown", "pointerup", "mousedown"].forEach((ev) => $("vxFsBtn").addEventListener(ev, (e) => e.stopPropagation()));
+    $("vxFsClose").addEventListener("click", () => fsSet(false));
+    $("vxFsPlay").addEventListener("click", () => ctx.togglePlay());
+    sc.addEventListener("click", (e) => { if (st.fs && e.target === sc) fsSet(false); });  // a click on the black backdrop leaves
+    sc.addEventListener("mousemove", fsWake);
+    sc.addEventListener("pointerdown", fsWake);
+    const trk = $("vxFsTrk");
+    const seekAt = (e) => {
+      const r = trk.getBoundingClientRect(), c = ctx.clip();
+      const f = Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width)));
+      ctx.seek(c.start_sec + f * (c.end_sec - c.start_sec));
+      st.lastDrawT = -1;
+    };
+    trk.addEventListener("pointerdown", (e) => { trk.setPointerCapture(e.pointerId); st.fsScrub = true; seekAt(e); });
+    trk.addEventListener("pointermove", (e) => { if (st.fsScrub) seekAt(e); });
+    trk.addEventListener("pointerup", () => { st.fsScrub = false; });
+    trk.addEventListener("pointercancel", () => { st.fsScrub = false; });
+    document.addEventListener("keydown", (e) => {
+      if (e.ctrlKey || e.metaKey || e.altKey || $("edVx").hidden || $("editor").hidden) return;
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
+      if (!st.fs) {
+        if (e.code === "KeyF" && !e.repeat) { e.preventDefault(); fsSet(true); }
+        return;
+      }
+      const stop = () => { e.preventDefault(); e.stopImmediatePropagation(); fsWake(); };
+      if (e.key === "Escape" || e.code === "KeyF") { stop(); fsSet(false); }
+      else if (e.code === "Space") { stop(); ctx.togglePlay(); }
+      else if (e.key === "ArrowLeft" || e.key === "ArrowUp") { stop(); const b = $("vxPrev"); if (!b.disabled) b.click(); }
+      else if (e.key === "ArrowRight" || e.key === "ArrowDown") { stop(); const b = $("vxNext"); if (!b.disabled) b.click(); }
+    }, true);
+    // leaving step 2 or the editor must not leave the black layer behind
+    new MutationObserver(() => { if (st.fs && ($("edVx").hidden || $("editor").hidden)) fsSet(false); })
+      .observe($("edVx"), { attributes: true, attributeFilter: ["hidden"] });
   }
 
   /** Read-only snapshot for UI tests. */
