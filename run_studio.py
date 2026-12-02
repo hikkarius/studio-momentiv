@@ -144,8 +144,10 @@ def print_banner() -> None:
     print("⚡  AI VIDEO MOMENTS ANALYZER STUDIO")
     print("    Миттєве зчитування відео, виявлення найкращих періодів часу та хуків")
     print("======================================================================")
-    # Probe hardware (cached in AppState)
+    # Probe hardware (cached in AppState). Logging first: the probe says in the log why NVENC is off.
     try:
+        from logger import setup_logging
+        setup_logging()
         from state import app_state
         caps = app_state.get_gpu_capabilities()
         if caps.has_nvenc:
