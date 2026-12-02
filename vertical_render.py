@@ -59,6 +59,7 @@ class CaptionStyle:
     max_words: int
     max_chars: int
     mode: str              # "box" (active word on a plate) | "color" (active word recolored) | "fill" (karaoke) | "one" | "none"
+                           # | "lines" (two lines, the first in the accent colour; key words of the second one too)
     primary: str = "FFFFFF"   # RGB hex
     active: str = "FFE14D"
     key: str = "FFCF33"
@@ -67,6 +68,7 @@ class CaptionStyle:
     bold: bool = False
     back_box: Optional[str] = None  # RGBA hex of the plate behind the whole line ("none"-mode box style)
     default_pos: int = 66
+    glow: bool = False      # soft glow in the accent colour behind the letters («Неон»)
 
 
 CAPTION_STYLES: Dict[str, CaptionStyle] = {
@@ -78,6 +80,8 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("box", "Блок", "Rubik", 72, False, 6, 30, "none", outline=16, shadow=0, bold=True, back_box="000000B8"),
         CaptionStyle("gold", "Чорне золото", "Russo One", 96, True, 3, 16, "color", primary="FFF8EC", active="E6C068", outline=5, shadow=4),
         CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2, default_pos=72),
+        CaptionStyle("neon", "Неон", "Montserrat Black", 100, True, 4, 22, "lines", active="3FA0FF", outline=0, shadow=0, glow=True),
+        CaptionStyle("pod", "Подкаст", "Montserrat Black", 104, True, 4, 22, "lines", active="D4FF00", outline=11, shadow=8),
     )
 }
 DEFAULT_STYLE = "hl"
@@ -87,6 +91,14 @@ def _ass_color(rgb: str, alpha: int = 0) -> str:
     """'FFE14D' → '&H004DE1FF' (ASS is AABBGGRR, alpha 0 = opaque)."""
     rgb = rgb.strip("#")[:6].upper()
     return f"&H{alpha:02X}{rgb[4:6]}{rgb[2:4]}{rgb[0:2]}"
+
+
+def _deep(rgb: str, k: float = 0.55) -> str:
+    """A vivid, darker halo colour for the same hue family (blue channel kept full): the glow of a neon letter must
+    differ from the letter itself."""
+    rgb = rgb.strip("#")[:6]
+    r, g, b = (int(rgb[i:i + 2], 16) for i in (0, 2, 4))
+    return f"{int(r * k * 0.8):02X}{int(g * k * 0.9):02X}{min(255, int(b * (k + 0.5))):02X}"
 
 
 def _ass_time(sec: float) -> str:
@@ -303,6 +315,20 @@ def wrap_lines(widths: Sequence[float], space: float, max_w: float) -> List[List
     return lines
 
 
+def balanced_lines(widths: Sequence[float], space: float, max_w: float) -> List[List[int]]:
+    """Two lines of about equal width (a one-word chunk stays one line); falls back to greedy wrapping
+    when no split fits into max_w."""
+    n = len(widths)
+    best: Optional[List[List[int]]] = None
+    best_w = 0.0
+    for k in range(1, n):
+        a = sum(widths[:k]) + space * (k - 1)
+        b = sum(widths[k:]) + space * (n - k - 1)
+        if max(a, b) <= max_w and (best is None or max(a, b) < best_w):
+            best, best_w = [list(range(k)), list(range(k, n))], max(a, b)
+    return best or wrap_lines(widths, space, max_w)
+
+
 def rounded_rect(x1: float, y1: float, x2: float, y2: float, r: float) -> str:
     """ASS vector drawing (\\p1) of a rectangle with rounded corners (r=0 → square)."""
     r = max(0.0, min(r, (x2 - x1) / 2, (y2 - y1) / 2))
@@ -422,7 +448,7 @@ def build_ass(
         texts = [disp(w) for w in ch]
         widths = [text_width(st.font, st.bold, t, st.size) for t in texts]
         space = text_width(st.font, st.bold, " ", st.size)
-        lines = wrap_lines(widths, space, MAX_LINE_W)
+        lines = balanced_lines(widths, space, MAX_LINE_W) if st.mode == "lines" else wrap_lines(widths, space, MAX_LINE_W)
         line_of = {i: li for li, ln in enumerate(lines) for i in ln}
         top = y - len(lines) * lh / 2
         boxes: List[Tuple[float, float, float, float]] = []  # per word: x1, y1, x2, y2 (no padding)
@@ -444,6 +470,19 @@ def build_ass(
                 out += p_
             return out
 
+        if st.mode == "lines":
+            # the whole chunk at once: first line in the accent colour, the rest in the text colour; a key word
+            # (the user's «підсвітити») of a later line takes the accent too
+            parts = []
+            for wi, t in enumerate(texts):
+                hot = line_of[wi] == 0 or ch[wi]["key"]
+                parts.append("{\\c" + _ass_color(st.active if hot else st.primary) + "}" + t)
+            if st.glow:  # two soft halos (wide, tight) under the letters
+                for bord, blur, col, alpha in ((0.36, 0.34, _deep(st.active, 0.5), 0x70), (0.14, 0.12, _deep(st.active, 0.6), 0x40)):
+                    ev(1, c_start, c_end, "Txt", "{" + pos + f"\\1a&HFF&\\bord{bord * st.size:.1f}\\blur{blur * st.size:.1f}\\shad0"
+                       + f"\\3c{_ass_color(col)}\\3a&H{alpha:02X}&" + "}" + joined(texts))
+            ev(2, c_start, c_end, "Txt", "{" + pos + "}" + joined(parts))
+            continue
         if st.mode == "none":
             if plated_line:
                 rgba = st.back_box

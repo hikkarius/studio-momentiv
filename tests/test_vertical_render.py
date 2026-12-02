@@ -527,3 +527,28 @@ def test_single_crop_moved_and_zoomed_by_hand():
     plain = vr.video_filter(vr.Layout("track", [(0.0, 0.5)]), 3840, 2160, None, "f")
     assert "crop=1214:2160:x='1313.0':y=0" in plain
     assert vr.normalize_halves({"one": [0, 0, 1]}) == {}
+
+
+def test_balanced_lines_splits_in_two_and_falls_back():
+    assert vr.balanced_lines([100, 100, 100, 100], 10, 500) == [[0, 1], [2, 3]]
+    assert vr.balanced_lines([300, 100, 100], 10, 500) == [[0], [1, 2]]
+    assert vr.balanced_lines([100], 10, 500) == [[0]]
+    assert vr.balanced_lines([400, 400], 10, 500) == [[0], [1]]
+    assert len(vr.balanced_lines([300, 300, 300], 10, 500)) == 3  # no 2-line split fits → greedy wrapping
+
+
+def test_lines_styles_colour_first_line_and_key_words():
+    words = [{"start": i * 0.3, "end": i * 0.3 + 0.28, "word": w, "key": k}
+             for i, (w, k) in enumerate([("це", False), ("було", False), ("моє", False), ("рішення", True)])]
+    ass = vr.build_ass(words, 2.0, "pod")
+    line = next(l for l in ass.splitlines() if l.startswith("Dialogue: 2,"))
+    # line 1 (це було моє) in the accent, line 2 («рішення», a key word) too; without the key flag it stays white
+    assert line.count("&H0000FFD4") == 4 and "&H00FFFFFF" not in line and "\\N" in line
+    plain = vr.build_ass([dict(w, key=False) for w in words], 2.0, "pod")
+    assert next(l for l in plain.splitlines() if l.startswith("Dialogue: 2,")).count("&H00FFFFFF") == 1
+    neon = vr.build_ass(words, 2.0, "neon")
+    halos = [l for l in neon.splitlines() if l.startswith("Dialogue: 1,")]
+    assert len(halos) == 2 and all("\\1a&HFF&" in l and "\\blur" in l for l in halos)
+    assert "\\blur" not in ass  # «Подкаст» has no glow
+    custom = vr.build_ass(words, 2.0, "neon", accent="FF4D4D")
+    assert "&H004D4DFF" in custom  # the accent picker recolours line 1 (and the glow follows)

@@ -61,7 +61,7 @@ const Settings = (() => {
     if (!tpls.length) { box.innerHTML = `<p class="set-note">Ще жодного. У кроці 2 налаштуй кліп і натисни «Шаблони» під відео.</p>`; return; }
     box.innerHTML = tpls.map((t) => {
       const n = escapeHtml(t.name), o = t.opts || {};
-      const SN = { none: "Без субтитрів", hl: "Хайлайт", kar: "Караоке", one: "Одне слово", box: "Блок", gold: "Чорне золото", min: "Мінімал" };
+      const SN = { none: "Без субтитрів", hl: "Хайлайт", kar: "Караоке", one: "Одне слово", box: "Блок", gold: "Чорне золото", min: "Мінімал", neon: "Неон", pod: "Подкаст" };
       const chips = [SN[o.style] || "", o.frame ? (o.frame === "auto" ? "Авто" : o.frame === "stream" ? "Стрім" : "Весь кадр") : ""].filter(Boolean).join(" · ");
       if (t.name === tplRename) {
         return `<div class="tpl-row"><span class="tpl-prev"></span><input type="text" maxlength="40" value="${n}" data-name="${n}" aria-label="Нова назва"><button type="button" class="btn btn-primary btn-sm" data-act="ok" data-n="${n}">Зберегти</button><button type="button" class="btn btn-secondary btn-sm" data-act="cancel">Скасувати</button></div>`;

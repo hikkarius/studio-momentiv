@@ -21,6 +21,8 @@ const Vertical = (() => {
     { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 66 },
     { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
+    { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
+    { id: "pod", name: "Подкаст", chunk: 4, chars: 22, mode: "lines", pos: 66 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -48,11 +50,11 @@ const Vertical = (() => {
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
-  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно" };
+  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО" };
   const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[1];
-  const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C"];
+  const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
-  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D" };
+  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
@@ -1769,9 +1771,20 @@ const Vertical = (() => {
     const key = `${ci}:${wi}:${s.id}`;
     if (key === st.capKey) return;
     st.capKey = key;
-    const up = (x) => (["hl", "one", "gold"].includes(s.id) ? x.toUpperCase() : x);
+    const up = (x) => (["hl", "one", "gold", "neon", "pod"].includes(s.id) ? x.toUpperCase() : x);
     if (s.mode === "none") {
       el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => w.word).join(" "))}</span>` : escapeText(ch.map((w) => w.word).join(" "));
+      return;
+    }
+    if (s.mode === "lines") {
+      // two lines of about equal length: the first in the accent colour, a key word of the second one too
+      let k = 1, best = 1e9;
+      for (let i = 1; i < ch.length; i++) {
+        const a = ch.slice(0, i).reduce((n, w) => n + w.word.length + 1, 0), b = ch.slice(i).reduce((n, w) => n + w.word.length + 1, 0);
+        if (Math.max(a, b) < best) { best = Math.max(a, b); k = i; }
+      }
+      const line = (ws, first) => `<span class="ln">${ws.map((w) => `<span class="w${first || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`;
+      el.innerHTML = line(ch.slice(0, k), true) + (ch.length > 1 ? line(ch.slice(k), false) : "");
       return;
     }
     el.innerHTML = ch.map((w, i) => {
