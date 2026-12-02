@@ -782,6 +782,11 @@ body {
   background: var(--danger-solid);
 }
 
+/* «Збережено: …» + «Відкрити папку» (downloads.js) */
+.toast.dl-toast { display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 48px)); }
+.toast.dl-toast span { overflow-wrap: anywhere; }
+.toast.dl-toast button { flex: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px; border-radius: var(--r-sm); }
+
 /* ── Interactive Trim Modal & Extra Controls ────────────────────────────── */
 .btn-xs {
   padding: 4px 8px;

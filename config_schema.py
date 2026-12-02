@@ -76,6 +76,9 @@ class StudioConfig(BaseModel):
     daily_backup: bool = True       # copy the database and transcripts to backups/ once a day, keep 7
     keep_awake: bool = True         # Windows: do not let the laptop sleep while the queue has work
     wait_for_limit: bool = True     # Gemini limit exhausted: pause the queue and resume, instead of failing
+    download_dir: str = ""          # where downloaded clips / ZIP / SRT are saved; "" = Downloads\Студія моментів
+    download_ask_daily: bool = True   # on the first download of each day ask «Куди зберігати?» once
+    download_asked_on: str = ""     # YYYY-MM-DD of the last such question
     find_stories: bool = True       # also look for 1–3 whole long stories (1–3 min) besides the short clips
 
 

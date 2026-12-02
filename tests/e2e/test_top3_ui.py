@@ -4,7 +4,7 @@ reordering and removing, the 3-minute check, and the 16:9 download of the glued 
 """
 from backend import db
 
-from .conftest import PROJECT_ID
+from .conftest import PROJECT_ID, expect_saved
 from .test_ui import open_editor
 
 
@@ -30,7 +30,7 @@ def test_top3_window_orders_reorders_and_downloads(page, studio, project):
     assert rows.count() == 3
 
     dlg.locator("#top3Name").fill("Мій топ")
-    with page.expect_download(timeout=60000) as dl:
+    with expect_saved(page, timeout=60000) as dl:
         dlg.locator('[data-a="h"]').click()
     assert dl.value.suggested_filename == "Мій топ 16x9.mp4"
     page.keyboard.press("Escape")

@@ -163,10 +163,7 @@ const Top3 = (() => {
         btn.innerHTML = job.done >= job.total ? `⏳ Склеюю… ${sec} с` : `⏳ Кліп ${job.done + 1} з ${job.total}… ${sec} с`;
       }
       if (job.status !== "completed") throw new Error(job.error || "Не вдалося зібрати топ.");
-      const a = document.createElement("a");
-      a.href = `/api/vertical-jobs/${job.id}/file`; a.download = "";
-      document.body.appendChild(a); a.click(); a.remove();
-      if (typeof showToast === "function") showToast("Топ готовий, скачую");
+      await Downloads.save(`/api/vertical-jobs/${job.id}/file`);
     } catch (err) {
       if (typeof showToast === "function") showToast("Не вдалося зібрати топ: " + err.message, "error");
     } finally {

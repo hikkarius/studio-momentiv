@@ -233,6 +233,7 @@ const Settings = (() => {
       ? `При кожному запуску студії: сміття і файли кліпів, старші за ${days} днів`
       : "Вимкнено. Можна прибирати вручну кнопками вище.";
     renderKey();
+    if (typeof Downloads !== "undefined") Downloads.paintSettings();
   }
 
   const MODEL_ICON = { ok: "✓", busy: "⏳", limit: "⏳", minute: "⏳", paid: "🔒", missing: "✕", bad_key: "!", offline: "!", error: "!" };

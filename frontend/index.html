@@ -561,6 +561,20 @@
             <ul class="disk-legend" id="diskLegend"></ul>
           </div>
           <div class="set-grp">
+            <h4>Папка для завантажень</h4>
+            <div class="set-box">
+              <div class="set-line">
+                <div class="set-l"><b id="dlFolder">…</b><small>Усі кліпи, «Чисті відео», архіви й субтитри потрапляють сюди без питань.</small></div>
+                <div class="disk-action-ctl">
+                  <button type="button" class="btn btn-secondary" onclick="Downloads.openFolder()">Відкрити</button>
+                  <button type="button" class="btn btn-secondary" onclick="Downloads.changeFolder()">Змінити…</button>
+                </div>
+              </div>
+              <label class="set-line set-switch-line"><span class="set-l"><b>Питати «Куди зберігати?» при першому завантаженні дня</b><small>Далі цього дня файли зберігаються мовчки. Вимкни, щоб не питати зовсім.</small></span>
+                <input type="checkbox" class="set-switch" data-key="studio.download_ask_daily" role="switch"></label>
+            </div>
+          </div>
+          <div class="set-grp">
             <h4>Звільнити місце</h4>
             <div class="disk-done" id="diskDonePlate" hidden>
               <div class="dd-l">
@@ -641,7 +655,7 @@
             <div class="set-box">
               <div class="set-line">
                 <div class="set-l"><b>Зібрати звіт про проблему</b><small>Файл для того, хто дав тобі студію. Ключ Gemini у звіт не потрапляє.</small></div>
-                <a class="btn btn-secondary" id="btnReport" href="/api/support-report" download><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Зібрати звіт</a>
+                <a class="btn btn-secondary" id="btnReport" href="/api/support-report" download onclick="event.preventDefault(); Downloads.save('/api/support-report')"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Зібрати звіт</a>
               </div>
               <div class="set-line">
                 <div class="set-l"><b>Повернути всі налаштування як було</b><small>Ключ, відео й кліпи не зачіпаються</small></div>
@@ -1284,6 +1298,7 @@
     </div>
   </section>
 
+  <script src="/js/downloads.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/vertical.js"></script>
   <script src="/js/editor.js"></script>

@@ -36,7 +36,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import app_update, backup, db, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
+from backend import app_update, backup, db, downloads, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -2478,7 +2478,7 @@ _EDITABLE_SETTINGS = {
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
     "gemini": {"rerank"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
-               "wait_for_limit", "find_stories"},
+               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on"},
 }
 
 
@@ -2518,6 +2518,14 @@ def update_settings(payload: Dict[str, Any]):
     if "studio" in patch and "default_filter" in patch["studio"]:
         if patch["studio"]["default_filter"] not in {c["value"] for c in FILTER_CHOICES}:
             raise HTTPException(status_code=400, detail="Невідомий стиль пошуку.")
+    if "studio" in patch and "download_dir" in patch["studio"]:
+        try:
+            patch["studio"]["download_dir"] = downloads.validate_dir(str(patch["studio"]["download_dir"]))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if "studio" in patch and "download_asked_on" in patch["studio"]:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}|", str(patch["studio"]["download_asked_on"])):
+            raise HTTPException(status_code=400, detail="Невірна дата.")
     if "whisper" in patch and "language" in patch["whisper"]:
         if not is_supported(str(patch["whisper"]["language"])):
             raise HTTPException(status_code=400, detail="Невідома мова відео.")
@@ -2537,6 +2545,75 @@ def update_settings(payload: Dict[str, Any]):
             raise HTTPException(status_code=400, detail="Це не схоже на ключ Gemini (має бути довгий рядок без пробілів).")
         save_gemini_api_key(key)
     return _settings_view()
+
+
+# ─── Download folder ──────────────────────────────────────────────────────────
+
+class _DownloadSave(BaseModel):
+    url: str
+
+
+class _DownloadPath(BaseModel):
+    path: str
+
+
+@app.get("/api/downloads/info")
+def downloads_info():
+    from config_loader import app_config
+
+    return {
+        "folder": str(downloads.current_dir()),
+        "is_default": not (app_config.studio.download_dir or "").strip(),
+        "default_folder": str(downloads.default_dir()),
+        "ask_daily": bool(app_config.studio.download_ask_daily),
+        "asked_on": app_config.studio.download_asked_on,
+    }
+
+
+@app.post("/api/downloads/pick-folder")
+def downloads_pick_folder():
+    """The native «choose a folder» window. Only returns the choice: the page saves it through /api/settings."""
+    try:
+        chosen = downloads.pick_folder(downloads.current_dir())
+    except RuntimeError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+    return {"folder": chosen}
+
+
+@app.post("/api/downloads/save")
+def downloads_save(payload: _DownloadSave, request: Request):
+    """Saves a studio file (a link starting with /api/) into the download folder without asking."""
+    import urllib.error
+
+    folder = downloads.current_dir()
+    try:
+        target = downloads.save_from_studio(request.headers.get("host", ""), payload.url, folder)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        raise HTTPException(status_code=e.code if e.code >= 400 else 502,
+                            detail=detail if isinstance(detail, str) else "Студія не змогла підготувати файл.")
+    except OSError as e:
+        log.warning("Saving a download failed: %s", e)
+        raise HTTPException(status_code=500, detail="Не вдалося зберегти файл у папку завантажень. Перевірте, що вона існує й є вільне місце.")
+    return {"name": target.name, "path": str(target), "folder": str(target.parent)}
+
+
+@app.post("/api/downloads/reveal")
+def downloads_reveal(payload: _DownloadPath):
+    """«Відкрити папку»: Explorer with the file selected. Only files inside the download folder."""
+    target = Path(payload.path).resolve()
+    if not target.is_relative_to(downloads.current_dir().resolve()):
+        raise HTTPException(status_code=400, detail="Це не файл із папки завантажень.")
+    try:
+        downloads.reveal(target)
+    except RuntimeError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+    return {"status": "opened"}
 
 
 class _KeyCheck(BaseModel):

@@ -1676,9 +1676,7 @@ const Editor = (() => {
   }
 
   function download(url) {
-    const a = document.createElement("a");
-    a.href = url; a.download = "";
-    document.body.appendChild(a); a.click(); a.remove();
+    return Downloads.save(url); // into the download folder (downloads.js)
   }
 
   /** The step rail folds to a narrow strip of pictures. Remembered. */

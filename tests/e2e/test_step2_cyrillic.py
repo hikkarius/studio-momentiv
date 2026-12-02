@@ -4,7 +4,7 @@ import zipfile
 
 from backend import db
 
-from .conftest import CLIPS
+from .conftest import CLIPS, expect_saved
 
 PID = "2026-11-19_1039_друга_частина_відео_c047"
 
@@ -54,10 +54,10 @@ def test_step2_walkthrough_with_cyrillic_video_id(page, studio, project):
         page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
         page.click("#vxLMake")
         page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
-        with page.expect_download(timeout=60000) as dl:
+        with expect_saved(page, timeout=60000) as dl:
             page.locator("#vxLRows button[data-dl]").first.click()
         assert dl.value.suggested_filename.endswith("9x16.mp4")
-        with page.expect_download(timeout=120000) as dl:
+        with expect_saved(page, timeout=120000) as dl:
             page.click("#vxLZip")
         assert len(zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()) == 2
         # back to one clip; its title opens from the list

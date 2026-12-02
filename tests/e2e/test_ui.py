@@ -8,7 +8,7 @@ import zipfile
 
 from backend import db
 
-from .conftest import PROJECT_ID
+from .conftest import PROJECT_ID, expect_saved
 
 
 def clip(idx):
@@ -465,13 +465,34 @@ def test_edit_post_texts(page, studio, project):
     assert not page.errors
 
 
+def test_first_download_of_the_day_asks_where_to_save(page, studio, project):
+    from config_loader import app_config
+    app_config.studio.download_ask_daily, app_config.studio.download_asked_on = True, ""
+    try:
+        open_editor(page, studio)
+        page.click("#edSrt")
+        page.wait_for_selector("#dlAskTitle")
+        assert "Куди зберігати?" in page.text_content("#dlAskTitle")
+        with expect_saved(page) as dl:
+            page.click("[data-a='keep']")
+        assert dl.value.suggested_filename.endswith(".srt")
+        assert page.locator(".dl-toast button").is_visible()  # «Відкрити папку»
+        assert app_config.studio.download_asked_on  # remembered: the next download is silent
+        with expect_saved(page):
+            page.click("#edSrt")
+        assert page.locator("#dlAskTitle").count() == 0
+        assert not page.errors
+    finally:
+        app_config.studio.download_ask_daily, app_config.studio.download_asked_on = False, ""
+
+
 def test_download_single_clip_and_zip(page, studio, project):
     open_editor(page, studio)
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         page.click("#edMp4")
     assert dl.value.suggested_filename.endswith(".mp4")
 
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         page.click("#edSrt")
     assert dl.value.suggested_filename.endswith(".srt")
 
@@ -480,7 +501,7 @@ def test_download_single_clip_and_zip(page, studio, project):
     page.keyboard.press("y")
     assert wait_for(page, lambda: sum(c["review_status"] == "keep" for c in db.get_candidate_clips(PROJECT_ID)) == 2)
     page.click("#edMode button[data-m='vx']")  # the ZIP of kept clean clips lives on «Вертикальні кліпи» → «Ще»
-    with page.expect_download(timeout=30000) as dl:
+    with expect_saved(page, timeout=30000) as dl:
         page.click("#vxMoreBtn")
         page.click("#vxZipClean")
     path = dl.value.path()
@@ -559,7 +580,7 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     assert not page.locator("#edTabs").is_visible()  # its own screen, the table's tabs are out of the way
     assert page.locator("#vxPhone").bounding_box()["width"] >= 200
 
-    with page.expect_download(timeout=120000) as dl:
+    with expect_saved(page, timeout=120000) as dl:
         page.click("#vxDlSubs")
     assert dl.value.suggested_filename.endswith(" 9x16.mp4")
     import subprocess
@@ -568,7 +589,7 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     assert info == "1080,1920"
 
     # The clean 16:9 clip is still one click away.
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         vx_more(page, "#vxMp4")
     assert "9x16" not in dl.value.suggested_filename
     # Back to the table: Текст / Допис / Скачати are where they were.
@@ -685,7 +706,7 @@ def test_vertical_zip_of_kept_clips(page, studio, project):
     page.keyboard.press("y")
     assert wait_for(page, lambda: sum(c["review_status"] == "keep" for c in db.get_candidate_clips(PROJECT_ID)) == 1)
     page.click("#edMode button[data-m='vx']")
-    with page.expect_download(timeout=180000) as dl:
+    with expect_saved(page, timeout=180000) as dl:
         vx_more(page, "#vxZip")
     names = zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()
     assert len(names) == 1 and names[0].endswith(" 9x16.mp4")

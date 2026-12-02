@@ -13,6 +13,7 @@ import socket
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -31,6 +32,26 @@ CLIPS = [
     (60.0, 78.0, 70, "Третій момент"),
     (85.0, 104.0, 88, "Четвертий момент"),
 ]
+
+
+class _Saved:
+    """Stands in for Playwright's Download: files are saved by the studio into its download folder now."""
+    def __init__(self):
+        self.value = None
+
+
+@contextmanager
+def expect_saved(page, timeout=30000):
+    """`with expect_saved(page) as dl:` — like page.expect_download(), but waits for «/api/downloads/save»;
+    dl.value.suggested_filename is the saved file's name, dl.value.path() its full path."""
+    from types import SimpleNamespace
+    box = _Saved()
+    with page.expect_response(lambda r: r.url.endswith("/api/downloads/save"), timeout=timeout) as resp:
+        yield box
+    r = resp.value
+    assert r.ok, r.text()
+    body = r.json()
+    box.value = SimpleNamespace(suggested_filename=body["name"], path=lambda: body["path"])
 
 
 def _words():
@@ -112,6 +133,12 @@ def studio(tmp_path_factory):
     saved["key"] = os.environ.get("GEMINI_API_KEY")
     os.environ["GEMINI_API_KEY"] = "e2e-fake-key-" + "x" * 30
 
+    # Downloads go to a temp folder, and the once-a-day «Куди зберігати?» question stays off (in memory only)
+    from config_loader import app_config
+    saved["dl"] = (app_config.studio.download_dir, app_config.studio.download_ask_daily)
+    app_config.studio.download_dir = str(root / "downloads")
+    app_config.studio.download_ask_daily = False
+
     port = _free_port()
     cfg = uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off")
     srv = uvicorn.Server(cfg)
@@ -126,6 +153,7 @@ def studio(tmp_path_factory):
 
     srv.should_exit = True
     th.join(timeout=5)
+    app_config.studio.download_dir, app_config.studio.download_ask_daily = saved["dl"]
     db.DB_PATH, db.SKIP_MISSING_SOURCE_FILES = saved["db"], saved["skip"]
     server.UPLOADS_DIR, server.OUTPUT_DIR = saved["up"], saved["out"]
     job_runner.UPLOADS_DIR, job_runner.OUTPUT_DIR = saved["jup"], saved["jout"]
