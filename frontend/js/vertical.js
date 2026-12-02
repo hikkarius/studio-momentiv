@@ -22,7 +22,7 @@ const Vertical = (() => {
     { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
     { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
-    { id: "pod", name: "Подкаст", chunk: 4, chars: 22, mode: "lines", pos: 66 },
+    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -1777,14 +1777,21 @@ const Vertical = (() => {
       return;
     }
     if (s.mode === "lines") {
-      // two lines of about equal length: the first in the accent colour, a key word of the second one too
-      let k = 1, best = 1e9;
-      for (let i = 1; i < ch.length; i++) {
-        const a = ch.slice(0, i).reduce((n, w) => n + w.word.length + 1, 0), b = ch.slice(i).reduce((n, w) => n + w.word.length + 1, 0);
-        if (Math.max(a, b) < best) { best = Math.max(a, b); k = i; }
+      // «Неон»: two lines of about equal length; «Подкаст»: lines filled up to `fill` letters. The first line is
+      // in the accent colour, a key word of a later line too (the renderer breaks lines by real widths)
+      const len = (ws) => ws.reduce((n, w) => n + w.word.length + 1, 0);
+      const rows = [];
+      if (s.fill) {
+        let cur = [];
+        ch.forEach((w) => { if (cur.length && len(cur) + w.word.length > s.fill) { rows.push(cur); cur = []; } cur.push(w); });
+        if (cur.length) rows.push(cur);
+      } else {
+        let k = 1, best = 1e9;
+        for (let n = 1; n < ch.length; n++) { const m = Math.max(len(ch.slice(0, n)), len(ch.slice(n))); if (m < best) { best = m; k = n; } }
+        rows.push(ch.slice(0, k));
+        if (ch.length > 1) rows.push(ch.slice(k));
       }
-      const line = (ws, first) => `<span class="ln">${ws.map((w) => `<span class="w${first || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`;
-      el.innerHTML = line(ch.slice(0, k), true) + (ch.length > 1 ? line(ch.slice(k), false) : "");
+      el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`).join("");
       return;
     }
     el.innerHTML = ch.map((w, i) => {

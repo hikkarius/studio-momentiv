@@ -278,11 +278,11 @@
 .vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
 .vx-s-none .vx-cap { display: none; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
-.vx-s-neon .vx-cap, .vx-s-pod .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.0cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
+.vx-s-neon .vx-cap, .vx-s-pod .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
 .vx-s-neon .ln, .vx-s-pod .ln { display: block; white-space: nowrap; }
 .vx-s-neon .vx-cap .hot, .vx-s-pod .vx-cap .hot { color: var(--vx-acc); }
 .vx-s-neon .vx-cap { text-shadow: 0 0 .1em color-mix(in srgb, var(--vx-acc) 70%, #000), 0 0 .28em color-mix(in srgb, var(--vx-acc) 55%, #00f), 0 0 .6em color-mix(in srgb, var(--vx-acc) 45%, #00f); }
-.vx-s-pod .vx-cap { font-size: calc(7.4cqw * var(--vx-s)); -webkit-text-stroke: calc(2cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: .5cqw .7cqw 0 rgb(0 0 0 / .45); }
+.vx-s-pod .vx-cap { font-size: calc(5.9cqw * var(--vx-s)); -webkit-text-stroke: calc(1.1cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: .4cqw .6cqw .8cqw rgb(0 0 0 / .6); }
 
 /* «Беру / Не беру» → after a choice the pair turns into the clip's status with a «Змінити» button. */
 .vx-dot { display: inline-block; width: 11px; height: 11px; border-radius: 50%; border: 1px solid var(--ed-line2); margin-right: 6px; vertical-align: -1px; }
@@ -615,7 +615,7 @@
 .vx-t-gold { font: 400 19px "VX Russo", sans-serif; -webkit-text-stroke: 2px #000; } .vx-t-gold i { color: #e6c068; }
 .vx-t-min { font: 700 15px "VX Rubik", sans-serif; text-transform: none; -webkit-text-stroke: 0; text-shadow: 0 1px 3px #000; }
 .vx-t-neon { -webkit-text-stroke: 0; text-shadow: 0 0 5px #2a5cff, 0 0 12px #2a5cff; } .vx-t-neon i { color: #3fa0ff; }
-.vx-t-pod { font-size: 19px; -webkit-text-stroke: 4px #000; } .vx-t-pod i { color: #d4ff00; }
+.vx-t-pod { font-size: 19px; -webkit-text-stroke: 3px #000; } .vx-t-pod i { color: #d4ff00; }
 .vx-t-none { font: 600 13px var(--ed-sans); text-transform: none; -webkit-text-stroke: 0; color: #bbb; }
 .vx-switch { font-weight: 700; font-size: 15px; }
 .vx-pane .vx-words { display: block; max-height: none; background: none; padding: 0; border-radius: 0; }
