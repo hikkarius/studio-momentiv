@@ -278,9 +278,11 @@
 .vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
 .vx-s-none .vx-cap { display: none; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
-.vx-s-neon .vx-cap, .vx-s-pod .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
-.vx-s-neon .ln, .vx-s-pod .ln { display: block; white-space: nowrap; }
+.vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
+.vx-s-neon .ln, .vx-s-pod .ln, .vx-s-pop .ln { display: block; white-space: nowrap; }
 .vx-s-neon .vx-cap .hot, .vx-s-pod .vx-cap .hot { color: var(--vx-acc); }
+.vx-s-pop .vx-cap { font-size: calc(6.4cqw * var(--vx-s)); -webkit-text-stroke: calc(1.3cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: 0 .4cqw .6cqw rgb(0 0 0 / .5); }
+.vx-s-pop .vx-cap .w.on { color: var(--vx-acc); } .vx-s-pop .vx-cap[data-alt="1"] .w.on { color: #2de6d6; }
 .vx-s-neon .vx-cap { text-shadow: 0 0 .1em color-mix(in srgb, var(--vx-acc) 70%, #000), 0 0 .28em color-mix(in srgb, var(--vx-acc) 55%, #00f), 0 0 .6em color-mix(in srgb, var(--vx-acc) 45%, #00f); }
 .vx-s-pod .vx-cap { font-size: calc(5.9cqw * var(--vx-s)); -webkit-text-stroke: calc(1.1cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: .4cqw .6cqw .8cqw rgb(0 0 0 / .6); }
 
@@ -293,7 +295,7 @@
 .vx-s-box .vx-cap .boxed { border-radius: var(--vx-r); box-shadow: 0 0 0 calc(.55cqw * var(--vx-s)) var(--vx-edge); }
 .vx-hook span { border-radius: var(--vx-hr); box-shadow: 0 0 0 calc(.45cqw * var(--vx-hs)) var(--vx-hedge); }
 .vx-hook.h-outline span { box-shadow: none; -webkit-text-stroke-color: var(--vx-hstroke); }
-.vx-s-hl .vx-cap, .vx-s-kar .vx-cap, .vx-s-one .vx-cap, .vx-s-gold .vx-cap, .vx-s-min .vx-cap, .vx-s-pod .vx-cap { -webkit-text-stroke-color: var(--vx-stroke); }
+.vx-s-hl .vx-cap, .vx-s-kar .vx-cap, .vx-s-one .vx-cap, .vx-s-gold .vx-cap, .vx-s-min .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { -webkit-text-stroke-color: var(--vx-stroke); }
 .vx-s-hl .w.on { -webkit-text-stroke: 0; }
 @media (max-width: 760px) { .ed-mode { width: 100%; margin: 0; box-shadow: none; } .ed-mode button { flex: 1 1 0; min-width: 0; padding: 9px 6px; font-size: var(--fs-md); } }
 
@@ -615,6 +617,7 @@
 .vx-t-gold { font: 400 19px "VX Russo", sans-serif; -webkit-text-stroke: 2px #000; } .vx-t-gold i { color: #e6c068; }
 .vx-t-min { font: 700 15px "VX Rubik", sans-serif; text-transform: none; -webkit-text-stroke: 0; text-shadow: 0 1px 3px #000; }
 .vx-t-neon { -webkit-text-stroke: 0; text-shadow: 0 0 5px #2a5cff, 0 0 12px #2a5cff; } .vx-t-neon i { color: #3fa0ff; }
+.vx-t-pop { -webkit-text-stroke: 3px #000; } .vx-t-pop i { color: #ff2d6f; }
 .vx-t-pod { font-size: 19px; -webkit-text-stroke: 3px #000; } .vx-t-pod i { color: #d4ff00; }
 .vx-t-none { font: 600 13px var(--ed-sans); text-transform: none; -webkit-text-stroke: 0; color: #bbb; }
 .vx-switch { font-weight: 700; font-size: 15px; }
@@ -1005,7 +1008,7 @@
 #vxStyle { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 #vxStyle button { gap: 4px; font-size: var(--fs-xs); }
 #vxStyle .vx-tile { height: 44px; border-radius: var(--r-md); font-size: 11px; overflow: hidden; }
-#vxStyle .vx-tile:is(.vx-t-hl, .vx-t-kar, .vx-t-one, .vx-t-gold, .vx-t-pod) { -webkit-text-stroke-width: 2px; }
+#vxStyle .vx-tile:is(.vx-t-hl, .vx-t-kar, .vx-t-one, .vx-t-gold, .vx-t-pod, .vx-t-pop) { -webkit-text-stroke-width: 2px; }
 #vxStyle .vx-tile.vx-t-neon { -webkit-text-stroke-width: 0; }
 #vxStyle .vx-t-none { font-size: 10px; white-space: normal; text-align: center; line-height: 1.1; }
 @media (max-width: 560px) { .ed-decide { flex-wrap: wrap; } .ed-decide > * { flex: 1 1 auto; justify-content: center; } }
@@ -1087,7 +1090,7 @@
 .vx-tprev .vx-t-none { font-size: 11px; }
 .vx-tprev .vx-t-hl i { background: var(--tc, #ffe14d); }
 .vx-tprev :is(.vx-t-kar) i { color: var(--tc, #7cff4f); } .vx-tprev .vx-t-gold i { color: var(--tc, #e6c068); }
-.vx-tprev .vx-t-neon i { color: var(--tc, #3fa0ff); } .vx-tprev .vx-t-pod i { color: var(--tc, #d4ff00); }
+.vx-tprev .vx-t-neon i { color: var(--tc, #3fa0ff); } .vx-tprev .vx-t-pod i { color: var(--tc, #d4ff00); } .vx-tprev .vx-t-pop i { color: var(--tc, #ff2d6f); }
 .vx-tcard b { font-size: var(--fs-md); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vx-tchips { display: flex; flex-wrap: wrap; gap: 4px; }
 .vx-tchip { font-size: var(--fs-xs); background: var(--ed-sunk); color: var(--ed-muted); border-radius: var(--r-pill); padding: 1px 7px; }

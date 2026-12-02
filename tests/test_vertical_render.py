@@ -551,3 +551,12 @@ def test_lines_styles_colour_first_line_and_key_words():
     assert "&H004D4DFF" in vr.build_ass(words, 2.0, "neon", accent="FF4D4D")  # the accent picker recolours line 1 and the glow
     pod = vr.build_ass(words, 2.0, "pod")
     assert "&H0000FFD4" in pod and "\\blur" not in pod  # «Подкаст»: acid first line, no glow
+
+
+def test_pop_style_alternates_spoken_word_colour_between_phrases():
+    words = [{"start": i * 0.4, "end": i * 0.4 + 0.38, "word": w, "key": False}
+             for i, w in enumerate(["а", "ти", "в", "форбсі", "я", "в", "форбсі", "і"])]
+    ass = vr.build_ass(words, 4.0, "pop")
+    texts = [l for l in ass.splitlines() if l.startswith("Dialogue: 2,")]
+    assert any("&H006FFF" in l or "&H006F2DFF" in l for l in texts)  # pink spoken word (phrase 1)
+    assert any("&H00D6E62D" in l for l in texts)                     # cyan spoken word (phrase 2)

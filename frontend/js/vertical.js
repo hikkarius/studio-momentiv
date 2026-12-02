@@ -21,6 +21,7 @@ const Vertical = (() => {
     { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 66 },
     { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
+    { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 66, cycle: true },
     { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
     { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
   ];
@@ -50,11 +51,11 @@ const Vertical = (() => {
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
-  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО" };
+  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО" };
   const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[1];
-  const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00"];
+  const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
-  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00" };
+  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
@@ -1772,7 +1773,7 @@ const Vertical = (() => {
     const key = `${ci}:${wi}:${s.id}`;
     if (key === st.capKey) return;
     st.capKey = key;
-    const up = (x) => (["hl", "one", "gold", "neon", "pod"].includes(s.id) ? x.toUpperCase() : x);
+    const up = (x) => (["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
     if (s.mode === "none") {
       el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => w.word).join(" "))}</span>` : escapeText(ch.map((w) => w.word).join(" "));
       return;
@@ -1792,7 +1793,8 @@ const Vertical = (() => {
         rows.push(ch.slice(0, k));
         if (ch.length > 1) rows.push(ch.slice(k));
       }
-      el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`).join("");
+      el.dataset.alt = s.cycle && ci % 2 ? "1" : "";
+      el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${s.cycle ? (ch.indexOf(w) === wi ? " on" : "") : r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`).join("");
       return;
     }
     el.innerHTML = ch.map((w, i) => {

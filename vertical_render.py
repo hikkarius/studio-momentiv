@@ -69,6 +69,8 @@ class CaptionStyle:
     back_box: Optional[str] = None  # RGBA hex of the plate behind the whole line ("none"-mode box style)
     default_pos: int = 66
     balance: bool = True    # "lines": two lines of equal width; False = fill the width, as many lines as needed
+    active2: Optional[str] = None  # "color": the spoken word alternates between active and active2 from phrase to phrase
+    split2: bool = False    # break a phrase into two lines of equal width (also for non-"lines" modes)
     glow: bool = False      # soft glow in the accent colour behind the letters («Неон»)
 
 
@@ -81,6 +83,7 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("box", "Блок", "Rubik", 72, False, 6, 30, "none", outline=16, shadow=0, bold=True, back_box="000000B8"),
         CaptionStyle("gold", "Чорне золото", "Russo One", 96, True, 3, 16, "color", primary="FFF8EC", active="E6C068", outline=5, shadow=4),
         CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2, default_pos=72),
+        CaptionStyle("pop", "Двоколір", "Montserrat Black", 100, True, 4, 22, "color", active="FF2D6F", active2="2DE6D6", outline=7, shadow=3, split2=True),
         CaptionStyle("neon", "Неон", "Montserrat Black", 125, True, 4, 22, "lines", active="3FA0FF", outline=0, shadow=0, glow=True),
         CaptionStyle("pod", "Подкаст", "Montserrat Black", 100, True, 7, 40, "lines", active="D4FF00", outline=7, shadow=5, balance=False),
     )
@@ -449,7 +452,7 @@ def build_ass(
         texts = [disp(w) for w in ch]
         widths = [text_width(st.font, st.bold, t, st.size) for t in texts]
         space = text_width(st.font, st.bold, " ", st.size)
-        lines = balanced_lines(widths, space, MAX_LINE_W) if st.mode == "lines" and st.balance else wrap_lines(widths, space, MAX_LINE_W)
+        lines = balanced_lines(widths, space, MAX_LINE_W) if (st.mode == "lines" and st.balance) or st.split2 else wrap_lines(widths, space, MAX_LINE_W)
         line_of = {i: li for li, ln in enumerate(lines) for i in ln}
         top = y - len(lines) * lh / 2
         boxes: List[Tuple[float, float, float, float]] = []  # per word: x1, y1, x2, y2 (no padding)
@@ -505,7 +508,7 @@ def build_ass(
                 if st.mode == "box":
                     parts.append("{\\c&H000000&\\bord0\\shad0}" + t + "{\\r}" if wj == wi else t)
                 elif st.mode == "color":
-                    parts.append("{\\c" + _ass_color(st.active) + "}" + t + "{\\r}" if wj == wi else t)
+                    parts.append("{\\c" + _ass_color(st.active2 if st.active2 and ci % 2 else st.active) + "}" + t + "{\\r}" if wj == wi else t)
                 elif st.mode == "fill":
                     parts.append("{\\c" + _ass_color(st.active) + "}" + t + "{\\r}" if wj <= wi else t)
             ev(2, a, b, "Txt", "{" + pos + "}" + joined(parts))
