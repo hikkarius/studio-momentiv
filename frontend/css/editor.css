@@ -503,7 +503,11 @@
 .vx-fa-chip { padding: 4px 12px; border-radius: var(--r-pill); border: 1px solid var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); font-size: var(--fs-sm); font-weight: 700; }
 .vx-fa-sp { flex: 1; }
 #edVx.sec-open .vx-frameacts { display: none; }  /* the editor below has its own «Готово»; the row would only take height from it */
-.vx-fa-info { color: var(--ed-muted); cursor: help; font-size: var(--fs-md); padding: 0 4px; }
+.vx-frameacts { position: relative; }
+.vx-fa-pop { position: absolute; right: 0; bottom: calc(100% + 6px); z-index: 20; width: min(360px, 100%); box-sizing: border-box; padding: 12px 14px; border-radius: var(--r-md); background: var(--ed-panel); border: 1px solid var(--ed-line); box-shadow: 0 12px 30px rgb(var(--scrim-rgb) / .35); display: flex; flex-direction: column; gap: 8px; }
+.vx-fa-pop[hidden] { display: none; }
+.vx-fa-pop p { margin: 0; font-size: var(--fs-sm); color: var(--ed-muted); line-height: 1.45; }
+.vx-fa-pop .vx-note { padding: 0; background: none; }
 /* the old «Кого показувати» / «Положення кадру» blocks in the side panel: their hints now live in the «Хто в кадрі» row */
 #vxFocus, #vxHand { display: none !important; }
 .vx-lane span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dot, var(--ed-faint)); }

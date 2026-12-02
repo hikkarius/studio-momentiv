@@ -930,7 +930,13 @@
                 <button type="button" class="ed-btn sm" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Правити по секундах</button>
                 <span class="vx-fa-sp"></span>
                 <button type="button" class="ed-btn sm" id="vxHalvesReset" title="Скинути положення кадру до авто" disabled>↺ Скинути</button>
-                <span class="vx-fa-info" tabindex="0" role="img" aria-label="Підказка" title="Хто на екрані, вирішує «Авто»: кадр показує того, хто говорить. «Правити по секундах» відкриває цілий кадр і відрізки. Щоб посунути кадр, тягни картинку на телефоні, коліщатко наближає.">ⓘ</span>
+                <button type="button" class="ed-btn sm" id="vxHelpBtn" aria-expanded="false" aria-controls="vxHelpPop" title="Як працює «Авто»">ⓘ Довідник</button>
+                <div class="vx-fa-pop" id="vxHelpPop" role="region" aria-label="Довідник: хто в кадрі" hidden>
+                  <b>Хто на екрані, вирішує «Авто»</b>
+                  <div class="vx-note" id="vxNote" hidden></div>
+                  <p>«Правити по секундах» відкриває цілий кадр і відрізки: для кожного можна обрати, кого показувати. «↺ Скинути» повертає кадр до того, що обрав автомат.</p>
+                  <p>Щоб посунути кадр, тягни картинку на телефоні, а коліщатко наближає.</p>
+                </div>
               </div>
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint" id="vxSecSteps">1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово</span></div>
@@ -958,7 +964,7 @@
                   <button type="button" class="vx-big" id="vxSecDone">Готово</button>
                 </div>
               </div>
-              <div class="vx-note" id="vxNote" hidden></div>
+              <div class="vx-note" id="vxWarn" hidden></div>
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
                 <div class="vx-more">

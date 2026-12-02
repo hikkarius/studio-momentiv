@@ -562,6 +562,7 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     # The test video has no faces, so «Авто» shows the whole frame on a blurred background.
     page.wait_for_function("Vertical.state().layout === 'blur'", timeout=20000)
     page.wait_for_function("Vertical.state().words > 0")
+    page.click("#vxHelpBtn")
     assert page.locator("#vxNote").is_visible()
 
     # Pick a caption style and framing: saved per clip.
@@ -592,7 +593,8 @@ def test_vertical_preview_settings_and_download(page, studio, project):
 
     with expect_saved(page, timeout=120000) as dl:
         page.click("#vxDlSubs")
-    assert dl.value.suggested_filename.endswith(" 9x16.mp4")
+    import re
+    assert re.search(r" 9x16( \(\d+\))?\.mp4$", dl.value.suggested_filename)  # «(2)» when an earlier test saved the same name
     import subprocess
     info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                            "-of", "csv=p=0", dl.value.path()], capture_output=True, text=True).stdout.strip()

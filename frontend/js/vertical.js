@@ -894,16 +894,18 @@ const Vertical = (() => {
   function renderNote() {
     const n = $("vxNote");
     const p = st.plan;
-    let text = "";
+    let text = "", warn = "";
     if (p) {
       const kind = { track: p.layout.two ? "Кадр показує того, хто говорить." : "Кадр слідкує за обличчям.", split: "У кадрі двоє: ділю екран навпіл.",
         mix: "Кадр показує того, хто говорить; коли говорять обоє, екран ділиться навпіл.",
         blur: "Показую весь кадр на розмитому тлі.", center: "Кадр по центру.", stream: "" }[p.layout.kind] || "";
       text = p.layout.note || (st.opts.frame === "auto" ? `Авто: ${kind.toLowerCase()}` : "");
-      if (!p.words.length && st.opts.style !== "none") text = (text ? text + " " : "") + "Тексту для цього відео немає, субтитрів не буде.";
+      if (!p.words.length && st.opts.style !== "none") warn = "Тексту для цього відео немає, субтитрів не буде.";
     }
     n.textContent = text;
-    n.hidden = !text;
+    n.hidden = !text;  // lives in the «Довідник» pop-up; it only shows while that is open
+    $("vxWarn").textContent = warn;
+    $("vxWarn").hidden = !warn;
   }
 
   function renderWordChips() {
@@ -3097,6 +3099,10 @@ const Vertical = (() => {
       ctx.video().currentTime = c.start_sec + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (c.end_sec - c.start_sec);
     });
     $("vxHalvesReset").addEventListener("click", resetHalves);
+    const helpPop = (on) => { $("vxHelpPop").hidden = !on; $("vxHelpBtn").setAttribute("aria-expanded", String(on)); };
+    $("vxHelpBtn").addEventListener("click", (e) => { e.stopPropagation(); helpPop($("vxHelpPop").hidden); });
+    document.addEventListener("click", (e) => { if (!$("vxHelpPop").hidden && !e.target.closest("#vxHelpPop")) helpPop(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("vxHelpPop").hidden) { helpPop(false); $("vxHelpBtn").focus(); } });
     $("vxBgMode").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
