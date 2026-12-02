@@ -33,7 +33,7 @@ def test_editor_step1_with_clip_strip(vpage, studio, project, snap):
 
 
 # ─── Step 2 (vertical editor). Its baselines are added only once the redesign is committed: until
-# then they are `optional`, i.e. skipped while no baseline file exists.
+# then they were `optional`; now a missing baseline fails like any other.
 
 def open_step2(page, studio):
     keep_first_clip()
@@ -46,18 +46,18 @@ def open_step2(page, studio):
 
 def test_editor_step2_vertical(vpage, studio, project, snap):
     open_step2(vpage, studio)
-    snap("editor-step2", scope="#editor", optional=True)
+    snap("editor-step2", scope="#editor")
 
 
 def test_editor_step2_templates_window(vpage, studio, project, snap):
     open_step2(vpage, studio)
     vpage.click("#vxTplBtn")
     vpage.locator("#vxTplModal").wait_for(state="visible")
-    snap("step2-templates", scope="#editor, #vxTplModal", optional=True)
+    snap("step2-templates", scope="#editor, #vxTplModal")
 
 
 def test_editor_step2_all_together(vpage, studio, project, snap):
     open_step2(vpage, studio)
     vpage.click("#vxToList")
     vpage.locator("#vxList").wait_for(state="visible")
-    snap("step2-all-together", scope="#editor", optional=True)
+    snap("step2-all-together", scope="#editor")
