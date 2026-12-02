@@ -230,6 +230,28 @@ FONT_FILES: Dict[Tuple[str, bool], str] = {
 }
 
 
+# Lighter cuts for «Ж» switched off: font id -> (family name inside the file, file). Single-weight fonts have none.
+LIGHT_CUTS: Dict[str, Tuple[str, str]] = {
+    "montserrat": ("Montserrat Medium", "Montserrat-Medium.ttf"),
+    "rubik": ("Rubik Medium", "Rubik-Medium.ttf"),
+    "unbounded": ("Unbounded Medium", "Unbounded-Medium.ttf"),
+    "oswald": ("Oswald Regular", "Oswald-Regular.ttf"),
+    "playfair": ("Playfair Display Medium", "PlayfairDisplay-Medium.ttf"),
+    "comfortaa": ("Comfortaa Regular", "Comfortaa-Regular.ttf"),
+    "caveat": ("Caveat Regular", "Caveat-Regular.ttf"),
+    "nunito": ("Nunito Medium", "Nunito-Medium.ttf"),
+}
+FONT_FILES.update({(fam, False): fn for fam, fn in LIGHT_CUTS.values()})
+
+
+def light_font(family: str) -> Optional[Tuple[str, str]]:
+    """The lighter cut of a heavy font family used by a caption style (None when it has only one weight)."""
+    for fid, (fam, _fn, _s, _l) in FONT_CHOICES.items():
+        if fam == family and fid in LIGHT_CUTS:
+            return LIGHT_CUTS[fid]
+    return LIGHT_CUTS["rubik"] if family == "Rubik" else None  # «Блок» uses Rubik Bold
+
+
 class _FontMetrics:
     """Advance widths from a TrueType file (cmap 4/12 + hmtx), scaled the way libass scales fonts:
     the .ass font size equals the OS/2 winAscent+winDescent height. Measured against libass to ±1 px."""
@@ -387,6 +409,7 @@ def build_ass(
     caps: Optional[str] = None,
     italic: bool = False,
     underline: bool = False,
+    light: bool = False,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
@@ -407,6 +430,8 @@ def build_ass(
                  active=accent or st.active, key=accent or st.key, primary=text_color or st.primary)
     if font in FONT_CHOICES:
         st = replace(st, font=FONT_CHOICES[font][0], bold=False)  # the chosen file already has its weight
+    if light and light_font(st.font):  # «Ж» switched off: the lighter cut of the same family
+        st = replace(st, font=light_font(st.font)[0], bold=False, outline=round(st.outline * 0.6, 1))  # thinner letters, thinner edge
     y = int(OUT_H * (max(20.0, min(85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
     x = OUT_W // 2
 
@@ -432,14 +457,21 @@ def build_ass(
             ev(layer + 1, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(fill) + f"\\1a&H{fill_alpha:02X}&\\bord0" + "}"
                + shape(r) + "{\\p0}")
 
+    sentence_starts: set = set()
+    prev_word: Optional[Dict[str, Any]] = None
+    for w_ in words:
+        if prev_word is None or re.search(r"[.!?…]$", str(prev_word["word"]).strip()):
+            sentence_starts.add(id(w_))
+        prev_word = w_
+
     def disp(w: Dict[str, Any]) -> str:
         t = _ass_text(w["word"])
         if caps == "up":
             return t.upper()
         if caps == "low":
             return t.lower()
-        if caps == "cap":
-            return t[:1].upper() + t[1:].lower()
+        if caps == "cap":  # as in a sentence: only the first word of a sentence starts with a capital
+            return t[:1].upper() + t[1:].lower() if id(w) in sentence_starts else t.lower()
         return t.upper() if st.upper else t
 
     # A white edge on white letters would melt them into a blob, so light letters keep the black one.
@@ -1932,7 +1964,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -1949,7 +1981,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
-    for k in ("font", "hook_font", "caps", "ital", "under"):
+    for k in ("font", "hook_font", "caps", "ital", "under", "light"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
@@ -2043,7 +2075,7 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             o[k] = raw[k]
     if raw.get("caps") in ("up", "low", "cap"):  # letter case / slant / underline: stored only when picked (cached renders stay)
         o["caps"] = raw["caps"]
-    for k in ("ital", "under"):
+    for k in ("ital", "under", "light"):
         if raw.get(k) is True:
             o[k] = True
     o["hook_style"] = raw.get("hook_style") if raw.get("hook_style") in HOOK_STYLES else "white"

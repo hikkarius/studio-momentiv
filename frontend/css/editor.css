@@ -277,6 +277,7 @@
 .vx-s-gold .w.on { color: var(--vx-acc); }
 .vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
 .vx-s-none .vx-cap { display: none; }
+.vx-phone[data-light="1"] .vx-cap { font-family: var(--vx-lf), sans-serif !important; font-weight: 400 !important; }
 .vx-phone[data-ital="1"] .vx-cap { font-style: italic; }
 .vx-phone[data-under="1"] .vx-cap .w, .vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
@@ -1405,3 +1406,23 @@
 .vx-screen.fs .vx-fsctl { width: min(560px, calc(min(100cqh, 100cqw * 16 / 9) * 9 / 16 - 24px)); }
 .vx-screen.fs .vx-secsrc, .vx-screen.fs .vx-fed { display: none; }
 .vx-screen.fs.sec { display: grid; }
+
+/* Lighter cuts for «Ж» switched off */
+@font-face { font-family: "VXL montserrat"; src: url("/fonts/Montserrat-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL rubik"; src: url("/fonts/Rubik-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL unbounded"; src: url("/fonts/Unbounded-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL oswald"; src: url("/fonts/Oswald-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL playfair"; src: url("/fonts/PlayfairDisplay-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL comfortaa"; src: url("/fonts/Comfortaa-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL caveat"; src: url("/fonts/Caveat-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL nunito"; src: url("/fonts/Nunito-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+/* «Текст»: weight / slant / underline as three big toggles, then the letter case */
+.vx-textcard { display: block; padding: 12px; border: 1px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); }
+.vx-sub { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ed-muted); margin: 10px 0 6px; }
+.vx-textcard .vx-lbl + .vx-sub { margin-top: 4px; }
+.vx-tg { display: flex; gap: 8px; }
+.vx-tg button { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: var(--r-md); border: 1px solid var(--ed-line2); background: transparent; color: var(--ed-fg); font: inherit; font-weight: 600; cursor: pointer; }
+.vx-tg button em { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-style: normal; background: var(--ed-panel2); font-weight: 800; }
+.vx-tg button[aria-pressed="true"] { border-color: var(--ed-accent); }
+.vx-tg button[aria-pressed="true"] em { background: var(--ed-accent); color: var(--ed-accent-ink); }
+.vx-tg button:disabled { opacity: .45; cursor: not-allowed; }

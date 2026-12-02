@@ -577,3 +577,18 @@ def test_caps_italic_underline_options():
     assert "caps" not in vr.normalize_opts({"caps": "weird"}) and "caps" not in vr.normalize_opts({})
     assert vr.template_of({"caps": "low", "ital": True}).get("caps") == "low"
     assert "caps" not in vr.apply_template({"caps": "up"}, {"style": "kar"})  # a template without it puts the style's own back
+
+
+def test_sentence_case_and_light_cut():
+    words = [{"start": i * 0.3, "end": i * 0.3 + 0.28, "word": w, "key": False}
+             for i, w in enumerate(["ПРИВІТ", "МІЙ", "ДРУГ.", "ЯК", "СПРАВИ"])]
+    ass = "\n".join(l for l in vr.build_ass(words, 2.0, "min", caps="cap").splitlines() if l.startswith("Dialogue: 2,"))
+    assert "Привіт" in ass and "мій" in ass and "Як" in ass and "спрами" not in ass  # a capital only after a full stop
+    assert "Друг." not in ass and "друг." in ass
+    light = vr.build_ass(words, 2.0, "hl", light=True)
+    assert "Montserrat Medium" in light and "Montserrat Black" not in light
+    assert "Rubik Medium" in vr.build_ass(words, 2.0, "box", light=True)
+    assert "Russo One" in vr.build_ass(words, 2.0, "gold", light=True)  # one weight only: nothing changes
+    assert vr.normalize_opts({"light": True})["light"] is True and "light" not in vr.normalize_opts({"light": False})
+    for m in vr.LIGHT_CUTS.values():
+        assert (vr.FONTS_DIR / m[1]).is_file()
