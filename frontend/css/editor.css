@@ -1104,6 +1104,8 @@
 .ed-cols.vx-mode { grid-template-rows: minmax(0, 1fr); }
 #edVx.is-list { min-height: 0; }
 .vx-list { overscroll-behavior: contain; }
+/* the table must keep its full height so the list scrolls with the wheel instead of clipping rows (overflow:hidden lets a flex child shrink to 0) */
+.vx-list > * { flex-shrink: 0; }
 /* Ukrainian helper translation for foreign-language videos */
 .ed-rtu, .vx-idea-u { display: block; color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
 .ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
