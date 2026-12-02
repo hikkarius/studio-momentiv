@@ -2943,6 +2943,39 @@ const Vertical = (() => {
     if (hookPaneOpen()) onHookPane();
   }
 
+  /** Preview speed 1× / 2× / 3× next to the play button (same preview-only setting as step 1: shares the video and the saved choice). */
+  function wireSpeed() {
+    const row = $("vxTc").parentElement;
+    const box = document.createElement("div");
+    box.className = "ed-speed";
+    box.id = "vxSpeed";
+    box.style.marginLeft = "auto";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Швидкість перегляду");
+    [[1, "Звичайна швидкість"], [2, "Дивитися вдвічі швидше"], [3, "Дивитися втричі швидше"]].forEach(([r, title]) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.dataset.r = String(r); b.title = title; b.textContent = `${r}×`;
+      b.setAttribute("aria-pressed", String(r === 1));
+      box.appendChild(b);
+    });
+    row.appendChild(box);
+    const sync = () => {
+      const cur = ctx.video().playbackRate;
+      box.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.r) === cur)));
+    };
+    box.addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      const r = Number(b.dataset.r);
+      const v = ctx.video();
+      v.defaultPlaybackRate = r; // another clip keeps it
+      v.playbackRate = r;
+      try { localStorage.setItem("studio-speed", String(r)); } catch (_) { /* private window */ }
+    });
+    ctx.video().addEventListener("ratechange", sync);
+    sync();
+  }
+
   function attach(context) {
     ctx = context;
     // the nick is measured with the same fonts the render uses: load them before the first measure
@@ -2952,6 +2985,7 @@ const Vertical = (() => {
     }
     wireFont("vxFont");
     wireFont("vxHookFont");
+    wireSpeed();
     $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
     $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });
