@@ -447,6 +447,11 @@ def test_word_menu_sets_end(page, studio, project):
     target.locator("xpath=..").hover()  # a phrase opens up under the mouse, so every word in it can be clicked
     target.click()
     page.locator("#edPop").wait_for(state="visible")
+    # regression: the menu once shared a class with the Темп/Мат pop-ups and shrank to one scrollable row
+    box = page.evaluate("""() => { const p = document.getElementById('edPop'); const r = p.getBoundingClientRect();
+      return {sh: p.scrollHeight, ch: p.clientHeight, w: r.width, n: p.querySelectorAll('button').length,
+              ok: [...p.querySelectorAll('button')].every(b => { const q = b.getBoundingClientRect(); return q.bottom <= r.bottom + 1 && q.height > 20; })}; }""")
+    assert box["n"] >= 2 and box["ok"] and box["sh"] <= box["ch"] + 1 and box["w"] < 400, box
     page.click("#edPop [data-p='end']")
     assert wait_for(page, lambda: abs(clip(2)["end_sec"] - (t + 0.5)) < 0.05)
     assert page.locator("#edPop").count() == 0

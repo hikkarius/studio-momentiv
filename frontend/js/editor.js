@@ -1163,7 +1163,7 @@ const Editor = (() => {
     const c0 = clip();
     const inClip = w.start >= c0.start_sec - 0.05 && w.start < c0.end_sec;
     const pop = document.createElement("div");
-    pop.className = "ed-pop";
+    pop.className = "ed-wpop"; // not .ed-pop: that class is the Темп/Мат chip pop-ups
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
     pop.innerHTML = `<div class="cap">«${esc(w.word)}» · ${fmt(w.start)}</div>
@@ -1866,7 +1866,7 @@ const Editor = (() => {
       Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
     }
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-pop")) closePop(); });
+    document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderOverview(); renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
     // Grab the strip with the mouse and drag it left or right. A real drag does not open the clip under the cursor.

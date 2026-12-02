@@ -175,10 +175,10 @@
 .ed-track .zph { position: absolute; top: calc(var(--wt) - 4px); bottom: 0; width: 2px; margin-left: -1px; background: var(--ed-fg); z-index: 5; pointer-events: none; }
 .ed-track .zph::before { content: ""; position: absolute; top: 0; left: -5px; border: 6px solid transparent; border-top-color: var(--ed-fg); border-bottom: 0; }
 .ed-track.scrubbing .zph { width: 3px; }
-.ed-pop { position: fixed; z-index: 70; background: var(--ed-panel); border: 1px solid var(--ed-line); border-radius: var(--r-md); box-shadow: var(--ed-pop-shadow);
+.ed-wpop { position: fixed; z-index: 70; background: var(--ed-panel); border: 1px solid var(--ed-line); border-radius: var(--r-md); box-shadow: var(--ed-pop-shadow);
   padding: 6px; display: grid; gap: 4px; min-width: 220px; font-family: var(--ed-sans); color: var(--ed-fg); }
-.ed-pop .cap { font-size: var(--fs-sm); color: var(--ed-muted); padding: 4px 6px; }
-.ed-pop .ed-btn { justify-content: flex-start; }
+.ed-wpop .cap { font-size: var(--fs-sm); color: var(--ed-muted); padding: 4px 6px; }
+.ed-wpop .ed-btn { justify-content: flex-start; }
 
 /* ─── Right: tabs ───────────────────────────────────────────────────────── */
 .ed-tabbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
