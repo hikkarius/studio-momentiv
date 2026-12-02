@@ -2733,7 +2733,6 @@ const Vertical = (() => {
     const keepSel = $("vxLTpl").value;
     $("vxLTpl").innerHTML = tplOptions(keepSel || (st.templates[0] || {}).name, st.templates.length ? "" : "— ще немає шаблонів —");
     $("vxLApply").disabled = !st.templates.length;
-    if (!$("vxTplModal").hidden) renderTplMine();
   }
   /** Puts a template on clips (the server keeps each clip's word edits and title text) and refreshes them here. */
   async function applyTemplate(name, indexes) {
@@ -2760,7 +2759,6 @@ const Vertical = (() => {
       st.templates = (await ctx.api("/api/vertical-templates", {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, opts: st.opts }),
       })).templates;
-      $("vxTplName").value = "";
       renderTemplates();
       renderTplMine();
       ctx.toast(exists ? `Шаблон «${name}» оновлено` : `Шаблон «${name}» збережено`);
@@ -2794,21 +2792,37 @@ const Vertical = (() => {
   function renderTplMine() {
     const cur = st.opts ? tplMatch(st.opts) : "";
     tplPreviewEnd();
-    $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => tplCard(t, cur)).join("")
-      : `<p class="vx-tempty">Ще жодного. Налаштуй кліп і збережи його вигляд кнопкою праворуч.</p>`;
+    const fresh = `<div class="vx-tnew"><button type="button" class="vx-tnewbtn" id="vxTplNew"><b>＋</b>Зберегти поточний вигляд</button>` +
+      `<div class="vx-tnewform" hidden><input type="text" id="vxTplName" maxlength="40" placeholder="Назва (можна не писати)" aria-label="Назва шаблону">` +
+      `<button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти</button></div></div>`;
+    $("vxTmMine").innerHTML = fresh + st.templates.map((t) => tplCard(t, cur)).join("");
+    $("vxTplCount").textContent = st.templates.length ? `${st.templates.length} збережено` : "ще жодного";
+    tplPvName();
     $("vxTmAll").disabled = !st.templates.length;
   }
-  // the template strip under the phone: open by default, the choice is remembered
-  const trayWanted = () => { try { return localStorage.getItem("studio-vx-tray") !== "0"; } catch (_) { return true; } };
-  function setTray(open, remember = true) {
-    const m = $("vxTplModal");
-    m.hidden = !open;
-    $("vxTplBtn").setAttribute("aria-expanded", String(open));
-    if (remember) { try { localStorage.setItem("studio-vx-tray", open ? "1" : "0"); } catch (_) {} }
-    if (open) renderTplMine(); else tplPreviewEnd();
+  // «Шаблони» window: the real phone moves into it while it is open, so hovering a card shows the look on the real clip
+  function openTplModal() {
+    renderTplMine();
+    st.tmFocus = document.activeElement;
+    const ph = $("vxPhone");
+    st.phHome = document.createComment("vxPhone");
+    ph.parentNode.insertBefore(st.phHome, ph);
+    $("vxTplScreen").appendChild(ph);
+    $("vxTplModal").hidden = false;
+    tplPvName();
+    $("vxTmClose").focus();
   }
-  const openTplModal = () => setTray($("vxTplModal").hidden);
-  const closeTplModal = () => setTray(false);
+  function closeTplModal() {
+    const m = $("vxTplModal");
+    if (m.hidden) return;
+    tplPreviewEnd();
+    m.hidden = true;
+    if (st.phHome && st.phHome.parentNode) { st.phHome.parentNode.insertBefore($("vxPhone"), st.phHome); st.phHome.remove(); }
+    st.phHome = null;
+    startLoop();
+    if (st.tmFocus && st.tmFocus.focus) st.tmFocus.focus();
+  }
+  const tplPvName = (n) => { $("vxTplPvName").textContent = n || tplMatch(st.opts || {}) || "Поточний вигляд"; };
   /** Hover on a template: show its look on the phone without saving anything (frame and effects stay as they are). */
   function tplPreview(name) {
     const t = st.templates.find((x) => x.name === name);
@@ -2817,11 +2831,13 @@ const Vertical = (() => {
     const o = { ...st.pv };
     TEMPLATE_FIELDS.forEach((k) => { if (k !== "frame" && k !== "fx" && t.opts && k in t.opts) o[k] = t.opts[k]; });
     st.opts = o;
+    tplPvName(name);
     startLoop();
   }
   function tplPreviewEnd() {
     if (!st.pv) return;
     st.opts = st.pv; st.pv = null;
+    tplPvName();
     startLoop();
   }
 
@@ -3148,17 +3164,25 @@ const Vertical = (() => {
       if (v && !(ctx.clip().title_variants || []).some((x) => x.text === v)) rememberTitle("свій", v);
     });
     $("vxTplBtn").addEventListener("click", openTplModal);
-    $("vxTplOk").addEventListener("click", saveTemplate);
-    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); });
     $("vxTmClose").addEventListener("click", closeTplModal);
-    $("vxTmManage").addEventListener("click", () => Settings.open("tpl"));
-    setTray(trayWanted(), false);
+    $("vxTplModal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTplModal(); });
+    // Escape works even after the grid was redrawn and the focus fell to the page; a question dialog on top gets it first
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || $("vxTplModal").hidden || document.querySelector(".ask-dialog")) return;
+      e.stopPropagation(); closeTplModal();
+    }, true);
+    $("vxTmManage").addEventListener("click", () => { closeTplModal(); Settings.open("tpl"); });
     const tray = $("vxTmMine");
     const pickOf = (e) => e.target.closest && e.target.closest("button[data-use]");
     tray.addEventListener("mouseover", (e) => { const b = pickOf(e); if (b) tplPreview(b.dataset.use); });
     tray.addEventListener("focusin", (e) => { const b = pickOf(e); if (b) tplPreview(b.dataset.use); });
     tray.addEventListener("mouseout", (e) => { if (pickOf(e) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("button[data-use]"))) tplPreviewEnd(); });
     tray.addEventListener("focusout", (e) => { if (pickOf(e)) tplPreviewEnd(); });
+    tray.addEventListener("click", (e) => {
+      if (e.target.closest("#vxTplNew")) { e.currentTarget.querySelector(".vx-tnewbtn").hidden = true; const f = e.currentTarget.querySelector(".vx-tnewform"); f.hidden = false; $("vxTplName").focus(); }
+      else if (e.target.closest("#vxTplOk")) saveTemplate();
+    });
+    tray.addEventListener("keydown", (e) => { if (e.target.id === "vxTplName") { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); } });
     $("vxTmAll").addEventListener("click", async () => {
       const name = tplMatch(st.opts) || (st.templates[0] || {}).name;
       if (!name) return;
@@ -3168,7 +3192,7 @@ const Vertical = (() => {
     $("vxTmMine").addEventListener("click", async (e) => {
       const use = e.target.closest("button[data-use]"), del = e.target.closest("button[data-del]");
       if (use) {
-        try { await applyTemplate(use.dataset.use, [ctx.clip().clip_index]); ctx.toast(`Кліп тепер у шаблоні «${use.dataset.use}»`); } catch (err) { ctx.toast(err.message, true); }
+        try { await applyTemplate(use.dataset.use, [ctx.clip().clip_index]); ctx.toast(`Кліп тепер у шаблоні «${use.dataset.use}»`); closeTplModal(); } catch (err) { ctx.toast(err.message, true); }
         renderTplMine();
       }
       if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); }

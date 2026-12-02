@@ -1259,23 +1259,32 @@
 @media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 500px; } }
 @media (max-width: 1100px) { .vx-resize { display: none; } }
 
-/* «Шаблони»: a strip under the phone; hovering a card previews it on the video */
-.vx-tray { width: min(100%, 760px); flex: none; background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-lg); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
-.vx-tray[hidden] { display: none; }
-.vx-tray-main { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
-.vx-tray .vx-tcards { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 6px; align-items: stretch; }
-.vx-tray .vx-tcard { flex: none; width: 84px; padding: 4px; gap: 4px; border-width: 2px; border-color: transparent; background: var(--ed-panel); }
-.vx-tray .vx-tcard:hover { border-color: var(--ed-muted); }
-.vx-tray .vx-tcard.on { border-color: var(--ed-accent); background: var(--ed-accent-soft); box-shadow: none; }
-.vx-tray .vx-tprev { aspect-ratio: 3 / 2; }
-.vx-tray .vx-tprev .vx-tile { font-size: 11px; }
-.vx-tray .vx-tchips { display: none; }
-.vx-tray .vx-tcard b { font-size: var(--fs-sm); }
-.vx-tray .vx-tdel { top: 6px; right: 6px; width: 20px; height: 20px; font-size: 11px; opacity: 0; }
-.vx-tray .vx-tcard:hover .vx-tdel, .vx-tray .vx-tdel:focus-visible { opacity: 1; }
-.vx-tray-acts { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
-.vx-tray .vx-tsave { flex-direction: row; gap: 6px; }
-.vx-tray .vx-tsave input { width: 110px; min-width: 0; padding: 5px 8px; }
-.vx-tray .vx-tdr-foot { flex-wrap: nowrap; }
-.vx-tray .vx-tempty { align-self: center; }
-@media (max-width: 760px) { .vx-tray-main { flex-direction: column; } .vx-tray-acts { border-left: 0; padding-left: 0; } }
+/* «Шаблони»: a window with the real phone on the left (it moves here while open) and a grid of looks on the right */
+.vx-tplm { z-index: 95; }
+.vx-tplbox { width: min(1040px, 96vw); height: min(640px, 92vh); background: var(--ed-panel); color: var(--ed-fg); border: 1px solid var(--ed-line); border-radius: var(--r-lg); display: grid; grid-template-columns: clamp(190px, 28%, 300px) minmax(0, 1fr); overflow: hidden; box-shadow: 0 30px 70px rgb(var(--scrim-rgb) / .6); }
+.vx-tplpv { background: var(--ed-panel2); border-right: 1px solid var(--ed-line); padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; min-height: 0; min-width: 0; }
+.vx-tpl-lab { font-size: var(--fs-xs); letter-spacing: .06em; text-transform: uppercase; color: var(--ed-muted); }
+.vx-tplpv > b { font-size: var(--fs-lg); }
+.vx-tplscreen { flex: 1 1 0; min-height: 0; width: 100%; container-type: size; display: grid; place-items: center; }
+.vx-tplscreen .vx-phone { height: min(100cqh, 100cqw * 16 / 9); width: auto; max-width: none; aspect-ratio: 9 / 16; pointer-events: none; }
+.vx-tplbody { padding: 16px 18px; display: flex; flex-direction: column; gap: 12px; min-width: 0; min-height: 0; }
+.vx-tplbody .vx-tm-head { gap: 10px; }
+.vx-tplbody .vx-tm-head small { color: var(--ed-muted); }
+.vx-tsp { flex: 1; }
+.vx-tinfo { color: var(--ed-muted); font-size: var(--fs-sm); text-decoration: underline; text-underline-offset: 3px; cursor: help; }
+.vx-tplbody .vx-tcards { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(108px, 1fr)); gap: 12px; align-content: start; padding: 4px; }
+.vx-tplbody .vx-tcard { border: 2px solid transparent; padding: 6px; }
+.vx-tplbody .vx-tcard:hover { border-color: var(--ed-muted); }
+.vx-tplbody .vx-tcard.on { border-color: var(--ed-accent); background: var(--ed-accent-soft); box-shadow: none; }
+.vx-tplbody .vx-tchips { display: none; }
+.vx-tplbody .vx-tdel { opacity: 0; top: 10px; right: 10px; width: 22px; height: 22px; }
+.vx-tplbody .vx-tcard:hover .vx-tdel, .vx-tplbody .vx-tdel:focus-visible { opacity: 1; }
+.vx-tnew { border: 2px dashed var(--ed-line); border-radius: var(--r-md); min-height: 130px; display: flex; align-items: center; justify-content: center; padding: 8px; }
+.vx-tnewbtn { background: none; border: 0; color: var(--ed-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; height: 100%; }
+.vx-tnewbtn b { color: var(--ed-accent-text); font-size: 26px; font-weight: 500; line-height: 1; }
+.vx-tnewbtn:hover, .vx-tnewbtn:focus-visible { color: var(--ed-fg); }
+.vx-tnewform { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.vx-tnewform[hidden] { display: none; }
+.vx-tnewform input { font: inherit; font-size: var(--fs-sm); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-accent); border-radius: var(--r-sm); padding: 6px 8px; min-width: 0; }
+.vx-tplbody .vx-tdr-foot { border-top: 1px solid var(--ed-line); padding-top: 12px; align-items: center; }
+@media (max-width: 760px) { .vx-tplbox { grid-template-columns: 1fr; } .vx-tplpv { display: none; } }

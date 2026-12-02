@@ -91,14 +91,17 @@ def test_view_switch_in_header_and_back(page, studio, project):
 
 def test_templates_gallery(page, studio, project):
     open_step2(page, studio)
-    # the strip under the phone is open by default; the button hides and shows it
-    page.locator("#vxTplModal").wait_for(state="visible")
-    assert "Ще жодного" in page.locator("#vxTmMine").inner_text()
+    # the window opens with the real phone inside; Esc closes it and the phone goes back
     page.click("#vxTplBtn")
+    page.locator("#vxTplModal").wait_for(state="visible")
+    assert page.evaluate("!!document.querySelector('#vxTplScreen #vxPhone')")
+    assert "ще жодного" in page.locator("#vxTplCount").inner_text()
+    page.keyboard.press("Escape")
     assert page.locator("#vxTplModal").is_hidden()
-    page.click("#vxTplBtn")
-    page.locator("#vxTplModal").wait_for(state="visible")
+    assert page.evaluate("!!document.querySelector('.vx-screen #vxPhone')")
     # save one without typing a name: it gets a readable one, and the card shows the style, not a code
+    page.click("#vxTplBtn")
+    page.click("#vxTplNew")
     page.click("#vxTplOk")
     card = page.locator("#vxTmMine .vx-tcard")
     card.first.wait_for()

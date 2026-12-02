@@ -906,22 +906,6 @@
                 <div class="vx-lane" id="vxLane" hidden></div>
                 <i class="vx-sph" id="vxSph"></i>
               </div>
-              <div class="vx-tray" id="vxTplModal" role="region" aria-label="Шаблони" title="Шаблон пам’ятає кадр, субтитри, заголовок, шрифти й унікалізацію. Текст заголовка й слова в кожного кліпу свої. Наведи на шаблон, щоб побачити його на відео." hidden>
-                <div class="vx-tray-main">
-                  <div class="vx-tcards" id="vxTmMine"></div>
-                  <div class="vx-tray-acts">
-                    <div class="vx-tsave">
-                      <input type="text" id="vxTplName" maxlength="40" placeholder="Назва нового" aria-label="Назва шаблону">
-                      <button type="button" class="ed-btn sm primary" id="vxTplOk" title="Зберегти поточний вигляд кліпу як шаблон">＋ Зберегти вигляд</button>
-                    </div>
-                    <div class="vx-tdr-foot">
-                      <button type="button" class="ed-btn sm" id="vxTmAll" title="Застосувати шаблон до всіх кліпів «В роботі»">До всіх кліпів</button>
-                      <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
-                      <button type="button" class="ed-btn sm ghost" id="vxTmClose" aria-label="Сховати шаблони" title="Сховати смужку">✕</button>
-                    </div>
-                  </div>
-                </div>
-              </div>
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint" id="vxSecSteps">1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово</span></div>
                 <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
@@ -1328,6 +1312,22 @@
   <script src="/js/settings.js"></script>
   <script src="/js/welcome.js"></script>
   <script src="/js/top3.js"></script>
+<div class="vx-modal modal-backdrop vx-tplm" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
+  <div class="vx-tplbox">
+    <div class="vx-tplpv"><span class="vx-tpl-lab">Перегляд</span><div class="vx-tplscreen" id="vxTplScreen"></div><b id="vxTplPvName"></b></div>
+    <div class="vx-tplbody">
+      <div class="vx-tm-head"><h3 id="vxTmTitle">Шаблони</h3><small id="vxTplCount"></small><span class="vx-tsp"></span>
+        <span class="vx-tinfo" tabindex="0" title="Шаблон пам’ятає кадр, субтитри, заголовок, шрифти й унікалізацію. Текст заголовка й слова в кожного кліпу свої. Наведи на шаблон, щоб побачити його на відео.">ⓘ що запам’ятовує</span>
+        <button type="button" class="ed-btn sm ghost" id="vxTmClose" aria-label="Закрити" title="Закрити (Esc)">✕</button></div>
+      <div class="vx-tcards" id="vxTmMine"></div>
+      <div class="vx-tdr-foot">
+        <button type="button" class="ed-btn sm" id="vxTmAll" title="Застосувати шаблон до всіх кліпів «В роботі»">До всіх кліпів</button>
+        <span class="vx-tsp"></span>
+        <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
+      </div>
+    </div>
+  </div>
+</div>
 <div class="vx-modal modal-backdrop" id="vxStreamModal" role="dialog" aria-modal="true" aria-labelledby="vxSmTitle" hidden>
   <div class="vx-modal-box">
     <h3 id="vxSmTitle">Перевіряю, чи це стрім…</h3>
