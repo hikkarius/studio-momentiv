@@ -196,9 +196,11 @@ async def local_only_guard(request: Request, call_next):
     if _host_name(request.headers.get("host", "")) not in _LOCAL_HOSTS:
         return JSONResponse({"detail": "Недозволений Host."}, status_code=403)
     if request.method not in _SAFE_METHODS:
-        origin = request.headers.get("origin")
+        origin = (request.headers.get("origin") or "").rstrip("/")
         site = request.headers.get("sec-fetch-site", "")
-        if (origin and origin.rstrip("/") not in ALLOWED_CORS_ORIGINS) or site == "cross-site":
+        # the page's own origin is fine on any port (run_studio.py --port N, tests): its host:port equals Host, which was checked above
+        own = origin.startswith("http://") and origin[len("http://"):].lower() == request.headers.get("host", "").strip().lower()
+        if (origin and not own and origin not in ALLOWED_CORS_ORIGINS) or site == "cross-site":
             return JSONResponse({"detail": "Запит з чужого сайту заборонено."}, status_code=403)
     return await call_next(request)
 
