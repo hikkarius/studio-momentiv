@@ -2733,9 +2733,11 @@ const Vertical = (() => {
     const keepSel = $("vxLTpl").value;
     $("vxLTpl").innerHTML = tplOptions(keepSel || (st.templates[0] || {}).name, st.templates.length ? "" : "— ще немає шаблонів —");
     $("vxLApply").disabled = !st.templates.length;
+    if (!$("vxTplModal").hidden) renderTplMine();
   }
   /** Puts a template on clips (the server keeps each clip's word edits and title text) and refreshes them here. */
   async function applyTemplate(name, indexes) {
+    tplPreviewEnd();
     await flush();
     const r = await ctx.api(`/api/projects/${ctx.pid()}/apply-template`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, clips: indexes }),
@@ -2791,21 +2793,36 @@ const Vertical = (() => {
   }
   function renderTplMine() {
     const cur = st.opts ? tplMatch(st.opts) : "";
+    tplPreviewEnd();
     $("vxTmMine").innerHTML = st.templates.length ? st.templates.map((t) => tplCard(t, cur)).join("")
-      : `<p class="vx-tempty">Ще жодного. Налаштуй кліп і збережи його вигляд нижче.</p>`;
+      : `<p class="vx-tempty">Ще жодного. Налаштуй кліп і збережи його вигляд кнопкою праворуч.</p>`;
     $("vxTmAll").disabled = !st.templates.length;
   }
-  function openTplModal() {
-    renderTplMine();
-    st.tmFocus = document.activeElement;
-    $("vxTplModal").hidden = false;
-    $("vxTmClose").focus();
-  }
-  function closeTplModal() {
+  // the template strip under the phone: open by default, the choice is remembered
+  const trayWanted = () => { try { return localStorage.getItem("studio-vx-tray") !== "0"; } catch (_) { return true; } };
+  function setTray(open, remember = true) {
     const m = $("vxTplModal");
-    if (m.hidden) return;
-    m.hidden = true;
-    if (st.tmFocus && st.tmFocus.focus) st.tmFocus.focus();
+    m.hidden = !open;
+    $("vxTplBtn").setAttribute("aria-expanded", String(open));
+    if (remember) { try { localStorage.setItem("studio-vx-tray", open ? "1" : "0"); } catch (_) {} }
+    if (open) renderTplMine(); else tplPreviewEnd();
+  }
+  const openTplModal = () => setTray($("vxTplModal").hidden);
+  const closeTplModal = () => setTray(false);
+  /** Hover on a template: show its look on the phone without saving anything (frame and effects stay as they are). */
+  function tplPreview(name) {
+    const t = st.templates.find((x) => x.name === name);
+    if (!t || !st.opts) return;
+    if (!st.pv) st.pv = st.opts;
+    const o = { ...st.pv };
+    TEMPLATE_FIELDS.forEach((k) => { if (k !== "frame" && k !== "fx" && t.opts && k in t.opts) o[k] = t.opts[k]; });
+    st.opts = o;
+    startLoop();
+  }
+  function tplPreviewEnd() {
+    if (!st.pv) return;
+    st.opts = st.pv; st.pv = null;
+    startLoop();
   }
 
   // ─── «Усі разом»: every clip «В роботі» as a row ───────────────────────────
@@ -3130,9 +3147,14 @@ const Vertical = (() => {
     $("vxTplOk").addEventListener("click", saveTemplate);
     $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); });
     $("vxTmClose").addEventListener("click", closeTplModal);
-    $("vxTplModal").addEventListener("click", (e) => { if (e.target === e.currentTarget) closeTplModal(); });
-    $("vxTplModal").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeTplModal(); } });
-    $("vxTmManage").addEventListener("click", () => { closeTplModal(); Settings.open("tpl"); });
+    $("vxTmManage").addEventListener("click", () => Settings.open("tpl"));
+    setTray(trayWanted(), false);
+    const tray = $("vxTmMine");
+    const pickOf = (e) => e.target.closest && e.target.closest("button[data-use]");
+    tray.addEventListener("mouseover", (e) => { const b = pickOf(e); if (b) tplPreview(b.dataset.use); });
+    tray.addEventListener("focusin", (e) => { const b = pickOf(e); if (b) tplPreview(b.dataset.use); });
+    tray.addEventListener("mouseout", (e) => { if (pickOf(e) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("button[data-use]"))) tplPreviewEnd(); });
+    tray.addEventListener("focusout", (e) => { if (pickOf(e)) tplPreviewEnd(); });
     $("vxTmAll").addEventListener("click", async () => {
       const name = tplMatch(st.opts) || (st.templates[0] || {}).name;
       if (!name) return;

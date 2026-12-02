@@ -675,7 +675,6 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     # Save the current look as «Подкаст» from the «Стиль» tab
     vx_tab(page, "style")
     page.click("#vxStyle button[data-v='one']")
-    page.click("#vxTplBtn")
     page.fill("#vxTplName", "Подкаст")
     page.click("#vxTplOk")
     assert wait_for(page, lambda: [t["name"] for t in db.list_vertical_templates()] == ["Подкаст"])

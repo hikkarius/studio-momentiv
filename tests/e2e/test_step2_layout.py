@@ -91,19 +91,22 @@ def test_view_switch_in_header_and_back(page, studio, project):
 
 def test_templates_gallery(page, studio, project):
     open_step2(page, studio)
-    page.click("#vxTplBtn")
+    # the strip under the phone is open by default; the button hides and shows it
     page.locator("#vxTplModal").wait_for(state="visible")
     assert "Ще жодного" in page.locator("#vxTmMine").inner_text()
-    page.keyboard.press("Escape")
-    assert page.locator("#vxTplModal").is_hidden()
-    # save one without typing a name: it gets a readable one, and the card shows the style, not a code
     page.click("#vxTplBtn")
+    assert page.locator("#vxTplModal").is_hidden()
+    page.click("#vxTplBtn")
+    page.locator("#vxTplModal").wait_for(state="visible")
+    # save one without typing a name: it gets a readable one, and the card shows the style, not a code
     page.click("#vxTplOk")
     card = page.locator("#vxTmMine .vx-tcard")
     card.first.wait_for()
     assert card.count() == 1 and "Хайлайт" in card.inner_text()
     assert card.locator(".vx-tprev .vx-tile.vx-t-hl").count() == 1
-    card.locator("button[data-del]").click()
+    # hovering a card previews it on the phone without saving anything
+    card.locator("button[data-use]").hover()
+    card.locator("button[data-del]").click(force=True)
     page.click(".ask-dialog button[data-a=yes]")
     page.wait_for_function("document.querySelectorAll('#vxTmMine .vx-tcard').length === 0")
     page.click("#vxTmClose")

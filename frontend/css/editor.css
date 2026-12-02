@@ -1248,3 +1248,24 @@
 }
 @media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 450px; } }
 @media (max-width: 1100px) { .vx-resize { display: none; } }
+
+/* «Шаблони»: a strip under the phone; hovering a card previews it on the video */
+.vx-tray { width: min(100%, 760px); flex: none; background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-lg); padding: 8px 10px; display: flex; flex-direction: column; gap: 4px; }
+.vx-tray[hidden] { display: none; }
+.vx-tray-main { display: flex; gap: 12px; align-items: stretch; min-width: 0; }
+.vx-tray .vx-tcards { flex: 1; min-width: 0; display: flex; gap: 8px; overflow-x: auto; overflow-y: hidden; padding: 2px 2px 6px; align-items: stretch; }
+.vx-tray .vx-tcard { flex: none; width: 84px; padding: 4px; gap: 4px; border-width: 2px; border-color: transparent; background: var(--ed-panel); }
+.vx-tray .vx-tcard:hover { border-color: var(--ed-muted); }
+.vx-tray .vx-tcard.on { border-color: var(--ed-accent); background: var(--ed-accent-soft); box-shadow: none; }
+.vx-tray .vx-tprev { aspect-ratio: 3 / 2; }
+.vx-tray .vx-tprev .vx-tile { font-size: 11px; }
+.vx-tray .vx-tchips { display: none; }
+.vx-tray .vx-tcard b { font-size: var(--fs-sm); }
+.vx-tray .vx-tdel { top: 6px; right: 6px; width: 20px; height: 20px; font-size: 11px; opacity: 0; }
+.vx-tray .vx-tcard:hover .vx-tdel, .vx-tray .vx-tdel:focus-visible { opacity: 1; }
+.vx-tray-acts { flex: none; display: flex; flex-direction: column; justify-content: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
+.vx-tray .vx-tsave { flex-direction: row; gap: 6px; }
+.vx-tray .vx-tsave input { width: 110px; min-width: 0; padding: 5px 8px; }
+.vx-tray .vx-tdr-foot { flex-wrap: nowrap; }
+.vx-tray .vx-tempty { align-self: center; }
+@media (max-width: 760px) { .vx-tray-main { flex-direction: column; } .vx-tray-acts { border-left: 0; padding-left: 0; } }
