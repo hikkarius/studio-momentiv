@@ -12,9 +12,8 @@ EXTRA = [f"e2e_extra_{i}" for i in range(7)]
 
 
 def _clear(studio):
-    for pid in [PROJECT_ID, *EXTRA]:
-        if db.get_project(pid):
-            db.delete_project(pid)
+    for p in db.list_all_projects():  # every project, not only ours: other test files may have left theirs
+        db.delete_project(p["id"])
     for item in db.list_queue_items():
         db.delete_queue_item(item["id"])
 

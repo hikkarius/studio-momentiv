@@ -113,6 +113,10 @@ def studio(tmp_path_factory):
     os.environ["GEMINI_API_KEY"] = "e2e-fake-key-" + "x" * 30
 
     port = _free_port()
+    # the server's local-only guard refuses state-changing requests whose Origin is not on its allow-list (default: port 8000);
+    # the test server runs on a free port, so its own origin is added to the list for the run (like CORS_ALLOWED_ORIGINS)
+    own_origin = f"http://127.0.0.1:{port}"
+    server.ALLOWED_CORS_ORIGINS.append(own_origin)
     cfg = uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off")
     srv = uvicorn.Server(cfg)
     th = threading.Thread(target=srv.run, daemon=True)
@@ -126,6 +130,8 @@ def studio(tmp_path_factory):
 
     srv.should_exit = True
     th.join(timeout=5)
+    if own_origin in server.ALLOWED_CORS_ORIGINS:
+        server.ALLOWED_CORS_ORIGINS.remove(own_origin)
     db.DB_PATH, db.SKIP_MISSING_SOURCE_FILES = saved["db"], saved["skip"]
     server.UPLOADS_DIR, server.OUTPUT_DIR = saved["up"], saved["out"]
     job_runner.UPLOADS_DIR, job_runner.OUTPUT_DIR = saved["jup"], saved["jout"]
