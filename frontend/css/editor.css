@@ -1393,3 +1393,6 @@
 .vx-screen.fs .vx-fsx, .vx-screen.fs .vx-fsctl, .vx-screen.fs .vx-arrow { transition: opacity .25s; }
 .vx-screen.fs.idle { cursor: none; }
 .vx-screen.fs.idle .vx-fsx, .vx-screen.fs.idle .vx-fsctl, .vx-screen.fs.idle .vx-arrow { opacity: 0; pointer-events: none; }
+/* Full-screen preview: the id-level cap on .vx-phone (is-vx) must not stretch the frame; keep 9:16 on any window */
+#editor.is-vx .vx-screen.fs .vx-phone { max-width: none; width: auto; height: min(100cqh, 100cqw * 16 / 9); aspect-ratio: 9 / 16; }
+.vx-screen.fs .vx-fsctl { width: min(560px, calc(min(100cqh, 100cqw * 16 / 9) * 9 / 16 - 24px)); }
