@@ -2,6 +2,7 @@ name: Release for friends
 
 # Raise "version" in version.json and push to main: this builds Studio-Momentiv.zip and publishes
 # GitHub Release v<version> with it. The studio's «Оновити» button downloads that file.
+# The same release also gets Studio-Momentiv-Setup.exe (Windows installer, built with Inno Setup).
 # Nothing happens if a release for that version already exists.
 on:
   push:
@@ -15,6 +16,9 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.v.outputs.tag }}
+      exists: ${{ steps.v.outputs.exists }}
     steps:
       - uses: actions/checkout@v4
 
@@ -44,3 +48,21 @@ jobs:
           name: Студія моментів ${{ steps.v.outputs.tag }}
           files: dist/Studio-Momentiv.zip
           generate_release_notes: true
+
+  installer:
+    needs: release
+    if: needs.release.outputs.exists == 'false'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Studio-Momentiv-Setup.exe
+        run: python scripts/build_installer.py
+
+      - name: Attach the installer to the release
+        run: gh release upload "${{ needs.release.outputs.tag }}" dist/Studio-Momentiv-Setup.exe --clobber
+        env:
+          GH_TOKEN: ${{ github.token }}
