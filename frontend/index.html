@@ -855,16 +855,14 @@
                 <div class="vx-decide" id="vxDecide">
                   <button class="ed-sbtn sm" id="vxStatus" type="button" aria-haspopup="menu" aria-expanded="false" title="Статус кліпу"><i class="ed-sdot"></i><span class="ed-sbtn-l">Нове</span><small aria-hidden="true">▾</small></button>
                 </div>
-                <div class="vx-nav">
-                  <button type="button" class="ed-btn sm" id="vxPrev" title="Попередній кліп (↑)" aria-label="Попередній кліп">↑</button>
-                  <button type="button" class="ed-btn sm" id="vxNext" title="Наступний кліп (↓)" aria-label="Наступний кліп">↓</button>
-                </div>
               </div>
               <div class="vx-view vx-seg" id="vxView" role="group" aria-label="Що показати" hidden>
                 <button type="button" data-v="frame" aria-pressed="false">Рамки на кадрі</button>
                 <button type="button" data-v="phone" aria-pressed="true">Як на телефоні</button>
               </div>
               <div class="vx-screen">
+              <button type="button" class="vx-arrow prev" id="vxPrev" title="Попередній кліп (↑)" aria-label="Попередній кліп">‹</button>
+              <button type="button" class="vx-arrow next" id="vxNext" title="Наступний кліп (↓)" aria-label="Наступний кліп">›</button>
               <div class="vx-fed" id="vxFed" hidden>
                   <canvas id="vxSrc" width="960" height="540"></canvas>
                   <div class="vx-gameb" id="vxGameB" title="Частина гри, що йде на телефон. Тягни вліво-вправо."><span>ГРА · тягни вліво-вправо</span></div>
@@ -927,9 +925,9 @@
                   <button type="button" class="vx-big" id="vxSecDone">Готово</button>
                 </div>
               </div>
-              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
+              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
                 <div class="vx-more">
                   <button class="ed-btn" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false">Інші формати ▾</button>

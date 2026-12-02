@@ -467,8 +467,14 @@
 .vx-stitle { font-size: 17px; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vx-shead .vx-decide { margin-left: auto; }
 .vx-shead .vx-decide .ed-btn { padding: 7px 12px; font-size: 13.5px; }
-.vx-nav { display: flex; gap: 6px; flex: none; }
-.vx-nav .ed-btn { min-width: 38px; justify-content: center; font-size: 16px; }
+/* previous / next clip: round arrows on the left and right of the phone */
+.vx-screen { position: relative; }
+.vx-arrow { position: absolute; top: 50%; transform: translateY(-50%); z-index: 2; width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-fg); font: 400 28px/1 var(--ed-sans); display: flex; align-items: center; justify-content: center; padding: 0 0 4px; cursor: pointer; }
+.vx-arrow.prev { left: 4px; }
+.vx-arrow.next { right: 4px; }
+.vx-arrow:hover { border-color: var(--ed-accent); color: var(--ed-accent-text); }
+.vx-arrow:disabled { opacity: .35; cursor: default; }
+.vx-screen.sec .vx-arrow { display: none; }
 .vx-screen { flex: 1 1 auto; min-height: 220px; width: 100%; container-type: size; display: grid; place-items: center; }
 .vx-screen .vx-phone { height: min(100cqh, 100cqw * 16 / 9); width: auto; max-width: none; aspect-ratio: 9 / 16; border-radius: 22px;
   box-shadow: 0 0 0 6px var(--ed-sunk), 0 16px 40px rgb(var(--scrim-rgb) / .35); }
