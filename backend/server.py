@@ -36,7 +36,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import backup, db, job_runner, preview_proxy, queue_routes, queue_runner, settings_routes, storage
+from backend import backup, db, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -1372,51 +1372,6 @@ def _music_dir() -> Path:
     return UPLOADS_DIR / "music"
 
 
-@app.get("/api/music")
-def list_music():
-    return {"library": music.library(), "mine": music.mine(_music_dir())}
-
-
-@app.get("/api/music/file")
-def get_music_file(id: str):
-    """The track itself, for the preview player in the «Музика» tab."""
-    path = music.resolve(id, _music_dir())
-    if not path:
-        raise HTTPException(status_code=404, detail="Трек не знайдено.")
-    return FileResponse(path, headers={"Cache-Control": "private, max-age=3600"})
-
-
-@app.post("/api/music/upload")
-async def upload_music(file: UploadFile = File(...)):
-    """Saves the user's own track (kept for all videos). Returns its id for opts.music.track."""
-    ext = Path(file.filename or "").suffix.lower()
-    if ext not in music.AUDIO_EXTS:
-        raise HTTPException(status_code=400, detail="Потрібен звуковий файл: MP3, WAV, M4A, AAC, OGG або FLAC.")
-    data = await file.read(music.MAX_UPLOAD + 1)
-    if len(data) > music.MAX_UPLOAD:
-        raise HTTPException(status_code=413, detail="Трек завеликий: до 40 МБ.")
-    if len(data) < 1000:
-        raise HTTPException(status_code=400, detail="Файл порожній.")
-    stem = re.sub(r"[^\w .\-]", "", Path(file.filename or "track").stem).strip(" .")[:60] or "track"
-    name = f"{hashlib.sha1(data).hexdigest()[:10]}_{stem}{ext}"
-    d = _music_dir()
-    d.mkdir(parents=True, exist_ok=True)
-    (d / name).write_bytes(data)
-    return {"id": "up:" + name, "name": music.display_name(name)}
-
-
-@app.delete("/api/music/{track_id:path}")
-def delete_music(track_id: str):
-    """Removes one of the user's own tracks (the built-in ones stay)."""
-    if not track_id.startswith("up:"):
-        raise HTTPException(status_code=400, detail="Вбудовані треки видалити не можна.")
-    path = music.resolve(track_id, _music_dir())
-    if not path:
-        raise HTTPException(status_code=404, detail="Трек не знайдено.")
-    path.unlink()
-    return {"mine": music.mine(_music_dir())}
-
-
 @app.get("/api/projects/{project_id}/vertical-bg/{name}")
 def get_vertical_bg(project_id: str, name: str):
     if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|png|webp)", name):
@@ -2037,64 +1992,6 @@ def start_vertical_batch(project_id: str, payload: VerticalBatchRequest):
     return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
 
 
-class TemplateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=40)
-    opts: Dict[str, Any]
-
-    @field_validator("name")
-    @classmethod
-    def _clean_name(cls, v: str) -> str:
-        v = " ".join(v.split())
-        if not v or any(ch in v for ch in '/\\?#%'):
-            raise ValueError("Назва шаблону порожня або має символи / \\ ? # %.")
-        return v
-
-
-@app.get("/api/vertical-templates")
-def get_vertical_templates():
-    return {"templates": db.list_vertical_templates()}
-
-
-@app.put("/api/vertical-templates")
-def put_vertical_template(payload: TemplateRequest):
-    """Saves the look (style, colours, title plate…) under a name; the same name overwrites."""
-    db.save_vertical_template(payload.name, vertical_render.template_of(payload.opts))
-    return {"templates": db.list_vertical_templates()}
-
-
-@app.delete("/api/vertical-templates/{name}")
-def remove_vertical_template(name: str):
-    if not db.delete_vertical_template(name):
-        raise HTTPException(status_code=404, detail="Шаблон не знайдено.")
-    return {"templates": db.list_vertical_templates()}
-
-
-class CopyTemplateRequest(BaseModel):
-    name: str = Field(min_length=1, max_length=40)
-    move: bool = False  # True = rename (the old name goes away)
-
-    @field_validator("name")
-    @classmethod
-    def _clean_name(cls, v: str) -> str:
-        v = " ".join(v.split())
-        if not v or any(ch in v for ch in '/\\?#%'):
-            raise ValueError("Назва шаблону порожня або має символи / \\ ? # %.")
-        return v
-
-
-@app.post("/api/vertical-templates/{name}/copy")
-def copy_vertical_template(name: str, payload: CopyTemplateRequest):
-    """Duplicates a template under a new name (or renames it with move=true), keeping its stored look as it is."""
-    tpl = next((t for t in db.list_vertical_templates() if t["name"] == name), None)
-    if not tpl:
-        raise HTTPException(status_code=404, detail="Шаблон не знайдено.")
-    if payload.name != name:
-        db.save_vertical_template(payload.name, tpl["opts"])
-        if payload.move:
-            db.delete_vertical_template(name)
-    return {"templates": db.list_vertical_templates()}
-
-
 class ApplyTemplateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     clips: List[int] = Field(default_factory=list, max_length=200)  # empty = every clip «В роботі»
@@ -2315,6 +2212,7 @@ def stream_media(path: str, request: Request):
 
 app.include_router(settings_routes.router)
 app.include_router(queue_routes.router)
+app.include_router(media_routes.router)
 
 static_dir = os.path.abspath("frontend")
 if os.path.exists(static_dir):
