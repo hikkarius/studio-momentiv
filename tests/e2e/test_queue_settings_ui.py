@@ -124,8 +124,10 @@ def test_settings_change_applies_to_home(page, studio, project):
     page.click("[data-key='studio.default_clips'] [data-v='20']")
     page.wait_for_function("document.getElementById('heroClips').value === '20'")
     assert page.locator("[data-key='studio.default_clips'] [data-v='20']").get_attribute("aria-pressed") == "true"
+    page.click(".settings-tabs [data-tab=find]")
     page.click("[data-key='studio.default_filter'] [data-v='Storytelling']")
     page.wait_for_function("document.getElementById('heroFilter').value === 'Storytelling'")
+    page.click(".settings-tabs [data-tab=clips]")
     page.click("[data-key='clips.max_overlap_sec'] [data-v='0']")
     page.wait_for_function("document.getElementById('setOverlapNote').textContent.includes('не перетинаються')")
     assert config_loader.app_config.clips.max_overlap_sec == 0

@@ -513,7 +513,12 @@
 .vx-tabs button:hover { color: var(--ed-fg); }
 .vx-tabs button[aria-selected="true"] { background: var(--ed-panel); color: var(--ed-fg); box-shadow: inset 3px 0 0 var(--ed-accent); }
 .vx-tabs button.dot::after { content: ""; position: absolute; right: 12px; top: 8px; width: 7px; height: 7px; border-radius: 50%; background: var(--ed-accent); }
-.vx-tp { min-width: 0; min-height: 0; overflow: auto; padding: 20px; }
+.vx-tp { min-width: 0; min-height: 0; overflow: auto; padding: 20px; background-color: var(--ed-panel);
+  /* scroll cue: a soft shadow at the edge that still has more content behind it (the cover layers hide it at the ends) */
+  background-image: linear-gradient(var(--ed-panel) 30%, transparent), linear-gradient(transparent, var(--ed-panel) 70%),
+    radial-gradient(farthest-side at 50% 0, rgba(0,0,0,.45), transparent), radial-gradient(farthest-side at 50% 100%, rgba(0,0,0,.45), transparent);
+  background-position: 0 0, 0 100%, 0 0, 0 100%; background-repeat: no-repeat; background-size: 100% 36px, 100% 36px, 100% 14px, 100% 14px;
+  background-attachment: local, local, scroll, scroll; }
 .vx-pane { display: flex; flex-direction: column; gap: 16px; }
 .vx-pane[hidden] { display: none; }
 .vx-pane h3 { margin: 0; font-size: 19px; font-weight: 800; color: var(--ed-fg); }

@@ -670,7 +670,7 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     page.click("#vxLApply")
     assert wait_for(page, lambda: all(c["vertical_opts"].get("style") == "one" for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep"))
     page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
-    assert page.locator("#vxLMake").inner_text() == "Зробити 2 незроблені"
+    assert page.locator("#vxLMake").inner_text() == "Зробити 2 кліпи"
     page.click("#vxLMake")
     page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
     assert page.locator("#vxLMake").inner_text() == "Усі зроблені"

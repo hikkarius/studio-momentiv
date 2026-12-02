@@ -82,7 +82,7 @@
       </div>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
-      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenTemplates" onclick="Settings.open('tpl')"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Шаблони</button>
+      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenTemplates" onclick="Settings.open('tpl')"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>Шаблони</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
@@ -412,8 +412,9 @@
         <h2 id="settingsTitle">Налаштування</h2>
         <div class="settings-tablist" role="tablist" aria-label="Розділи налаштувань">
         <button type="button" role="tab" data-tab="clips" aria-selected="true"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg></i>Кліпи</button>
+        <button type="button" role="tab" data-tab="find" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-search"/></svg></i>Що шукати</button>
         <button type="button" role="tab" data-tab="ai" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg></i>Ключ і розпізнавання<span class="set-dot" id="setKeyDot" hidden></span></button>
-        <button type="button" role="tab" data-tab="tpl" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></i>Шаблони</button>
+        <button type="button" role="tab" data-tab="tpl" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg></i>Шаблони</button>
         <button type="button" role="tab" data-tab="disk" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-disk"/></svg></i>Місце на диску</button>
         <button type="button" role="tab" data-tab="safe" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></i>Надійність</button>
         <button type="button" role="tab" data-tab="about" aria-selected="false"><i aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></i>Про студію</button>
@@ -449,33 +450,7 @@
             </div>
           </div>
           <div class="set-grp">
-            <h4>Що шукати в нових відео</h4>
-            <div class="set-cards" data-key="studio.default_filter" role="group" aria-label="Що шукати">
-              <button type="button" data-v="Viral Hooks"><b>🔥 Вірусні гачки</b><small>Сильний початок, суперечка, несподіванка. Для Shorts і TikTok.</small></button>
-              <button type="button" data-v="Actionable Advice"><b>💡 Корисні поради</b><small>Завершена думка, яку можна застосувати.</small></button>
-              <button type="button" data-v="Storytelling"><b>🎭 Емоційні історії</b><small>Розповідь з початком і розв’язкою.</small></button>
-            </div>
-          </div>
-          <div class="set-grp">
-            <h4>Якість відео з посилання</h4>
-            <div class="set-box">
-              <div class="set-line">
-                <div class="set-l"><b>Якість оригіналу</b><small>«Найкраща» бере найбільшу, яку дає сайт (до 4K): файл більший, а розпізнавання й монтаж довші. Файл завжди .mp4.</small></div>
-                <div class="set-seg" data-key="studio.download_quality" role="radiogroup" aria-label="Якість відео з посилання">
-                  <button type="button" data-v="best">Найкраща</button><button type="button" data-v="1080">1080p</button><button type="button" data-v="720">720p</button>
-                </div>
-              </div>
-            </div>
-          </div>
-          <div class="set-grp">
-            <h4>Довгі історії</h4>
-            <div class="set-box">
-              <label class="set-line set-switch-line"><span class="set-l"><b>📖 Шукати довгі історії</b><small>Крім коротких кліпів ШІ шукає ще 1–3 цілі історії по 1–3 хв: з початком, поворотом і фіналом. Історію можна скачати цілою або двома частинами.</small></span>
-                <input type="checkbox" class="set-switch" data-key="studio.find_stories" role="switch"></label>
-            </div>
-          </div>
-          <div class="set-grp">
-            <h4>Скільки кліпів шукати</h4>
+            <h4>Скільки кліпів</h4>
             <div class="set-box">
               <div class="set-line">
                 <div class="set-l"><b>Кількість</b><small>«Авто»: приблизно один кліп на кожні 25 секунд відео</small></div>
@@ -487,6 +462,35 @@
                 <div class="set-l"><b>Кліпи можуть трохи перекриватися</b><small id="setOverlapNote">Сусідні кліпи можуть мати кілька секунд спільного</small></div>
                 <div class="set-seg" data-key="clips.max_overlap_sec" data-type="num" role="radiogroup" aria-label="Перекриття">
                   <button type="button" data-v="0">Ні</button><button type="button" data-v="2">2 с</button><button type="button" data-v="5">5 с</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="settings-body" data-panel="find" data-title="Що шукати" hidden>
+          <div class="set-grp">
+            <h4>Що шукати в нових відео</h4>
+            <div class="set-cards" data-key="studio.default_filter" role="group" aria-label="Що шукати">
+              <button type="button" data-v="Viral Hooks"><b>🔥 Вірусні гачки</b><small>Сильний початок, суперечка, несподіванка. Для Shorts і TikTok.</small></button>
+              <button type="button" data-v="Actionable Advice"><b>💡 Корисні поради</b><small>Завершена думка, яку можна застосувати.</small></button>
+              <button type="button" data-v="Storytelling"><b>🎭 Емоційні історії</b><small>Розповідь з початком і розв’язкою.</small></button>
+            </div>
+          </div>
+          <div class="set-grp">
+            <h4>Довгі історії</h4>
+            <div class="set-box">
+              <label class="set-line set-switch-line"><span class="set-l"><b>📖 Шукати довгі історії</b><small>Ще 1–3 цілі історії по 1–3 хв, крім коротких кліпів.</small></span>
+                <input type="checkbox" class="set-switch" data-key="studio.find_stories" role="switch"></label>
+            </div>
+          </div>
+          <div class="set-grp">
+            <h4>Якість відео з посилання</h4>
+            <div class="set-box">
+              <div class="set-line">
+                <div class="set-l"><b>Якість оригіналу</b><small>«Найкраща»: до 4K, але файл більший і все довше.</small></div>
+                <div class="set-seg" data-key="studio.download_quality" role="radiogroup" aria-label="Якість відео з посилання">
+                  <button type="button" data-v="best">Найкраща</button><button type="button" data-v="1080">1080p</button><button type="button" data-v="720">720p</button>
                 </div>
               </div>
             </div>
@@ -909,7 +913,7 @@
                   <button type="button" class="vx-big" id="vxSecDone">Готово</button>
                 </div>
               </div>
-              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
+              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
@@ -932,26 +936,26 @@
             <nav class="vx-tabs" id="vxTabs" role="tablist" aria-label="Налаштування вертикального кліпу">
               <button type="button" role="tab" data-t="frame" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg></span>Кадр</button>
               <button type="button" role="tab" data-t="style" aria-selected="true"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-subs"/></svg></span>Субтитри</button>
-              <button type="button" role="tab" data-t="hook" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Заголовок</button>
+              <button type="button" role="tab" data-t="hook" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg></span>Заголовок</button>
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span>Текст</button>
               <button type="button" role="tab" data-t="post" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span>Допис</button>
-              <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg></span>Унікалізація</button>
+              <button type="button" role="tab" data-t="fx" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span>Ефекти</button>
               <button type="button" role="tab" data-t="music" aria-selected="false"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></span>Музика</button>
             </nav>
             <div class="vx-tp">
               <section class="vx-pane" data-t="frame" hidden>
                 <h3>Кадрування</h3>
-                <p class="vx-lead">Як горизонтальне відео ляже у вертикальний телефон.</p>
+                <p class="vx-lead">Як 16:9 ляже на вертикальний екран.</p>
                 <div class="vx-opts" id="vxFrame">
                   <button type="button" data-v="auto" title="Стежить за обличчям; двоє в одному кадрі: ділить екран; облич немає: весь кадр">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><circle cx="33" cy="36" r="10" fill="currentColor" opacity=".6"/><path d="M14 66c3-12 11-17 19-17s16 5 19 17" fill="currentColor" opacity=".4"/><rect x="18" y="20" width="30" height="32" rx="4" fill="none" stroke="#58c27d" stroke-width="2"/></svg>
-                    <span><b>Авто (за обличчям)</b><small>Кадр сам стежить за тим, хто говорить. Двоє в кадрі: екран ділиться навпіл.</small></span></button>
+                    <span><b>Авто (за обличчям)</b><small>Кадр стежить за тим, хто говорить.</small></span></button>
                   <button type="button" data-v="blur" title="Весь горизонтальний кадр на розмитому тлі">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="2" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="2" y="63" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="3" y="28" width="60" height="34" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.2"/><circle cx="24" cy="41" r="5" fill="currentColor" opacity=".7"/><circle cx="43" cy="41" r="5" fill="currentColor" opacity=".7"/></svg>
-                    <span><b>Весь кадр</b><small>Видно все відео, зверху й знизу розмитий фон. Коли в кадрі кілька людей.</small></span></button>
+                    <span><b>Весь кадр</b><small>Усе відео, зверху й знизу розмитий фон.</small></span></button>
                   <button type="button" data-v="stream" title="Запис стріму: вебка окремо, гра окремо">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
-                    <span><b>Стрім: вебка + гра</b><small>Для записів стрімів: обличчя стрімера окремо, гра окремо.</small></span></button>
+                    <span><b>Стрім: вебка + гра</b><small>Вебка окремо, гра окремо.</small></span></button>
                 </div>
                 <div class="vx-row vx-bg" id="vxBg" hidden>
                   <div class="vx-lbl">Фон зверху й знизу</div>
@@ -974,7 +978,7 @@
                     <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
                     <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
                   </div>
-                  <p class="vx-hint">Фон запам'ятовується для цього кліпу. Чисті 16:9 кліпи не змінюються.</p>
+                  <p class="vx-hint">Фон запам'ятовується для цього кліпу.</p>
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати</div>
@@ -1003,7 +1007,7 @@
                   <div class="vx-cambtns">
                     <button type="button" class="ed-btn sm" id="vxHalvesReset" disabled>Скинути до авто</button>
                   </div>
-                  <p class="vx-hint">Людина не в кадрі? Тягни картинку на телефоні, щоб посунути кадр, коліщатко миші наближає. Коли екран навпіл, так само рухається кожна половинка.</p>
+                  <p class="vx-hint">Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
                   <p class="vx-camst" id="vxCamSt" role="status"></p>
@@ -1019,7 +1023,7 @@
                     <button type="button" data-v="pip"><i class="m"><s class="g" style="flex:1"></s><s class="c pip"></s></i>Гра на весь екран</button>
                   </div>
                   <div class="vx-look" id="vxLook">
-                    <p class="vx-hint" id="vxLookHint"><b>Клікни по вебці або по грі на телефоні</b>: з'явиться рамка. Тягни кут, щоб збільшити чи зменшити, тягни всередині, щоб посунути. Коліщатко миші теж наближує. Вікна прилипають до центру й країв (з Alt — вільно), Ctrl+Z скасовує.</p>
+                    <p class="vx-hint" id="vxLookHint"><b>Клікни по вебці або грі на телефоні</b>, щоб з'явилась рамка: тягни кут чи всередину. Alt — без прилипання, Ctrl+Z скасовує.</p>
                     <div class="vx-row" id="vxRoundRow"><div class="vx-lbl">Кути вікна</div>
                       <div class="vx-seg" id="vxCamRound">
                         <button type="button" data-v="0">Прямі кути</button>
@@ -1167,12 +1171,12 @@
                 <div class="ed-small">TikTok і Reels: увесь допис. Shorts показує лише назву до 100 знаків, тому туди йде заголовок-гачок.</div>
               </section>
               <section class="vx-pane vx-fx" data-t="fx" hidden>
-                <h3>Унікалізація</h3>
-                <p class="vx-lead">Невеликі зміни картинки, щоб відео не впізнавалось як повторне завантаження. Усе це йде лише у вертикальне 9:16, чистий 16:9 не змінюється.</p>
+                <h3>Ефекти</h3>
+                <p class="vx-lead">Лише для 9:16, чистий 16:9 не змінюється.</p>
                 <div class="fx-grid">
                   <div class="fx-card">
                     <label class="vx-check vx-switch"><input type="checkbox" id="fxMirror"> Віддзеркалення</label>
-                    <div class="ed-small">Відео перевертається ліво-право. Субтитри й заголовок не віддзеркалюються. На записі стріму не діє: гра має читатися.</div>
+                    <div class="ed-small">Ліво-право. Не діє на записі стріму.</div>
                   </div>
                   <div class="fx-card">
                     <label class="vx-check vx-switch"><input type="checkbox" id="fxVigOn"> Віньєтка</label>
@@ -1182,12 +1186,12 @@
                   <div class="fx-card fx-wide">
                     <div class="fx-head"><label class="vx-check vx-switch"><input type="checkbox" id="fxHdrOn"> 4K HDR</label>
                       <button type="button" class="ed-btn sm" id="fxHdrReset">Скинути</button></div>
-                    <div class="ed-small">Яскравіші деталі й глибші кольори, як в CapCut. На телефоні тут видно не все (різкість і сяйво лише у готовому відео).</div>
+                    <div class="ed-small">Яскравіші деталі й кольори. Різкість і сяйво видно лише у готовому відео.</div>
                     <div class="fx-sls two" id="fxHdrSl"></div>
                   </div>
                   <div class="fx-card fx-wide">
                     <label class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Плашка</label>
-                    <div class="ed-small">Фраза-акцент на кольоровій підкладці. Тягни її прямо на телефоні. Лише у відео із субтитрами (у «Чистих відео» її немає).</div>
+                    <div class="ed-small">Фраза-акцент на підкладці. Тягни її на телефоні.</div>
                     <div class="fx-plate" id="fxPlateSet">
                       <input type="text" id="fxPlateText" maxlength="120" aria-label="Текст плашки" placeholder="Текст плашки (за замовчуванням заголовок кліпу)">
                       <div class="vx-row"><div class="vx-lbl">Колір</div><div class="vx-swatches" id="fxPlateColor"></div></div>
@@ -1216,7 +1220,7 @@
               </section>
               <section class="vx-pane vx-music" data-t="music" hidden>
                 <h3>Музика</h3>
-                <p class="vx-lead">Тиха підкладка під розмову. Лише у вертикальному 9:16, чистий 16:9 лишається без музики.</p>
+                <p class="vx-lead">Тиха підкладка під розмову. Лише для 9:16.</p>
                 <div class="fx-grid">
                   <div class="fx-card fx-wide">
                     <label class="vx-check vx-switch"><input type="checkbox" id="mzOn"> Додати музику до цього кліпу</label>
@@ -1224,7 +1228,7 @@
                     <div class="vx-row"><button type="button" class="ed-btn sm" id="mzPick">＋ Свій трек</button>
                       <input type="file" id="mzFile" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" hidden>
                       <button type="button" class="ed-btn sm" id="mzDel" hidden>Видалити мій трек</button></div>
-                    <div class="ed-small">Вбудовані треки без авторських прав (CC0): їх можна у TikTok і YouTube. Більше безкоштовної музики: YouTube Audio Library. Свої треки (MP3, WAV, M4A) лишаються для всіх відео.</div>
+                    <div class="ed-small">Вбудовані треки без авторських прав (CC0). Свої треки лишаються для всіх відео.</div>
                   </div>
                   <div class="fx-card fx-wide" id="mzSet">
                     <div class="fx-sls">
@@ -1233,7 +1237,7 @@
                       <label class="fx-sl"><span>З секунди</span><input type="range" id="mzStart" min="0" max="120" step="1" aria-label="З якої секунди треку почати"><output></output></label>
                     </div>
                     <label class="vx-check vx-switch"><input type="checkbox" id="mzDuck"> Притишувати, коли говорять</label>
-                    <div class="ed-small">Голос завжди чутно, у паузах музика голосніша. Наприкінці кліпу вона плавно стихає. У попередньому перегляді притишування не чути, лише у готовому відео.</div>
+                    <div class="ed-small">Притишування чути лише у готовому відео.</div>
                   </div>
                 </div>
               </section>

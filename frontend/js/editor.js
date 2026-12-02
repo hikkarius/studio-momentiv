@@ -363,10 +363,12 @@ const Editor = (() => {
     const t = String(o.hook_text || (c && c.title) || "").replace(/\s+/g, " ").trim();
     const el = $("vxPostHook");
     el.textContent = "";
-    if (!o.hook || !t) { el.append("Заголовка на відео немає. "); }
+    // the title may exist (the clip's own title) while it is switched off on the video: say which
+    if (!t) { el.append("Заголовка на відео немає. "); }
+    else if (!o.hook) { el.append("Заголовок вимкнено на відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
     else { el.append("На відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
     const go = document.createElement("button");
-    go.type = "button"; go.className = "link"; go.textContent = o.hook && t ? "змінити" : "додати";
+    go.type = "button"; go.className = "link"; go.textContent = o.hook && t ? "змінити" : t ? "увімкнути" : "додати";
     go.addEventListener("click", () => document.querySelector('#vxTabs button[data-t="hook"]').click());
     el.append(go);
   }

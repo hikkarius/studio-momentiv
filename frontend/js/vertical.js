@@ -2830,9 +2830,9 @@ const Vertical = (() => {
     renderList();
     if (st.batch && st.batch.status === "running") st.listTimer = setTimeout(refreshList, 1500);
   }
-  /** «1 незроблений», «3 незроблені», «7 незроблених» */
-  const undoneWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "незроблений"
-    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "незроблені" : "незроблених");
+  /** «1 кліп», «3 кліпи», «7 кліпів» */
+  const undoneWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "кліп"
+    : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "кліпи" : "кліпів");
   function renderList() {
     const rows = kept();
     const ready = rows.filter((c) => (st.status.get(c.clip_index) || {}).ready);
