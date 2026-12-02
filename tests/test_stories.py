@@ -145,6 +145,8 @@ def test_analysis_without_stories_does_not_ask_for_them(monkeypatch):
 
 
 def test_queue_and_settings_carry_the_story_choice(monkeypatch):
+    from config_loader import app_config
+    monkeypatch.setattr(app_config.studio, "find_stories", True)  # the real user_settings.json (loaded at import) must not leak in
     assert client.get("/api/settings").json()["values"]["studio"]["find_stories"] is True
     assert client.post("/api/settings", json={"studio": {"find_stories": False}}).status_code == 200
     assert client.get("/api/settings").json()["values"]["studio"]["find_stories"] is False
