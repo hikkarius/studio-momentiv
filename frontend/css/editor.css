@@ -1205,3 +1205,14 @@
 .vx-secruler i:last-child { transform: translateX(-100%); }
 .vx-secfoot .ed-btn.sm { min-width: 34px; }
 .vx-seclane .seg.own::after { content: "✋"; margin-left: 4px; font-size: var(--fs-xs); }
+
+.vx-secbadge { position: absolute; left: 8px; bottom: 8px; padding: 3px 10px; border-radius: var(--r-pill); background: rgb(var(--scrim-rgb) / .72); color: var(--white); font: 600 var(--fs-xs) var(--ed-sans); pointer-events: none; }
+.vx-secbadge[data-n="2"] { background: var(--ok-solid); }
+.vx-seccap { position: absolute; left: 50%; top: 8px; transform: translateX(-50%); padding: 3px 10px; border-radius: var(--r-pill); background: var(--ed-accent); color: var(--ed-accent-ink); font: 700 var(--fs-xs) var(--ed-sans); pointer-events: none; white-space: nowrap; }
+.vx-seccap[hidden] { display: none; }
+.vx-sectiles button.off { opacity: .45; cursor: not-allowed; border-style: dashed; }
+.vx-sectiles button.off:hover { border-color: var(--ed-line); }
+.vx-secbx.pulse .crop { animation: vx-crop-pulse .5s ease-in-out 3; }
+@keyframes vx-crop-pulse { 50% { box-shadow: 0 0 0 6px rgb(var(--scrim-rgb) / .35), 0 0 0 3px var(--ed-accent); } }
+@media (prefers-reduced-motion: reduce) { .vx-secbx.pulse .crop { animation: none; outline: 3px solid var(--ed-accent); } }
+.vx-sec button:disabled { opacity: .45; cursor: not-allowed; }

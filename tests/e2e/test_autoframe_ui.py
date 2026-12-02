@@ -87,10 +87,14 @@ def test_one_person_hint_in_the_panel(page, studio, project, monkeypatch):
     vx_tab(page, "frame")
     page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
     page.click("#vxSecOpen")
-    page.click("#vxSecTiles button[data-v='right']")  # still saved, shown on the lane
     page.locator("#vxSecNote").wait_for(state="visible")
-    assert "одну людину" in page.locator("#vxSecNote").inner_text()
-    page.wait_for_function("document.querySelector('#vxSecLane .seg.w-right')")
+    assert "одна людина" in page.locator("#vxSecNote").inner_text() and "жовту рамку" in page.locator("#vxSecNote").inner_text()
+    assert "одна людина" in page.locator("#vxSecBadge").inner_text()
+    tile = page.locator("#vxSecTiles button[data-v='right']")
+    assert tile.get_attribute("aria-disabled") == "true" and page.locator("#vxSecTiles button[data-v='auto']").get_attribute("aria-disabled") == "false"
+    tile.click(force=True)  # nothing is chosen; the yellow frame pulses instead (a real click on an aria-disabled tile works)
+    page.wait_for_function("document.getElementById('vxSecBx').classList.contains('pulse')")
+    assert page.evaluate("Vertical.state().sec.marks") == []
     assert not page.errors
 
 
@@ -210,14 +214,11 @@ def test_both_with_one_person_in_the_shot_says_so_and_with_two_it_splits(page, s
     from tests.test_autoframe import face
     one_and_a_speck = [[0.25 * i, [face(0.4, 0.5, 0.18), [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]] for i in range(100)]
     _open_sec(page, studio, monkeypatch, one_and_a_speck)
-    page.locator("#vxSecTiles button[data-v='both']").click()
-    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert page.locator("#vxSecTiles button[data-v='both']").get_attribute("aria-disabled") == "true"  # a speck is not a second person
     page.locator("#vxSecNote").wait_for(state="visible")
-    assert "одну людину" in page.locator("#vxSecNote").inner_text()
-    assert page.locator("#vxSecLane .gap").count() >= 1
+    assert "одна людина" in page.locator("#vxSecNote").inner_text()
     assert page.evaluate("Vertical.state().layout") != "split"
     assert page.evaluate("document.querySelectorAll('#vxSecBx .person').length") == 1  # the speck is not shown as a person
-    page.click("#vxSecAuto")
 
     from backend import server
     for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):
@@ -231,6 +232,7 @@ def test_both_with_one_person_in_the_shot_says_so_and_with_two_it_splits(page, s
     page.locator("#vxSecTiles button[data-v='both']").click()
     page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")
     assert page.locator("#vxSecLane .gap").count() == 0 and page.locator("#vxSecNote").is_hidden()
+    assert "двоє" in page.locator("#vxSecBadge").inner_text()
     assert not page.errors
 
 
@@ -255,13 +257,13 @@ def test_seconds_panel_undo_redo_keys_and_buttons(page, studio, project, monkeyp
     page.wait_for_function("Vertical.state().sec.marks.length === 0 && Vertical.state().sec.segs.length === 2")
     page.click("#vxSecUndo")  # the cut itself
     page.wait_for_function("Vertical.state().sec.segs.length === 1")
-    assert page.locator("#vxSecUndo").is_disabled()
+    page.wait_for_function("document.getElementById('vxSecUndo').disabled")  # the button follows on the next frame
     page.keyboard.press("Control+y")
     page.wait_for_function("Vertical.state().sec.segs.length === 2")
     page.click("#vxSecRedo")
     page.wait_for_function("Vertical.state().sec.marks.length === 1")
     # in a text field Ctrl+Z belongs to the field
-    page.locator("#vxSecTo").focus()
+    page.locator("#vxSecFrom").focus()  # (the red line is in the second piece: «Від» is enabled, «До» of the last piece is not)
     page.keyboard.press("Control+z")
     page.wait_for_timeout(300)
     assert len(page.evaluate("Vertical.state().sec.marks")) == 1
@@ -336,4 +338,30 @@ def test_frame_moved_by_hand_belongs_to_one_stretch(page, studio, project, monke
     page.click("#vxSecReset")
     page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
     assert page.locator("#vxSecLane .seg.own").count() == 1
+    assert not page.errors
+
+
+def test_split_button_is_off_near_the_edges_and_the_steps_line(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    assert "1 Постав лінію" in page.locator("#vxSecSteps").inner_text() and "3 Готово" in page.locator("#vxSecSteps").inner_text()
+    page.wait_for_function("document.getElementById('vxSecSplit').disabled")  # the red line is at 0:00
+    assert "всередину" in page.locator("#vxSecSplit").get_attribute("title")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_function("!document.getElementById('vxSecSplit').disabled")
+    assert "двоє" in page.locator("#vxSecBadge").inner_text()
+    page.click("#vxSecSplit")
+    page.wait_for_function("Vertical.state().sec.segs.length === 2")
+    page.wait_for_function("document.getElementById('vxSecSplit').disabled")  # right on the new border
+    # dragging the frame names what it changes
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 9")
+    page.wait_for_timeout(400)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 20, y + 4, steps=4)
+    assert page.locator("#vxSecCap").is_visible() and "тільки для цього відрізка" in page.locator("#vxSecCap").inner_text()
+    page.mouse.up()
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1", timeout=10000)
+    page.wait_for_function("document.getElementById('vxSecSteps').textContent.includes('✋')")
     assert not page.errors

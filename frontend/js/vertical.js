@@ -1401,7 +1401,7 @@ const Vertical = (() => {
     $("vxSecOpen").setAttribute("aria-expanded", String(on));
     document.querySelector(".vx-screen").classList.toggle("sec", on);
     $("vxLane").hidden = on || $("vxLane").hidden;
-    if (on) { st.secSel = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
+    if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
     else { $("vxLane").dataset.key = ""; stripSync(); }
   }
   /** What the plan really shows at clip time t: one | split | blur. */
@@ -1439,7 +1439,10 @@ const Vertical = (() => {
     if (!st.sec) return;
     if (!st.opts || st.opts.frame !== "auto") { secOpen(false); return; }
     st.lastT = t;
-    const dur = secDur(), segs = secCurSegs(), sel = secSel(segs);
+    const dur = secDur(), segs = secCurSegs();
+    const here = segs.findIndex((x, i) => t >= x.t0 - 0.06 && (t < x.t1 - 0.06 || i === segs.length - 1));  // the selection follows the red line (a click on a stretch seeks to it)
+    if (here >= 0 && here !== st.secHere) { st.secHere = here; st.secSel = here; }
+    const sel = secSel(segs);
     const frames0 = (st.opts.seg_frames || []);
     const moved = !!(st.opts.halves && Object.keys(st.opts.halves).length) || frames0.length > 0;
     if ($("vxSecReset").disabled === moved) $("vxSecReset").disabled = !moved;
@@ -1451,6 +1454,19 @@ const Vertical = (() => {
     if ($("vxSecUndo").disabled === !!hs.undo.length) $("vxSecUndo").disabled = !hs.undo.length;
     if ($("vxSecRedo").disabled === !!hs.redo.length) $("vxSecRedo").disabled = !hs.redo.length;
     renderRuler(dur);
+    {
+      const n = peopleAt(t).length, kind = layKindAt(t + 0.01);
+      const text = n >= 2 ? "В кадрі двоє" : n === 1 ? "Тут одна людина: кадр стежить за нею" : kind === "blur" ? "Облич не видно: показую весь кадр" : "Облич не видно";
+      const badge = $("vxSecBadge");
+      if (badge.textContent !== text) { badge.textContent = text; badge.dataset.n = String(Math.min(2, n)); }
+      const here = segs.find((x) => t >= x.t0 && t < x.t1) || segs[segs.length - 1];
+      const ok = t > here.t0 + SEC_MIN && t < here.t1 - SEC_MIN;
+      const sp = $("vxSecSplit");
+      if (sp.disabled === ok) { sp.disabled = !ok; sp.title = ok ? "Розрізати відрізок там, де стоїть лінія" : "Постав червону лінію всередину відрізка"; }
+      const frames = (st.opts.seg_frames || []).length;
+      const steps = frames ? "1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово · ✋ свій кадр" : "1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово";
+      if ($("vxSecSteps").textContent !== steps) $("vxSecSteps").textContent = steps;
+    }
     const frames = secFrames();
     const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.planKey, st.plan && st.plan.layout.two, frames]);
     if (st.secKey === key) return;
@@ -1473,9 +1489,19 @@ const Vertical = (() => {
     $("vxSecDel").disabled = shown.length < 2;
     const gaps = secGaps(s), lost = gaps.reduce((x, [a, b]) => x + (b - a), 0), len = s.t1 - s.t0;
     const nm = s.who === "both" ? "«Обидва»" : "вибір";
-    $("vxSecNote").textContent = !gaps.length ? ""
-      : lost >= len - 0.3 ? `Тут я бачу одну людину, тому ${nm} нічого не змінить.`
-        : `Тут ${nm} діє не скрізь: ${fmtDur(lost)} з ${fmtDur(len)} у кадрі одна людина (смужки на доріжці).`;
+    let twoAny = false;
+    for (let x = s.t0; x < s.t1 - 1e-6 && !twoAny; x += 0.25) twoAny = peopleAt(x).length >= 2;
+    st.secOneOnly = !twoAny;  // nobody to choose between in this stretch: Лівий / Правий / Обидва are off
+    document.querySelectorAll("#vxSecTiles button").forEach((b) => {
+      const off = !twoAny && b.dataset.v !== "auto";
+      b.classList.toggle("off", off);
+      b.setAttribute("aria-disabled", String(off));
+      b.title = off ? "Тут одна людина: вибір недоступний" : "";
+    });
+    $("vxSecNote").textContent = !twoAny ? "Тут одна людина, тому Лівий/Правий/Обидва недоступні. Щоб зсунути кадр, перетягни жовту рамку на кадрі."
+      : !gaps.length || lost < 0.3 ? ""
+        : lost >= len - 0.3 ? `Тут я бачу одну людину, тому ${nm} нічого не змінить.`
+          : `Тут ${nm} діє не скрізь: ${fmtDur(lost)} з ${fmtDur(len)} у кадрі одна людина (смужки на доріжці).`;
     $("vxSecNote").hidden = !$("vxSecNote").textContent;
   }
   /** The crop the phone shows at clip time t, as rectangles in fractions of the source frame (twin of paintFrame). */
@@ -1540,6 +1566,9 @@ const Vertical = (() => {
     const segsNow = secCurSegs(), segNow = segsNow.find((x) => st.lastT >= x.t0 && st.lastT < x.t1), ownNow = segNow && frameOf(secFrames(), segNow);
     const saved = (ownNow && ownNow.halves[key]) || (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
     const pre = secSnap();
+    const cap = $("vxSecCap");
+    cap.hidden = false;
+    clearTimeout(st.capTimer);
     try { src.setPointerCapture(e.pointerId); } catch (_) {}
     const move = (ev) => {
       if (corner) {
@@ -1553,6 +1582,7 @@ const Vertical = (() => {
       src.removeEventListener("pointerup", up);
       src.removeEventListener("pointercancel", up);
       if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush(pre);
+      st.capTimer = setTimeout(() => { $("vxSecCap").hidden = true; }, 2500);
       commitHalves();
     };
     src.addEventListener("pointermove", move);
@@ -1587,7 +1617,18 @@ const Vertical = (() => {
       e.stopImmediatePropagation();
       secUndo(!(e.code === "KeyY" || e.shiftKey));
     }, true);
-    $("vxSecTiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) secSetWho(secSel(secCurSegs()), b.dataset.v); });
+    $("vxSecTiles").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      if (b.getAttribute("aria-disabled") === "true") {  // nobody to choose here: show what can be done instead
+        const bx = $("vxSecBx");
+        bx.classList.remove("pulse");
+        void bx.offsetWidth;
+        bx.classList.add("pulse");
+        return;
+      }
+      secSetWho(secSel(secCurSegs()), b.dataset.v);
+    });
     $("vxSecBx").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-p]");
       if (b) secSetWho(secSel(secCurSegs()), b.dataset.p);
