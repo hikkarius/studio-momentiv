@@ -1107,6 +1107,13 @@
 .tpl-row .tpl-prev { width: 34px; height: 46px; border-radius: 4px; flex: none; background: linear-gradient(160deg, #26322a, #0a0a0a); }
 .tpl-row b { flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tpl-row .tpl-chips { color: var(--muted); font-size: var(--fs-sm); }
+.tpl-row .vx-tprev { width: 48px; flex: none; aspect-ratio: 9 / 14; border-radius: 6px; overflow: hidden; background: linear-gradient(rgb(0 0 0 / .28), rgb(0 0 0 / .28)), var(--still, linear-gradient(160deg, #26322a, #0a0a0a)) center / cover; display: flex; align-items: center; }
+.tpl-row .vx-tprev .vx-tile { height: 100%; width: 100%; border: 0; border-radius: 0; background: transparent; font-size: 8px; overflow: hidden; }
+.tpl-acts { display: flex; gap: 2px; opacity: 0; transition: opacity .12s; }
+.tpl-row:hover .tpl-acts, .tpl-row:focus-within .tpl-acts { opacity: 1; }
+.tpl-ico { width: 32px; height: 32px; border-radius: var(--r-md); border: 0; background: none; color: var(--muted); font-size: 15px; cursor: pointer; }
+.tpl-ico:hover, .tpl-ico:focus-visible { background: var(--panel); color: var(--fg); }
+.tpl-ico.del:hover, .tpl-ico.del:focus-visible { color: var(--danger); }
 .tpl-row input { font: inherit; color: var(--fg); background: var(--panel); border: 1px solid var(--line); border-radius: var(--r-md); padding: 6px 8px; flex: 1; min-width: 120px; }
 
 /* «Усі разом»: рядок сітки не росте за вмістом, список усередині прокручується колесом */

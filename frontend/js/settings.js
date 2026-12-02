@@ -63,10 +63,11 @@ const Settings = (() => {
       if (t.name === tplRename) {
         return `<div class="tpl-row"><span class="tpl-prev"></span><input type="text" maxlength="40" value="${n}" data-name="${n}" aria-label="Нова назва"><button type="button" class="btn btn-primary btn-sm" data-act="ok" data-n="${n}">Зберегти</button><button type="button" class="btn btn-secondary btn-sm" data-act="cancel">Скасувати</button></div>`;
       }
-      return `<div class="tpl-row"><span class="tpl-prev"></span><b>${n}</b><span class="tpl-chips">${escapeHtml(chips)}</span>` +
-        `<button type="button" class="btn btn-secondary btn-sm" data-act="rename" data-n="${n}">Перейменувати</button>` +
-        `<button type="button" class="btn btn-secondary btn-sm" data-act="copy" data-n="${n}">Дублювати</button>` +
-        `<button type="button" class="btn btn-secondary btn-sm" data-act="del" data-n="${n}">Видалити</button></div>`;
+      const prev = typeof Vertical !== "undefined" && Vertical.tplPrev ? Vertical.tplPrev(t) : `<span class="tpl-prev"></span>`;
+      return `<div class="tpl-row">${prev}<b>${n}</b><span class="tpl-chips">${escapeHtml(chips)}</span>` +
+        `<span class="tpl-acts"><button type="button" class="tpl-ico" data-act="rename" data-n="${n}" title="Перейменувати" aria-label="Перейменувати «${n}»">✎</button>` +
+        `<button type="button" class="tpl-ico" data-act="copy" data-n="${n}" title="Дублювати" aria-label="Дублювати «${n}»">⧉</button>` +
+        `<button type="button" class="tpl-ico del" data-act="del" data-n="${n}" title="Видалити" aria-label="Видалити «${n}»">✕</button></span></div>`;
     }).join("");
     const inp = box.querySelector("input"); if (inp) { inp.focus(); inp.select(); }
   }

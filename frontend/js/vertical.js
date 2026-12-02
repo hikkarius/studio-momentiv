@@ -2782,17 +2782,24 @@ const Vertical = (() => {
     } catch (e) { ctx.toast(e.message, true); }
   }
   /** Small look of a template: the sample word in its font and colour. */
-  function tplCard(t, cur) {
-    const n = escapeText(t.name), o = t.opts || {}, on = t.name === cur;
+  /** Thumbnail of a template: its caption style on a still of the clip (also used in Налаштування → Шаблони). */
+  function tplPrev(t) {
+    const o = t.opts || {};
     const font = FONTS.find((f) => f[0] === o.font);
     const col = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? `color:${o.color};` : "";
     const ff = font ? `font-family:'VXF ${font[0]}',sans-serif;` : "";
     const sid = STYLES.some((s) => s.id === o.style) ? o.style : "hl";
-    const chips = [o.style ? styleOf(sid).name : "", o.frame ? (o.frame === "auto" ? "Авто" : o.frame === "stream" ? "Стрім" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
     // the thumbnail is the template's own caption style (same tiles as in «Стиль»), in its colour and font
     const inner = ff ? TILE[sid].replace(/<i>/g, `<i style="${ff}">`) : TILE[sid];
+    return `<span class="vx-tprev"><span class="vx-tile vx-t-${sid}" style="${ff}${col ? `--tc:${o.color};` : ""}">${inner}</span></span>`;
+  }
+  function tplCard(t, cur) {
+    const n = escapeText(t.name), o = t.opts || {}, on = t.name === cur;
+    const font = FONTS.find((f) => f[0] === o.font);
+    const sid = STYLES.some((s) => s.id === o.style) ? o.style : "hl";
+    const chips = [o.style ? styleOf(sid).name : "", o.frame ? (o.frame === "auto" ? "Авто" : o.frame === "stream" ? "Стрім" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
     return `<div class="vx-tcard${on ? " on" : ""}"><button type="button" class="vx-tpick" data-use="${n}" aria-pressed="${on}" title="Застосувати до цього кліпу">` +
-      `<span class="vx-tprev"><span class="vx-tile vx-t-${sid}" style="${ff}${col ? `--tc:${o.color};` : ""}">${inner}</span></span><b>${n}${on ? " ✓" : ""}</b>` +
+      `${tplPrev(t)}<b>${n}${on ? " ✓" : ""}</b>` +
       `<span class="vx-tchips">${chips.map((c) => `<span class="vx-tchip">${escapeText(c)}</span>`).join("")}</span></button>` +
       `<button type="button" class="vx-tdel" data-del="${n}" aria-label="Видалити шаблон «${n}»" title="Видалити">✕</button></div>`;
   }
@@ -2816,7 +2823,7 @@ const Vertical = (() => {
     renderTplMine();
     st.tmFocus = document.activeElement;
     // a still of the clip as the background of every thumbnail (cheap: one copy of what the phone shows now)
-    try { $("vxTmMine").style.setProperty("--still", `url(${$("vxCanvas").toDataURL("image/jpeg", 0.6)})`); } catch (_) { $("vxTmMine").style.removeProperty("--still"); }
+    try { document.documentElement.style.setProperty("--still", `url(${$("vxCanvas").toDataURL("image/jpeg", 0.6)})`); } catch (_) { document.documentElement.style.removeProperty("--still"); }
     const ph = $("vxPhone");
     st.phHome = document.createComment("vxPhone");
     ph.parentNode.insertBefore(st.phHome, ph);
@@ -3292,5 +3299,5 @@ const Vertical = (() => {
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
-  return { paintRange, normMarks, secSegs, attach, onClip, onShow, onHookPane, onTab, state, plan: () => st.plan && st.plan.layout, twin, setListView };
+  return { paintRange, normMarks, secSegs, attach, onClip, onShow, onHookPane, onTab, state, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev };
 })();
