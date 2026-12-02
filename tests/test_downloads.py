@@ -117,3 +117,13 @@ def test_pick_folder_returns_the_choice_without_saving(tmp_path, monkeypatch):
     monkeypatch.setattr(downloads, "pick_folder", lambda start: str(tmp_path / "chosen"))
     assert client.post("/api/downloads/pick-folder").json() == {"folder": str(tmp_path / "chosen")}
     assert client.get("/api/downloads/info").json()["is_default"] is True
+
+
+def test_download_quality_setting_is_saved_and_validated():
+    try:
+        for q in ("1080", "720", "best"):
+            r = client.post("/api/settings", json={"studio": {"download_quality": q}})
+            assert r.status_code == 200 and r.json()["values"]["studio"]["download_quality"] == q
+        assert client.post("/api/settings", json={"studio": {"download_quality": "4k"}}).status_code == 400
+    finally:
+        client.post("/api/settings", json={"studio": {"download_quality": "best"}})

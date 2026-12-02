@@ -2478,7 +2478,7 @@ _EDITABLE_SETTINGS = {
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
     "gemini": {"rerank"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
-               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on"},
+               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality"},
 }
 
 

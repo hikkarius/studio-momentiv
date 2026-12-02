@@ -2823,7 +2823,11 @@ const Vertical = (() => {
     renderTplMine();
     st.tmFocus = document.activeElement;
     // a still of the clip as the background of every thumbnail (cheap: one copy of what the phone shows now)
-    try { document.documentElement.style.setProperty("--still", `url(${$("vxCanvas").toDataURL("image/jpeg", 0.6)})`); } catch (_) { document.documentElement.style.removeProperty("--still"); }
+    try {
+      const still = $("vxCanvas").toDataURL("image/jpeg", 0.6);
+      document.documentElement.style.setProperty("--still", `url(${still})`);
+      try { localStorage.setItem("studio-tpl-still", still); } catch (_) { /* no storage */ } // the settings list reuses it
+    } catch (_) { document.documentElement.style.removeProperty("--still"); }
     const ph = $("vxPhone");
     st.phHome = document.createComment("vxPhone");
     ph.parentNode.insertBefore(st.phHome, ph);

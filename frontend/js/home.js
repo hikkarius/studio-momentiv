@@ -221,6 +221,8 @@ const Home = (() => {
     const lang = (l && l.options[l.selectedIndex]?.text.toLowerCase()) || defaults.lang;
     const chips = [filter, `кліпи ${defaults.min}–${defaults.max} с`, count, `мова: ${lang}`];
     if ($("heroStories") && $("heroStories").value === "on") chips.push("+ історії до 3 хв");
+    const q = $("heroQuality");
+    if (q && q.value !== "best") chips.push(`якість: ${q.options[q.selectedIndex].text}`);
     $("heroHint").innerHTML = chips.map((t) => `<span class="home-chip">${escapeHtml(t)}</span>`).join("");
     fitDropHint();
   }
@@ -266,7 +268,7 @@ const Home = (() => {
     initDrop();
     renderOpts();
     window.addEventListener("resize", fitDropHint);
-    ["heroFilter", "heroClips", "heroLang", "heroSearch", "heroStories"].forEach((id) => $(id)?.addEventListener("change", renderOpts));
+    ["heroFilter", "heroClips", "heroLang", "heroSearch", "heroStories", "heroQuality"].forEach((id) => $(id)?.addEventListener("change", renderOpts));
     const setOpts = (open, refocus) => {
       $("homeOptsPanel").hidden = !open;
       $("homeOptsEdit").setAttribute("aria-expanded", String(open));

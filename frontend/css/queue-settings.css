@@ -25,7 +25,8 @@ textarea.hero-input { resize: none; line-height: 1.45; min-height: 46px; max-hei
 /* ── Settings sheet: side menu + one section at a time ─────────────────── */
 .settings-backdrop { position: fixed; inset: 0; z-index: 400; background: rgb(var(--scrim-rgb) / .55); display: flex; justify-content: center; align-items: center; padding: 32px 16px; overflow-y: auto; }
 .settings-backdrop[hidden] { display: none; }
-.settings-sheet { width: min(1060px, 100%); height: min(840px, calc(100vh - 64px)); background: var(--bg-card); border: 1px solid rgb(var(--tint) / .16); border-radius: var(--r-lg); box-shadow: 0 30px 80px rgb(var(--scrim-rgb) / .45); display: grid; grid-template-columns: 240px minmax(0, 1fr); overflow: hidden; }
+.settings-sheet { margin: auto; width: min(1180px, 100%); height: min(860px, calc(100vh - 64px)); background: var(--bg-card); border: 1px solid rgb(var(--tint) / .16); border-radius: var(--r-lg); box-shadow: 0 30px 80px rgb(var(--scrim-rgb) / .45); display: grid; grid-template-columns: 240px minmax(0, 1fr); overflow: hidden; }
+@media (min-width: 1900px) and (min-height: 1100px) { .settings-sheet { width: min(1440px, 100%); height: min(1040px, calc(100vh - 120px)); grid-template-columns: 280px minmax(0, 1fr); } }
 .settings-tabs { background: var(--bg-card-alt); border-right: 1px solid var(--border-color); padding: 22px 14px; display: flex; flex-direction: column; gap: 4px; }
 .settings-tabs h2 { font-family: var(--head-font); font-weight: 400; font-size: var(--fs-xl); text-transform: uppercase; letter-spacing: .02em; color: var(--text-strong); padding: 0 10px 14px; }
 .settings-tabs button { display: flex; align-items: center; gap: 10px; border: 0; background: none; text-align: left; color: var(--text-muted); font-family: inherit; font-weight: 600; font-size: var(--fs-md); padding: 10px 12px; border-radius: var(--r-md); cursor: pointer; }

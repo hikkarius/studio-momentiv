@@ -55,6 +55,9 @@ const Settings = (() => {
   async function loadTpl() { if (await tplApi("/api/vertical-templates")) renderTpl(); }
   function renderTpl() {
     const box = $("tplMgr");
+    if (!document.documentElement.style.getPropertyValue("--still")) {
+      try { const st = localStorage.getItem("studio-tpl-still"); if (st) document.documentElement.style.setProperty("--still", `url(${st})`); } catch (_) { /* no storage */ }
+    }
     if (!tpls.length) { box.innerHTML = `<p class="set-note">Ще жодного. У кроці 2 налаштуй кліп і натисни «Шаблони» під відео.</p>`; return; }
     box.innerHTML = tpls.map((t) => {
       const n = escapeHtml(t.name), o = t.opts || {};
@@ -64,7 +67,7 @@ const Settings = (() => {
         return `<div class="tpl-row"><span class="tpl-prev"></span><input type="text" maxlength="40" value="${n}" data-name="${n}" aria-label="Нова назва"><button type="button" class="btn btn-primary btn-sm" data-act="ok" data-n="${n}">Зберегти</button><button type="button" class="btn btn-secondary btn-sm" data-act="cancel">Скасувати</button></div>`;
       }
       const prev = typeof Vertical !== "undefined" && Vertical.tplPrev ? Vertical.tplPrev(t) : `<span class="tpl-prev"></span>`;
-      return `<div class="tpl-row">${prev}<b>${n}</b><span class="tpl-chips">${escapeHtml(chips)}</span>` +
+      return `<div class="tpl-row">${prev}<span class="tpl-info"><b>${n}</b><span class="tpl-chips">${escapeHtml(chips)}</span></span>` +
         `<span class="tpl-acts"><button type="button" class="tpl-ico" data-act="rename" data-n="${n}" title="Перейменувати" aria-label="Перейменувати «${n}»">✎</button>` +
         `<button type="button" class="tpl-ico" data-act="copy" data-n="${n}" title="Дублювати" aria-label="Дублювати «${n}»">⧉</button>` +
         `<button type="button" class="tpl-ico del" data-act="del" data-n="${n}" title="Видалити" aria-label="Видалити «${n}»">✕</button></span></div>`;
@@ -324,6 +327,8 @@ const Settings = (() => {
       hc.value = val;
     }
     if (hf && !hf.dataset.touched) hf.value = v.studio.default_filter;
+    const hq = $("heroQuality");
+    if (hq && !hq.dataset.touched) hq.value = v.studio.download_quality || "best";
     const hst = $("heroStories");
     if (hst && !hst.dataset.touched) hst.value = v.studio.find_stories === false ? "off" : "on";
     const lang = (view.choices.language.find((l) => l.value === v.whisper.language) || {}).label || v.whisper.language;
@@ -742,7 +747,7 @@ const Settings = (() => {
       const b = e.target.closest("button[data-restore]");
       if (b) restoreBackup(b.dataset.restore);
     });
-    ["heroClips", "heroFilter", "heroLang", "heroSearch", "heroStories"].forEach((id) => {
+    ["heroClips", "heroFilter", "heroLang", "heroSearch", "heroStories", "heroQuality"].forEach((id) => {
       const el = $(id);
       if (el) el.addEventListener("change", () => { el.dataset.touched = "1"; });
     });

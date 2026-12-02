@@ -82,7 +82,7 @@
       </div>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
-      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenTemplates" onclick="Settings.open('tpl')"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>Шаблони</button>
+      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
@@ -158,6 +158,13 @@
               <option value="uk">Українська</option>
               <option value="auto">Автоматично</option>
               <option value="en">Англійська</option>
+            </select>
+          </label>
+          <label class="hero-opt" title="Якість відео, яке студія скачує за посиланням. Для файлів з комп’ютера не діє."><span>Якість з посилання</span>
+            <select id="heroQuality" class="input-select">
+              <option value="best">Найкраща</option>
+              <option value="1080">1080p</option>
+              <option value="720">720p</option>
             </select>
           </label>
         </div>
@@ -728,6 +735,7 @@
             <button type="button" data-theme="system">Авто, як у системі</button>
           </div>
         </div>
+        <button class="ed-fold ed-dlbtn" id="edDownloads" type="button" onclick="Downloads.openFolder()" title="Відкрити папку завантажень"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="ed-lab">Папка завантажень</span></button>
         <button class="ed-fold" id="edFold" type="button" aria-expanded="true" title="Згорнути меню"><span class="ed-fold-ic" aria-hidden="true">«</span><span class="ed-lab"> Згорнути</span></button>
       </div>
     </nav>
