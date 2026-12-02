@@ -1234,7 +1234,7 @@
 .vx-sec button:disabled { opacity: .45; cursor: not-allowed; }
 /* settings tabs: one wide row of icon + label on top of a wider panel (was a narrow rail) */
 @media (min-width: 1101px) {
-  .vx-studio { --vx-side: 560px; position: relative; grid-template-columns: minmax(0, 1fr) var(--vx-side); grid-template-rows: auto minmax(0, 1fr); }
+  .vx-studio { --vx-side: clamp(470px, 32vw, 820px); position: relative; grid-template-columns: minmax(0, 1fr) var(--vx-side); grid-template-rows: auto minmax(0, 1fr); }
   /* drag handle on the left edge of the settings panel */
   .vx-resize { position: absolute; top: 0; bottom: 0; right: calc(var(--vx-side) - 5px); width: 10px; z-index: 5; cursor: col-resize; touch-action: none; }
   .vx-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; border-radius: 1px; background: transparent; transition: background .15s; }
@@ -1246,5 +1246,5 @@
   .vx-tabs button.dot::after { right: 8px; top: 6px; }
   .vx-tp { grid-column: 2; grid-row: 2; min-height: 0; }
 }
-@media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 470px; } }
+@media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 450px; } }
 @media (max-width: 1100px) { .vx-resize { display: none; } }
