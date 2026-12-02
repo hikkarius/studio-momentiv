@@ -46,6 +46,8 @@
 Windows (ноутбук автора, `C:\studio_momentiv`):
 - запуск: `.venv\Scripts\python.exe run_studio.py` (або ярлик «Студія моментів»)
 - тести: `.venv\Scripts\python.exe -m pytest tests -q`
+- візуальні тести (скріншоти екранів до/після, лише Windows, окремий запуск): `.venv\Scripts\python.exe -m pytest tests/visual`;
+  прийняти новий вигляд еталоном: `... -m pytest tests/visual --update-snapshots` (еталони в `tests/visual/baselines/win32`, перед комітом глянь їх очима)
 
 Хмарна сесія Linux:
 - `uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements-base.txt httpx pytest pytest-cov playwright`
