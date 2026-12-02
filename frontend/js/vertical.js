@@ -836,8 +836,10 @@ const Vertical = (() => {
     const box = $("vxHand");
     const on = !!(st.opts && st.opts.frame === "auto" && st.plan);
     if (box.hidden === on) box.hidden = !on;
+    const acts = $("vxFrameActs");
+    if (acts.hidden === on) acts.hidden = !on;
     if (!on) return;
-    const hv = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    const hv =!!(st.opts.halves && Object.keys(st.opts.halves).length);
     if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
   }
   function renderFocus(t) {
@@ -1215,7 +1217,7 @@ const Vertical = (() => {
     if (lane.dataset.key !== lkey) {
       lane.dataset.key = lkey;
       lane.hidden = !segs.length || !!st.sec;
-      lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}">${WHO_NAMES[s.who]}</span>`).join("");
+      lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
     }
     const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), st.live, st.opts.stream_look]);
     if (key === st.tilesKey) return;

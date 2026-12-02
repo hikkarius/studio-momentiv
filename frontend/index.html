@@ -923,6 +923,10 @@
                 <div class="vx-lane" id="vxLane" hidden></div>
                 <i class="vx-sph" id="vxSph"></i>
               </div>
+              <div class="vx-frameacts" id="vxFrameActs" hidden>
+                <button type="button" class="vx-big" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Кадр по секундах</button>
+                <button type="button" class="ed-btn sm" id="vxHalvesReset" title="Повернути кадр, який обрав автомат" disabled>Скинути до авто</button>
+              </div>
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint" id="vxSecSteps">1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово</span></div>
                 <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
@@ -1018,8 +1022,7 @@
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати</div>
-                  <button type="button" class="vx-big" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Кадр по секундах</button>
-                  <p class="vx-hint">Вибери, хто на екрані в кожну секунду.</p>
+                  <p class="vx-hint">Вибери, хто на екрані в кожну секунду: кнопка «Кадр по секундах» під телефоном.</p>
                   <div class="vx-oldfocus" aria-hidden="true" hidden>
                     <div class="vx-lbl"><span id="vxFocusAt"></span></div>
                   <p class="vx-hint" id="vxFocusNone" hidden>У цьому кліпі я бачу одну людину, тому вибір нічого не змінить у кадрі. Позначка збережеться й діятиме там, де в кадрі з'являться двоє.</p>
@@ -1040,9 +1043,6 @@
                 </div>
                 <div class="vx-row" id="vxHand" hidden>
                   <div class="vx-lbl">Положення кадру</div>
-                  <div class="vx-cambtns">
-                    <button type="button" class="ed-btn sm" id="vxHalvesReset" disabled>Скинути до авто</button>
-                  </div>
                   <p class="vx-hint">Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
