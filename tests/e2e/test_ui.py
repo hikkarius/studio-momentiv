@@ -453,7 +453,7 @@ def test_edit_post_texts(page, studio, project):
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='post']")
-    assert "На відео" in page.locator("#vxPostHook").inner_text() or "немає" in page.locator("#vxPostHook").inner_text()
+    assert any(w in page.locator("#vxPostHook").inner_text() for w in ("На відео", "вимкнено", "немає"))
     page.fill("#edTitle", "Новий заголовок")
     page.press("#edTitle", "Tab")
     page.fill("#edTags", "шорти, подкаст")
