@@ -67,7 +67,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.mouse.move(h["x"] + 60, h["y"] - 30, steps=4)
     page.mouse.up()
     page.wait_for_function(f"Vertical.state().cam && Vertical.state().cam[2] > {CAM[2] + 0.02}")
-    assert "вручну" in page.locator("#vxCamSt").inner_text()
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('вручну')")
     # the game area moves left-right
     g = page.locator("#vxGameB").bounding_box()
     page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
@@ -79,7 +79,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     # «Без вебки»: the game only
     page.click("#vxCamOff")
     page.wait_for_function("Vertical.state().stream.layout === 'game'")
-    assert "Вебку вимкнено" in page.locator("#vxCamSt").inner_text()
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('Вебку вимкнено')")
     assert found["n"] == 1
 
     # back to «Авто»: the stream controls go away and the phone comes back

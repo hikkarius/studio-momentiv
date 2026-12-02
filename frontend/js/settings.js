@@ -322,8 +322,6 @@ const Settings = (() => {
       hc.value = val;
     }
     if (hf && !hf.dataset.touched) hf.value = v.studio.default_filter;
-    const hs = $("heroSearch");
-    if (hs && !hs.dataset.touched) hs.value = v.studio.default_search || "classic";
     const hst = $("heroStories");
     if (hst && !hst.dataset.touched) hst.value = v.studio.find_stories === false ? "off" : "on";
     const lang = (view.choices.language.find((l) => l.value === v.whisper.language) || {}).label || v.whisper.language;
