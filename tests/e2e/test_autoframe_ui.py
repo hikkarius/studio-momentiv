@@ -186,9 +186,9 @@ def test_seconds_panel_move_and_zoom_the_crop_rectangle(page, studio, project, m
     page.mouse.up()
     page.wait_for_function("!document.getElementById('vxSecReset').disabled", timeout=10000)
     page.wait_for_timeout(800)
-    one = db.get_candidate_clips(PROJECT_ID)
-    one = next(c for c in one if c["review_status"] == "keep")["vertical_opts"]["halves"]["one"]
-    assert one[0] != 0 and one[2] == 1.0
+    opts = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")["vertical_opts"]
+    one = opts["seg_frames"][0]["halves"]["one"]  # in the panel the frame belongs to the piece under the red line (here: the only one)
+    assert one[0] != 0 and one[2] == 1.0 and "halves" not in opts
     # the corner zooms in when pulled inward
     r = page.locator("#vxSecBx .crop.drag").bounding_box()
     cx, cy = r["x"] + r["width"] - 10, r["y"] + r["height"] - 10  # the round handle sits inside the corner
@@ -197,10 +197,10 @@ def test_seconds_panel_move_and_zoom_the_crop_rectangle(page, studio, project, m
     page.mouse.move(cx - r["width"] * 0.3, cy - r["height"] * 0.3, steps=5)
     page.mouse.up()
     page.wait_for_timeout(1000)
-    page.wait_for_function("(() => { const h = Vertical.state().opts.halves; return h && h.one && h.one[2] > 1; })()", timeout=10000)
+    page.wait_for_function("(() => { const f = Vertical.state().opts.seg_frames; return f && f[0].halves.one[2] > 1; })()", timeout=10000)
     page.click("#vxSecReset")
     page.wait_for_function("document.getElementById('vxSecReset').disabled")
-    assert "halves" not in (page.evaluate("Vertical.state().opts") or {}) or not page.evaluate("Vertical.state().opts.halves")
+    assert not page.evaluate("Vertical.state().opts.seg_frames") and not page.evaluate("Vertical.state().opts.halves")
     assert not page.errors
 
 
@@ -276,4 +276,64 @@ def test_seconds_panel_ruler_and_labels(page, studio, project, monkeypatch):
     page.wait_for_function("Vertical.state().sec.marks.length === 1")
     assert "Лівий" in page.locator("#vxSecLane .seg").first.inner_text() and " с" in page.locator("#vxSecLane .seg").first.inner_text()
     page.wait_for_function("document.querySelector('#vxSecLane .ph').dataset.t")  # the time over the red line
+    assert not page.errors
+
+
+def _frames(page):
+    return page.evaluate("Vertical.state().opts.seg_frames || []")
+
+
+def test_frame_moved_by_hand_belongs_to_one_stretch(page, studio, project, monkeypatch):
+    """Split a piece, move the yellow frame in the second one: the first piece and the whole-clip frame stay as planned."""
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelector('#vxSecBx .crop.drag')")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    page.wait_for_function("Vertical.state().sec.segs.length === 2")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 8")  # the red line is in the second piece
+    page.wait_for_timeout(500)
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 6, steps=5)
+    page.mouse.up()
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1", timeout=10000)
+    f = _frames(page)[0]
+    assert abs(f["t0"] - 6) < 0.15 and f["halves"]["one"][0] != 0
+    assert "halves" not in page.evaluate("Vertical.state().opts") or not page.evaluate("Vertical.state().opts.halves")  # not the whole clip
+    page.wait_for_function("document.querySelectorAll('#vxSecLane .seg.own').length === 1")
+    assert page.locator("#vxSecLane .seg").nth(1).get_attribute("class").count("own") == 1  # the mark is on the second piece
+    # the preview: the first piece keeps the planned crop, the second one is moved
+    page.wait_for_function("Vertical.state().layout === 'mix'")
+    first = page.evaluate("Vertical.plan().parts[0].one || null")
+    second = page.evaluate("Vertical.plan().parts[1].one || null")
+    assert first == [0, 0, 1] and second and second[0] != 0
+    # saved
+    page.wait_for_timeout(800)
+    saved = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")["vertical_opts"]
+    assert saved["seg_frames"][0]["halves"]["one"][0] != 0 and "halves" not in saved
+    # splitting the moved piece copies its frame to both pieces
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 14")
+    page.wait_for_timeout(400)
+    page.click("#vxSecSplit")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 2")
+    one0, one1 = (fr["halves"]["one"] for fr in _frames(page))
+    assert one0 == one1
+    # undo takes the split back, then the move
+    page.locator("body").click(position={"x": 5, "y": 5})
+    page.keyboard.press("Control+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    page.keyboard.press("Control+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 0")
+    page.keyboard.press("Control+Shift+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    page.keyboard.press("Control+Shift+z")  # the split again: two pieces with a frame
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 2")
+    # «Скинути рамки» resets the selected piece only
+    page.locator("#vxSecLane .seg.own").first.click()
+    page.click("#vxSecReset")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    assert page.locator("#vxSecLane .seg.own").count() == 1
     assert not page.errors

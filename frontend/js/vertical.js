@@ -706,6 +706,7 @@ const Vertical = (() => {
     clearTimeout(st.halfTimer);
     const live = st.half;
     if (!Object.keys(live).length) return;
+    if (st.sec && st.opts.frame === "auto") return commitSegHalves(live);
     const saved = st.opts.halves || {};
     const next = { ...saved };
     for (const k of Object.keys(live)) next[k] = composeHalf(saved[k] || [0, 0, 1], live[k]).map((n) => Math.round(n * 10000) / 10000);
@@ -765,8 +766,16 @@ const Vertical = (() => {
     const cw = Math.min(vw, vh * 9 / 16) / Math.max(1, z);
     return { cw, ch: Math.min(vh, cw * 16 / 9) };
   }
-  const oneOf = () => {
-    const saved = (st.plan && st.plan.layout.one) || [0, 0, 1], live = st.half.one;
+  /** The single crop's hand frame [dx, dy, zoom] at clip time t (a stretch's own frame, else the whole clip's), plus a drag in progress. */
+  const oneOf = (t) => {
+    const lay = st.plan && st.plan.layout;
+    let saved = (lay && lay.one) || [0, 0, 1];
+    if (lay && lay.kind === "mix" && lay.parts.length) {
+      if (t === undefined) t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+      const p = lay.parts.find((q) => t < q.t1) || lay.parts[lay.parts.length - 1];
+      if (p && p.one) saved = p.one;
+    }
+    const live = st.half.one;
     return live ? composeHalf(saved, live) : saved;
   };
   function oneDown(e) {
@@ -1042,13 +1051,14 @@ const Vertical = (() => {
     const stream = o.frame === "stream";
     const focus = JSON.stringify(o.focus || []);
     const halves = JSON.stringify(o.halves || {});
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}`;
+    const frames = JSON.stringify(o.seg_frames || []);
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
     $("vxBusy").textContent = stream && !st.stream ? "Шукаю вебку на стрімі… (до 10 с)" : "Шукаю обличчя…";
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -1112,7 +1122,7 @@ const Vertical = (() => {
         g.drawImage(v, sx, sy, cw, ch, 0, k * H / 2, W, H / 2);
       });
     } else {
-      const [dx, dy, z] = oneOf();  // moved and zoomed by hand (saved + a drag in progress)
+      const [dx, dy, z] = oneOf(t);  // moved and zoomed by hand (saved + a drag in progress)
       const { cw, ch } = oneCrop(vw, vh, z);
       const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
       const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
@@ -1266,9 +1276,9 @@ const Vertical = (() => {
     return normMarks(keep);
   }
   /** Segments [{t0, t1, who}] from the marks and the cuts the user made inside one choice. */
-  function secSegs(list, dur, cuts) {
+  function secSegs(list, dur, cuts, frames = []) {
     const pts = [0];
-    for (const t of [...list.map((m) => m[0]), ...cuts]) if (t > 0.05 && t < dur - 0.05) pts.push(t);
+    for (const t of [...list.map((m) => m[0]), ...cuts, ...frames.flatMap((f) => [f.t0, f.t1])]) if (t > 0.05 && t < dur - 0.05) pts.push(t);
     pts.sort((a, b) => a - b);
     const bounds = pts.filter((t, i) => i === 0 || t - pts[i - 1] >= 0.05);
     return bounds.map((t0, i) => ({ t0, t1: i + 1 < bounds.length ? bounds[i + 1] : dur, who: focusAt(list, t0 + 1e-3) }));
@@ -1276,13 +1286,34 @@ const Vertical = (() => {
   const secDur = () => { const c = ctx.clip(); return c.end_sec - c.start_sec; };
   const secList = () => (st.opts && st.opts.focus) || [];
   const secCuts = () => st.secCuts || (st.secCuts = []);
-  function secCurSegs() { return secSegs(secList(), secDur(), secCuts()); }
+  const secFrames = () => ((st.opts && st.opts.seg_frames) || []).map((f) => ({ t0: f.t0, t1: f.t1, halves: JSON.parse(JSON.stringify(f.halves)) }));
+  const frameOf = (frames, s) => frames.find((f) => Math.abs(f.t0 - s.t0) < 0.06 && Math.abs(f.t1 - s.t1) < 0.06);
+  function secCurSegs() { return secSegs(secList(), secDur(), secCuts(), (st.opts && st.opts.seg_frames) || []); }
+  const r4s = (n) => Math.round(n * 10000) / 10000;
+  /** The frame the stretch under the red line shows: moved/zoomed on the whole frame or on the phone → this stretch only. */
+  async function commitSegHalves(live) {
+    const segs = secCurSegs();
+    let i = segs.findIndex((x) => st.lastT >= x.t0 && st.lastT < x.t1);
+    if (i < 0) i = secSel(segs);
+    const s = segs[i], frames = secFrames();
+    let e = frameOf(frames, s);
+    if (!e) { e = { t0: Math.round(s.t0 * 100) / 100, t1: Math.round(s.t1 * 100) / 100, halves: {} }; frames.push(e); }
+    for (const k of Object.keys(live)) e.halves[k] = composeHalf(e.halves[k] || (st.opts.halves && st.opts.halves[k]) || [0, 0, 1], live[k]).map(r4s);
+    frames.sort((a, b) => a.t0 - b.t0);
+    st.opts.seg_frames = frames;
+    st.secSel = i;
+    st.secKey = "";
+    save();
+    await loadPlan(true);
+    st.half = {};
+    renderControls();
+  }
   function secSel(segs) {
     if (st.secSel == null || st.secSel >= segs.length) st.secSel = Math.max(0, segs.findIndex((s) => st.lastT >= s.t0 && st.lastT < s.t1));
     return segs[st.secSel] ? st.secSel : 0;
   }
   // undo / redo of everything the panel changes: the marks, the cuts and the hand-moved crops
-  const secSnap = () => JSON.parse(JSON.stringify({ focus: secList(), cuts: secCuts(), halves: (st.opts && st.opts.halves) || {} }));
+  const secSnap = () => JSON.parse(JSON.stringify({ focus: secList(), cuts: secCuts(), halves: (st.opts && st.opts.halves) || {}, frames: (st.opts && st.opts.seg_frames) || [] }));
   const secHist = () => st.secHist || (st.secHist = { undo: [], redo: [] });
   function secPush(snap) {
     const h = secHist();
@@ -1298,6 +1329,7 @@ const Vertical = (() => {
     st.opts.focus = s.focus;
     st.secCuts = s.cuts;
     if (Object.keys(s.halves).length) st.opts.halves = s.halves; else delete st.opts.halves;
+    if (s.frames.length) st.opts.seg_frames = s.frames; else delete st.opts.seg_frames;
     st.half = {};
     st.secKey = "";
     st.focusKey = "";
@@ -1306,8 +1338,9 @@ const Vertical = (() => {
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
   }
-  function secCommit(list, cuts) {
+  function secCommit(list, cuts, frames) {
     secPush();
+    if (frames) { if (frames.length) st.opts.seg_frames = frames; else delete st.opts.seg_frames; }
     st.secCuts = cuts;
     st.secKey = "";
     setFocusList(list);
@@ -1328,14 +1361,27 @@ const Vertical = (() => {
     if (Math.abs(t - a.t1) < 0.05) return;
     const cuts = secCuts().filter((c) => Math.abs(c - a.t1) > 0.05);
     cuts.push(t);
-    if (a.who === b.who) { secPush(); st.secCuts = cuts; st.secKey = ""; return; }
-    secCommit(t > a.t1 ? paintRange(secList(), a.t1, t, a.who, secDur()) : paintRange(secList(), t, a.t1, b.who, secDur()), cuts);
+    const frames = secFrames().map((f) => ({ ...f, t0: Math.abs(f.t0 - a.t1) < 0.06 ? t : f.t0, t1: Math.abs(f.t1 - a.t1) < 0.06 ? t : f.t1 }));
+    const hadFrames = frames.some((f, k) => f.t0 !== secFrames()[k].t0 || f.t1 !== secFrames()[k].t1);
+    if (a.who === b.who) {
+      if (hadFrames) { secCommit(secList(), cuts, frames); return; }
+      secPush(); st.secCuts = cuts; st.secKey = ""; return;
+    }
+    secCommit(t > a.t1 ? paintRange(secList(), a.t1, t, a.who, secDur()) : paintRange(secList(), t, a.t1, b.who, secDur()), cuts, hadFrames ? frames : undefined);
   }
   function secSplit(t) {
     const segs = secCurSegs(), i = segs.findIndex((s) => t > s.t0 + SEC_MIN && t < s.t1 - SEC_MIN);
     if (i < 0) { ctx.toast("Постав червону лінію всередину відрізка, не ближче ніж за 0,3 с до краю.", true); return; }
     secPush();
     st.secCuts = [...secCuts(), r1(t)];
+    const frames = secFrames(), own = frameOf(frames, segs[i]);
+    if (own) {  // both pieces keep the frame the stretch had
+      const at = r1(t);
+      st.opts.seg_frames = [...frames.filter((f) => f !== own), { ...own, t1: at, halves: JSON.parse(JSON.stringify(own.halves)) },
+        { ...own, t0: at, halves: JSON.parse(JSON.stringify(own.halves)) }].sort((x, y) => x.t0 - y.t0);
+      save();
+      loadPlan(true);
+    }
     st.secSel = i + 1;
     st.secKey = "";
   }
@@ -1345,7 +1391,7 @@ const Vertical = (() => {
     const who = i > 0 ? segs[i - 1].who : segs[i + 1].who;
     const cuts = secCuts().filter((t) => t < s.t0 - 0.05 || t > s.t1 + 0.05);
     st.secSel = Math.max(0, i - 1);
-    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts);
+    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts, secFrames().filter((f) => !(f.t0 >= s.t0 - 0.06 && f.t1 <= s.t1 + 0.06)));
   }
   function secOpen(on) {
     st.sec = on;
@@ -1394,7 +1440,8 @@ const Vertical = (() => {
     if (!st.opts || st.opts.frame !== "auto") { secOpen(false); return; }
     st.lastT = t;
     const dur = secDur(), segs = secCurSegs(), sel = secSel(segs);
-    const moved = !!(st.opts.halves && Object.keys(st.opts.halves).length);
+    const frames0 = (st.opts.seg_frames || []);
+    const moved = !!(st.opts.halves && Object.keys(st.opts.halves).length) || frames0.length > 0;
     if ($("vxSecReset").disabled === moved) $("vxSecReset").disabled = !moved;
     const live = st.secLive;
     const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
@@ -1404,11 +1451,12 @@ const Vertical = (() => {
     if ($("vxSecUndo").disabled === !!hs.undo.length) $("vxSecUndo").disabled = !hs.undo.length;
     if ($("vxSecRedo").disabled === !!hs.redo.length) $("vxSecRedo").disabled = !hs.redo.length;
     renderRuler(dur);
-    const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.planKey, st.plan && st.plan.layout.two]);
+    const frames = secFrames();
+    const key = JSON.stringify([shown.map((s) => [s.t0, s.t1, s.who]), sel, dur, st.planKey, st.plan && st.plan.layout.two, frames]);
     if (st.secKey === key) return;
     st.secKey = key;
     const lane = $("vxSecLane");
-    lane.innerHTML = shown.map((s, i) => `<button type="button" class="seg w-${s.who}${i === sel ? " sel" : ""}" data-i="${i}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${SEC_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}">${s.t1 - s.t0 > 3.2 ? `${SEC_NAMES[s.who]} · ${fmtDur(s.t1 - s.t0)}` : s.t1 - s.t0 > 1.6 ? SEC_NAMES[s.who] : ""}</button>`).join("")
+    lane.innerHTML = shown.map((s, i) => `<button type="button" class="seg w-${s.who}${i === sel ? " sel" : ""}${frameOf(frames, s) ? " own" : ""}" data-i="${i}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${SEC_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}${frameOf(frames, s) ? " · свій кадр" : ""}">${s.t1 - s.t0 > 3.2 ? `${SEC_NAMES[s.who]} · ${fmtDur(s.t1 - s.t0)}` : s.t1 - s.t0 > 1.6 ? SEC_NAMES[s.who] : ""}</button>`).join("")
       + (live ? "" : shown.map((s) => secGaps(s).map(([a, b]) => `<i class="gap" style="left:${(a / dur) * 100}%;width:${((b - a) / dur) * 100}%" title="Тут в кадрі одна людина"></i>`).join("")).join(""))
       + shown.slice(0, -1).map((s, i) => `<i class="hd" data-i="${i}" style="left:${(s.t1 / dur) * 100}%" role="separator" aria-label="Межа між відрізками"></i>`).join("")
       + `<i class="ph" style="left:${Math.min(100, (t / dur) * 100)}%"></i>`;
@@ -1449,7 +1497,7 @@ const Vertical = (() => {
       });
     }
     if (lay.kind === "stream") return [];
-    const [dx, dy, z] = oneOf();
+    const [dx, dy, z] = oneOf(t);
     const { cw, ch } = oneCrop(vw, vh, z);
     const sx = Math.max(0, Math.min(vw - cw, (cropX(lay.keyframes, t) + dx) * vw - cw / 2));
     const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
@@ -1489,7 +1537,8 @@ const Vertical = (() => {
     const key = el.dataset.k, corner = !!e.target.closest("i[data-h]");
     const src = $("vxSecSrc"), sr = src.getBoundingClientRect(), er = el.getBoundingClientRect();
     const x0 = e.clientX, y0 = e.clientY, start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
-    const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
+    const segsNow = secCurSegs(), segNow = segsNow.find((x) => st.lastT >= x.t0 && st.lastT < x.t1), ownNow = segNow && frameOf(secFrames(), segNow);
+    const saved = (ownNow && ownNow.halves[key]) || (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
     const pre = secSnap();
     try { src.setPointerCapture(e.pointerId); } catch (_) {}
     const move = (ev) => {
@@ -1512,7 +1561,18 @@ const Vertical = (() => {
   }
   function wireSec() {
     $("vxSecSrc").addEventListener("pointerdown", secCropDown);
-    $("vxSecReset").addEventListener("click", () => { secPush(); resetHalves(); });
+    $("vxSecReset").addEventListener("click", () => {
+      const segs = secCurSegs(), s = segs[secSel(segs)], frames = secFrames(), own = s && frameOf(frames, s);
+      if (own) {  // this stretch goes back to the whole clip's frame
+        secPush();
+        st.opts.seg_frames = frames.filter((f) => f !== own);
+        if (!st.opts.seg_frames.length) delete st.opts.seg_frames;
+        st.half = {};
+        st.secKey = "";
+        save();
+        loadPlan(true).then(() => renderControls());
+      } else { secPush(); resetHalves(); }
+    });
     $("vxSecOpen").addEventListener("click", () => secOpen(!st.sec));
     $("vxSecDone").addEventListener("click", () => { secOpen(false); $("vxSecOpen").focus(); });
     $("vxSecAuto").addEventListener("click", () => { st.secSel = 0; secCommit([], []); });
@@ -3048,5 +3108,5 @@ const Vertical = (() => {
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
-  return { paintRange, normMarks, secSegs, attach, onClip, onShow, onHookPane, onTab, state, twin, setListView };
+  return { paintRange, normMarks, secSegs, attach, onClip, onShow, onHookPane, onTab, state, plan: () => st.plan && st.plan.layout, twin, setListView };
 })();

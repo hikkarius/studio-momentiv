@@ -39,7 +39,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 8  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 9  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -570,6 +570,8 @@ class Layout:
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
     bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
     one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
+    duration: float = 0.0                       # length of the plan, set by plan_layout
+    seg_frames: List[Dict[str, Any]] = field(default_factory=list)  # hand-moved frames of stretches (see normalize_seg_frames)
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
@@ -577,7 +579,8 @@ class Layout:
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
                 "stream": self.stream, "two": self.two, "one": list(self.one),
                 "bg": {k: v for k, v in self.bg.items() if k != "path"},
-                "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
+                "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"]),
+                           **({"one": [round(v, 4) for v in p["one"]]} if p.get("one") else {})}
                           for p in self.parts]}
 
 HALF_KEYS = ("top", "bot")
@@ -601,19 +604,79 @@ def normalize_halves(raw: Any) -> Dict[str, List[float]]:
     return out
 
 
+def normalize_seg_frames(raw: Any) -> List[Dict[str, Any]]:
+    """Frames moved by hand for one stretch of the clip only: [{"t0", "t1", "halves": {"one"|"top"|"bot": [dx, dy, zoom]}}],
+    clip-relative seconds, sorted and not overlapping. What a stretch does not list falls back to the whole-clip halves."""
+    out: List[Dict[str, Any]] = []
+    for item in (raw if isinstance(raw, list) else [])[:50]:
+        try:
+            t0, t1 = round(max(0.0, float(item["t0"])), 2), round(min(36000.0, float(item["t1"])), 2)
+        except (KeyError, TypeError, ValueError):
+            continue
+        h = normalize_halves(item.get("halves") if isinstance(item, dict) else None)
+        raw_h = item.get("halves") if isinstance(item, dict) else None
+        if isinstance(raw_h, dict):  # a stretch may hold a key at its neutral value: it then overrides the whole-clip frame with «as planned»
+            for k in HAND_KEYS:
+                if k not in h and k in raw_h:
+                    h[k] = [0.0, 0.0, 1.0]
+        if t1 - t0 >= 0.2 and h:
+            out.append({"t0": t0, "t1": t1, "halves": h})
+    out.sort(key=lambda f: f["t0"])
+    clean: List[Dict[str, Any]] = []
+    for f in out:
+        if not clean or f["t0"] >= clean[-1]["t1"] - 1e-6:
+            clean.append(f)
+    return clean
+
+
+def _adj_boxes(boxes: Sequence[Tuple[float, float, float]], halves: Dict[str, Any]) -> List[Tuple[float, float, float]]:
+    out = []
+    for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
+        dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
+        out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
+    return out
+
+
+def _apply_seg_frames(layout: Layout, halves: Dict[str, Any]) -> bool:
+    """
+    Hand-moved frames of single stretches: the plan becomes parts (a hard cut at each edge), each part with the
+    frame of its stretch (its own keys over the whole-clip ones). Returns False when there is nothing to do.
+    """
+    frames, dur = layout.seg_frames, layout.duration
+    if not frames or dur <= 0 or layout.kind not in ("track", "split", "mix"):
+        return False
+    if layout.kind == "mix":
+        parts = [dict(p) for p in layout.parts]
+    elif layout.kind == "track":
+        parts = [{"t0": 0.0, "t1": dur, "kind": "one", "split": []}]
+    else:
+        parts = [{"t0": 0.0, "t1": dur, "kind": "split", "split": list(layout.split)}]
+    edges = sorted({f["t0"] for f in frames} | {f["t1"] for f in frames})
+    pieces: List[Dict[str, Any]] = []
+    for p in parts:
+        pts = [p["t0"]] + [e for e in edges if p["t0"] + 0.05 < e < p["t1"] - 0.05] + [p["t1"]]
+        pieces.extend({**p, "t0": a, "t1": b} for a, b in zip(pts, pts[1:]))
+    for p in pieces:
+        mid = (p["t0"] + p["t1"]) / 2
+        own = next((f["halves"] for f in frames if f["t0"] - 1e-6 <= mid < f["t1"]), {})
+        h = {**halves, **own}
+        if p["kind"] == "split" and len(p["split"]) == 2:
+            p["split"] = _adj_boxes(p["split"], h)
+        elif p["kind"] == "one":
+            p["one"] = list(h.get("one", (0.0, 0.0, 1.0)))
+    layout.parts, layout.kind, layout.split = pieces, "mix", []
+    return True
+
+
 def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:
     """Puts the user's hand work over the automatic plan: moved halves of the split screen and the «Весь кадр» background."""
     halves = normalize_halves(opts.get("halves"))
-
-    def adj(boxes: Sequence[Tuple[float, float, float]]) -> List[Tuple[float, float, float]]:
-        out = []
-        for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
-            dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
-            out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
-        return out
+    adj = lambda boxes: _adj_boxes(boxes, halves)  # noqa: E731
     if "one" in halves:
         layout.one = list(halves["one"])
-    if halves:
+    if _apply_seg_frames(layout, halves):
+        pass
+    elif halves:
         if len(layout.split) == 2:
             layout.split = adj(layout.split)
         for p in layout.parts:
@@ -824,6 +887,14 @@ def _median(xs: Sequence[float]) -> float:
 
 def plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[float] = None) -> Layout:
     """Turns face samples into a crop plan. Pure function (easy to test)."""
+    samples = faces.get("samples") or []
+    layout = _plan_layout(faces, mode, duration)
+    layout.duration = duration if duration is not None else (samples[-1][0] if samples else 0.0)
+    layout.seg_frames = normalize_seg_frames(faces.get("seg_frames")) if layout.kind in ("track", "split", "mix") else []
+    return layout
+
+
+def _plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[float] = None) -> Layout:
     src_w, src_h = int(faces["w"]), int(faces["h"])
     samples = faces.get("samples") or []
     duration = duration if duration is not None else (samples[-1][0] if samples else 0.0)
@@ -1228,6 +1299,9 @@ def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float,
         out["speech"] = [(round(a, 3), round(b, 3)) for a, b in speech if b - a > 0.02]
     if faces.get("focus"):
         out["focus"] = [(round(pauses.map_time_clamped(float(t), cuts_rel), 3), w) for t, w in faces["focus"]]
+    if faces.get("seg_frames"):
+        out["seg_frames"] = [{**f, "t0": round(pauses.map_time_clamped(float(f["t0"]), cuts_rel), 3),
+                              "t1": round(pauses.map_time_clamped(float(f["t1"]), cuts_rel), 3)} for f in faces["seg_frames"]]
     return out
 
 
@@ -1505,7 +1579,7 @@ def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w
         return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
     if part["kind"] == "blur":
         return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
-    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar) + ","
+    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, part.get("one") or one, tvar) + ","
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
 
 
@@ -1940,6 +2014,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     halves = normalize_halves(raw.get("halves"))
     if halves:
         o["halves"] = halves
+    seg_frames = normalize_seg_frames(raw.get("seg_frames"))
+    if seg_frames:
+        o["seg_frames"] = seg_frames
     bg = normalize_bg(raw.get("bg"))
     if bg:
         o["bg"] = bg

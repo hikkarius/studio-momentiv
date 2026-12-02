@@ -1489,6 +1489,7 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
         words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
         faces["speech"] = vertical_render.speech_spans(words)
     faces["focus"] = opts.get("focus") or []
+    faces["seg_frames"] = opts.get("seg_frames") or []
     return faces
 
 
@@ -1799,7 +1800,7 @@ def _people_samples(faces: Dict[str, Any]) -> List[Any]:
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
-                      focus: Optional[str] = None, halves: Optional[str] = None):
+                      focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1815,6 +1816,11 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         if focus is not None:  # the choice the user just made (its save may still be on the way)
             try:
                 opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
+            except ValueError:
+                pass
+        if seg_frames is not None:  # and for the frames of single stretches
+            try:
+                opts["seg_frames"] = vertical_render.normalize_seg_frames(json.loads(seg_frames))
             except ValueError:
                 pass
         if halves is not None:  # the same for the halves the user just moved

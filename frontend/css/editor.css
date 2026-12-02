@@ -1199,3 +1199,4 @@
 .vx-secruler i:first-child { transform: none; }
 .vx-secruler i:last-child { transform: translateX(-100%); }
 .vx-secfoot .ed-btn.sm { min-width: 34px; }
+.vx-seclane .seg.own::after { content: "✋"; margin-left: 4px; font-size: var(--fs-xs); }
