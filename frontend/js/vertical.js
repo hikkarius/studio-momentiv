@@ -3191,6 +3191,9 @@ const Vertical = (() => {
     const sc = document.querySelector(".vx-screen");
     if (!sc || !!st.fs === on) return;
     st.fs = on;
+    // the frame-editing view («Рамки на кадрі») has no phone: show the phone while full screen, then bring the view back
+    if (on && st.view === "frame") { st.fsView = "frame"; setView("phone"); }
+    else if (!on && st.fsView) { const v = st.fsView; st.fsView = ""; setView(v); }
     sc.classList.toggle("fs", on);
     clearTimeout(st.fsIdle);
     sc.classList.remove("idle");
