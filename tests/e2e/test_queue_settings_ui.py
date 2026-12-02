@@ -11,7 +11,10 @@ from .conftest import PROJECT_ID
 
 
 @pytest.fixture(autouse=True)
-def clean_queue_and_settings(tmp_path):
+def clean_queue_and_settings(tmp_path, monkeypatch):
+    # process_next() warms the real Whisper model in the background; that must not happen in a UI test (it loaded the
+    # model into the test process and left state that broke tests/test_transcription.py and test_video_languages.py)
+    monkeypatch.setattr(queue_runner, "_warm_whisper", lambda *a, **k: None)
     saved_cfg = config_loader.app_config.model_copy(deep=True)
     paths = (config_loader.USER_SETTINGS_PATH, config_loader.ENV_PATH)
     config_loader.USER_SETTINGS_PATH = tmp_path / "user_settings.json"
