@@ -3006,11 +3006,15 @@ const Vertical = (() => {
     };
     const save = () => { try { const v = studio.style.getPropertyValue("--vx-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) {} };
     try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) {}
+    // until the first drag, the grip pulses a few times so it is clear it can be taken
+    try { if (!localStorage.getItem("studio-vx-side-seen")) h.classList.add("hint"); } catch (_) {}
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-vx-side-seen", "1"); } catch (_) {} };
     h.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
       h.setPointerCapture(e.pointerId);
       h.classList.add("drag");
+      seen();
     });
     h.addEventListener("pointermove", (e) => {
       if (!h.classList.contains("drag")) return;
