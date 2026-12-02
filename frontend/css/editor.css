@@ -277,6 +277,8 @@
 .vx-s-gold .w.on { color: var(--vx-acc); }
 .vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
 .vx-s-none .vx-cap { display: none; }
+.vx-phone[data-ital="1"] .vx-cap { font-style: italic; }
+.vx-phone[data-under="1"] .vx-cap .w, .vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
 .vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
 .vx-s-neon .ln, .vx-s-pod .ln, .vx-s-pop .ln { display: block; white-space: nowrap; }

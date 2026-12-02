@@ -57,7 +57,7 @@ const Vertical = (() => {
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "fx"];
+    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
   const letterEdge = (stroke, text) => (stroke && !(stroke === "FFFFFF" && LIGHT.includes(text)) ? `#${stroke}` : "#000");
@@ -240,6 +240,8 @@ const Vertical = (() => {
       else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
     }
     ph.style.setProperty("--vx-s", o.size || 1);
+    ph.dataset.ital = o.ital ? "1" : "";
+    ph.dataset.under = o.under ? "1" : "";
     ph.style.setProperty("--vx-acc", `#${acc}`);
     ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
     ph.style.setProperty("--vx-hs", o.hook_size || 1);
@@ -292,6 +294,8 @@ const Vertical = (() => {
     pressed("vxRound", o.round ? "1" : "0");
     pressed("vxHookRound", o.hook_round ? "1" : "0");
     pressed("vxStroke", o.stroke || "");
+    pressed("vxCaps", o.caps || "");
+    document.querySelectorAll("#vxDeco button").forEach((b) => b.setAttribute("aria-pressed", String(!!o[b.dataset.k])));
     pressed("vxHookStroke", o.hook_stroke || "");
     paintPhoneLook(o, $("vxPos").value, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
@@ -1773,9 +1777,11 @@ const Vertical = (() => {
     const key = `${ci}:${wi}:${s.id}`;
     if (key === st.capKey) return;
     st.capKey = key;
-    const up = (x) => (["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
+    const co = st.opts.caps;
+    const up = (x) => (co === "up" ? x.toUpperCase() : co === "low" ? x.toLowerCase() : co === "cap" ? x.charAt(0).toUpperCase() + x.slice(1).toLowerCase()
+      : ["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
     if (s.mode === "none") {
-      el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => w.word).join(" "))}</span>` : escapeText(ch.map((w) => w.word).join(" "));
+      el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => up(w.word)).join(" "))}</span>` : escapeText(ch.map((w) => up(w.word)).join(" "));
       return;
     }
     if (s.mode === "lines") {
@@ -2593,7 +2599,7 @@ const Vertical = (() => {
   // a template without «frame» (saved on a stream) matches whatever frame the clip has
   const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => (!t || k !== "frame" || "frame" in t) && (k !== "fx" || !t || t.fx))
     .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
-  const NORM = (o) => ({ pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
+  const NORM = (o) => ({ caps: null, ital: false, under: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
   const tplMatch = (o) => (st.templates.find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
   const tplOptions = (sel, empty) => (empty ? `<option value="">${empty}</option>` : "") +
     st.templates.map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
@@ -3056,6 +3062,8 @@ const Vertical = (() => {
     seg("vxRound", "round", (v) => v === "1");
     seg("vxHookRound", "hook_round", (v) => v === "1");
     seg("vxStroke", "stroke", (v) => v || null);
+    seg("vxCaps", "caps", (v) => v || null);
+    $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt(b.dataset.k, !st.opts[b.dataset.k]); });
     seg("vxHookStroke", "hook_stroke", (v) => v || null);
     $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_full", b.dataset.v === "all"); });
     $("vxHookText").addEventListener("input", (e) => { $("vxHook").innerHTML = `<span>${escapeText(e.target.value)}</span>`; });

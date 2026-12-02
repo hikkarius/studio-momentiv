@@ -560,3 +560,20 @@ def test_pop_style_alternates_spoken_word_colour_between_phrases():
     texts = [l for l in ass.splitlines() if l.startswith("Dialogue: 2,")]
     assert any("&H006FFF" in l or "&H006F2DFF" in l for l in texts)  # pink spoken word (phrase 1)
     assert any("&H00D6E62D" in l for l in texts)                     # cyan spoken word (phrase 2)
+
+
+def test_caps_italic_underline_options():
+    words = [{"start": 0.0, "end": 0.4, "word": "ПриВіт", "key": False}, {"start": 0.4, "end": 0.8, "word": "СВІТ", "key": False}]
+    text = lambda a: next(l for l in a.splitlines() if l.startswith("Dialogue: 2,"))  # noqa: E731
+    assert "ПРИВІТ" in text(vr.build_ass(words, 1.0, "hl", caps="up"))
+    assert "привіт" in text(vr.build_ass(words, 1.0, "hl", caps="low"))
+    assert "Привіт" in text(vr.build_ass(words, 1.0, "min", caps="cap"))
+    style = vr.build_ass(words, 1.0, "min", italic=True, underline=True).split("Style: Txt")[1].split("\n")[0]
+    assert ",-1,-1,0,100,100," in style
+    plain = vr.build_ass(words, 1.0, "min").split("Style: Txt")[1].split("\n")[0]
+    assert ",0,0,0,100,100," in plain
+    o = vr.normalize_opts({"caps": "up", "ital": True, "under": False})
+    assert o["caps"] == "up" and o["ital"] is True and "under" not in o
+    assert "caps" not in vr.normalize_opts({"caps": "weird"}) and "caps" not in vr.normalize_opts({})
+    assert vr.template_of({"caps": "low", "ital": True}).get("caps") == "low"
+    assert "caps" not in vr.apply_template({"caps": "up"}, {"style": "kar"})  # a template without it puts the style's own back

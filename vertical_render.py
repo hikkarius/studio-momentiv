@@ -351,10 +351,10 @@ def rounded_rect(x1: float, y1: float, x2: float, y2: float, r: float) -> str:
 def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: Optional[str] = None,
                 outline_col: str = "000000", outline_alpha: int = 0, back: str = "000000", back_alpha: int = 0x80,
                 outline: Optional[float] = None, shadow: Optional[float] = None, primary_alpha: int = 0,
-                align: int = 5) -> str:
+                align: int = 5, italic: bool = False, underline: bool = False) -> str:
     return (
         f"Style: {name},{st.font},{st.size},{_ass_color(primary or st.primary, primary_alpha)},{_ass_color(st.primary)},"
-        f"{_ass_color(outline_col, outline_alpha)},{_ass_color(back, back_alpha)},{-1 if st.bold else 0},0,0,0,100,100,0,0,"
+        f"{_ass_color(outline_col, outline_alpha)},{_ass_color(back, back_alpha)},{-1 if st.bold else 0},{-1 if italic else 0},{-1 if underline else 0},0,100,100,0,0,"
         f"{border_style},{st.outline if outline is None else outline},{st.shadow if shadow is None else shadow},{align},90,90,0,1"
     )
 
@@ -384,6 +384,9 @@ def build_ass(
     font: Optional[str] = None,
     hook_font: Optional[str] = None,
     plate: Optional[Dict[str, Any]] = None,
+    caps: Optional[str] = None,
+    italic: bool = False,
+    underline: bool = False,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
@@ -392,6 +395,7 @@ def build_ass(
     part_label («Частина 1/2» of a long story): a small dark plate in the top right corner for the whole clip.
     font / hook_font: ids from FONT_CHOICES for the subtitles / the title (None keeps the style's own).
     size / hook_size scale the fonts; accent recolours the highlighted & key words; text_color the rest;
+    caps: "up" | "low" | "cap" (Tt) overrides the style's own letter case; italic / underline are for the subtitles only.
     hook_sec=None keeps the title on screen for the whole clip.
     Plates are drawn as vector shapes (square or rounded) from measured word widths, so they can have
     round corners and an edge. stroke / hook_stroke ("000000" / "FFFFFF"): colour of the letters' outline
@@ -430,13 +434,19 @@ def build_ass(
 
     def disp(w: Dict[str, Any]) -> str:
         t = _ass_text(w["word"])
+        if caps == "up":
+            return t.upper()
+        if caps == "low":
+            return t.lower()
+        if caps == "cap":
+            return t[:1].upper() + t[1:].lower()
         return t.upper() if st.upper else t
 
     # A white edge on white letters would melt them into a blob, so light letters keep the black one.
     letter_col = stroke if stroke and not (stroke == "FFFFFF" and st.primary in LIGHT_TEXT) else "000000"
     plated_line = bool(st.back_box)
     styles = [_style_line("Txt", st, outline_col=letter_col, outline=0 if plated_line else None,
-                          shadow=0 if plated_line else None),
+                          shadow=0 if plated_line else None, italic=italic, underline=underline),
               "Style: Shape,Arial,20,&H00FFFFFF,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1"]
     lh = float(st.size)  # libass line height = font size for these fonts (measured)
     pad = max(8.0, st.size * 0.13)
@@ -1922,7 +1932,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -1939,7 +1949,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
-    for k in ("font", "hook_font"):
+    for k in ("font", "hook_font", "caps", "ital", "under"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
@@ -2031,6 +2041,11 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     for k in ("font", "hook_font"):  # stored only when picked, so untouched clips keep their cached renders
         if raw.get(k) in FONT_CHOICES:
             o[k] = raw[k]
+    if raw.get("caps") in ("up", "low", "cap"):  # letter case / slant / underline: stored only when picked (cached renders stay)
+        o["caps"] = raw["caps"]
+    for k in ("ital", "under"):
+        if raw.get(k) is True:
+            o[k] = True
     o["hook_style"] = raw.get("hook_style") if raw.get("hook_style") in HOOK_STYLES else "white"
     o["hook_full"] = bool(raw.get("hook_full", False))
     o["round"] = bool(raw.get("round", False))
