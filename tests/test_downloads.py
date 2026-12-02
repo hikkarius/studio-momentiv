@@ -18,8 +18,12 @@ client = TestClient(app)
 @pytest.fixture(autouse=True)
 def default_folder(tmp_path, monkeypatch):
     monkeypatch.setattr(downloads, "default_dir", lambda: tmp_path / "Downloads" / downloads.FOLDER_NAME)
+    # app_config is read from the real user_settings.json at import, so start from the defaults
+    # (the settings file itself is isolated by conftest) instead of whatever the author last clicked
+    reset = {"studio": {"download_dir": "", "download_ask_daily": True, "download_asked_on": ""}}
+    client.post("/api/settings", json=reset)
     yield
-    client.post("/api/settings", json={"studio": {"download_dir": "", "download_ask_daily": True, "download_asked_on": ""}})
+    client.post("/api/settings", json=reset)
 
 
 @pytest.fixture()
