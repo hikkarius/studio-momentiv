@@ -92,7 +92,7 @@ def test_one_person_hint_in_the_panel(page, studio, project, monkeypatch):
     assert "одна людина" in page.locator("#vxSecBadge").inner_text()
     tile = page.locator("#vxSecTiles button[data-v='right']")
     assert tile.get_attribute("aria-disabled") == "true" and page.locator("#vxSecTiles button[data-v='auto']").get_attribute("aria-disabled") == "false"
-    tile.click(force=True)  # nothing is chosen; the yellow frame pulses instead (a real click on an aria-disabled tile works)
+    tile.evaluate("e => e.click()")  # (the tile may sit under the sticky «Готово» row on a short screen) nothing is chosen; the yellow frame pulses instead (a real click on an aria-disabled tile works)
     page.wait_for_function("document.getElementById('vxSecBx').classList.contains('pulse')")
     assert page.evaluate("Vertical.state().sec.marks") == []
     assert not page.errors
@@ -365,3 +365,21 @@ def test_split_button_is_off_near_the_edges_and_the_steps_line(page, studio, pro
     page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1", timeout=10000)
     page.wait_for_function("document.getElementById('vxSecSteps').textContent.includes('✋')")
     assert not page.errors
+
+
+def test_sec_editor_done_row_reachable_on_laptop_screen(page, studio, project, monkeypatch):
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
+                                                              "samples": two_shot(0, 25, TALK, QUIET)})
+    keep_first_clip()
+    page.set_viewport_size({"width": 1366, "height": 640})
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
+    page.click("#vxSecOpen")
+    # the stage scrolls, and the sticky «Готово» row sits inside the visible stage
+    page.locator("#vxSecDone").scroll_into_view_if_needed()
+    done = page.locator("#vxSecDone").bounding_box()
+    stage = page.locator("#edVx .vx-stage").bounding_box()
+    assert done["y"] + done["height"] <= stage["y"] + stage["height"] + 1
+    assert done["y"] >= stage["y"]
