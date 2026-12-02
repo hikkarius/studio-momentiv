@@ -2556,6 +2556,7 @@ const Vertical = (() => {
     const t0 = Date.now();
     const tick = () => { btn.innerHTML = `⏳ Збираю відео… ${Math.round((Date.now() - t0) / 1000)} с`; };
     tick();
+    if (!subs) ctx.toast("Збираю чисте 9:16, це може тривати хвилину…"); // the button sits in a closed menu: say it somewhere visible
     const h = setInterval(tick, 1000);
     try {
       if (!Object.keys(c.vertical_opts || {}).length) save();  // a clip nobody touched: render what the phone shows
@@ -2704,8 +2705,11 @@ const Vertical = (() => {
     return byIdx.size;
   }
   async function saveTemplate() {
-    const name = $("vxTplName").value.trim();
-    if (!name) { $("vxTplName").focus(); return; }
+    let name = $("vxTplName").value.trim();
+    if (!name) { // no name typed: a readable one from the look itself, never a clash
+      const base = [styleOf(st.opts.style).name, st.opts.frame === "auto" ? "Авто" : st.opts.frame === "stream" ? "Стрім" : ""].filter(Boolean).join(" · ").slice(0, 34);
+      name = base; for (let i = 2; st.templates.some((t) => t.name === name); i++) name = `${base} ${i}`;
+    }
     try {
       const exists = st.templates.some((t) => t.name === name);
       await flush();
@@ -2734,9 +2738,12 @@ const Vertical = (() => {
     const font = FONTS.find((f) => f[0] === o.font);
     const col = typeof o.color === "string" && /^#[0-9a-f]{3,8}$/i.test(o.color) ? `color:${o.color};` : "";
     const ff = font ? `font-family:'VXF ${font[0]}',sans-serif;` : "";
-    const chips = [o.frame ? (o.frame === "auto" ? "Авто" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
+    const sid = STYLES.some((s) => s.id === o.style) ? o.style : "hl";
+    const chips = [o.style ? styleOf(sid).name : "", o.frame ? (o.frame === "auto" ? "Авто" : o.frame === "stream" ? "Стрім" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
+    // the thumbnail is the template's own caption style (same tiles as in «Стиль»), in its colour and font
+    const inner = ff ? TILE[sid].replace(/<i>/g, `<i style="${ff}">`) : TILE[sid];
     return `<div class="vx-tcard${on ? " on" : ""}"><button type="button" class="vx-tpick" data-use="${n}" aria-pressed="${on}" title="Застосувати до цього кліпу">` +
-      `<span class="vx-tprev"><i style="${ff}${col}">Привіт</i></span><b>${n}${on ? " ✓" : ""}</b>` +
+      `<span class="vx-tprev"><span class="vx-tile vx-t-${sid}" style="${ff}${col ? `--tc:${o.color};` : ""}">${inner}</span></span><b>${n}${on ? " ✓" : ""}</b>` +
       `<span class="vx-tchips">${chips.map((c) => `<span class="vx-tchip">${escapeText(c)}</span>`).join("")}</span></button>` +
       `<button type="button" class="vx-tdel" data-del="${n}" aria-label="Видалити шаблон «${n}»" title="Видалити">✕</button></div>`;
   }

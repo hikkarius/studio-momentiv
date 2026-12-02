@@ -907,16 +907,17 @@
                   <button type="button" class="vx-big" id="vxSecDone">Готово</button>
                 </div>
               </div>
-              <button type="button" class="vx-big vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
+              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
-                <button class="ed-btn" id="vxDlClean" type="button" title="Вертикальне 9:16 без субтитрів і заголовка: свої титри додаси в CapCut">Чисті відео</button>
-                <button class="ed-btn" id="vxMp4" type="button" title="Чистий горизонтальний кліп для монтажу в CapCut">16:9 чистий</button>
-                <button class="ed-btn" id="vxSrt" type="button" title="Субтитри .srt для CapCut чи Premiere">SRT</button>
                 <div class="vx-more">
-                  <button class="ed-btn" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false">Ще ▾</button>
+                  <button class="ed-btn" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false">Інші формати ▾</button>
                   <div class="vx-more-pop" id="vxMorePop" role="menu" hidden>
+                    <button class="vx-mi" id="vxDlClean" type="button" role="menuitem" title="Вертикальне 9:16 без субтитрів і заголовка"><b>Чисте 9:16 · без субтитрів</b><small>свої титри додаси в CapCut</small></button>
+                    <button class="vx-mi" id="vxMp4" type="button" role="menuitem" title="Чистий горизонтальний кліп"><b>Чисте 16:9</b><small>для монтажу в CapCut</small></button>
+                    <button class="vx-mi" id="vxSrt" type="button" role="menuitem" title="Субтитри .srt"><b>Субтитри SRT</b><small>для CapCut чи Premiere</small></button>
+                    <hr class="vx-mi-sep">
                     <button class="vx-mi" id="vxCopyPost" type="button" role="menuitem"><b>Копіювати текст допису</b><small>заголовок, опис, хештеги</small></button>
                     <button class="vx-mi" id="vxCopyShorts" type="button" role="menuitem"><b>Копіювати назву для Shorts</b><small>заголовок-гачок, до 100 знаків</small></button>
                     <button class="vx-mi" id="vxZip" type="button" role="menuitem"><b>ZIP усіх «В роботі» · 9:16</b><small id="vxZipInfo">із субтитрами, видно прогрес</small></button>

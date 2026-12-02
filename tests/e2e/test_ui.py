@@ -569,7 +569,7 @@ def test_vertical_preview_settings_and_download(page, studio, project):
 
     # The clean 16:9 clip is still one click away.
     with page.expect_download() as dl:
-        page.click("#vxMp4")
+        vx_more(page, "#vxMp4")
     assert "9x16" not in dl.value.suggested_filename
     # Back to the table: Текст / Допис / Скачати are where they were.
     page.click("#edMode button[data-m='table']")
@@ -654,11 +654,12 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     # Save the current look as «Подкаст» from the «Стиль» tab
     vx_tab(page, "style")
     page.click("#vxStyle button[data-v='one']")
-    page.click("#vxTplSave")
+    page.click("#vxTplBtn")
     page.fill("#vxTplName", "Подкаст")
     page.click("#vxTplOk")
     assert wait_for(page, lambda: [t["name"] for t in db.list_vertical_templates()] == ["Подкаст"])
-    assert page.locator("#vxTpl").input_value() == "Подкаст"
+    page.click("#vxTmClose")
+    assert page.locator("#vxTplCur").inner_text() == "Подкаст"
     # «Усі разом»: one row per clip «В роботі»
     page.click("#vxToList")
     rows = page.locator("#vxLRows .vx-lrow")
@@ -810,9 +811,9 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     assert page.locator("#vxPos").is_visible()
     # «Ще ▾» opens and closes
     assert page.locator("#vxZip").is_hidden()
-    assert page.locator("#vxDlClean").is_visible() and "Чисті відео" in page.locator("#vxDlClean").inner_text()  # next to the main download
+    assert page.locator("#vxDlClean").is_hidden()  # one main download; the other formats wait in the menu
     page.click("#vxMoreBtn")
-    assert page.locator("#vxZip").is_visible()
+    assert page.locator("#vxZip").is_visible() and page.locator("#vxDlClean").is_visible() and "Чисте 9:16" in page.locator("#vxDlClean").inner_text()
     page.keyboard.press("Escape")
     assert page.locator("#vxZip").is_hidden()
     # Previous / next kept clip

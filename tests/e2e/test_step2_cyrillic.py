@@ -40,10 +40,11 @@ def test_step2_walkthrough_with_cyrillic_video_id(page, studio, project):
         page.wait_for_function("document.getElementById('vxHook').textContent.includes('приховують')")
         # a template, then the list
         page.click("#vxTabs button[data-t='style']")
-        page.click("#vxTplSave")
+        page.click("#vxTplBtn")
         page.fill("#vxTplName", "Подкаст")
         page.click("#vxTplOk")
-        page.wait_for_function("document.getElementById('vxTpl').value === 'Подкаст'")
+        page.wait_for_function("document.getElementById('vxLTpl').value === 'Подкаст'")
+        page.click("#vxTmClose")
         page.click("#vxToList")
         rows = page.locator("#vxLRows .vx-lrow")
         rows.first.wait_for()
