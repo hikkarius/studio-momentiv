@@ -150,6 +150,6 @@ def test_one_focus_ring_everywhere(page, studio, project):
     ring2 = page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineColor")
     assert ring2 == ring, (ring, ring2, accent)
     page.keyboard.press("ArrowDown")
-    assert page.locator(".settings-tablist [role='tab'][data-tab='ai']").get_attribute("aria-selected") == "true"
+    assert page.locator(".settings-tablist [role='tab'][data-tab='find']").get_attribute("aria-selected") == "true"
     assert not page.errors
 

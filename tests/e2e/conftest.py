@@ -138,6 +138,11 @@ def studio(tmp_path_factory):
     saved["dl"] = (app_config.studio.download_dir, app_config.studio.download_ask_daily)
     app_config.studio.download_dir = str(root / "downloads")
     app_config.studio.download_ask_daily = False
+    # The real user_settings.json (loaded at import) must neither leak in nor be written by these tests
+    import config_loader
+    saved["us"] = (config_loader.USER_SETTINGS_PATH, app_config.studio.find_stories)
+    config_loader.USER_SETTINGS_PATH = root / "user_settings.json"
+    app_config.studio.find_stories = True
 
     port = _free_port()
     cfg = uvicorn.Config(server.app, host="127.0.0.1", port=port, log_level="warning", lifespan="off")
@@ -154,6 +159,7 @@ def studio(tmp_path_factory):
     srv.should_exit = True
     th.join(timeout=5)
     app_config.studio.download_dir, app_config.studio.download_ask_daily = saved["dl"]
+    config_loader.USER_SETTINGS_PATH, app_config.studio.find_stories = saved["us"]
     db.DB_PATH, db.SKIP_MISSING_SOURCE_FILES = saved["db"], saved["skip"]
     server.UPLOADS_DIR, server.OUTPUT_DIR = saved["up"], saved["out"]
     job_runner.UPLOADS_DIR, job_runner.OUTPUT_DIR = saved["jup"], saved["jout"]
