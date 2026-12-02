@@ -877,6 +877,7 @@
                 <span class="ed-no" id="vxNo"></span>
                 <b class="vx-stitle" id="vxClipNo"></b>
                 <div class="vx-decide" id="vxDecide">
+                  <button type="button" class="ed-btn sm vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
                   <button class="ed-sbtn sm" id="vxStatus" type="button" aria-haspopup="menu" aria-expanded="false" title="Статус кліпу"><i class="ed-sdot"></i><span class="ed-sbtn-l">Нове</span><small aria-hidden="true">▾</small></button>
                 </div>
               </div>
@@ -924,8 +925,12 @@
                 <i class="vx-sph" id="vxSph"></i>
               </div>
               <div class="vx-frameacts" id="vxFrameActs" hidden>
-                <button type="button" class="vx-big" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Кадр по секундах</button>
-                <button type="button" class="ed-btn sm" id="vxHalvesReset" title="Повернути кадр, який обрав автомат" disabled>Скинути до авто</button>
+                <span class="vx-fa-lbl">Хто в кадрі</span>
+                <span class="vx-fa-chip" title="Кадр сам показує того, хто говорить; коли говорять обоє, екран ділиться навпіл">Авто</span>
+                <button type="button" class="ed-btn sm" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Правити по секундах</button>
+                <span class="vx-fa-sp"></span>
+                <button type="button" class="ed-btn sm" id="vxHalvesReset" title="Скинути положення кадру до авто" disabled>↺ Скинути</button>
+                <span class="vx-fa-info" tabindex="0" role="img" aria-label="Підказка" title="Хто на екрані, вирішує «Авто»: кадр показує того, хто говорить. «Правити по секундах» відкриває цілий кадр і відрізки. Щоб посунути кадр, тягни картинку на телефоні, коліщатко наближає.">ⓘ</span>
               </div>
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint" id="vxSecSteps">1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово</span></div>
@@ -955,7 +960,6 @@
               </div>
               <div class="vx-note" id="vxNote" hidden></div>
               <div class="vx-dlbar">
-              <button type="button" class="ed-btn vx-tplbtn" id="vxTplBtn" aria-haspopup="dialog" title="Шаблони: готові вигляди кліпу"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><span>Шаблони</span><small id="vxTplCur"></small></button>
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати із субтитрами</button>
                 <div class="vx-more">
                   <button class="ed-btn" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false">Інші формати ▾</button>

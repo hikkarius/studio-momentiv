@@ -497,10 +497,15 @@
 .vx-lane span b { font-weight: inherit; overflow: hidden; text-overflow: ellipsis; }
 /* a stretch too narrow for its name shows just the coloured dot (the name stays in the tooltip), never a clipped word */
 @container (max-width: 64px) { .vx-lane span b { display: none; } }
-.vx-frameacts { width: min(100%, 640px); flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px; }
+.vx-frameacts { width: min(100%, 640px); box-sizing: border-box; flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r-md); background: var(--ed-panel2); }
 .vx-frameacts[hidden] { display: none; }
-#edVx .vx-frameacts .vx-big { flex: 0 0 auto; padding: 8px 16px; font-size: var(--fs-md); border-radius: var(--r-pill); }
-.vx-frameacts .ed-btn { border-radius: var(--r-pill); }
+.vx-fa-lbl { font-weight: 700; font-size: var(--fs-md); }
+.vx-fa-chip { padding: 4px 12px; border-radius: var(--r-pill); border: 1px solid var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); font-size: var(--fs-sm); font-weight: 700; }
+.vx-fa-sp { flex: 1; }
+#edVx.sec-open .vx-frameacts { display: none; }  /* the editor below has its own «Готово»; the row would only take height from it */
+.vx-fa-info { color: var(--ed-muted); cursor: help; font-size: var(--fs-md); padding: 0 4px; }
+/* the old «Кого показувати» / «Положення кадру» blocks in the side panel: their hints now live in the «Хто в кадрі» row */
+#vxFocus, #vxHand { display: none !important; }
 .vx-lane span::before { content: ""; width: 8px; height: 8px; border-radius: 50%; flex: none; background: var(--dot, var(--ed-faint)); }
 .vx-lane .w-left { --dot: var(--who-left); }
 .vx-lane .w-right { --dot: var(--who-right); }

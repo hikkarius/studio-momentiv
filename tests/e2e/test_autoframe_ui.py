@@ -18,7 +18,7 @@ def test_focus_entry_for_two_people(page, studio, project, monkeypatch):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
     assert page.locator("#vxSecOpen").is_visible() and page.locator("#vxFocusPick").is_hidden()  # the old buttons are gone
     assert "говорить" in page.locator("#vxNote").inner_text()
 
@@ -47,7 +47,7 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
     page.wait_for_function("Vertical.state().strip.tiles >= 12", timeout=20000)
     page.wait_for_function("Vertical.state().strip.lane.length > 0")
     assert not page.evaluate("Vertical.state().strip.laneHidden")
@@ -85,7 +85,7 @@ def test_one_person_hint_in_the_panel(page, studio, project, monkeypatch):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
     page.click("#vxSecOpen")
     page.locator("#vxSecNote").wait_for(state="visible")
     assert "одна людина" in page.locator("#vxSecNote").inner_text() and "жовту рамку" in page.locator("#vxSecNote").inner_text()
@@ -107,7 +107,7 @@ def _open_sec(page, studio, monkeypatch, samples):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
     page.click("#vxSecOpen")
     page.locator("#vxSecEd").wait_for(state="visible")
 

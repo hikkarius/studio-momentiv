@@ -21,7 +21,7 @@ def _open_frame_tab(page, studio, monkeypatch):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
 
 
 def test_timeline_bar_and_moving_the_halves(page, studio, project, monkeypatch):
@@ -151,7 +151,7 @@ def _drag_and_zoom_single_crop(page, studio):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxHand").wait_for(state="visible", timeout=20000)
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
     page.wait_for_function("document.querySelector('#vxNote').innerText.includes('слідкує')", timeout=20000)
     page.locator("#vxSecOpen").wait_for(state="visible", timeout=5000)  # «Кадр по секундах» is the entry for who is shown
     assert page.locator("#vxHalvesReset").is_disabled()
