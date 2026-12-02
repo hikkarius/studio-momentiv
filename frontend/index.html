@@ -1320,8 +1320,16 @@
         <span class="vx-tinfo" tabindex="0" title="Шаблон пам’ятає кадр, субтитри, заголовок, шрифти й унікалізацію. Текст заголовка й слова в кожного кліпу свої. Наведи на шаблон, щоб побачити його на відео.">ⓘ що запам’ятовує</span>
         <button type="button" class="ed-btn sm ghost" id="vxTmClose" aria-label="Закрити" title="Закрити (Esc)">✕</button></div>
       <div class="vx-tcards" id="vxTmMine"></div>
+      <div class="vx-tsavebar">
+        <button type="button" class="ed-btn primary" id="vxTplNew"><b aria-hidden="true">＋</b> Зберегти поточний вигляд</button>
+        <div class="vx-tnewform" id="vxTplForm" hidden>
+          <input type="text" id="vxTplName" maxlength="40" placeholder="Назва (можна не писати)" aria-label="Назва шаблону">
+          <button type="button" class="ed-btn primary" id="vxTplOk">Зберегти</button>
+          <button type="button" class="ed-btn ghost" id="vxTplCancel">Скасувати</button>
+        </div>
+      </div>
       <div class="vx-tdr-foot">
-        <button type="button" class="ed-btn sm" id="vxTmAll" title="Застосувати шаблон до всіх кліпів «В роботі»">До всіх кліпів</button>
+        <button type="button" class="ed-btn sm" id="vxTmAll" title="Спершу застосуй шаблон до цього кліпу">Застосувати цей шаблон до всіх кліпів</button>
         <span class="vx-tsp"></span>
         <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
       </div>

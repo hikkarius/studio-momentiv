@@ -1279,12 +1279,14 @@
 .vx-tplbody .vx-tchips { display: none; }
 .vx-tplbody .vx-tdel { opacity: 0; top: 10px; right: 10px; width: 22px; height: 22px; }
 .vx-tplbody .vx-tcard:hover .vx-tdel, .vx-tplbody .vx-tdel:focus-visible { opacity: 1; }
-.vx-tnew { border: 2px dashed var(--ed-line); border-radius: var(--r-md); min-height: 130px; display: flex; align-items: center; justify-content: center; padding: 8px; }
-.vx-tnewbtn { background: none; border: 0; color: var(--ed-muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 6px; width: 100%; height: 100%; }
-.vx-tnewbtn b { color: var(--ed-accent-text); font-size: 26px; font-weight: 500; line-height: 1; }
-.vx-tnewbtn:hover, .vx-tnewbtn:focus-visible { color: var(--ed-fg); }
-.vx-tnewform { display: flex; flex-direction: column; gap: 6px; width: 100%; }
+.vx-tsavebar { display: flex; justify-content: center; }
+.vx-tsavebar .ed-btn.primary { padding: 10px 22px; font-size: var(--fs-md); font-weight: 700; display: inline-flex; align-items: center; gap: 8px; }
+.vx-tsavebar b { font-size: 18px; line-height: 1; font-weight: 600; }
+.vx-tnewform { display: flex; gap: 8px; align-items: center; width: min(100%, 520px); }
 .vx-tnewform[hidden] { display: none; }
-.vx-tnewform input { font: inherit; font-size: var(--fs-sm); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-accent); border-radius: var(--r-sm); padding: 6px 8px; min-width: 0; }
+.vx-tnewform input { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-accent); border-radius: var(--r-md); padding: 9px 12px; }
+.vx-tplbody .vx-tprev { aspect-ratio: 9 / 14; background: linear-gradient(rgb(0 0 0 / .28), rgb(0 0 0 / .28)), var(--still, linear-gradient(160deg, #26322a, #0a0a0a)) center / cover; }
+.vx-tplscreen .vx-busy { display: none; }
+.vx-tplbody .vx-tprev .vx-tile { background: transparent; }
 .vx-tplbody .vx-tdr-foot { border-top: 1px solid var(--ed-line); padding-top: 12px; align-items: center; }
 @media (max-width: 760px) { .vx-tplbox { grid-template-columns: 1fr; } .vx-tplpv { display: none; } }

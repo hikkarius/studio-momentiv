@@ -227,6 +227,32 @@ const Vertical = (() => {
     const same = v !== undefined ? [...box.querySelectorAll("[data-v]")].find((b) => b.dataset.v === v) : null;
     (same || box.querySelectorAll(a.tagName)[i])?.focus({ preventScroll: true });
   }
+  /** Puts a look on the phone preview: caption style, fonts, colours, title plate. Used by the panels and by the template preview. */
+  function paintPhoneLook(o, capTop, hookPos) {
+    const acc = o.color || DEFAULT_ACCENT[o.style] || "FFE14D";
+    const ph = $("vxPhone");
+    ph.className = `vx-phone vx-s-${o.style}` + (ph.classList.contains("playing") ? " playing" : "");
+    for (const [k, attr, v] of [["font", "ff", "--vx-ff"], ["hook_font", "hff", "--vx-hff"]]) {
+      if (FONTS.some((f) => f[0] === o[k])) { ph.dataset[attr] = "1"; ph.style.setProperty(v, `"VXF ${o[k]}"`); }
+      else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
+    }
+    ph.style.setProperty("--vx-s", o.size || 1);
+    ph.style.setProperty("--vx-acc", `#${acc}`);
+    ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
+    ph.style.setProperty("--vx-hs", o.hook_size || 1);
+    ph.style.setProperty("--vx-r", o.round ? ".62em" : "0");
+    ph.style.setProperty("--vx-hr", o.hook_round ? ".8em" : "0");
+    ph.style.setProperty("--vx-edge", o.stroke ? `#${o.stroke}` : "transparent");
+    ph.style.setProperty("--vx-hedge", o.hook_stroke ? `#${o.hook_stroke}` : "transparent");
+    ph.style.setProperty("--vx-stroke", letterEdge(o.stroke, o.text || "FFFFFF"));
+    ph.style.setProperty("--vx-hstroke", letterEdge(o.hook_stroke, o.text || "FFFFFF"));
+    $("vxCap").style.top = `${capTop}%`;
+    const hook = $("vxHook");
+    hook.style.top = `${hookPos}%`;
+    hook.className = `vx-hook h-${o.hook_style || "white"}`;
+    hook.innerHTML = `<span>${escapeText(o.hook_text || ctx.clip().title || "")}</span>`;
+  }
+  const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 66), o.hook_pos ?? 9.9];
   function renderControls() { holdFocus(renderControlsNow); }
   function renderControlsNow() {
     const o = st.opts;
@@ -264,27 +290,7 @@ const Vertical = (() => {
     pressed("vxHookRound", o.hook_round ? "1" : "0");
     pressed("vxStroke", o.stroke || "");
     pressed("vxHookStroke", o.hook_stroke || "");
-    const ph = $("vxPhone");
-    ph.className = `vx-phone vx-s-${o.style}` + (ph.classList.contains("playing") ? " playing" : "");
-    for (const [k, attr, v] of [["font", "ff", "--vx-ff"], ["hook_font", "hff", "--vx-hff"]]) {
-      if (FONTS.some((f) => f[0] === o[k])) { ph.dataset[attr] = "1"; ph.style.setProperty(v, `"VXF ${o[k]}"`); }
-      else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
-    }
-    ph.style.setProperty("--vx-s", o.size || 1);
-    ph.style.setProperty("--vx-acc", `#${acc}`);
-    ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
-    ph.style.setProperty("--vx-hs", o.hook_size || 1);
-    ph.style.setProperty("--vx-r", o.round ? ".62em" : "0");
-    ph.style.setProperty("--vx-hr", o.hook_round ? ".8em" : "0");
-    ph.style.setProperty("--vx-edge", o.stroke ? `#${o.stroke}` : "transparent");
-    ph.style.setProperty("--vx-hedge", o.hook_stroke ? `#${o.hook_stroke}` : "transparent");
-    ph.style.setProperty("--vx-stroke", letterEdge(o.stroke, o.text || "FFFFFF"));
-    ph.style.setProperty("--vx-hstroke", letterEdge(o.hook_stroke, o.text || "FFFFFF"));
-    $("vxCap").style.top = `${$("vxPos").value}%`;
-    const hook = $("vxHook");
-    hook.style.top = `${hookPos}%`;
-    hook.className = `vx-hook h-${o.hook_style || "white"}`;
-    hook.innerHTML = `<span>${escapeText(o.hook_text || ctx.clip().title || "")}</span>`;
+    paintPhoneLook(o, $("vxPos").value, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
     st.capKey = "";
     renderFx();
@@ -2760,6 +2766,7 @@ const Vertical = (() => {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, opts: st.opts }),
       })).templates;
       renderTemplates();
+      saveFormOpen(false);
       renderTplMine();
       ctx.toast(exists ? `Шаблон «${name}» оновлено` : `Шаблон «${name}» збережено`);
     } catch (e) { ctx.toast(e.message, true); }
@@ -2790,20 +2797,26 @@ const Vertical = (() => {
       `<button type="button" class="vx-tdel" data-del="${n}" aria-label="Видалити шаблон «${n}»" title="Видалити">✕</button></div>`;
   }
   function renderTplMine() {
-    const cur = st.opts ? tplMatch(st.opts) : "";
     tplPreviewEnd();
-    const fresh = `<div class="vx-tnew"><button type="button" class="vx-tnewbtn" id="vxTplNew"><b>＋</b>Зберегти поточний вигляд</button>` +
-      `<div class="vx-tnewform" hidden><input type="text" id="vxTplName" maxlength="40" placeholder="Назва (можна не писати)" aria-label="Назва шаблону">` +
-      `<button type="button" class="ed-btn sm primary" id="vxTplOk">Зберегти</button></div></div>`;
-    $("vxTmMine").innerHTML = fresh + st.templates.map((t) => tplCard(t, cur)).join("");
+    const cur = st.opts ? tplMatch(st.opts) : "";
+    $("vxTmMine").innerHTML = st.templates.map((t) => tplCard(t, cur)).join("");
     $("vxTplCount").textContent = st.templates.length ? `${st.templates.length} збережено` : "ще жодного";
     tplPvName();
-    $("vxTmAll").disabled = !st.templates.length;
+    const all = $("vxTmAll");
+    all.disabled = !cur;
+    all.textContent = cur ? `Застосувати «${cur}» до всіх кліпів` : "Застосувати цей шаблон до всіх кліпів";
+    all.title = cur ? "Усі кліпи «В роботі» отримають цей вигляд" : "Спершу застосуй шаблон до цього кліпу";
   }
+  const saveFormOpen = (open) => {
+    $("vxTplNew").hidden = open; $("vxTplForm").hidden = !open;
+    if (open) $("vxTplName").focus(); else $("vxTplName").value = "";
+  };
   // «Шаблони» window: the real phone moves into it while it is open, so hovering a card shows the look on the real clip
   function openTplModal() {
     renderTplMine();
     st.tmFocus = document.activeElement;
+    // a still of the clip as the background of every thumbnail (cheap: one copy of what the phone shows now)
+    try { $("vxTmMine").style.setProperty("--still", `url(${$("vxCanvas").toDataURL("image/jpeg", 0.6)})`); } catch (_) { $("vxTmMine").style.removeProperty("--still"); }
     const ph = $("vxPhone");
     st.phHome = document.createComment("vxPhone");
     ph.parentNode.insertBefore(st.phHome, ph);
@@ -2816,6 +2829,7 @@ const Vertical = (() => {
     const m = $("vxTplModal");
     if (m.hidden) return;
     tplPreviewEnd();
+    saveFormOpen(false);
     m.hidden = true;
     if (st.phHome && st.phHome.parentNode) { st.phHome.parentNode.insertBefore($("vxPhone"), st.phHome); st.phHome.remove(); }
     st.phHome = null;
@@ -2831,12 +2845,14 @@ const Vertical = (() => {
     const o = { ...st.pv };
     TEMPLATE_FIELDS.forEach((k) => { if (k !== "frame" && k !== "fx" && t.opts && k in t.opts) o[k] = t.opts[k]; });
     st.opts = o;
+    paintPhoneLook(o, ...lookPos(o));
     tplPvName(name);
     startLoop();
   }
   function tplPreviewEnd() {
     if (!st.pv) return;
     st.opts = st.pv; st.pv = null;
+    paintPhoneLook(st.opts, ...lookPos(st.opts));
     tplPvName();
     startLoop();
   }
@@ -3178,13 +3194,12 @@ const Vertical = (() => {
     tray.addEventListener("focusin", (e) => { const b = pickOf(e); if (b) tplPreview(b.dataset.use); });
     tray.addEventListener("mouseout", (e) => { if (pickOf(e) && !(e.relatedTarget && e.relatedTarget.closest && e.relatedTarget.closest("button[data-use]"))) tplPreviewEnd(); });
     tray.addEventListener("focusout", (e) => { if (pickOf(e)) tplPreviewEnd(); });
-    tray.addEventListener("click", (e) => {
-      if (e.target.closest("#vxTplNew")) { e.currentTarget.querySelector(".vx-tnewbtn").hidden = true; const f = e.currentTarget.querySelector(".vx-tnewform"); f.hidden = false; $("vxTplName").focus(); }
-      else if (e.target.closest("#vxTplOk")) saveTemplate();
-    });
-    tray.addEventListener("keydown", (e) => { if (e.target.id === "vxTplName") { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); } });
+    $("vxTplNew").addEventListener("click", () => saveFormOpen(true));
+    $("vxTplOk").addEventListener("click", saveTemplate);
+    $("vxTplCancel").addEventListener("click", () => saveFormOpen(false));
+    $("vxTplName").addEventListener("keydown", (e) => { if (e.key === "Enter") saveTemplate(); e.stopPropagation(); });
     $("vxTmAll").addEventListener("click", async () => {
-      const name = tplMatch(st.opts) || (st.templates[0] || {}).name;
+      const name = tplMatch(st.opts);
       if (!name) return;
       if (!(await askConfirm(`Застосувати шаблон «${name}» до всіх кліпів «В роботі»?`, { ok: "Застосувати" }))) return;
       try { const n = await applyTemplate(name, []); ctx.toast(`«${name}» на ${n} кліпах`); renderTplMine(); } catch (err) { ctx.toast(err.message, true); }
