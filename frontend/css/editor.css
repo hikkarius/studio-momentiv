@@ -475,6 +475,8 @@
 .vx-arrow:hover { border-color: var(--ed-accent); color: var(--ed-accent-text); }
 .vx-arrow:disabled { opacity: .35; cursor: default; }
 .vx-screen.sec .vx-arrow { display: none; }
+/* while «Кадр по секундах» is open the download bar (with «Шаблони» and «Інші формати») is hidden; «Готово» brings it back */
+#edVx.sec-open .vx-dlbar { display: none; }
 .vx-screen { flex: 1 1 auto; min-height: 220px; width: 100%; container-type: size; display: grid; place-items: center; }
 .vx-screen .vx-phone { height: min(100cqh, 100cqw * 16 / 9); width: auto; max-width: none; aspect-ratio: 9 / 16; border-radius: 22px;
   box-shadow: 0 0 0 6px var(--ed-sunk), 0 16px 40px rgb(var(--scrim-rgb) / .35); }

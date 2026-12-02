@@ -1400,6 +1400,7 @@ const Vertical = (() => {
     $("vxSecEd").hidden = !on;
     $("vxSecOpen").setAttribute("aria-expanded", String(on));
     document.querySelector(".vx-screen").classList.toggle("sec", on);
+    $("edVx").classList.toggle("sec-open", on); // hides «Шаблони», «Скачати із субтитрами» and «Інші формати» until «Готово»
     $("vxLane").hidden = on || $("vxLane").hidden;
     if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
     else { $("vxLane").dataset.key = ""; stripSync(); }
