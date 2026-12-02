@@ -58,6 +58,7 @@ def test_paste_several_links_and_manage_queue(page, studio, project):
     rows.nth(0).hover()
     rows.nth(0).locator(".vc-dots").click()
     rows.nth(0).locator("[data-remove]").click()
+    page.click("[role='alertdialog'] [data-a='yes']")  # «Прибрати це відео з черги?»
     page.wait_for_function("document.querySelectorAll('#queueList .q-item').length === 2")
     assert not page.errors
 
