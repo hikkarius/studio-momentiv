@@ -55,3 +55,6 @@ gemini_models_check.json
 
 # visual test failures (actual/diff images)
 tests/visual/_failures/
+
+# Збірка інсталятора (scripts/build_installer.py)
+dist/

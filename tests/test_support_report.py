@@ -4,7 +4,7 @@ import zipfile
 
 from fastapi.testclient import TestClient
 
-from backend import server, support_report
+from backend import server, settings_routes, support_report
 
 
 def test_redact_hides_keys_and_windows_user_name(monkeypatch):
@@ -23,7 +23,7 @@ def test_report_endpoint_returns_zip_without_key(monkeypatch, tmp_path):
     monkeypatch.setenv("GEMINI_API_KEY", "AIza" + "Q" * 35)
     log = tmp_path / "studio.log"
     log.write_text("start\nusing key " + "AIza" + "Q" * 35 + "\nERROR something broke\n", encoding="utf-8")
-    monkeypatch.setattr(server, "_log_file_path", lambda: log)
+    monkeypatch.setattr(settings_routes, "_log_file_path", lambda: log)
     from backend import app_update
     monkeypatch.setattr(app_update, "_fetch_latest", lambda repo: (None, None))
 

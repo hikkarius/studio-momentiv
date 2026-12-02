@@ -3,7 +3,10 @@
 # нічого не потрапляє в систему, крім ярлика на робочому столі.
 # Повторний запуск безпечний: він лише докачує те, чого бракує.
 
-param([switch]$Quiet)   # -Quiet: без питання «Запустити зараз?» (для автоматичної перевірки)
+param(
+    [switch]$Quiet,       # -Quiet: без питання «Запустити зараз?» (для автоматичної перевірки)
+    [switch]$FromSetup    # -FromSetup: запущено з Setup.exe: ярлики й запуск робить він, а при помилці вікно чекає Enter
+)
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"   # інакше Invoke-WebRequest у PowerShell 5 качає в рази повільніше
@@ -32,6 +35,7 @@ function Fail($text) {
     Write-Host ""
     Write-Host "Що зробити: перевір інтернет і запусти «Встановити» ще раз." -ForegroundColor Yellow
     Write-Host "Якщо не допомогло, надішли файл install.log з цієї папки тому, хто дав тобі студію."
+    if ($FromSetup) { Read-Host "Натисни Enter, щоб закрити це вікно" | Out-Null }
     exit 1
 }
 
@@ -167,10 +171,12 @@ try {
     Run $UvExe @("cache", "clean") | Out-Null
 
     # Ярлики на робочому столі та в меню «Пуск»
-    $n = Add-StudioShortcut ([Environment]::GetFolderPath("Desktop"))
-    if ($n -gt 1) { Warn "На робочому столі вже є ярлик іншої копії студії. Новий названо «Студія моментів $n»." }
-    try { Add-StudioShortcut ([Environment]::GetFolderPath("Programs")) | Out-Null }
-    catch { Warn "Не вдалося додати студію в меню «Пуск»: $($_.Exception.Message)" }
+    if (-not $FromSetup) {
+        $n = Add-StudioShortcut ([Environment]::GetFolderPath("Desktop"))
+        if ($n -gt 1) { Warn "На робочому столі вже є ярлик іншої копії студії. Новий названо «Студія моментів $n»." }
+        try { Add-StudioShortcut ([Environment]::GetFolderPath("Programs")) | Out-Null }
+        catch { Warn "Не вдалося додати студію в меню «Пуск»: $($_.Exception.Message)" }
+    }
 
     Write-Host ""
     Write-Host "==============================================" -ForegroundColor Green
@@ -178,7 +184,7 @@ try {
     Write-Host "   «Студія моментів». Запускай студію з нього." -ForegroundColor Green
     Write-Host "==============================================" -ForegroundColor Green
     Write-Host ""
-    $answer = if ($Quiet) { "n" } else { Read-Host "Запустити студію зараз? (Enter = так, n = ні)" }
+    $answer = if ($Quiet -or $FromSetup) { "n" } else { Read-Host "Запустити студію зараз? (Enter = так, n = ні)" }
     if ($answer -ne "n") { Start-Process -FilePath (Join-Path $Root "Запустити.bat") -WorkingDirectory $Root -WindowStyle Minimized }
 }
 catch {

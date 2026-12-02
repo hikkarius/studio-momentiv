@@ -5,7 +5,7 @@ description: Ship a new version of the studio to friends - bump version.json, ch
 
 # Реліз для друзів
 
-Друзі ставлять студію з `Studio-Momentiv.zip` останнього GitHub Release і оновлюються кнопкою «⬆ Оновити».
+Друзі ставлять студію з `Studio-Momentiv-Setup.exe` (Inno Setup, `installer/studio.iss`, збирає `scripts/build_installer.py`) останнього GitHub Release; `Studio-Momentiv.zip` з нього ж качає «Оновити» і оновлюються кнопкою «⬆ Оновити».
 Реліз збирає `.github/workflows/release.yml`, коли на `main` змінюється `version.json`.
 
 ## Кроки
@@ -25,7 +25,7 @@ description: Ship a new version of the studio to friends - bump version.json, ch
    `powershell -ExecutionPolicy Bypass -File installer\install.ps1 -Quiet`, потім запуск ярликом.
    PowerShell 5: файли `.ps1` зберігати в UTF-8 з BOM (там кирилиця).
 7. **PR → merge в `main`**. Після злиття перевір вкладку Actions: job «Release for friends» зелений,
-   з'явився Release `vX.Y.Z` з `Studio-Momentiv.zip`. Якщо такий реліз уже є, workflow нічого не робить:
+   з'явився Release `vX.Y.Z` з `Studio-Momentiv.zip` і `Studio-Momentiv-Setup.exe`. Якщо такий реліз уже є, workflow нічого не робить:
    тоді треба підняти номер ще раз.
 8. **Перевірка оновлення**: на ноутбуці зі старішою версією має з'явитися «⬆ Оновити», після нього —
    нова версія, а відео, ключ і налаштування на місці.
