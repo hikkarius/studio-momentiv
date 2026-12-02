@@ -139,9 +139,23 @@ def studio(tmp_path_factory):
     streamer.detect_webcam = saved["detect"]
 
 
+def drop_stream_file():
+    """The e2e project id is shared: a leftover stream.json switches later tests' clips to «Стрім» (and its warning window
+    makes the page inert). On Windows the server may still hold the file for a moment, so try again instead of failing."""
+    path = server._stream_path(PROJECT_ID)
+    for _ in range(40):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            time.sleep(0.25)
+    path.unlink(missing_ok=True)
+
+
 @pytest.fixture
 def project(studio):
     """A fresh ready project with 4 unreviewed clips for every test."""
+    drop_stream_file()
     if db.get_project(PROJECT_ID):
         db.delete_project(PROJECT_ID)
     db.create_project(PROJECT_ID, "Тестовий подкаст", studio["video"], VIDEO_SEC)
