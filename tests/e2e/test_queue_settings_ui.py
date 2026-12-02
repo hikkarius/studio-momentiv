@@ -186,7 +186,7 @@ def test_disk_tab_shows_sizes_and_cleans_clip_files(page, studio, project):
     row.wait_for()
     assert "3 МБ" in row.inner_text()
     row.locator("[data-clean]").click()
-    page.wait_for_function("!document.querySelector('#diskProjects [data-clean]')")
+    row.locator("[data-clean]").wait_for(state="detached")  # this project's button only: other tests' projects may sit in the list
     assert not d.exists()
     assert not page.errors
 
