@@ -132,12 +132,21 @@ def save_from_studio(host: str, link: str, folder: Path) -> Path:
     return target
 
 
+def select_command(path: Path) -> str:
+    """Command line `explorer /select,"<path>"`.
+
+    Passed as ONE string on purpose: with a list, subprocess quotes the whole `/select,C:\\a b\\c.mp4`
+    argument, Explorer cannot parse it and silently opens «Документи» (paths with spaces/Cyrillic).
+    """
+    return f'explorer /select,"{path}"'
+
+
 def reveal(path: Path) -> None:
     """Opens Explorer with the file selected (the folder if the file is gone)."""
     if sys.platform != "win32":
         raise RuntimeError("Відкрити папку можна лише у Windows.")
     if path.is_file():
-        subprocess.Popen(["explorer", f"/select,{path}"])
+        subprocess.Popen(select_command(path))  # explorer's exit code is always 1: no check
     else:
         folder = path if path.suffix == "" else path.parent
         folder.mkdir(parents=True, exist_ok=True)

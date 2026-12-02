@@ -113,6 +113,13 @@ def test_reveal_only_inside_the_download_folder(tmp_path, monkeypatch):
     assert client.post("/api/downloads/reveal", json={"path": str(tmp_path / "other.txt")}).status_code == 400
 
 
+def test_select_command_quotes_only_the_path():
+    from pathlib import PureWindowsPath
+
+    cmd = downloads.select_command(PureWindowsPath(r"C:\Users\Артур\Downloads\Студія моментів\17 ВИТРАТИ 9x16.mp4"))
+    assert cmd == r'explorer /select,"C:\Users\Артур\Downloads\Студія моментів\17 ВИТРАТИ 9x16.mp4"'
+
+
 def test_pick_folder_returns_the_choice_without_saving(tmp_path, monkeypatch):
     monkeypatch.setattr(downloads, "pick_folder", lambda start: str(tmp_path / "chosen"))
     assert client.post("/api/downloads/pick-folder").json() == {"folder": str(tmp_path / "chosen")}
