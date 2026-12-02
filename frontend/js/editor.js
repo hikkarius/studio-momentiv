@@ -1339,6 +1339,31 @@ const Editor = (() => {
     return PAUSE_MODES[m] ? m : "normal";
   }
 
+  // Темп / Мат: two chips under the track open small pop-ups (the old two rows of settings)
+  const POPS = [["edChipTempo", "edPopTempo"], ["edChipMute", "edPopMute"]];
+  function closePops(except) {
+    POPS.forEach(([b, p]) => {
+      if (p === except) return;
+      $(p).hidden = true;
+      $(b).setAttribute("aria-expanded", "false");
+      $(b).classList.toggle("open", false);
+    });
+  }
+  function togglePop(chipId, popId) {
+    const open = $(popId).hidden;
+    closePops(open ? popId : null);
+    $(popId).hidden = !open;
+    $(chipId).setAttribute("aria-expanded", String(open));
+    $(chipId).classList.toggle("open", open);
+  }
+  /** While «＋ Своя вирізка» / «＋ Слова вручну» is on, a visible «✓ Готово» stays next to the chips (the pop-ups are closed so the track is free). */
+  function renderLive() {
+    const el = $("edOptsLive");
+    if (!el) return;
+    el.innerHTML = st.cutMode ? `<button type="button" class="ed-act on" data-a="own" aria-pressed="true">✓ Готово</button><span class="hint">Потягни по доріжці, щоб вирізати шматок</span>`
+      : st.muteMode ? `<button type="button" class="ed-act on" data-a="mown" aria-pressed="true">✓ Готово</button><span class="hint">Клікай по словах на доріжці: слово без звуку</span>` : "";
+  }
+
   function renderPauses() {
     const c = clip();
     if (!c) return;
@@ -1363,6 +1388,10 @@ const Editor = (() => {
     btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
     if (off) btn.innerHTML = `${icon("scissors")}Паузи вимкнено`;
     if (none) btn.innerHTML = `${icon("check")}Пауз немає`; // the button itself says it
+    const pvm = pv && pv[mode];
+    if (!cuts.length && !off && !none && pvm && pvm.count) btn.innerHTML += ` <small class="ed-silence-s">−${fmt1(pvm.removed_sec)} с</small>`;
+    $("edChipTempoV").textContent = off ? "вимкнено" : none ? "пауз немає" : PAUSE_MODES[mode].label;
+    renderLive();
     const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="toggle" title="${off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться"}"><i></i>Паузи вирізати</button>` : "";
     const tools = `<button type="button" class="ed-act${st.cutMode ? " on" : ""}" data-a="own" aria-pressed="${st.cutMode}" title="Виділи мишкою шматок на доріжці, і він буде вирізаний">${st.cutMode ? "✓ Готово" : "＋ Своя вирізка"}</button>`
       + (fl.length ? `<button type="button" class="ed-act" data-a="fillers" title="Звуки-паразити з тексту: ${fl.map((f) => esc(f.text)).join(", ")}">Вирізати «еее/ааа» · ${fl.length}</button>` : "");
@@ -1410,6 +1439,9 @@ const Editor = (() => {
     if (!c || !bar) return;
     const saved = savedMutes(c);
     const off = !!c.mutes_off && saved.length > 0;
+    $("edChipMuteV").textContent = off ? "вимкнено" : saved.length ? `без звуку · ${saved.length}` : "не заглушено";
+    $("edChipMute").classList.toggle("on", saved.length > 0 && !off);
+    renderLive();
     const n = (kind) => saved.filter((m) => m[2] === kind).length;
     const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="mtoggle" title="${off ? "Увімкнути: слова знову без звуку" : "Вимкнути: звук лишається цілий, мітки збережуться"}"><i></i>Слова заглушати</button>` : "";
     const risky = `<button type="button" class="ed-act${muteRisky() ? " on" : ""}" data-a="mrisky" aria-pressed="${muteRisky()}" title="Окрім мату глушити й слова, за які карають TikTok і YouTube: наркотики, вбивство, самогубство, терор">+ небезпечні теми</button>`;
@@ -1865,13 +1897,26 @@ const Editor = (() => {
     });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
+    POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));
+    $("edOptsLive").addEventListener("click", (e) => {
+      const act = e.target.closest("button[data-a]")?.dataset.a;
+      if (act === "own") { st.cutMode = false; renderPauses(); }
+      else if (act === "mown") { st.muteMode = false; renderMutes(); }
+    });
+    document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.id === "edOpts")) closePops(); }); // composedPath: a re-render may have detached the target
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || $("edPopTempo").hidden && $("edPopMute").hidden) return;
+      const back = $("edPopTempo").contains(document.activeElement) ? $("edChipTempo") : $("edPopMute").contains(document.activeElement) ? $("edChipMute") : null;
+      closePops();
+      if (back) back.focus({ preventScroll: true });
+    });
     $("edPauseBar").addEventListener("click", (e) => {
       const g = e.target.closest("button[data-m]");
       if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) {} findPauses(g.dataset.m); return; }
       const act = e.target.closest("button[data-a]")?.dataset.a;
       const c0 = clip();
       if (act === "toggle") { setCutsOff(c0, !c0.cuts_off); return; }
-      if (act === "own") { st.cutMode = !st.cutMode; renderPauses(); return; }
+      if (act === "own") { st.cutMode = !st.cutMode; if (st.cutMode) closePops(); renderPauses(); return; }
       if (act === "fillers") {
         const f = fillersOf(c0);
         if (f.length) savePauses(c0, mergeCuts([...savedCuts(c0), ...f.map((x) => [x.a, x.b])]), `Вирізано «еее/ааа»: ${f.length}`);
@@ -1885,7 +1930,7 @@ const Editor = (() => {
       if (!act || !c) return;
       if (act === "mdetect") detectMutes();
       else if (act === "mtoggle") setMutesOff(c, !c.mutes_off);
-      else if (act === "mown") { st.muteMode = !st.muteMode; renderMutes(); }
+      else if (act === "mown") { st.muteMode = !st.muteMode; if (st.muteMode) closePops(); renderMutes(); }
       else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) {} renderMutes(); }
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });

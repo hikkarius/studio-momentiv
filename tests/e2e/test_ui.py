@@ -11,6 +11,14 @@ from backend import db
 from .conftest import PROJECT_ID, expect_saved
 
 
+def pop_click(page, selector):
+    """Темп / Мат settings live in pop-ups under the track: opens the right one (if closed), then clicks inside it."""
+    chip = "#edChipTempo" if selector.startswith("#edPauseBar") else "#edChipMute"
+    if not page.locator(selector).first.is_visible():
+        page.click(chip)
+    page.click(selector)
+
+
 def clip(idx):
     return next(c for c in db.get_candidate_clips(PROJECT_ID) if c["clip_index"] == idx)
 
@@ -163,12 +171,14 @@ def test_pauses_button_and_track(page, studio, project):
     assert page.locator("#edTrack canvas.wave").count() == 1
     page.click("#edPauses")
     page.wait_for_function("document.getElementById('edToast').textContent.includes('Пауз')")
-    assert clip(2)["cuts"] == [] and page.locator("#edPauseBar button[data-m]").count() == 3  # tempo switch
+    # no long pauses: nothing is cut and the «Темп» chip says so (the 3-way tempo switch is only offered when there is something to cut)
+    page.wait_for_function("document.getElementById('edChipTempoV').textContent.includes('пауз немає')")
+    assert clip(2)["cuts"] == [] and page.locator("#edPauseBar button[data-m]").count() == 0
     # a saved cut shows as a band; clicking it restores the pause
     db.update_clip_fields(PROJECT_ID, 2, cuts=[[35.0, 36.0]])
     open_editor(page, studio)
     page.locator("#edTrack .cut").first.wait_for(state="visible")
-    assert page.locator("#edPauseBar").is_visible() and page.locator("#edMp4Raw").is_visible()
+    assert page.locator("#edChipTempo").is_visible() and page.locator("#edMp4Raw").is_visible()
     assert page.locator("#edPauses").is_disabled()  # «✓ Паузи прибрано» only shows the result
     page.locator("#edTrack .cut").first.click()
     assert wait_for(page, lambda: clip(2)["cuts"] == [])
@@ -180,7 +190,7 @@ def test_manual_pause_editing(page, studio, project):
     """Own cut by dragging on the track, drag a cut's edge, the master switch, a filler mark."""
     db.update_clip_fields(PROJECT_ID, 2, cuts=[], cuts_off=False)
     open_editor(page, studio)
-    page.click("#edPauseBar button[data-a='own']")
+    pop_click(page, "#edPauseBar button[data-a='own']")
     track = page.locator("#edTrack").bounding_box()
     y = track["y"] + 105  # on the wave strip
     x0 = track["x"] + track["width"] * 0.30
@@ -191,7 +201,7 @@ def test_manual_pause_editing(page, studio, project):
     assert wait_for(page, lambda: len(clip(2)["cuts"]) == 1)
     a, b = clip(2)["cuts"][0]
     assert b - a >= 0.15
-    page.click("#edPauseBar button[data-a='own']")  # «✓ Готово»
+    page.click("#edOptsLive button[data-a='own']")  # «✓ Готово»
     # drag the end edge to the right: the cut grows
     handle = page.locator("#edTrack .ch[data-s='1']").bounding_box()
     page.mouse.move(handle["x"] + 4, handle["y"] + 15)
@@ -200,10 +210,10 @@ def test_manual_pause_editing(page, studio, project):
     page.mouse.up()
     assert wait_for(page, lambda: clip(2)["cuts"][0][1] > b + 0.05)
     # the master switch keeps the cuts but cuts nothing
-    page.click("#edPauseBar button[data-a='toggle']")
+    pop_click(page, "#edPauseBar button[data-a='toggle']")
     assert wait_for(page, lambda: clip(2)["cuts_off"] == 1)
     assert len(clip(2)["cuts"]) == 1 and page.locator("#edTrack .cut.off").count() == 1
-    page.click("#edPauseBar button[data-a='toggle']")
+    pop_click(page, "#edPauseBar button[data-a='toggle']")
     assert wait_for(page, lambda: clip(2)["cuts_off"] == 0)
     assert not page.errors
 
@@ -221,7 +231,7 @@ def test_muted_words_marks_and_switch(page, studio, project):
     page.locator("#edTrack .mu").first.click()
     assert wait_for(page, lambda: len(clip(2)["mutes"]) == 1)
     # «＋ Слова вручну»: a click on a word of the track mutes it
-    page.click("#edMuteBar button[data-a='mown']")
+    pop_click(page, "#edMuteBar button[data-a='mown']")
     pos = page.evaluate("""() => { const t = document.getElementById('edTrack').getBoundingClientRect();
       for (const e of document.querySelectorAll('#edTrack .phr .w')) {
         const r = e.getBoundingClientRect(), n = parseInt(e.textContent.replace(/\\D/g, ''), 10);
@@ -232,13 +242,13 @@ def test_muted_words_marks_and_switch(page, studio, project):
     assert pos
     page.mouse.click(pos[0], pos[1])
     assert wait_for(page, lambda: len(clip(2)["mutes"]) == 2 and clip(2)["mutes"][0][2] == "own")
-    page.click("#edMuteBar button[data-a='mown']")
-    page.click("#edMuteBar button[data-a='mtoggle']")
+    page.click("#edOptsLive button[data-a='mown']")  # «✓ Готово»
+    pop_click(page, "#edMuteBar button[data-a='mtoggle']")
     assert wait_for(page, lambda: clip(2)["mutes_off"] == 1)
     assert page.locator("#edTrack .mu.off").count() == 2 and len(clip(2)["mutes"]) == 2
-    page.click("#edMuteBar button[data-a='mtoggle']")
+    pop_click(page, "#edMuteBar button[data-a='mtoggle']")
     assert wait_for(page, lambda: clip(2)["mutes_off"] == 0)
-    page.click("#edMuteBar button[data-a='mall']")
+    pop_click(page, "#edMuteBar button[data-a='mall']")
     assert wait_for(page, lambda: clip(2)["mutes"] == [])
     assert not page.errors
 
