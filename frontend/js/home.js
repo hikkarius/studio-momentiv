@@ -267,12 +267,14 @@ const Home = (() => {
     renderOpts();
     window.addEventListener("resize", fitDropHint);
     ["heroFilter", "heroClips", "heroLang", "heroSearch", "heroStories"].forEach((id) => $(id)?.addEventListener("change", renderOpts));
-    $("homeOptsEdit").addEventListener("click", () => {
-      const panel = $("homeOptsPanel");
-      panel.hidden = !panel.hidden;
-      $("homeOptsEdit").setAttribute("aria-expanded", String(!panel.hidden));
-      $("homeOptsEdit").textContent = panel.hidden ? "Змінити" : "Готово";
-    });
+    const setOpts = (open, refocus) => {
+      $("homeOptsPanel").hidden = !open;
+      $("homeOptsEdit").setAttribute("aria-expanded", String(open));
+      if (!open && refocus) $("homeOptsEdit").focus();
+    };
+    $("homeOptsEdit").addEventListener("click", () => setOpts($("homeOptsPanel").hidden));
+    $("homeOptsDone").addEventListener("click", () => setOpts(false, true));
+    $("homeOptsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpts(false, true); } });
     $("homeSearch").addEventListener("input", render);
     document.querySelectorAll("#homeSort button").forEach((b) => b.addEventListener("click", () => {
       sort = b.dataset.s;
