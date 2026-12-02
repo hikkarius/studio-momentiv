@@ -21,12 +21,13 @@ from typing import Any, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 import ban_risk
 import music
+import active_speaker
 import pauses
 import profanity
 import subtitles_generator
@@ -35,7 +36,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import app_update, backup, db, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
+from backend import app_update, backup, db, downloads, job_runner, keep_awake, preview_proxy, queue_runner, storage, support_report
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -173,6 +174,35 @@ app.add_middleware(
     expose_headers=["Content-Disposition", "Content-Range", "Accept-Ranges", "Content-Length"],
 )
 
+
+
+_LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver"}   # "testserver" = FastAPI TestClient
+_SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+
+
+def _host_name(host_header: str) -> str:
+    host = (host_header or "").strip().lower()
+    if host.startswith("["):                       # [::1]:8000
+        return host[1:].split("]", 1)[0]
+    return host.rsplit(":", 1)[0] if host.count(":") == 1 else host
+
+
+@app.middleware("http")
+async def local_only_guard(request: Request, call_next):
+    """Protects the local server from web pages open in the same browser:
+    - Host must be localhost / 127.0.0.1 (blocks DNS rebinding: an evil site cannot read the studio's data);
+    - a state-changing request that comes from another site (Origin / Sec-Fetch-Site) is refused (CSRF:
+      CORS alone does not stop «simple» POSTs, the server would still run them)."""
+    if _host_name(request.headers.get("host", "")) not in _LOCAL_HOSTS:
+        return JSONResponse({"detail": "Недозволений Host."}, status_code=403)
+    if request.method not in _SAFE_METHODS:
+        origin = (request.headers.get("origin") or "").rstrip("/")
+        site = request.headers.get("sec-fetch-site", "")
+        # the page's own origin is fine on any port (run_studio.py --port N, tests): its host:port equals Host, which was checked above
+        own = origin.startswith("http://") and origin[len("http://"):].lower() == request.headers.get("host", "").strip().lower()
+        if (origin and not own and origin not in ALLOWED_CORS_ORIGINS) or site == "cross-site":
+            return JSONResponse({"detail": "Запит з чужого сайту заборонено."}, status_code=403)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -1439,17 +1469,24 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
-    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once
+    # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once.
+    # Who talks comes from Light-ASD (lips + sound) when it can run; a file made without it is made again.
     path = vdir / f"faces4_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
-    if path.exists():
+    asd = active_speaker.available()
+
+    def cached() -> Optional[Dict[str, Any]]:
         try:
-            return json.loads(path.read_text(encoding="utf-8"))
+            faces = json.loads(path.read_text(encoding="utf-8"))
         except Exception:
-            pass
+            return None
+        return faces if not asd or faces.get("speaker") in ("light-asd", "mouth") else None
+
+    if path.exists() and (faces := cached()) is not None:
+        return faces
     lock = _get_slice_path_lock(str(path))
     with lock:
-        if path.exists():
-            return json.loads(path.read_text(encoding="utf-8"))
+        if path.exists() and (faces := cached()) is not None:
+            return faces
         try:
             faces = vertical_render.detect_faces(source_path, clip["start_sec"], clip["end_sec"])
         except ImportError:
@@ -1457,6 +1494,12 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         except Exception as e:
             log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
+        if asd:
+            try:
+                faces = active_speaker.score_faces(source_path, clip["start_sec"], clip["end_sec"], faces)
+            except Exception as e:  # the mouth movement still tells who talks, only less surely
+                log.warning(f"Light-ASD failed for clip {clip['clip_index']}: {e}")
+                faces["speaker"] = "mouth"
         for old in [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
             try:
                 old.unlink()
@@ -1475,6 +1518,7 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
         words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
         faces["speech"] = vertical_render.speech_spans(words)
     faces["focus"] = opts.get("focus") or []
+    faces["seg_frames"] = opts.get("seg_frames") or []
     return faces
 
 
@@ -1777,9 +1821,15 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
     return info
 
 
+def _people_samples(faces: Dict[str, Any]) -> List[Any]:
+    """Who is on screen over time, for the «Кадр по секундах» view: [[t, [[cx, cy, w, h], ...]], ...] (fractions of the
+    frame, clip-relative). Only the people «Авто» plans with (see vertical_render.people_by_time)."""
+    return vertical_render.people_by_time(faces)
+
+
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
-                      focus: Optional[str] = None, halves: Optional[str] = None):
+                      focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1790,10 +1840,16 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
         src = {"w": info["w"], "h": info["h"]}
+        people = []
     else:
         if focus is not None:  # the choice the user just made (its save may still be on the way)
             try:
                 opts["focus"] = vertical_render.normalize_opts({"focus": json.loads(focus)})["focus"]
+            except ValueError:
+                pass
+        if seg_frames is not None:  # and for the frames of single stretches
+            try:
+                opts["seg_frames"] = vertical_render.normalize_seg_frames(json.loads(seg_frames))
             except ValueError:
                 pass
         if halves is not None:  # the same for the halves the user just moved
@@ -1805,8 +1861,9 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
         vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
         src = {"w": faces["w"], "h": faces["h"]}
+        people = _people_samples(faces)
     words = _clip_caption_words(proj, clip, opts)
-    return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words,
+    return {"opts": opts, "layout": layout.to_dict(), "src": src, "words": words, "people": people,
             "part": {"n": clip["part"], "label": clip["part_label"], "start": clip["start_sec"], "end": clip["end_sec"]}
             if clip.get("part") else None}
 
@@ -2109,86 +2166,6 @@ def download_vertical_job(job_id: str):
     return FileResponse(job["file"], media_type=job.get("media_type") or "application/zip", filename=job["filename"])
 
 
-# ─── «🏆 Топ-3»: a few short clips glued into one countdown video ─────────────
-
-class TopRequest(BaseModel):
-    clips: List[int] = Field(min_length=2, max_length=5)  # in the order shown: #N first, #1 last
-    title: str = Field(default="", max_length=120)
-    numbers: bool = True  # a big «#3, #2, #1» for the first second of each clip
-    vertical: bool = False  # 9:16 with subtitles (each clip's own look) instead of the clean 16:9
-
-
-def _run_top(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Dict[str, Any]], payload: TopRequest) -> None:
-    from backend import top3
-
-    job = _vjobs[job_id]
-    try:
-        files = []
-        for rank, c in enumerate(chosen, 1):
-            job["current"] = c.get("title", "")
-            if payload.vertical:
-                files.append(_ensure_vertical(project_id, proj, c, True)[0])
-            elif _clip_cuts(c) or _clip_mutes(c):
-                files.append(_ensure_clip_file(project_id, proj, c)[0])
-            else:  # no pauses cut: straight from the source, to the frame
-                if not os.path.exists(proj["source_path"]):
-                    raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
-                files.append((proj["source_path"], float(c["start_sec"]), float(c["end_sec"]) - float(c["start_sec"])))
-            job["done"] = rank
-        job["current"] = "Склеюю…"
-        key = hashlib.sha1(json.dumps([[f if isinstance(f, str) else list(f) for f in files], payload.title, payload.numbers],
-                                      ensure_ascii=False).encode()).hexdigest()[:10]
-        out_dir = _safe_project_output_dir(project_id) / "top"
-        out = out_dir / f"top_{key}_{'v' if payload.vertical else 'h'}.mp4"
-        if not out.exists():
-            for old in out_dir.glob(f"top_*_{'v' if payload.vertical else 'h'}.mp4"):  # one top per format is kept
-                try:
-                    old.unlink()
-                except OSError:
-                    pass
-            top3.build(files, str(out), title=payload.title, numbers=payload.numbers,
-                       has_nvenc=app_state.get_gpu_capabilities().has_nvenc)
-        job["file"] = str(out)
-        job["done"] = len(chosen)
-        job["status"] = "completed"
-    except Exception as e:
-        detail = e.detail if isinstance(e, HTTPException) else str(e)
-        log.error(f"Top failed: {detail}")
-        job["status"] = "failed"
-        job["error"] = str(detail)
-
-
-@app.post("/api/projects/{project_id}/top3")
-def start_top(project_id: str, payload: TopRequest):
-    """«🏆 Топ-3»: renders the chosen clips (16:9 or 9:16) and joins them; poll /api/vertical-jobs/{id}."""
-    from backend import top3
-
-    _validate_project_id(project_id)
-    proj = db.get_project(project_id)
-    if not proj:
-        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-    if len(set(payload.clips)) != len(payload.clips):
-        raise HTTPException(status_code=400, detail="Один кліп двічі в топі.")
-    by_idx = {c["clip_index"]: c for c in db.get_candidate_clips(project_id)}
-    chosen = [by_idx.get(i) for i in payload.clips]
-    if any(c is None for c in chosen):
-        raise HTTPException(status_code=404, detail="Кліп не знайдено.")
-    if any(c.get("kind") == "story" for c in chosen):
-        raise HTTPException(status_code=400, detail="Довга історія не влізе в топ: обери короткі кліпи.")
-    total = sum(float(c["end_sec"]) - float(c["start_sec"]) - pauses.removed(_clip_cuts(c)) for c in chosen)
-    if total > top3.MAX_TOTAL_SEC + 1:
-        raise HTTPException(status_code=400, detail=f"Разом {int(total // 60)}:{int(total % 60):02d}, а Shorts і TikTok "
-                                                    "беруть до 3 хв. Прибери або вкороти кліп.")
-    job_id = uuid.uuid4().hex[:12]
-    name = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "", payload.title).strip(" .")[:60] or f"Топ-{len(chosen)}"
-    with _vjobs_lock:
-        _vjobs[job_id] = {"id": job_id, "kind": "top", "project_id": project_id, "status": "running", "done": 0,
-                          "total": len(chosen), "current": "", "error": "", "file": "", "media_type": "video/mp4",
-                          "filename": f"{name} {'9x16' if payload.vertical else '16x9'}.mp4"}
-    threading.Thread(target=_run_top, args=(job_id, project_id, proj, chosen, payload), daemon=True).start()
-    return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
-
-
 class StoryRequest(BaseModel):
     view: Optional[str] = Field(default=None, pattern=r"^(whole|parts)$")  # «Ціла» / «2 частини»
     split_sec: Optional[float] = None  # where «Частина 2» starts (absolute seconds)
@@ -2421,7 +2398,7 @@ _EDITABLE_SETTINGS = {
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
     "gemini": {"rerank"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
-               "wait_for_limit", "find_stories"},
+               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality"},
 }
 
 
@@ -2461,6 +2438,14 @@ def update_settings(payload: Dict[str, Any]):
     if "studio" in patch and "default_filter" in patch["studio"]:
         if patch["studio"]["default_filter"] not in {c["value"] for c in FILTER_CHOICES}:
             raise HTTPException(status_code=400, detail="Невідомий стиль пошуку.")
+    if "studio" in patch and "download_dir" in patch["studio"]:
+        try:
+            patch["studio"]["download_dir"] = downloads.validate_dir(str(patch["studio"]["download_dir"]))
+        except ValueError as e:
+            raise HTTPException(status_code=400, detail=str(e))
+    if "studio" in patch and "download_asked_on" in patch["studio"]:
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}|", str(patch["studio"]["download_asked_on"])):
+            raise HTTPException(status_code=400, detail="Невірна дата.")
     if "whisper" in patch and "language" in patch["whisper"]:
         if not is_supported(str(patch["whisper"]["language"])):
             raise HTTPException(status_code=400, detail="Невідома мова відео.")
@@ -2480,6 +2465,75 @@ def update_settings(payload: Dict[str, Any]):
             raise HTTPException(status_code=400, detail="Це не схоже на ключ Gemini (має бути довгий рядок без пробілів).")
         save_gemini_api_key(key)
     return _settings_view()
+
+
+# ─── Download folder ──────────────────────────────────────────────────────────
+
+class _DownloadSave(BaseModel):
+    url: str
+
+
+class _DownloadPath(BaseModel):
+    path: str
+
+
+@app.get("/api/downloads/info")
+def downloads_info():
+    from config_loader import app_config
+
+    return {
+        "folder": str(downloads.current_dir()),
+        "is_default": not (app_config.studio.download_dir or "").strip(),
+        "default_folder": str(downloads.default_dir()),
+        "ask_daily": bool(app_config.studio.download_ask_daily),
+        "asked_on": app_config.studio.download_asked_on,
+    }
+
+
+@app.post("/api/downloads/pick-folder")
+def downloads_pick_folder():
+    """The native «choose a folder» window. Only returns the choice: the page saves it through /api/settings."""
+    try:
+        chosen = downloads.pick_folder(downloads.current_dir())
+    except RuntimeError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+    return {"folder": chosen}
+
+
+@app.post("/api/downloads/save")
+def downloads_save(payload: _DownloadSave, request: Request):
+    """Saves a studio file (a link starting with /api/) into the download folder without asking."""
+    import urllib.error
+
+    folder = downloads.current_dir()
+    try:
+        target = downloads.save_from_studio(request.headers.get("host", ""), payload.url, folder)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    except urllib.error.HTTPError as e:
+        try:
+            detail = json.loads(e.read().decode("utf-8")).get("detail")
+        except Exception:
+            detail = None
+        raise HTTPException(status_code=e.code if e.code >= 400 else 502,
+                            detail=detail if isinstance(detail, str) else "Студія не змогла підготувати файл.")
+    except OSError as e:
+        log.warning("Saving a download failed: %s", e)
+        raise HTTPException(status_code=500, detail="Не вдалося зберегти файл у папку завантажень. Перевірте, що вона існує й є вільне місце.")
+    return {"name": target.name, "path": str(target), "folder": str(target.parent)}
+
+
+@app.post("/api/downloads/reveal")
+def downloads_reveal(payload: _DownloadPath):
+    """«Відкрити папку»: Explorer with the file selected. Only files inside the download folder."""
+    target = Path(payload.path).resolve()
+    if not target.is_relative_to(downloads.current_dir().resolve()):
+        raise HTTPException(status_code=400, detail="Це не файл із папки завантажень.")
+    try:
+        downloads.reveal(target)
+    except RuntimeError as e:
+        raise HTTPException(status_code=501, detail=str(e))
+    return {"status": "opened"}
 
 
 class _KeyCheck(BaseModel):

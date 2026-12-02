@@ -1,9 +1,19 @@
 """Step 2: picking a font for the subtitles and the title (drop-down with a Кирилиця / Латиниця switch)."""
+import pytest
+
 from backend import db
 
 from .conftest import CLIPS
 
 PID = "2026-12-01_1200_font_picker_a1b2"
+
+
+@pytest.fixture(autouse=True)
+def _drop_project_after():
+    """The e2e database is shared by the whole run: a project left here made the home page of later tests non-empty."""
+    yield
+    if db.get_project(PID):
+        db.delete_project(PID)
 
 
 def _project(studio):

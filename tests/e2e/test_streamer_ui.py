@@ -9,7 +9,7 @@ import pytest
 
 import streamer
 from backend import server
-from tests.e2e.conftest import PROJECT_ID
+from tests.e2e.conftest import PROJECT_ID, drop_stream_file
 from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
 CAM = [0.02, 0.62, 0.3, 0.34]
@@ -18,9 +18,9 @@ CAM = [0.02, 0.62, 0.3, 0.34]
 @pytest.fixture(autouse=True)
 def _no_stream_frame_left():
     """The e2e project id is shared: a leftover stream.json would switch later tests' clips to «Стрім»."""
-    server._stream_path(PROJECT_ID).unlink(missing_ok=True)
+    drop_stream_file()
     yield
-    server._stream_path(PROJECT_ID).unlink(missing_ok=True)
+    drop_stream_file()
 
 
 def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatch):
@@ -67,7 +67,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.mouse.move(h["x"] + 60, h["y"] - 30, steps=4)
     page.mouse.up()
     page.wait_for_function(f"Vertical.state().cam && Vertical.state().cam[2] > {CAM[2] + 0.02}")
-    assert "вручну" in page.locator("#vxCamSt").inner_text()
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('вручну')")
     # the game area moves left-right
     g = page.locator("#vxGameB").bounding_box()
     page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
@@ -79,7 +79,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     # «Без вебки»: the game only
     page.click("#vxCamOff")
     page.wait_for_function("Vertical.state().stream.layout === 'game'")
-    assert "Вебку вимкнено" in page.locator("#vxCamSt").inner_text()
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('Вебку вимкнено')")
     assert found["n"] == 1
 
     # back to «Авто»: the stream controls go away and the phone comes back

@@ -52,3 +52,6 @@ update.log
 # Щоденні копії бази («Налаштування → Надійність»)
 backups/
 gemini_models_check.json
+
+# visual test failures (actual/diff images)
+tests/visual/_failures/

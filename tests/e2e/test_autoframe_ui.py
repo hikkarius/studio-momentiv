@@ -10,7 +10,7 @@ from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 from tests.test_autoframe import QUIET, TALK, two_shot
 
 
-def test_focus_row_for_two_people(page, studio, project, monkeypatch):
+def test_focus_entry_for_two_people(page, studio, project, monkeypatch):
     # the left person talks the whole clip; the clips are ~20 s
     monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
                                                               "samples": two_shot(0, 25, TALK, QUIET)})
@@ -18,23 +18,350 @@ def test_focus_row_for_two_people(page, studio, project, monkeypatch):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     vx_tab(page, "frame")
-    page.locator("#vxFocus").wait_for(state="visible", timeout=20000)
-    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
+    assert page.locator("#vxSecOpen").is_visible() and page.locator("#vxFocusPick").is_hidden()  # the old buttons are gone
     assert "говорить" in page.locator("#vxNote").inner_text()
 
-    page.click("#vxFocusPick button[data-v='right']")
-    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 1")
-    assert "Правого" in page.locator("#vxFocusList").inner_text()
-    page.wait_for_function("document.querySelector(\"#vxFocusPick button[data-v='right']\").getAttribute('aria-pressed') === 'true'")
+    page.click("#vxSecOpen")
+    page.click("#vxSecTiles button[data-v='right']")
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert page.locator("#vxSecTiles button[data-v='right']").get_attribute("aria-pressed") == "true"
     page.wait_for_timeout(700)  # the save is debounced
     clip = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")
     assert clip["vertical_opts"]["focus"] == [[0, "right"]]
 
-    page.click("#vxFocusPick button[data-v='both']")
-    page.wait_for_function("document.querySelector(\"#vxFocusPick button[data-v='both']\").getAttribute('aria-pressed') === 'true'")
+    page.click("#vxSecTiles button[data-v='both']")
+    page.wait_for_function("Vertical.state().sec.marks[0][1] === 'both'")
     page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")  # the plan comes back a moment later
 
-    page.click("#vxFocusList button")
-    page.wait_for_function("document.querySelectorAll('#vxFocusList button').length === 0")
-    assert page.locator("#vxFocusPick button[data-v='auto']").get_attribute("aria-pressed") == "true"
+    page.click("#vxSecAuto")
+    page.wait_for_function("Vertical.state().sec.marks.length === 0")
+    assert not page.errors
+
+
+def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
+    """The strip under the phone: tiles along the clip, a «who» lane for Авто, click and arrows seek."""
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
+                                                              "samples": two_shot(0, 25, TALK, QUIET)})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
+    page.wait_for_function("Vertical.state().strip.tiles >= 12", timeout=20000)
+    page.wait_for_function("Vertical.state().strip.lane.length > 0")
+    assert not page.evaluate("Vertical.state().strip.laneHidden")
+    strip = page.locator("#vxStrip")
+    assert strip.get_attribute("role") == "slider"
+    box = strip.bounding_box()
+    page.mouse.click(box["x"] + box["width"] * 0.5, box["y"] + 20)
+    t = page.evaluate("Editor.state().time - Editor.state().start")
+    dur = float(strip.get_attribute("aria-valuemax"))
+    assert abs(t - dur / 2) < 0.6
+    assert page.locator("#vxTc").inner_text().startswith("0:")
+    strip.focus()
+    page.keyboard.press("ArrowRight")
+    t2 = page.evaluate("Editor.state().time - Editor.state().start")
+    assert abs(t2 - (t + 1)) < 0.3
+    # a chip only seeks: the choice stays «Хто говорить»
+    page.locator("#vxLane span").first.click()
+    assert page.evaluate("Vertical.state().sec.marks") == []
+    # another framing: just the tiles
+    page.click("#vxFrame button[data-v='blur']")
+    page.wait_for_function("Vertical.state().strip.laneHidden")
+    assert page.evaluate("Vertical.state().strip.tiles") >= 12
+    assert not page.errors
+
+
+def test_one_person_hint_in_the_panel(page, studio, project, monkeypatch):
+    """One person found: say so next to the buttons (the choice changes nothing now). Two people: no such hint."""
+    from backend import server
+    from tests.test_autoframe import face
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):  # the test project's earlier fake faces
+        f.unlink()
+    one = [[0.25 * i, [face(0.4, 0.1)]] for i in range(100)]
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": one})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
+    page.click("#vxSecOpen")
+    page.locator("#vxSecNote").wait_for(state="visible")
+    assert "одна людина" in page.locator("#vxSecNote").inner_text() and "жовту рамку" in page.locator("#vxSecNote").inner_text()
+    assert "одна людина" in page.locator("#vxSecBadge").inner_text()
+    tile = page.locator("#vxSecTiles button[data-v='right']")
+    assert tile.get_attribute("aria-disabled") == "true" and page.locator("#vxSecTiles button[data-v='auto']").get_attribute("aria-disabled") == "false"
+    tile.click(force=True)  # nothing is chosen; the yellow frame pulses instead (a real click on an aria-disabled tile works)
+    page.wait_for_function("document.getElementById('vxSecBx').classList.contains('pulse')")
+    assert page.evaluate("Vertical.state().sec.marks") == []
+    assert not page.errors
+
+
+def _open_sec(page, studio, monkeypatch, samples):
+    from backend import server
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": samples})
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):
+        f.unlink()
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.locator("#vxFrameActs").wait_for(state="visible", timeout=20000)
+    page.click("#vxSecOpen")
+    page.locator("#vxSecEd").wait_for(state="visible")
+
+
+def _seg(page):
+    return page.evaluate("Vertical.state().sec.segs")
+
+
+def test_seconds_panel_select_split_drag_remove(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelectorAll('#vxSecBx .person').length === 2")  # both people have a box
+    assert page.locator("#vxSecBx .crop").count() >= 1  # the yellow rectangle: what the phone shows
+    assert len(_seg(page)) == 1 and _seg(page)[0][2] == "auto"
+    # split at 6 s; the right part goes to «Правий» (a click on the person's box does the same)
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    segs = _seg(page)
+    assert len(segs) == 2 and abs(segs[0][1] - 6) < 0.15
+    page.locator("#vxSecBx .person.right").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert page.evaluate("Vertical.state().sec.marks")[0][1] == "right"
+    # a chip only seeks; the choice does not change
+    page.locator("#vxSecLane .seg").first.click()
+    assert page.evaluate("Vertical.state().sec.marks")[0][1] == "right"
+    assert abs(page.evaluate("Editor.state().time - Editor.state().start")) < 0.3
+    # the right part gets «Обидва» for 3 s more (drag the border = «to» of the first part: 6 → 9 by the field)
+    page.locator("#vxSecLane .seg").first.click()
+    page.fill("#vxSecTo", "9,0")
+    page.locator("#vxSecTo").dispatch_event("change")
+    page.wait_for_function("Math.abs(Vertical.state().sec.segs[0][1] - 9) < 0.05")
+    # drag the white handle back to ~5 s
+    page.wait_for_function("document.querySelectorAll('#vxSecLane .hd').length === 1")
+    page.wait_for_timeout(300)  # the lane has been redrawn after the field change
+    h = page.locator("#vxSecLane .hd").first.bounding_box()
+    lane = page.locator("#vxSecLane").bounding_box()
+    dur = page.evaluate("Vertical.state().sec.segs.slice(-1)[0][1]")
+    page.mouse.move(h["x"] + h["width"] / 2, h["y"] + 10)
+    page.mouse.down()
+    page.mouse.move(lane["x"] + lane["width"] * 5 / dur, h["y"] + 10, steps=6)
+    page.mouse.up()
+    page.wait_for_function("Math.abs(Vertical.state().sec.segs[0][1] - 5) < 0.3")
+    # remove the second part: the first one takes its place
+    page.locator("#vxSecLane .seg").last.click()
+    page.click("#vxSecDel")
+    page.wait_for_function("Vertical.state().sec.segs.length === 1")
+    assert page.evaluate("Vertical.state().sec.marks") == []  # the first part was «Авто»: nothing is marked any more
+    # «Усе авто» and «Готово»
+    page.locator("#vxSecTiles button[data-v='both']").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    page.click("#vxSecAuto")
+    page.wait_for_function("Vertical.state().sec.marks.length === 0")
+    page.click("#vxSecDone")
+    assert page.locator("#vxSecEd").is_hidden()
+    assert not page.errors
+
+
+def test_seconds_panel_old_open_ended_marks_still_work(page, studio, project, monkeypatch):
+    """Marks saved before the panel («from here to the end / the next mark») show up as segments."""
+    keep_first_clip()
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"focus": [[3.0, "left"], [7.0, "both"]]})
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    segs = _seg(page)
+    assert [s[2] for s in segs] == ["auto", "left", "both"]
+    assert abs(segs[1][0] - 3) < 0.05 and abs(segs[2][0] - 7) < 0.05
+    assert not page.errors
+
+
+def test_seconds_panel_move_and_zoom_the_crop_rectangle(page, studio, project, monkeypatch):
+    """The yellow rectangle on the whole frame is draggable like the picture on the phone; «Скинути рамки» undoes it."""
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelector('#vxSecBx .crop.drag')")
+    assert page.locator("#vxSecReset").is_disabled()
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10  # the middle is the person's own box: grab the rectangle higher up
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 6, steps=5)
+    page.mouse.up()
+    page.wait_for_function("!document.getElementById('vxSecReset').disabled", timeout=10000)
+    page.wait_for_timeout(800)
+    opts = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")["vertical_opts"]
+    one = opts["seg_frames"][0]["halves"]["one"]  # in the panel the frame belongs to the piece under the red line (here: the only one)
+    assert one[0] != 0 and one[2] == 1.0 and "halves" not in opts
+    # the corner zooms in when pulled inward
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    cx, cy = r["x"] + r["width"] - 10, r["y"] + r["height"] - 10  # the round handle sits inside the corner
+    page.mouse.move(cx, cy)
+    page.mouse.down()
+    page.mouse.move(cx - r["width"] * 0.3, cy - r["height"] * 0.3, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(1000)
+    page.wait_for_function("(() => { const f = Vertical.state().opts.seg_frames; return f && f[0].halves.one[2] > 1; })()", timeout=10000)
+    page.click("#vxSecReset")
+    page.wait_for_function("document.getElementById('vxSecReset').disabled")
+    assert not page.evaluate("Vertical.state().opts.seg_frames") and not page.evaluate("Vertical.state().opts.halves")
+    assert not page.errors
+
+
+def test_both_with_one_person_in_the_shot_says_so_and_with_two_it_splits(page, studio, project, monkeypatch):
+    """«Обидва» needs two people in the shot: with a big face and only a tiny one at the edge the plan sees one person, and the panel
+    says so (striped on the lane); with two real people the phone gets the split screen."""
+    from tests.test_autoframe import face
+    one_and_a_speck = [[0.25 * i, [face(0.4, 0.5, 0.18), [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]] for i in range(100)]
+    _open_sec(page, studio, monkeypatch, one_and_a_speck)
+    assert page.locator("#vxSecTiles button[data-v='both']").get_attribute("aria-disabled") == "true"  # a speck is not a second person
+    page.locator("#vxSecNote").wait_for(state="visible")
+    assert "одна людина" in page.locator("#vxSecNote").inner_text()
+    assert page.evaluate("Vertical.state().layout") != "split"
+    assert page.evaluate("document.querySelectorAll('#vxSecBx .person').length") == 1  # the speck is not shown as a person
+
+    from backend import server
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):
+        f.unlink()
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [], "samples": two_shot(0, 25, TALK, QUIET)})
+    page.reload()
+    page.wait_for_function("document.getElementById('edVideo').readyState >= 1")
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.click("#vxSecOpen")
+    page.locator("#vxSecTiles button[data-v='both']").click()
+    page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")
+    assert page.locator("#vxSecLane .gap").count() == 0 and page.locator("#vxSecNote").is_hidden()
+    assert "двоє" in page.locator("#vxSecBadge").inner_text()
+    assert not page.errors
+
+
+def test_seconds_panel_undo_redo_keys_and_buttons(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    assert page.locator("#vxSecUndo").is_disabled()
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    page.locator("#vxSecTiles button[data-v='right']").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    page.locator("#vxSecTiles button[data-v='both']").click()
+    page.wait_for_function("Vertical.state().sec.marks[0][1] === 'both'")
+    assert page.locator("#vxSecUndo").is_enabled()
+    page.locator("body").click(position={"x": 5, "y": 5})  # focus is not in a text field
+    page.keyboard.press("Control+z")
+    page.wait_for_function("Vertical.state().sec.marks[0][1] === 'right'")
+    page.keyboard.press("Control+Shift+z")
+    page.wait_for_function("Vertical.state().sec.marks[0][1] === 'both'")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")  # the choice is gone, the cut at 6 s is still there
+    page.wait_for_function("Vertical.state().sec.marks.length === 0 && Vertical.state().sec.segs.length === 2")
+    page.click("#vxSecUndo")  # the cut itself
+    page.wait_for_function("Vertical.state().sec.segs.length === 1")
+    page.wait_for_function("document.getElementById('vxSecUndo').disabled")  # the button follows on the next frame
+    page.keyboard.press("Control+y")
+    page.wait_for_function("Vertical.state().sec.segs.length === 2")
+    page.click("#vxSecRedo")
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    # in a text field Ctrl+Z belongs to the field
+    page.locator("#vxSecFrom").focus()  # (the red line is in the second piece: «Від» is enabled, «До» of the last piece is not)
+    page.keyboard.press("Control+z")
+    page.wait_for_timeout(300)
+    assert len(page.evaluate("Vertical.state().sec.marks")) == 1
+    assert not page.errors
+
+
+def test_seconds_panel_ruler_and_labels(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    ticks = page.locator("#vxSecRuler i")
+    assert ticks.count() >= 3 and ticks.first.inner_text() == "0:00"
+    page.locator("#vxSecTiles button[data-v='left']").click()
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    assert "Лівий" in page.locator("#vxSecLane .seg").first.inner_text() and " с" in page.locator("#vxSecLane .seg").first.inner_text()
+    page.wait_for_function("document.querySelector('#vxSecLane .ph').dataset.t")  # the time over the red line
+    assert not page.errors
+
+
+def _frames(page):
+    return page.evaluate("Vertical.state().opts.seg_frames || []")
+
+
+def test_frame_moved_by_hand_belongs_to_one_stretch(page, studio, project, monkeypatch):
+    """Split a piece, move the yellow frame in the second one: the first piece and the whole-clip frame stay as planned."""
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    page.wait_for_function("document.querySelector('#vxSecBx .crop.drag')")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_timeout(300)
+    page.click("#vxSecSplit")
+    page.wait_for_function("Vertical.state().sec.segs.length === 2")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 8")  # the red line is in the second piece
+    page.wait_for_timeout(500)
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 30, y + 6, steps=5)
+    page.mouse.up()
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1", timeout=10000)
+    f = _frames(page)[0]
+    assert abs(f["t0"] - 6) < 0.15 and f["halves"]["one"][0] != 0
+    assert "halves" not in page.evaluate("Vertical.state().opts") or not page.evaluate("Vertical.state().opts.halves")  # not the whole clip
+    page.wait_for_function("document.querySelectorAll('#vxSecLane .seg.own').length === 1")
+    assert page.locator("#vxSecLane .seg").nth(1).get_attribute("class").count("own") == 1  # the mark is on the second piece
+    # the preview: the first piece keeps the planned crop, the second one is moved
+    page.wait_for_function("Vertical.state().layout === 'mix'")
+    first = page.evaluate("Vertical.plan().parts[0].one || null")
+    second = page.evaluate("Vertical.plan().parts[1].one || null")
+    assert first == [0, 0, 1] and second and second[0] != 0
+    # saved
+    page.wait_for_timeout(800)
+    saved = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")["vertical_opts"]
+    assert saved["seg_frames"][0]["halves"]["one"][0] != 0 and "halves" not in saved
+    # splitting the moved piece copies its frame to both pieces
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 14")
+    page.wait_for_timeout(400)
+    page.click("#vxSecSplit")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 2")
+    one0, one1 = (fr["halves"]["one"] for fr in _frames(page))
+    assert one0 == one1
+    # undo takes the split back, then the move
+    page.locator("body").click(position={"x": 5, "y": 5})
+    page.keyboard.press("Control+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    page.keyboard.press("Control+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 0")
+    page.keyboard.press("Control+Shift+z")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    page.keyboard.press("Control+Shift+z")  # the split again: two pieces with a frame
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 2")
+    # «Скинути рамки» resets the selected piece only
+    page.locator("#vxSecLane .seg.own").first.click()
+    page.click("#vxSecReset")
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    assert page.locator("#vxSecLane .seg.own").count() == 1
+    assert not page.errors
+
+
+def test_split_button_is_off_near_the_edges_and_the_steps_line(page, studio, project, monkeypatch):
+    _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
+    assert "1 Постав лінію" in page.locator("#vxSecSteps").inner_text() and "3 Готово" in page.locator("#vxSecSteps").inner_text()
+    page.wait_for_function("document.getElementById('vxSecSplit').disabled")  # the red line is at 0:00
+    assert "всередину" in page.locator("#vxSecSplit").get_attribute("title")
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 6")
+    page.wait_for_function("!document.getElementById('vxSecSplit').disabled")
+    assert "двоє" in page.locator("#vxSecBadge").inner_text()
+    page.click("#vxSecSplit")
+    page.wait_for_function("Vertical.state().sec.segs.length === 2")
+    page.wait_for_function("document.getElementById('vxSecSplit').disabled")  # right on the new border
+    # dragging the frame names what it changes
+    r = page.locator("#vxSecBx .crop.drag").bounding_box()
+    x, y = r["x"] + r["width"] / 2, r["y"] + 10
+    page.evaluate("document.getElementById('edVideo').currentTime = Editor.state().start + 9")
+    page.wait_for_timeout(400)
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 20, y + 4, steps=4)
+    assert page.locator("#vxSecCap").is_visible() and "тільки для цього відрізка" in page.locator("#vxSecCap").inner_text()
+    page.mouse.up()
+    page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1", timeout=10000)
+    page.wait_for_function("document.getElementById('vxSecSteps').textContent.includes('✋')")
     assert not page.errors

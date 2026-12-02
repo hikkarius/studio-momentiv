@@ -121,7 +121,7 @@ def test_home_card_menu_keyboard(page, studio, project):
     menu.wait_for(state="visible")
     for _ in range(4):
         page.keyboard.press("Tab")
-    assert menu.is_hidden()
+    menu.wait_for(state="hidden")  # the menu closes a tick after the focus has left (home.js: focusout + setTimeout)
 
 
 def test_home_card_opens_with_space(page, studio, project):
@@ -150,6 +150,6 @@ def test_one_focus_ring_everywhere(page, studio, project):
     ring2 = page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineColor")
     assert ring2 == ring, (ring, ring2, accent)
     page.keyboard.press("ArrowDown")
-    assert page.locator(".settings-tablist [role='tab'][data-tab='ai']").get_attribute("aria-selected") == "true"
+    assert page.locator(".settings-tablist [role='tab'][data-tab='find']").get_attribute("aria-selected") == "true"
     assert not page.errors
 

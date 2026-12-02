@@ -8,7 +8,15 @@ import zipfile
 
 from backend import db
 
-from .conftest import PROJECT_ID
+from .conftest import PROJECT_ID, expect_saved
+
+
+def pop_click(page, selector):
+    """Темп / Мат settings live in pop-ups under the track: opens the right one (if closed), then clicks inside it."""
+    chip = "#edChipTempo" if selector.startswith("#edPauseBar") else "#edChipMute"
+    if not page.locator(selector).first.is_visible():
+        page.click(chip)
+    page.click(selector)
 
 
 def clip(idx):
@@ -163,12 +171,14 @@ def test_pauses_button_and_track(page, studio, project):
     assert page.locator("#edTrack canvas.wave").count() == 1
     page.click("#edPauses")
     page.wait_for_function("document.getElementById('edToast').textContent.includes('Пауз')")
-    assert clip(2)["cuts"] == [] and page.locator("#edPauseBar button[data-m]").count() == 3  # tempo switch
+    # no long pauses: nothing is cut and the «Темп» chip says so (the 3-way tempo switch is only offered when there is something to cut)
+    page.wait_for_function("document.getElementById('edChipTempoV').textContent.includes('пауз немає')")
+    assert clip(2)["cuts"] == [] and page.locator("#edPauseBar button[data-m]").count() == 0
     # a saved cut shows as a band; clicking it restores the pause
     db.update_clip_fields(PROJECT_ID, 2, cuts=[[35.0, 36.0]])
     open_editor(page, studio)
     page.locator("#edTrack .cut").first.wait_for(state="visible")
-    assert page.locator("#edPauseBar").is_visible() and page.locator("#edMp4Raw").is_visible()
+    assert page.locator("#edChipTempo").is_visible() and page.locator("#edMp4Raw").is_visible()
     assert page.locator("#edPauses").is_disabled()  # «✓ Паузи прибрано» only shows the result
     page.locator("#edTrack .cut").first.click()
     assert wait_for(page, lambda: clip(2)["cuts"] == [])
@@ -180,7 +190,7 @@ def test_manual_pause_editing(page, studio, project):
     """Own cut by dragging on the track, drag a cut's edge, the master switch, a filler mark."""
     db.update_clip_fields(PROJECT_ID, 2, cuts=[], cuts_off=False)
     open_editor(page, studio)
-    page.click("#edPauseBar button[data-a='own']")
+    pop_click(page, "#edPauseBar button[data-a='own']")
     track = page.locator("#edTrack").bounding_box()
     y = track["y"] + 105  # on the wave strip
     x0 = track["x"] + track["width"] * 0.30
@@ -191,7 +201,7 @@ def test_manual_pause_editing(page, studio, project):
     assert wait_for(page, lambda: len(clip(2)["cuts"]) == 1)
     a, b = clip(2)["cuts"][0]
     assert b - a >= 0.15
-    page.click("#edPauseBar button[data-a='own']")  # «✓ Готово»
+    page.click("#edOptsLive button[data-a='own']")  # «✓ Готово»
     # drag the end edge to the right: the cut grows
     handle = page.locator("#edTrack .ch[data-s='1']").bounding_box()
     page.mouse.move(handle["x"] + 4, handle["y"] + 15)
@@ -200,10 +210,10 @@ def test_manual_pause_editing(page, studio, project):
     page.mouse.up()
     assert wait_for(page, lambda: clip(2)["cuts"][0][1] > b + 0.05)
     # the master switch keeps the cuts but cuts nothing
-    page.click("#edPauseBar button[data-a='toggle']")
+    pop_click(page, "#edPauseBar button[data-a='toggle']")
     assert wait_for(page, lambda: clip(2)["cuts_off"] == 1)
     assert len(clip(2)["cuts"]) == 1 and page.locator("#edTrack .cut.off").count() == 1
-    page.click("#edPauseBar button[data-a='toggle']")
+    pop_click(page, "#edPauseBar button[data-a='toggle']")
     assert wait_for(page, lambda: clip(2)["cuts_off"] == 0)
     assert not page.errors
 
@@ -221,7 +231,7 @@ def test_muted_words_marks_and_switch(page, studio, project):
     page.locator("#edTrack .mu").first.click()
     assert wait_for(page, lambda: len(clip(2)["mutes"]) == 1)
     # «＋ Слова вручну»: a click on a word of the track mutes it
-    page.click("#edMuteBar button[data-a='mown']")
+    pop_click(page, "#edMuteBar button[data-a='mown']")
     pos = page.evaluate("""() => { const t = document.getElementById('edTrack').getBoundingClientRect();
       for (const e of document.querySelectorAll('#edTrack .phr .w')) {
         const r = e.getBoundingClientRect(), n = parseInt(e.textContent.replace(/\\D/g, ''), 10);
@@ -232,13 +242,13 @@ def test_muted_words_marks_and_switch(page, studio, project):
     assert pos
     page.mouse.click(pos[0], pos[1])
     assert wait_for(page, lambda: len(clip(2)["mutes"]) == 2 and clip(2)["mutes"][0][2] == "own")
-    page.click("#edMuteBar button[data-a='mown']")
-    page.click("#edMuteBar button[data-a='mtoggle']")
+    page.click("#edOptsLive button[data-a='mown']")  # «✓ Готово»
+    pop_click(page, "#edMuteBar button[data-a='mtoggle']")
     assert wait_for(page, lambda: clip(2)["mutes_off"] == 1)
     assert page.locator("#edTrack .mu.off").count() == 2 and len(clip(2)["mutes"]) == 2
-    page.click("#edMuteBar button[data-a='mtoggle']")
+    pop_click(page, "#edMuteBar button[data-a='mtoggle']")
     assert wait_for(page, lambda: clip(2)["mutes_off"] == 0)
-    page.click("#edMuteBar button[data-a='mall']")
+    pop_click(page, "#edMuteBar button[data-a='mall']")
     assert wait_for(page, lambda: clip(2)["mutes"] == [])
     assert not page.errors
 
@@ -453,7 +463,7 @@ def test_edit_post_texts(page, studio, project):
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='post']")
-    assert "На відео" in page.locator("#vxPostHook").inner_text() or "немає" in page.locator("#vxPostHook").inner_text()
+    assert any(w in page.locator("#vxPostHook").inner_text() for w in ("На відео", "вимкнено", "немає"))
     page.fill("#edTitle", "Новий заголовок")
     page.press("#edTitle", "Tab")
     page.fill("#edTags", "шорти, подкаст")
@@ -465,13 +475,34 @@ def test_edit_post_texts(page, studio, project):
     assert not page.errors
 
 
+def test_first_download_of_the_day_asks_where_to_save(page, studio, project):
+    from config_loader import app_config
+    app_config.studio.download_ask_daily, app_config.studio.download_asked_on = True, ""
+    try:
+        open_editor(page, studio)
+        page.click("#edSrt")
+        page.wait_for_selector("#dlAskTitle")
+        assert "Куди зберігати?" in page.text_content("#dlAskTitle")
+        with expect_saved(page) as dl:
+            page.click("[data-a='keep']")
+        assert dl.value.suggested_filename.endswith(".srt")
+        assert page.locator(".dl-toast button").is_visible()  # «Відкрити папку»
+        assert app_config.studio.download_asked_on  # remembered: the next download is silent
+        with expect_saved(page):
+            page.click("#edSrt")
+        assert page.locator("#dlAskTitle").count() == 0
+        assert not page.errors
+    finally:
+        app_config.studio.download_ask_daily, app_config.studio.download_asked_on = False, ""
+
+
 def test_download_single_clip_and_zip(page, studio, project):
     open_editor(page, studio)
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         page.click("#edMp4")
     assert dl.value.suggested_filename.endswith(".mp4")
 
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         page.click("#edSrt")
     assert dl.value.suggested_filename.endswith(".srt")
 
@@ -480,7 +511,7 @@ def test_download_single_clip_and_zip(page, studio, project):
     page.keyboard.press("y")
     assert wait_for(page, lambda: sum(c["review_status"] == "keep" for c in db.get_candidate_clips(PROJECT_ID)) == 2)
     page.click("#edMode button[data-m='vx']")  # the ZIP of kept clean clips lives on «Вертикальні кліпи» → «Ще»
-    with page.expect_download(timeout=30000) as dl:
+    with expect_saved(page, timeout=30000) as dl:
         page.click("#vxMoreBtn")
         page.click("#vxZipClean")
     path = dl.value.path()
@@ -531,6 +562,7 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     # The test video has no faces, so «Авто» shows the whole frame on a blurred background.
     page.wait_for_function("Vertical.state().layout === 'blur'", timeout=20000)
     page.wait_for_function("Vertical.state().words > 0")
+    page.click("#vxHelpBtn")
     assert page.locator("#vxNote").is_visible()
 
     # Pick a caption style and framing: saved per clip.
@@ -559,17 +591,18 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     assert not page.locator("#edTabs").is_visible()  # its own screen, the table's tabs are out of the way
     assert page.locator("#vxPhone").bounding_box()["width"] >= 200
 
-    with page.expect_download(timeout=120000) as dl:
+    with expect_saved(page, timeout=120000) as dl:
         page.click("#vxDlSubs")
-    assert dl.value.suggested_filename.endswith(" 9x16.mp4")
+    import re
+    assert re.search(r" 9x16( \(\d+\))?\.mp4$", dl.value.suggested_filename)  # «(2)» when an earlier test saved the same name
     import subprocess
     info = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=width,height",
                            "-of", "csv=p=0", dl.value.path()], capture_output=True, text=True).stdout.strip()
     assert info == "1080,1920"
 
     # The clean 16:9 clip is still one click away.
-    with page.expect_download() as dl:
-        page.click("#vxMp4")
+    with expect_saved(page) as dl:
+        vx_more(page, "#vxMp4")
     assert "9x16" not in dl.value.suggested_filename
     # Back to the table: Текст / Допис / Скачати are where they were.
     page.click("#edMode button[data-m='table']")
@@ -600,8 +633,9 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
                                    and o.get("hook_full") is True and o.get("color") == "FF4D4D" and o.get("size") == 1.3)(clip(idx).get("vertical_opts", {})))
     assert page.locator("#vxHook").inner_text() == "МІЙ ЗАГОЛОВОК"
     # Scrub to the middle of the clip
-    page.locator("#vxScrub").fill("8")
-    page.locator("#vxScrub").dispatch_event("input")
+    box = page.locator("#vxStrip").bounding_box()
+    dur = page.evaluate("(() => { const s = Editor.state(); return s.end - s.start; })()")
+    page.mouse.click(box["x"] + box["width"] * 8 / dur, box["y"] + 20)
     t = page.evaluate("Editor.state().time - Editor.state().start")
     assert abs(t - 8) < 0.3
     # «Беру» right here, and the clip stays open
@@ -653,11 +687,13 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     # Save the current look as «Подкаст» from the «Стиль» tab
     vx_tab(page, "style")
     page.click("#vxStyle button[data-v='one']")
-    page.click("#vxTplSave")
+    page.click("#vxTplBtn")
+    page.click("#vxTplNew")
     page.fill("#vxTplName", "Подкаст")
     page.click("#vxTplOk")
     assert wait_for(page, lambda: [t["name"] for t in db.list_vertical_templates()] == ["Подкаст"])
-    assert page.locator("#vxTpl").input_value() == "Подкаст"
+    page.click("#vxTmClose")
+    assert page.locator("#vxTplCur").inner_text() == "Подкаст"
     # «Усі разом»: one row per clip «В роботі»
     page.click("#vxToList")
     rows = page.locator("#vxLRows .vx-lrow")
@@ -668,7 +704,7 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     page.click("#vxLApply")
     assert wait_for(page, lambda: all(c["vertical_opts"].get("style") == "one" for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep"))
     page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
-    assert page.locator("#vxLMake").inner_text() == "Зробити 2 незроблені"
+    assert page.locator("#vxLMake").inner_text() == "Зробити 2 кліпи"
     page.click("#vxLMake")
     page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
     assert page.locator("#vxLMake").inner_text() == "Усі зроблені"
@@ -683,7 +719,7 @@ def test_vertical_zip_of_kept_clips(page, studio, project):
     page.keyboard.press("y")
     assert wait_for(page, lambda: sum(c["review_status"] == "keep" for c in db.get_candidate_clips(PROJECT_ID)) == 1)
     page.click("#edMode button[data-m='vx']")
-    with page.expect_download(timeout=180000) as dl:
+    with expect_saved(page, timeout=180000) as dl:
         vx_more(page, "#vxZip")
     names = zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()
     assert len(names) == 1 and names[0].endswith(" 9x16.mp4")
@@ -809,9 +845,9 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     assert page.locator("#vxPos").is_visible()
     # «Ще ▾» opens and closes
     assert page.locator("#vxZip").is_hidden()
-    assert page.locator("#vxDlClean").is_visible() and "Чисті відео" in page.locator("#vxDlClean").inner_text()  # next to the main download
+    assert page.locator("#vxDlClean").is_hidden()  # one main download; the other formats wait in the menu
     page.click("#vxMoreBtn")
-    assert page.locator("#vxZip").is_visible()
+    assert page.locator("#vxZip").is_visible() and page.locator("#vxDlClean").is_visible() and "Чисте 9:16" in page.locator("#vxDlClean").inner_text()
     page.keyboard.press("Escape")
     assert page.locator("#vxZip").is_hidden()
     # Previous / next kept clip

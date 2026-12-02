@@ -200,3 +200,121 @@ def test_plan_endpoint_takes_the_focus_choice_right_away(tmp_path, monkeypatch):
     assert abs(lay["keyframes"][0][1] - RIGHT) < 0.02
     lay = client.get(url, params={"focus": "not json"}).json()["layout"]
     assert abs(lay["keyframes"][0][1] - LEFT) < 0.02
+
+
+def test_a_segment_is_two_marks_and_the_rest_stays_as_it_was():
+    """«Кадр по секундах»: «from 2 to 5 the right one» is the marks [2, right] and [5, auto]; before and after, «Авто»."""
+    s = two_shot(0, 8, TALK, QUIET)  # the left person talks all the time
+    lay = plan(s, 8, focus=[[2.0, "right"], [5.0, "auto"]])
+    assert abs(x_at(lay.keyframes, 1) - LEFT) < 0.02
+    assert abs(x_at(lay.keyframes, 3.5) - RIGHT) < 0.02
+    assert abs(x_at(lay.keyframes, 7) - LEFT) < 0.02
+    # a segment in the middle of another choice: «both» 0..8 with «left» 3..4 inside, then «both» again
+    lay = plan(s, 8, focus=[[0.0, "both"], [3.0, "left"], [4.0, "both"]])
+    assert part_at(lay, 1)["kind"] == "split" and part_at(lay, 3.5)["kind"] == "one" and part_at(lay, 6)["kind"] == "split"
+
+
+def _wide_two_shot(n=40):
+    """A wide shot like a real podcast (made-up numbers): a man on the left whose face drifts next to a face-like
+    thing on the wall, a man on the right, two more face-like things, """
+    out = []
+    for i in range(n):
+        t = i * 0.25
+        left_x = 0.34 if 18 <= i < 28 else 0.27  # leans towards the face on the wall: the tracker follows that one, his own track ends
+        fs = [[left_x, 0.29, 0.046, 0.10, 0.85, 0.2],
+              [0.37, 0.40, 0.033, 0.074, 0.91, 0.1], [0.47, 0.44, 0.027, 0.063, 0.88, 0.1], [0.57, 0.44, 0.025, 0.058, 0.88, 0.1],
+              [0.76, 0.26, 0.036, 0.09, 0.89, 0.2]]
+        out.append([t, fs])
+    return out
+
+
+def test_wide_shot_two_men_are_two_people_even_with_a_track_that_broke():
+    """«Обидва» must split the screen: the left man's track used to break in two and the two pieces counted as two people."""
+    s = _wide_two_shot()
+    lay = plan(s, 10, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    people = vr.people_by_time({"samples": s, "cuts": []})
+    assert all(len(fs) <= 2 for _, fs in people)  # the face-like things on the wall are not people
+    assert sum(1 for _, fs in people if len(fs) == 2) >= 0.6 * len(people)
+    assert all(f[0] < 0.4 or f[0] > 0.7 for _, fs in people for f in fs)
+    assert people[0][1][0][0] < 0.4 < 0.7 < people[0][1][1][0]  # left, then right
+
+
+def test_wide_shot_regression_needs_the_merge(monkeypatch):
+    """Without joining the pieces of a broken track the same shot would not split (what happened on the real clip)."""
+    monkeypatch.setattr(vr, "_merge_fragments", lambda tracks: tracks)
+    assert plan(_wide_two_shot(), 10, focus=[[0.0, "both"]]).kind != "split"
+
+
+def test_people_samples_are_a_small_summary_of_the_faces():
+    from backend.server import _people_samples
+    big = [0.3, 0.4, 0.07, 0.18, 0.9, 0.2]
+    out = _people_samples({"samples": [[0.25 * i, [big, [0.7, 0.4, 0.07, 0.18, 0.3, 0.1]]] for i in range(10)]})
+    assert all(fs == [[0.3, 0.4, 0.07, 0.18]] for _, fs in out)  # a weak face is left out
+    # a speck next to a big face is not a person (the plan drops it too)
+    out = _people_samples({"samples": [[0.25 * i, [big, [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]] for i in range(10)]})
+    assert all(len(fs) == 1 for _, fs in out)
+
+
+# ─── a hand-moved frame for one stretch only ────────────────────────────────────
+
+def test_seg_frames_are_cleaned():
+    got = vr.normalize_seg_frames([
+        {"t0": 5, "t1": 8, "halves": {"one": [0.1, 0, 1.5]}},
+        {"t0": 0, "t1": 4, "halves": {"one": [0.2, 0.0, 1.0], "top": [0, 0, 1]}},
+        {"t0": 3, "t1": 6, "halves": {"one": [0.3, 0, 1]}},        # overlaps the first one: dropped
+        {"t0": 9, "t1": 9.1, "halves": {"one": [0.3, 0, 1]}},      # too short
+        {"t0": 10, "t1": 12, "halves": {}}, "junk", {"t0": "x"}])
+    assert [(f["t0"], f["t1"]) for f in got] == [(0.0, 4.0), (5.0, 8.0)]
+    assert got[0]["halves"]["top"] == [0.0, 0.0, 1.0]  # a neutral key still overrides the whole-clip frame
+    assert vr.normalize_opts({"seg_frames": [{"t0": 1, "t1": 3, "halves": {"one": [0.1, 0, 1]}}]})["seg_frames"][0]["t1"] == 3.0
+    assert "seg_frames" not in vr.normalize_opts({})
+
+
+def _one_person(n=40):
+    return [[0.25 * i, [face(0.4, 0.2)]] for i in range(n)]
+
+
+def test_one_crop_per_stretch_and_the_rest_keeps_the_whole_clip_frame():
+    faces = {"w": 1920, "h": 1080, "samples": _one_person(), "cuts": [], "seg_frames": [
+        {"t0": 2.0, "t1": 5.0, "halves": {"one": [0.1, 0.0, 1.0]}},
+        {"t0": 5.0, "t1": 8.0, "halves": {"one": [-0.1, 0.0, 1.5]}}]}
+    lay = vr.plan_layout(faces, "auto", 10)
+    opts = vr.normalize_opts({"halves": {"one": [0.02, 0.0, 1.2]}})
+    vr.finish_layout(lay, opts)
+    assert lay.kind == "mix"
+    assert [(p["t0"], p["t1"], p["kind"]) for p in lay.parts] == [(0.0, 2.0, "one"), (2.0, 5.0, "one"), (5.0, 8.0, "one"), (8.0, 10.0, "one")]
+    ones = [p["one"] for p in lay.parts]
+    assert ones[0] == [0.02, 0.0, 1.2] and ones[3] == [0.02, 0.0, 1.2]          # no own frame: the whole-clip one
+    assert ones[1] == [0.1, 0.0, 1.0] and ones[2] == [-0.1, 0.0, 1.5]          # a stretch's own frame replaces it
+    d = lay.to_dict()
+    assert d["parts"][1]["one"] == [0.1, 0.0, 1.0]
+    # the renderer: each part is cropped on its own, with a hard cut at the edges
+    g = vr.mix_graph(lay, 1920, 1080)
+    import re
+    assert "concat=n=4" in g and g.count("trim=") == 4
+    crops = re.findall(r"crop=\d+:\d+:x='?([\d.]+)", g)
+    assert len(crops) == 4 and crops[0] == crops[3] and len({crops[0], crops[1], crops[2]}) == 3  # three different frames
+
+
+def test_split_halves_per_stretch_and_no_frames_means_the_old_plan():
+    s = two_shot(0, 10, lambda t: 0.8, lambda t: 0.8)  # both talk: split screen all the time
+    lay = plan(s, 10, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    base_top = lay.split[0]
+    lay = vr.plan_layout({"w": 1920, "h": 1080, "samples": s, "cuts": [], "focus": [[0.0, "both"]],
+                          "seg_frames": [{"t0": 3.0, "t1": 6.0, "halves": {"top": [0.05, 0.0, 1.0]}}]}, "auto", 10)
+    vr.finish_layout(lay, vr.normalize_opts({}))
+    assert [p["kind"] for p in lay.parts] == ["split"] * 3
+    tops = [p["split"][0][0] for p in lay.parts]
+    assert abs(tops[0] - base_top[0]) < 1e-6 and abs(tops[1] - (base_top[0] + 0.05)) < 1e-6 and abs(tops[2] - base_top[0]) < 1e-6
+    # untouched clips keep their old plan (and cached renders): no frames, no mix
+    lay = plan(s, 10, focus=[[0.0, "both"]])
+    vr.finish_layout(lay, vr.normalize_opts({}))
+    assert lay.kind == "split" and not lay.parts
+
+
+def test_seg_frames_follow_the_pauses_that_are_cut_out():
+    faces = {"w": 1920, "h": 1080, "samples": _one_person(), "cuts": [], "seg_frames": [{"t0": 6.0, "t1": 8.0, "halves": {"one": [0.1, 0, 1]}}]}
+    moved = vr.faces_on_cut_timeline(faces, [(1.0, 3.0)])  # 2 s taken out before the stretch
+    assert (moved["seg_frames"][0]["t0"], moved["seg_frames"][0]["t1"]) == (4.0, 6.0)

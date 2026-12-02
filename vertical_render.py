@@ -39,7 +39,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 8  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 9  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -570,6 +570,8 @@ class Layout:
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
     bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
     one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
+    duration: float = 0.0                       # length of the plan, set by plan_layout
+    seg_frames: List[Dict[str, Any]] = field(default_factory=list)  # hand-moved frames of stretches (see normalize_seg_frames)
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
@@ -577,7 +579,8 @@ class Layout:
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
                 "stream": self.stream, "two": self.two, "one": list(self.one),
                 "bg": {k: v for k, v in self.bg.items() if k != "path"},
-                "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"])}
+                "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"]),
+                           **({"one": [round(v, 4) for v in p["one"]]} if p.get("one") else {})}
                           for p in self.parts]}
 
 HALF_KEYS = ("top", "bot")
@@ -601,19 +604,79 @@ def normalize_halves(raw: Any) -> Dict[str, List[float]]:
     return out
 
 
+def normalize_seg_frames(raw: Any) -> List[Dict[str, Any]]:
+    """Frames moved by hand for one stretch of the clip only: [{"t0", "t1", "halves": {"one"|"top"|"bot": [dx, dy, zoom]}}],
+    clip-relative seconds, sorted and not overlapping. What a stretch does not list falls back to the whole-clip halves."""
+    out: List[Dict[str, Any]] = []
+    for item in (raw if isinstance(raw, list) else [])[:50]:
+        try:
+            t0, t1 = round(max(0.0, float(item["t0"])), 2), round(min(36000.0, float(item["t1"])), 2)
+        except (KeyError, TypeError, ValueError):
+            continue
+        h = normalize_halves(item.get("halves") if isinstance(item, dict) else None)
+        raw_h = item.get("halves") if isinstance(item, dict) else None
+        if isinstance(raw_h, dict):  # a stretch may hold a key at its neutral value: it then overrides the whole-clip frame with «as planned»
+            for k in HAND_KEYS:
+                if k not in h and k in raw_h:
+                    h[k] = [0.0, 0.0, 1.0]
+        if t1 - t0 >= 0.2 and h:
+            out.append({"t0": t0, "t1": t1, "halves": h})
+    out.sort(key=lambda f: f["t0"])
+    clean: List[Dict[str, Any]] = []
+    for f in out:
+        if not clean or f["t0"] >= clean[-1]["t1"] - 1e-6:
+            clean.append(f)
+    return clean
+
+
+def _adj_boxes(boxes: Sequence[Tuple[float, float, float]], halves: Dict[str, Any]) -> List[Tuple[float, float, float]]:
+    out = []
+    for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
+        dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
+        out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
+    return out
+
+
+def _apply_seg_frames(layout: Layout, halves: Dict[str, Any]) -> bool:
+    """
+    Hand-moved frames of single stretches: the plan becomes parts (a hard cut at each edge), each part with the
+    frame of its stretch (its own keys over the whole-clip ones). Returns False when there is nothing to do.
+    """
+    frames, dur = layout.seg_frames, layout.duration
+    if not frames or dur <= 0 or layout.kind not in ("track", "split", "mix"):
+        return False
+    if layout.kind == "mix":
+        parts = [dict(p) for p in layout.parts]
+    elif layout.kind == "track":
+        parts = [{"t0": 0.0, "t1": dur, "kind": "one", "split": []}]
+    else:
+        parts = [{"t0": 0.0, "t1": dur, "kind": "split", "split": list(layout.split)}]
+    edges = sorted({f["t0"] for f in frames} | {f["t1"] for f in frames})
+    pieces: List[Dict[str, Any]] = []
+    for p in parts:
+        pts = [p["t0"]] + [e for e in edges if p["t0"] + 0.05 < e < p["t1"] - 0.05] + [p["t1"]]
+        pieces.extend({**p, "t0": a, "t1": b} for a, b in zip(pts, pts[1:]))
+    for p in pieces:
+        mid = (p["t0"] + p["t1"]) / 2
+        own = next((f["halves"] for f in frames if f["t0"] - 1e-6 <= mid < f["t1"]), {})
+        h = {**halves, **own}
+        if p["kind"] == "split" and len(p["split"]) == 2:
+            p["split"] = _adj_boxes(p["split"], h)
+        elif p["kind"] == "one":
+            p["one"] = list(h.get("one", (0.0, 0.0, 1.0)))
+    layout.parts, layout.kind, layout.split = pieces, "mix", []
+    return True
+
+
 def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:
     """Puts the user's hand work over the automatic plan: moved halves of the split screen and the «Весь кадр» background."""
     halves = normalize_halves(opts.get("halves"))
-
-    def adj(boxes: Sequence[Tuple[float, float, float]]) -> List[Tuple[float, float, float]]:
-        out = []
-        for k, (cx, cy, hf) in zip(HALF_KEYS, boxes):
-            dx, dy, z = halves.get(k, (0.0, 0.0, 1.0))
-            out.append((max(0.0, min(1.0, cx + dx)), max(0.0, min(1.0, cy + dy)), max(0.08, hf / z)))
-        return out
+    adj = lambda boxes: _adj_boxes(boxes, halves)  # noqa: E731
     if "one" in halves:
         layout.one = list(halves["one"])
-    if halves:
+    if _apply_seg_frames(layout, halves):
+        pass
+    elif halves:
         if len(layout.split) == 2:
             layout.split = adj(layout.split)
         for p in layout.parts:
@@ -824,6 +887,14 @@ def _median(xs: Sequence[float]) -> float:
 
 def plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[float] = None) -> Layout:
     """Turns face samples into a crop plan. Pure function (easy to test)."""
+    samples = faces.get("samples") or []
+    layout = _plan_layout(faces, mode, duration)
+    layout.duration = duration if duration is not None else (samples[-1][0] if samples else 0.0)
+    layout.seg_frames = normalize_seg_frames(faces.get("seg_frames")) if layout.kind in ("track", "split", "mix") else []
+    return layout
+
+
+def _plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[float] = None) -> Layout:
     src_w, src_h = int(faces["w"]), int(faces["h"])
     samples = faces.get("samples") or []
     duration = duration if duration is not None else (samples[-1][0] if samples else 0.0)
@@ -898,6 +969,62 @@ MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or
 MIN_BLUR_SHOT = 1.0      # s; a shot this long without faces (a graphic, the table) is shown whole
 
 
+def _merge_fragments(tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """
+    One person can end up as two tracks (the track jumps to a neighbouring face for a moment and the person
+    gets a new one when it comes back). Tracks that sit in about the same place and are never seen in the same
+    sample are one person: a person is not in two places at once, two people at one place show up together.
+    """
+    tracks = sorted(tracks, key=lambda t: -len(t["hits"]))
+    kept: List[Dict[str, Any]] = []
+    for tr in tracks:
+        cx = _median([f[0] for f in tr["hits"].values()])
+        cy = _median([f[1] for f in tr["hits"].values()])
+        w = _median([f[2] for f in tr["hits"].values()])
+        h = _median([f[3] for f in tr["hits"].values()])
+        for k in kept:
+            if abs(cx - k["_cx"]) >= max(0.06, 1.3 * max(w, k["_w"])) or abs(cy - k["_cy"]) >= 1.5 * max(h, k["_h"]):
+                continue
+            both = len(set(tr["hits"]) & set(k["hits"]))  # a stray second detection on the same person may share a few samples
+            if both <= 0.3 * min(len(tr["hits"]), len(k["hits"])):
+                k["hits"].update({j: f for j, f in tr["hits"].items() if j not in k["hits"]})
+                break
+        else:
+            kept.append({**tr, "hits": dict(tr["hits"]), "_cx": cx, "_cy": cy, "_w": w, "_h": h})
+    return kept
+
+
+def people_by_time(faces: Dict[str, Any]) -> List[Any]:
+    """
+    Who is on screen over time for the «Кадр по секундах» view: [[t, [[cx, cy, w, h], ...]], ...] with only the
+    people «Авто» plans with (the tracks of _people, per shot, left to right), not every face the detector found.
+    """
+    samples = faces.get("samples") or []
+    clean: List[Tuple[float, List[List[float]]]] = []
+    for t, fs in samples:
+        fs = [f for f in fs if f[4] >= 0.6]
+        if fs:
+            big = max(f[2] * f[3] for f in fs)
+            fs = [f for f in fs if f[2] * f[3] >= 0.3 * big]
+        clean.append((float(t), fs))
+    if not clean:
+        return []
+    cuts = [float(c) for c in faces.get("cuts") or []]
+    bounds = [0.0] + sorted({c for c in cuts if c > 0}) + [clean[-1][0] + 1.0]
+    out: List[Any] = [[round(t, 2), []] for t, _ in clean]
+    for s0, s1 in zip(bounds, bounds[1:]):
+        idx = [i for i, (t, _) in enumerate(clean) if s0 <= t < s1]
+        shot = [clean[i] for i in idx]
+        if not shot:
+            continue
+        for tr in _people(shot):
+            for j, f in tr["hits"].items():
+                out[idx[j]][1].append([round(f[0], 4), round(f[1], 4), round(f[2], 4), round(f[3], 4)])
+        for i in idx:
+            out[i][1].sort(key=lambda f: f[0])
+    return out
+
+
 def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]:
     """
     The people of one shot: faces of neighbouring samples are linked into tracks by where they sit.
@@ -923,6 +1050,7 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
                 tr.update(x=f[0], fw=f[2], last=j)
                 tr["hits"][j] = f
                 taken.add(best[1])
+    tracks = _merge_fragments(tracks)
     need = max(2, int(0.3 * len(shot) + 0.999))
     people = []
     for tr in tracks:
@@ -1171,7 +1299,13 @@ def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float,
         out["speech"] = [(round(a, 3), round(b, 3)) for a, b in speech if b - a > 0.02]
     if faces.get("focus"):
         out["focus"] = [(round(pauses.map_time_clamped(float(t), cuts_rel), 3), w) for t, w in faces["focus"]]
+    if faces.get("seg_frames"):
+        out["seg_frames"] = [{**f, "t0": round(pauses.map_time_clamped(float(f["t0"]), cuts_rel), 3),
+                              "t1": round(pauses.map_time_clamped(float(f["t1"]), cuts_rel), 3)} for f in faces["seg_frames"]]
     return out
+
+
+HOLD_BEFORE_JUMP = 1.0  # s the person must stay away from the crop's centre before it jumps to them
 
 
 def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[float], cw: float,
@@ -1180,12 +1314,11 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
     Camera path for one followed person, like a calm camera operator:
       - at a camera cut in the source, the crop switches exactly on that frame (the jump hides in the cut);
         the joins left by «Прибрати паузи» (joins) count as cuts too;
-      - inside one shot it holds still while the face stays near the centre, and glides (~1 s, ease in/out) when it doesn't.
+      - inside one shot it stands still; when the person has clearly moved away it jumps in one frame (never slides).
     """
     lo, hi = cw / 2, 1 - cw / 2
     clamp = lambda v: max(lo, min(hi, v))
-    dead = cw * 0.16   # how far the face may drift before the camera moves
-    jump = cw * 0.65   # without detected cuts: a move this big is treated as a cut
+    dead = cw * 0.2    # how far the face may drift before the camera moves
 
     # Split samples into shots.
     bounds = [0.0] + sorted({c for c in [*cuts, *joins] if 0 < c < duration}) + [max(duration, clean[-1][0] + 1)]
@@ -1229,7 +1362,8 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
         smooth = [clamp(_median(filled[max(0, j - k): j + k + 1])) for j in range(len(filled))]
         times = [clean[i][0] for i in idx]
 
-        start_x = smooth[0]
+        hold = max(2, int(round(HOLD_BEFORE_JUMP / max(1e-3, (times[-1] - times[0]) / max(1, len(times) - 1)))))
+        start_x = clamp(_median(smooth[: hold * 2]))
         if cam is None:
             keys.append((0.0, start_x))
         elif abs(start_x - cam) > dead * 0.5:
@@ -1241,27 +1375,19 @@ def _track_keyframes(clean: List[Tuple[float, List[List[float]]]], cuts: List[fl
             start_x = cam
         cam = start_x
 
+        # Inside the shot the crop stands still. Only when the person has clearly moved away for a while
+        # (HOLD_BEFORE_JUMP) does it jump to them in one frame, like a cut; it never slides.
         j = 0
         while j < len(smooth):
-            tgt = smooth[j]
-            if abs(tgt - cam) > dead:
-                hold = smooth[j: j + 3]
-                if len(hold) >= 2 and all(abs(h - tgt) < dead for h in hold):
-                    t = max(times[j], keys[-1][0])
-                    if not cuts and abs(tgt - cam) > jump:
-                        keys.append((t, cam))
-                        keys.append((t + 0.04, tgt))
-                    else:
-                        dur = min(1.4, max(0.8, abs(tgt - cam) / cw * 1.2))
-                        dur = min(dur, max(0.2, s1 - t - 0.05))
-                        if t > keys[-1][0]:
-                            keys.append((t, cam))
-                        keys.append((t + dur, tgt))
-                    cam = tgt
-                    nxt = keys[-1][0]
-                    while j < len(smooth) and times[j] < nxt:
-                        j += 1
-                    continue
+            run = smooth[j: j + hold]
+            if len(run) == hold and all(abs(h - cam) > dead for h in run) and max(run) - min(run) < dead:
+                tgt = clamp(_median(smooth[j: j + hold * 2]))
+                t = max(times[j], keys[-1][0] + 0.03)
+                keys.append((t - 0.02, cam))
+                keys.append((t, tgt))
+                cam = tgt
+                j += hold
+                continue
             j += 1
     return keys or [(0.0, 0.5)]
 
@@ -1453,8 +1579,11 @@ def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w
         return _split_chain(part["split"], src_w, src_h, tag) + ",setsar=1,format=yuv420p"
     if part["kind"] == "blur":
         return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
-    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar) + ","
+    return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, part.get("one") or one, tvar) + ","
             f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
+
+
+PART_EDGE = 0.025  # s; see mix_graph
 
 
 def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float = 1e9, lead: float = 0.0,
@@ -1475,7 +1604,9 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
     if len(ps) == 1:
         tvar, a, b = tv(0.0, ps[0])
         return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg, layout.one)
-    starts = [0.0] + [p["t0"] - base for p in ps[1:]]
+    # a part starts PART_EDGE before its time, like the crop's switch at a cut, so the cut frame itself
+    # (whose time may come out a hair late) already gets the new part's framing
+    starts = [0.0] + [max(0.0, p["t0"] - base - PART_EDGE) for p in ps[1:]]
     out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
         rng = (f"start={starts[j]:.3f}" if j else "") + (":" if j and j < len(ps) - 1 else "") + \
@@ -1883,6 +2014,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     halves = normalize_halves(raw.get("halves"))
     if halves:
         o["halves"] = halves
+    seg_frames = normalize_seg_frames(raw.get("seg_frames"))
+    if seg_frames:
+        o["seg_frames"] = seg_frames
     bg = normalize_bg(raw.get("bg"))
     if bg:
         o["bg"] = bg

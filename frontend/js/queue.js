@@ -56,11 +56,14 @@ const Queue = (() => {
    * ({clips_count, language, framing, quality}) or null when cancelled.
    */
   async function askAdd(kind, names) {
-    let quality = "best";
-    try {
-      const r = await fetch("/api/settings");
-      if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "best";
-    } catch (_) { /* the default stays */ }
+    let quality = ($("heroQuality") && $("heroQuality").value) || "";
+    if (!quality) {
+      quality = "best";
+      try {
+        const r = await fetch("/api/settings");
+        if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "best";
+      } catch (_) { /* the default stays */ }
+    }
     let framing = "auto";
     try { framing = localStorage.getItem(FRAMING_KEY) || "auto"; } catch (_) { /* no storage */ }
     if (!FRAMINGS.some((f) => f.id === framing)) framing = "auto";
@@ -112,6 +115,7 @@ const Queue = (() => {
           framing,
           quality: q ? q.value : "",
         };
+        if (q && $("heroQuality")) $("heroQuality").value = q.value;
         if (back.querySelector("#addRemember").checked) {
           try { localStorage.setItem(FRAMING_KEY, framing); } catch (_) { /* no storage */ }
           [["heroClips", out.clips_count ? String(out.clips_count) : "0"], ["heroLang", out.language]].forEach(([id, v]) => {

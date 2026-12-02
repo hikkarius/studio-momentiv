@@ -221,6 +221,8 @@ const Home = (() => {
     const lang = (l && l.options[l.selectedIndex]?.text.toLowerCase()) || defaults.lang;
     const chips = [filter, `кліпи ${defaults.min}–${defaults.max} с`, count, `мова: ${lang}`];
     if ($("heroStories") && $("heroStories").value === "on") chips.push("+ історії до 3 хв");
+    const q = $("heroQuality");
+    if (q && q.value !== "best") chips.push(`якість: ${q.options[q.selectedIndex].text}`);
     $("heroHint").innerHTML = chips.map((t) => `<span class="home-chip">${escapeHtml(t)}</span>`).join("");
     fitDropHint();
   }
@@ -266,13 +268,15 @@ const Home = (() => {
     initDrop();
     renderOpts();
     window.addEventListener("resize", fitDropHint);
-    ["heroFilter", "heroClips", "heroLang", "heroSearch", "heroStories"].forEach((id) => $(id)?.addEventListener("change", renderOpts));
-    $("homeOptsEdit").addEventListener("click", () => {
-      const panel = $("homeOptsPanel");
-      panel.hidden = !panel.hidden;
-      $("homeOptsEdit").setAttribute("aria-expanded", String(!panel.hidden));
-      $("homeOptsEdit").textContent = panel.hidden ? "Змінити" : "Готово";
-    });
+    ["heroFilter", "heroClips", "heroLang", "heroSearch", "heroStories", "heroQuality"].forEach((id) => $(id)?.addEventListener("change", renderOpts));
+    const setOpts = (open, refocus) => {
+      $("homeOptsPanel").hidden = !open;
+      $("homeOptsEdit").setAttribute("aria-expanded", String(open));
+      if (!open && refocus) $("homeOptsEdit").focus();
+    };
+    $("homeOptsEdit").addEventListener("click", () => setOpts($("homeOptsPanel").hidden));
+    $("homeOptsDone").addEventListener("click", () => setOpts(false, true));
+    $("homeOptsPanel").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); setOpts(false, true); } });
     $("homeSearch").addEventListener("input", render);
     document.querySelectorAll("#homeSort button").forEach((b) => b.addEventListener("click", () => {
       sort = b.dataset.s;

@@ -117,7 +117,7 @@ def test_plan_track_follows_face_and_cuts_on_speaker_change():
     assert 4.9 <= t_cut <= 5.2  # hard cut, not a slow pan
 
 
-def test_plan_switches_exactly_on_camera_cuts_and_glides_inside_a_shot():
+def test_plan_switches_exactly_on_camera_cuts_and_never_slides_inside_a_shot():
     s = [[i * 0.25, [[0.7, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]           # shot 1: person right
     s += [[5 + i * 0.25, [[0.25, 0.3, 0.1, 0.2, 0.9]]] for i in range(8)]      # shot 2 from 5.13 s: person left
     s += [[7 + i * 0.25, [[0.45, 0.3, 0.1, 0.2, 0.9]]] for i in range(12)]     # same shot, person moves right
@@ -131,8 +131,11 @@ def test_plan_switches_exactly_on_camera_cuts_and_glides_inside_a_shot():
         return keys[-1][1] if t >= keys[-1][0] else keys[0][1]
     assert abs(x_at(5.13) - 0.25) < 0.005          # the cut frame already shows the new person
     assert abs(x_at(5.13 - 1 / 30) - 0.7) < 0.005  # the frame before still shows the old one
-    glide = [(t0, t1) for (t0, x0), (t1, x1) in zip(keys, keys[1:]) if abs(x0 - 0.25) < 0.01 and abs(x1 - 0.45) < 0.01]
-    assert glide and glide[0][1] - glide[0][0] >= 0.79                           # slow, eased move
+    move = [(t0, t1) for (t0, x0), (t1, x1) in zip(keys, keys[1:]) if abs(x0 - 0.25) < 0.01 and abs(x1 - 0.45) < 0.01]
+    assert move and move[0][1] - move[0][0] < 1 / 30                            # a jump within one frame, no slide
+    assert 7.0 <= move[0][1] <= 7.3
+    moving = [(t0, t1) for (t0, x0), (t1, x1) in zip(keys, keys[1:]) if abs(x1 - x0) > 0.005 and t1 - t0 > 1 / 30]
+    assert not moving                                                            # nothing slides anywhere
 
 
 def test_split_ignores_background_people_and_edited_multicam():

@@ -16,8 +16,11 @@ def open_step2(page, studio):
 
 def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
-    tabs = page.locator("#vxTabs button").all_inner_texts()
-    assert [t.split("\n")[-1].strip() for t in tabs] == ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Унікалізація", "Музика"]
+    # the labels may be hidden when the panel is narrow (icons only), so read textContent and the tooltip
+    names = ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Ефекти", "Музика"]
+    btns = page.locator("#vxTabs button")
+    assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
+    assert btns.evaluate_all("els => els.map(e => e.title)") == names
     page.click("#vxTabs button[data-t='style']")
     pane = page.locator("#edVx .vx-pane[data-t='style']")
     for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxStroke", "#vxColor", "#vxText"):
@@ -28,7 +31,7 @@ def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project)
         assert pane.locator(sel).count() == 1, sel
     # the template bar is shared by every tab
     page.click("#vxTabs button[data-t='text']")
-    assert page.locator("#vxTpl").is_visible() and page.locator("#vxTplHelp").is_visible()
+    assert page.locator("#vxTplBtn").is_visible()
     assert not page.errors
 
 
@@ -89,25 +92,30 @@ def test_view_switch_in_header_and_back(page, studio, project):
     assert page.locator(".vx-hview button[aria-pressed='true']").inner_text() == "По одному"
 
 
-def test_templates_explainer(page, studio, project):
+def test_templates_gallery(page, studio, project):
     open_step2(page, studio)
-    page.click("#vxTplHelp")
+    # the window opens with the real phone inside; Esc closes it and the phone goes back
+    page.click("#vxTplBtn")
     page.locator("#vxTplModal").wait_for(state="visible")
-    assert "Шаблон пам’ятає" in page.locator("#vxTplModal").inner_text()
-    assert "Ще жодного" in page.locator("#vxTmMine").inner_text()
+    assert page.evaluate("!!document.querySelector('#vxTplScreen #vxPhone')")
+    assert "ще жодного" in page.locator("#vxTplCount").inner_text()
     page.keyboard.press("Escape")
     assert page.locator("#vxTplModal").is_hidden()
-    # save one, then it shows up in the dialog, marked as this clip's
-    page.click("#vxTplSave")
-    page.fill("#vxTplName", "Подкаст")
+    assert page.evaluate("!!document.querySelector('.vx-screen #vxPhone')")
+    # save one without typing a name: it gets a readable one, and the card shows the style, not a code
+    page.click("#vxTplBtn")
+    page.click("#vxTplNew")
     page.click("#vxTplOk")
-    page.wait_for_function("document.querySelector('#vxTpl').value === 'Подкаст'")
-    page.click("#vxTplHelp")
-    row = page.locator("#vxTmMine .vx-tm-row")
-    assert row.count() == 1 and "на цьому кліпі" in row.inner_text()
-    row.locator("button[data-del]").click()
-    page.wait_for_function("document.querySelectorAll('#vxTmMine .vx-tm-row').length === 0")
-    page.click("#vxTmOk")
+    card = page.locator("#vxTmMine .vx-tcard")
+    card.first.wait_for()
+    assert card.count() == 1 and "Хайлайт" in card.inner_text()
+    assert card.locator(".vx-tprev .vx-tile.vx-t-hl").count() == 1
+    # hovering a card previews it on the phone without saving anything
+    card.locator("button[data-use]").hover()
+    card.locator("button[data-del]").click(force=True)
+    page.click(".ask-dialog button[data-a=yes]")
+    page.wait_for_function("document.querySelectorAll('#vxTmMine .vx-tcard').length === 0")
+    page.click("#vxTmClose")
     assert page.locator("#vxTplModal").is_hidden()
     assert not page.errors
 

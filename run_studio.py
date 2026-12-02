@@ -213,6 +213,17 @@ def run_window(webview, url: str, own_server: bool) -> None:
             return bool(window.create_confirmation_dialog(WINDOW_TITLE, BUSY_QUESTION))
         return True
 
+    def pick_folder(start: str):
+        kind = getattr(getattr(webview, "FileDialog", None), "FOLDER", None) or webview.FOLDER_DIALOG
+        chosen = window.create_file_dialog(kind, directory=start)
+        return chosen[0] if chosen else None
+
+    try:
+        from backend import downloads
+        downloads.set_folder_picker(pick_folder)
+    except Exception as e:
+        log.warning(f"Folder dialog not connected: {e}")
+
     window.events.closing += on_closing
     window.events.loaded += lambda: _enable_browser_keys(window)
 

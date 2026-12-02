@@ -634,33 +634,7 @@ async function downloadClipSlice(btn, projectId, clipIndex) {
   showToast("⏳ Миттєва нарізка фрагмента без втрати якості...", "info");
 
   try {
-    const url = `/api/projects/${projectId}/clips/${clipIndex}/download`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${res.status}`);
-    }
-    const blob = await res.blob();
-    const blobUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-
-    const disposition = res.headers.get("Content-Disposition") || "";
-    let filename = `clip_${clipIndex}.mp4`;
-    const matchStar = disposition.match(/filename\*=utf-8''([^;]+)/i);
-    if (matchStar && matchStar[1]) {
-      try { filename = decodeURIComponent(matchStar[1]); } catch(e){}
-    } else {
-      const matchPlain = disposition.match(/filename="?([^";]+)"?/i);
-      if (matchPlain && matchPlain[1]) filename = matchPlain[1];
-    }
-
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 10000);
-    showToast(`✅ Фрагмент «${filename}» збережено!`, "success");
+    await Downloads.save(`/api/projects/${projectId}/clips/${clipIndex}/download`);
   } catch (err) {
     showToast(`❌ Помилка завантаження кліпу: ${err.message}`, "error");
   } finally {
@@ -682,27 +656,7 @@ async function downloadClipSrt(btn, projectId, clipIndex) {
   btn.innerHTML = `⏳ SRT...`;
 
   try {
-    const url = `/api/projects/${projectId}/clips/${clipIndex}/export-srt`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${res.status}`);
-    }
-    const blob = await res.blob();
-    const blobUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    let filename = `clip_${clipIndex}.srt`;
-    const disposition = res.headers.get("content-disposition");
-    if (disposition && disposition.includes("filename=")) {
-      filename = disposition.split("filename=")[1].replace(/["']/g, "").trim();
-    }
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 10000);
-    showToast(`✅ Субтитри «${filename}» збережено!`, "success");
+    await Downloads.save(`/api/projects/${projectId}/clips/${clipIndex}/export-srt`);
   } catch (err) {
     showToast(`❌ Помилка експорту субтитрів: ${err.message}`, "error");
   } finally {
@@ -720,27 +674,7 @@ async function exportAllSubtitles() {
   }
   showToast("📦 Пакування всіх субтитрів у ZIP...", "info");
   try {
-    const url = `/api/projects/${currentProject.id}/export-all-subtitles`;
-    const res = await fetch(url);
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error(err.detail || `HTTP ${res.status}`);
-    }
-    const blob = await res.blob();
-    const blobUrl = window.URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = blobUrl;
-    let filename = `${currentProject.title}_subtitles.zip`;
-    const disposition = res.headers.get("content-disposition");
-    if (disposition && disposition.includes("filename=")) {
-      filename = disposition.split("filename=")[1].replace(/["']/g, "").trim();
-    }
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => window.URL.revokeObjectURL(blobUrl), 10000);
-    showToast("✅ Усі субтитри (.srt) завантажено в ZIP!", "success");
+    await Downloads.save(`/api/projects/${currentProject.id}/export-all-subtitles`);
   } catch (err) {
     showToast(`❌ Помилка експорту архіву субтитрів: ${err.message}`, "error");
   }

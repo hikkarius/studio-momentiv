@@ -7,7 +7,7 @@ import pytest
 
 from backend import db
 
-from .conftest import PROJECT_ID, VIDEO_SEC
+from .conftest import PROJECT_ID, VIDEO_SEC, expect_saved
 from .test_ui import open_editor, wait_for
 
 
@@ -54,7 +54,7 @@ def test_story_whole_then_two_parts_with_a_draggable_cut(page, studio, story_pro
     cut = story()["split_sec"]
     assert 35.0 <= cut <= 95.0  # at least 15 s on each side
 
-    with page.expect_download() as dl:
+    with expect_saved(page) as dl:
         page.click('#edMp4Parts [data-part="2"]')
     assert "Частина 2" in dl.value.suggested_filename
     assert page.errors == []

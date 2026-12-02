@@ -363,10 +363,12 @@ const Editor = (() => {
     const t = String(o.hook_text || (c && c.title) || "").replace(/\s+/g, " ").trim();
     const el = $("vxPostHook");
     el.textContent = "";
-    if (!o.hook || !t) { el.append("Заголовка на відео немає. "); }
+    // the title may exist (the clip's own title) while it is switched off on the video: say which
+    if (!t) { el.append("Заголовка на відео немає. "); }
+    else if (!o.hook) { el.append("Заголовок вимкнено на відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
     else { el.append("На відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
     const go = document.createElement("button");
-    go.type = "button"; go.className = "link"; go.textContent = o.hook && t ? "змінити" : "додати";
+    go.type = "button"; go.className = "link"; go.textContent = o.hook && t ? "змінити" : t ? "увімкнути" : "додати";
     go.addEventListener("click", () => document.querySelector('#vxTabs button[data-t="hook"]').click());
     el.append(go);
   }
@@ -1337,6 +1339,64 @@ const Editor = (() => {
     return PAUSE_MODES[m] ? m : "normal";
   }
 
+  // Темп / Мат: two chips under the track open small pop-ups (the old two rows of settings)
+  const POPS = [["edChipTempo", "edPopTempo"], ["edChipMute", "edPopMute"]];
+  function closePops(except) {
+    POPS.forEach(([b, p]) => {
+      if (p === except) return;
+      $(p).hidden = true;
+      $(b).setAttribute("aria-expanded", "false");
+      $(b).classList.toggle("open", false);
+    });
+  }
+  /** The pop-up opens upward: when the window is too short for it, it scrolls inside instead of leaving the screen. */
+  function fitPop(pop, chip) {
+    pop.style.maxHeight = "";
+    pop.style.left = "";
+    if (pop.hidden) return;
+    // a parent card clips what sticks out: keep the pop-up inside it (scroll when too tall, slide left when too wide)
+    let box = pop.parentElement, limit = window.innerWidth - 8, top = 8;
+    for (; box && box !== document.body; box = box.parentElement) {
+      if (getComputedStyle(box).overflowX !== "visible" || getComputedStyle(box).overflowY !== "visible") {
+        const r = box.getBoundingClientRect();
+        limit = Math.min(limit, r.right - 8);
+        top = Math.max(top, r.top + 6);
+        break;
+      }
+    }
+    const room = chip.getBoundingClientRect().top - 8 - top;
+    if (pop.offsetHeight > room) pop.style.maxHeight = Math.max(220, room) + "px";
+    const over = pop.getBoundingClientRect().right - limit;
+    if (over > 0) pop.style.left = -over + "px";
+  }
+  function togglePop(chipId, popId) {
+    const open = $(popId).hidden;
+    closePops(open ? popId : null);
+    $(popId).hidden = !open;
+    fitPop($(popId), $(chipId));
+    $(popId).scrollTop = 0;
+    $(chipId).setAttribute("aria-expanded", String(open));
+    $(chipId).classList.toggle("open", open);
+  }
+  /** While «＋ Своя вирізка» / «＋ Слова вручну» is on, a visible «✓ Готово» stays next to the chips (the pop-ups are closed so the track is free). */
+  function renderLive() {
+    const el = $("edOptsLive");
+    if (!el) return;
+    el.innerHTML = st.cutMode ? `<button type="button" class="ed-act on" data-a="own" aria-pressed="true">✓ Готово</button><span class="hint">Потягни по доріжці, щоб вирізати шматок</span>`
+      : st.muteMode ? `<button type="button" class="ed-act on" data-a="mown" aria-pressed="true">✓ Готово</button><span class="hint">Клікай по словах на доріжці: слово без звуку</span>` : "";
+  }
+
+  /** A pop-up heading: icon, bold title, muted subtitle. */
+  const popHead = (ic, title, sub) => `<div class="edp-ph">${icon(ic)}<b>${title}</b><span>${sub}</span></div>`;
+  /** A row of a pop-up list: icon square, title, one-line subtitle, then a chevron or a real switch. */
+  function popRow({ a, ic, title, sub, sw, on, tip }) {
+    const t = tip ? ` title="${esc(tip)}"` : "";
+    const end = sw ? `<i class="edp-sw${on ? " on" : ""}" aria-hidden="true"></i>` : `<span class="edp-go" aria-hidden="true">${icon("chevr")}</span>`;
+    const role = sw ? ` role="switch" aria-checked="${!!on}"` : "";
+    return `<button type="button" class="edp-row" data-a="${a}"${role}${t}><span class="edp-ric">${ic}</span><span class="edp-rt"><b>${title}</b><small>${sub}</small></span>${end}</button>`;
+  }
+  const undoPill = (a, label) => `<button type="button" class="edp-undo" data-a="${a}">${icon("undo")}${label}</button>`;
+
   function renderPauses() {
     const c = clip();
     if (!c) return;
@@ -1361,20 +1421,33 @@ const Editor = (() => {
     btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
     if (off) btn.innerHTML = `${icon("scissors")}Паузи вимкнено`;
     if (none) btn.innerHTML = `${icon("check")}Пауз немає`; // the button itself says it
-    const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="toggle" title="${off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться"}"><i></i>Паузи вирізати</button>` : "";
-    const tools = `<button type="button" class="ed-act${st.cutMode ? " on" : ""}" data-a="own" aria-pressed="${st.cutMode}" title="Виділи мишкою шматок на доріжці, і він буде вирізаний">${st.cutMode ? "✓ Готово" : "＋ Своя вирізка"}</button>`
-      + (fl.length ? `<button type="button" class="ed-act" data-a="fillers" title="Звуки-паразити з тексту: ${fl.map((f) => esc(f.text)).join(", ")}">Вирізати «еее/ааа» · ${fl.length}</button>` : "");
-    if (off) bar.innerHTML = tg + `<span class="hint">Кліп іде цілий. Вирізки збережено: увімкни, щоб повернути.</span>`;
-    else bar.innerHTML = tg + (none ? "" : `<span>Темп:</span><span class="seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
+    const pvm = pv && pv[mode];
+    if (!cuts.length && !off && !none && pvm && pvm.count) btn.innerHTML += ` <small class="ed-silence-s">−${fmt1(pvm.removed_sec)} с</small>`;
+    $("edChipTempoV").textContent = off ? "вимкнено" : none ? "пауз немає" : PAUSE_MODES[mode].label;
+    renderLive();
+    const word = (n) => (n === 1 ? "паузу" : n > 1 && n < 5 ? "паузи" : "пауз");
+    const head = popHead("scissors", "Паузи", "скільки тиші лишати між словами");
+    const tg = saved.length ? popRow({ a: "toggle", ic: icon("scissors"), title: "Вирізати паузи", sub: off ? "вимкнено: кліп іде цілий, вирізки збережено" : "вирізки діють; вимкни, щоб кліп ішов цілий", sw: true, on: !off,
+      tip: off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться" }) : "";
+    const own = popRow({ a: "own", ic: icon("scissors"), title: st.cutMode ? "✓ Готово" : "Своя вирізка", sub: "виділи шматок на доріжці, і він буде вирізаний", tip: "Виділи мишкою шматок на доріжці, і він буде вирізаний" });
+    const fillerRow = fl.length ? popRow({ a: "fillers", ic: "е", title: "Вирізати «еее / ааа»", sub: `знайдено ${fl.length} ${fl.length === 1 ? "звук-паразит" : fl.length < 5 ? "звуки-паразити" : "звуків-паразитів"}`,
+      tip: `Звуки-паразити з тексту: ${fl.map((f) => f.text).join(", ")}` }) : "";
+    if (off) {
+      bar.innerHTML = head + `<div class="edp-rows">${tg}</div><p class="edp-note">Кліп іде цілий. Вирізки збережено: увімкни, щоб повернути.</p>`;
+    } else {
+      const cards = none ? `<p class="edp-note">Довгих пауз немає: кліп і так іде щільно.</p>` : `<div class="edp-cards${cuts.length ? " compact" : ""}" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
         const r = pv && pv[k];
-        const res = r ? (r.count ? ` · −${fmt1(r.removed_sec)} с` : " · 0 с") : "";
-        return `<button type="button" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}">${m.label}${res}</button>`;
-      }).join("")}</span>`) + tools
-      + (st.cutMode ? `<span class="hint">Потягни по доріжці, щоб вирізати шматок</span>` : "")
-      + (cut
-        ? `<span class="res">прибрано <b>${cuts.length} ${cuts.length === 1 ? "паузу" : cuts.length > 1 && cuts.length < 5 ? "паузи" : "пауз"} · −${fmt1(rm)} с</b></span>
-           <span class="hint">· клік по ✂ повертає паузу</span><button type="button" class="link" data-a="all">↶ Повернути все</button>`
-        : (st.cutMode || none ? "" : `<span class="hint">${PAUSE_MODES[mode].hint}</span>`));
+        return `<button type="button" class="edp-card" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}"><b>${m.label}</b><span class="n">${r && r.count ? "−" + fmt1(r.removed_sec) : "0"} с</span><small>${m.hint}</small></button>`;
+      }).join("")}</div>`;
+      const cutBtn = none ? "" : cuts.length
+        ? `<button type="button" class="edp-cutbtn" data-a="cut" disabled>${icon("check")}Паузи прибрано · −${fmt1(rm)} с</button>`
+        : `<button type="button" class="edp-cutbtn" data-a="cut">${icon("scissors")}Прибрати паузи</button>`;
+      const after = cuts.length ? len(c) - rm : pvm && pvm.count ? len(c) - pvm.removed_sec : null;
+      const sum = after === null ? "" : `<p class="edp-sum">Кліп стане <b>${fmt1(after)} с</b> замість ${fmt1(len(c))} с</p>`;
+      const result = cut && cuts.length ? `<div class="edp-resrow"><span>прибрано <b>${cuts.length} ${word(cuts.length)} · −${fmt1(rm)} с</b></span>${undoPill("all", "Повернути все")}</div>` : "";
+      bar.innerHTML = head + cards + cutBtn + (cuts.length ? "" : sum) + result + `<div class="edp-rows">${own}${fillerRow}${tg}</div>`
+        + (st.cutMode ? `<p class="edp-note">Потягни по доріжці, щоб вирізати шматок</p>` : "");
+    }
     const nMu = mutesOf(c).length;
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
     $("edMp4Info").innerHTML = cuts.length ? `${fmt1(len(c) - rm)} с` : nMu ? `${durLabel(len(c))}<span class="q"> · слова без звуку</span>` : `${durLabel(len(c))}<span class="q"> · оригінальна якість</span>`;
@@ -1393,6 +1466,7 @@ const Editor = (() => {
       $("edMp4WholeBtn").textContent = `⬇ ціла історія ${fmtS(len(c) - rm)}`;
     }
     renderMutes();
+    POPS.forEach(([b, p]) => fitPop($(p), $(b)));
   }
 
   // ─── Muted words: swear and risky words silenced (not cut), by the same rules as the pause cuts ───
@@ -1408,19 +1482,29 @@ const Editor = (() => {
     if (!c || !bar) return;
     const saved = savedMutes(c);
     const off = !!c.mutes_off && saved.length > 0;
+    $("edChipMuteV").textContent = off ? "вимкнено" : saved.length ? `без звуку · ${saved.length}` : "не заглушено";
+    $("edChipMute").classList.toggle("on", saved.length > 0 && !off);
+    renderLive();
     const n = (kind) => saved.filter((m) => m[2] === kind).length;
-    const tg = saved.length ? `<button type="button" class="ed-tg${off ? " off" : ""}" role="switch" aria-checked="${!off}" data-a="mtoggle" title="${off ? "Увімкнути: слова знову без звуку" : "Вимкнути: звук лишається цілий, мітки збережуться"}"><i></i>Слова заглушати</button>` : "";
-    const risky = `<button type="button" class="ed-act${muteRisky() ? " on" : ""}" data-a="mrisky" aria-pressed="${muteRisky()}" title="Окрім мату глушити й слова, за які карають TikTok і YouTube: наркотики, вбивство, самогубство, терор">+ небезпечні теми</button>`;
+    const head = popHead("volume-x", "Звук", "захист від бану й тіньового бану");
+    const tg = saved.length ? popRow({ a: "mtoggle", ic: icon("volume-x"), title: "Слова заглушати", sub: off ? "вимкнено: звук цілий, мітки збережено" : "вимкни, щоб звук лишився цілий, мітки збережуться", sw: true, on: !off,
+      tip: off ? "Увімкнути: слова знову без звуку" : "Вимкнути: звук лишається цілий, мітки збережуться" }) : "";
     bar.hidden = false;
-    if (off) { bar.innerHTML = tg + `<span class="hint">Звук цілий. Мітки збережено: увімкни, щоб слова знову були без звуку.</span>`; return; }
-    bar.innerHTML = `<button type="button" class="ed-act${saved.length ? " on" : ""}" data-a="mdetect" title="ШІ не потрібен: слова беруться з транскрипції з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)">${icon("volume-x")}${saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене"}</button>`
-      + risky + tg
-      + `<button type="button" class="ed-act${st.muteMode ? " on" : ""}" data-a="mown" aria-pressed="${st.muteMode}" title="Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться">${st.muteMode ? "✓ Готово" : "＋ Слова вручну"}</button>`
-      + (st.muteMode ? `<span class="hint">Клікай по словах на доріжці</span>` : "")
-      + (saved.length
-        ? `<span class="res">без звуку <b>${saved.length} ${saved.length === 1 ? "слово" : saved.length < 5 ? "слова" : "слів"}</b> · мат ${n("swear")}, небезпечних ${n("risky")}, своїх ${n("own")}</span>
-           <span class="hint">· клік по 🔇 повертає звук</span><button type="button" class="link" data-a="mall">↶ Прибрати все</button>`
-        : (st.muteMode ? "" : `<span class="hint">Захист від бану й тіньового бану: мат і слова-тригери будуть без звуку</span>`));
+    if (off) { bar.innerHTML = head + `<div class="edp-rows">${tg}</div><p class="edp-note">Звук цілий. Мітки збережено: увімкни, щоб слова знову були без звуку.</p>`; return; }
+    const risky = muteRisky();
+    const rows = popRow({ a: "mdetect", ic: icon("volume-x"), title: saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене", sub: "слова беруться з тексту, звук глушиться, у субтитрах зірочки",
+        tip: "ШІ не потрібен: слова беруться з транскрипції з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)" })
+      + popRow({ a: "mrisky", ic: icon("alert"), title: "Небезпечні теми", sub: "наркотики, вбивство, самогубство, терор", sw: true, on: risky,
+        tip: "Окрім мату глушити й слова, за які карають TikTok і YouTube" })
+      + popRow({ a: "mown", ic: icon("plus"), title: st.muteMode ? "✓ Готово" : "Слова вручну", sub: "клікай по словах на доріжці", tip: "Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться" })
+      + tg;
+    const wd = saved.length === 1 ? "слово" : saved.length < 5 ? "слова" : "слів";
+    const info = saved.length
+      ? `Без звуку <b>${saved.length} ${wd}</b>: мат ${n("swear")}, небезпечних ${n("risky")}, своїх ${n("own")}. Клік по 🔇 на доріжці повертає звук.`
+      : "Це порада, не гарантія: мат і слова-тригери будуть без звуку, але правила платформ змінюються.";
+    bar.innerHTML = head + `<div class="edp-rows">${rows}</div><div class="edp-infocard">${icon("info")}<span>${info}</span></div>`
+      + (saved.length ? `<div class="edp-resrow end">${undoPill("mall", "Прибрати все")}</div>` : "")
+      + (st.muteMode ? `<p class="edp-note">Клікай по словах на доріжці</p>` : "");
   }
 
   async function saveMutes(c, mutes, msg) {
@@ -1465,7 +1549,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const btn = $("edMuteBar").querySelector("[data-a='mdetect']");
-    if (btn) { btn.disabled = true; btn.textContent = "Шукаю слова…"; }
+    if (btn) { btn.disabled = true; const t = btn.querySelector(".edp-rt b"); if (t) t.textContent = "Шукаю слова…"; }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/mutes/detect`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky() }),
@@ -1674,9 +1758,7 @@ const Editor = (() => {
   }
 
   function download(url) {
-    const a = document.createElement("a");
-    a.href = url; a.download = "";
-    document.body.appendChild(a); a.click(); a.remove();
+    return Downloads.save(url); // into the download folder (downloads.js)
   }
 
   /** The step rail folds to a narrow strip of pictures. Remembered. */
@@ -1865,13 +1947,27 @@ const Editor = (() => {
     });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
+    POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));
+    $("edOptsLive").addEventListener("click", (e) => {
+      const act = e.target.closest("button[data-a]")?.dataset.a;
+      if (act === "own") { st.cutMode = false; renderPauses(); }
+      else if (act === "mown") { st.muteMode = false; renderMutes(); }
+    });
+    document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.id === "edOpts")) closePops(); }); // composedPath: a re-render may have detached the target
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Escape" || $("edPopTempo").hidden && $("edPopMute").hidden) return;
+      const back = $("edPopTempo").contains(document.activeElement) ? $("edChipTempo") : $("edPopMute").contains(document.activeElement) ? $("edChipMute") : null;
+      closePops();
+      if (back) back.focus({ preventScroll: true });
+    });
     $("edPauseBar").addEventListener("click", (e) => {
       const g = e.target.closest("button[data-m]");
       if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) {} findPauses(g.dataset.m); return; }
       const act = e.target.closest("button[data-a]")?.dataset.a;
       const c0 = clip();
+      if (act === "cut") { findPauses(); return; }
       if (act === "toggle") { setCutsOff(c0, !c0.cuts_off); return; }
-      if (act === "own") { st.cutMode = !st.cutMode; renderPauses(); return; }
+      if (act === "own") { st.cutMode = !st.cutMode; if (st.cutMode) closePops(); renderPauses(); return; }
       if (act === "fillers") {
         const f = fillersOf(c0);
         if (f.length) savePauses(c0, mergeCuts([...savedCuts(c0), ...f.map((x) => [x.a, x.b])]), `Вирізано «еее/ааа»: ${f.length}`);
@@ -1885,7 +1981,7 @@ const Editor = (() => {
       if (!act || !c) return;
       if (act === "mdetect") detectMutes();
       else if (act === "mtoggle") setMutesOff(c, !c.mutes_off);
-      else if (act === "mown") { st.muteMode = !st.muteMode; renderMutes(); }
+      else if (act === "mown") { st.muteMode = !st.muteMode; if (st.muteMode) closePops(); renderMutes(); }
       else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) {} renderMutes(); }
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
@@ -1955,11 +2051,6 @@ const Editor = (() => {
     $("edCopyShorts").addEventListener("click", () => copy(shortsTitle()));
     $("edMp4").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download`); });
     $("edMp4WholeBtn").addEventListener("click", () => $("edMp4").click());
-    $("edTop3").addEventListener("click", () => {
-      if (typeof Top3 === "undefined") return;
-      if (st.clips.filter((c) => c.kind !== "story" && c.review_status !== "drop").length < 2) { toast("Для топу потрібно щонайменше 2 кліпи", true); return; }
-      Top3.open(pid(), st.clips);
-    });
     $("edMp4Parts").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-part]");
       if (!b) return;

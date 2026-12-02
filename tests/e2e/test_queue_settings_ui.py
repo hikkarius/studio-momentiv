@@ -11,7 +11,10 @@ from .conftest import PROJECT_ID
 
 
 @pytest.fixture(autouse=True)
-def clean_queue_and_settings(tmp_path):
+def clean_queue_and_settings(tmp_path, monkeypatch):
+    # process_next() warms the real Whisper model in the background; that must not happen in a UI test (it loaded the
+    # model into the test process and left state that broke tests/test_transcription.py and test_video_languages.py)
+    monkeypatch.setattr(queue_runner, "_warm_whisper", lambda *a, **k: None)
     saved_cfg = config_loader.app_config.model_copy(deep=True)
     paths = (config_loader.USER_SETTINGS_PATH, config_loader.ENV_PATH)
     config_loader.USER_SETTINGS_PATH = tmp_path / "user_settings.json"
@@ -58,6 +61,7 @@ def test_paste_several_links_and_manage_queue(page, studio, project):
     rows.nth(0).hover()
     rows.nth(0).locator(".vc-dots").click()
     rows.nth(0).locator("[data-remove]").click()
+    page.click("[role='alertdialog'] [data-a='yes']")  # «Прибрати це відео з черги?»
     page.wait_for_function("document.querySelectorAll('#queueList .q-item').length === 2")
     assert not page.errors
 
@@ -120,8 +124,10 @@ def test_settings_change_applies_to_home(page, studio, project):
     page.click("[data-key='studio.default_clips'] [data-v='20']")
     page.wait_for_function("document.getElementById('heroClips').value === '20'")
     assert page.locator("[data-key='studio.default_clips'] [data-v='20']").get_attribute("aria-pressed") == "true"
+    page.click(".settings-tabs [data-tab=find]")
     page.click("[data-key='studio.default_filter'] [data-v='Storytelling']")
     page.wait_for_function("document.getElementById('heroFilter').value === 'Storytelling'")
+    page.click(".settings-tabs [data-tab=clips]")
     page.click("[data-key='clips.max_overlap_sec'] [data-v='0']")
     page.wait_for_function("document.getElementById('setOverlapNote').textContent.includes('не перетинаються')")
     assert config_loader.app_config.clips.max_overlap_sec == 0
@@ -182,7 +188,7 @@ def test_disk_tab_shows_sizes_and_cleans_clip_files(page, studio, project):
     row.wait_for()
     assert "3 МБ" in row.inner_text()
     row.locator("[data-clean]").click()
-    page.wait_for_function("!document.querySelector('#diskProjects [data-clean]')")
+    row.locator("[data-clean]").wait_for(state="detached")  # this project's button only: other tests' projects may sit in the list
     assert not d.exists()
     assert not page.errors
 
