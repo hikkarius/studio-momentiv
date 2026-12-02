@@ -16,8 +16,11 @@ def open_step2(page, studio):
 
 def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
-    tabs = page.locator("#vxTabs button").all_inner_texts()
-    assert [t.split("\n")[-1].strip() for t in tabs] == ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Ефекти", "Музика"]
+    # the labels may be hidden when the panel is narrow (icons only), so read textContent and the tooltip
+    names = ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Ефекти", "Музика"]
+    btns = page.locator("#vxTabs button")
+    assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
+    assert btns.evaluate_all("els => els.map(e => e.title)") == names
     page.click("#vxTabs button[data-t='style']")
     pane = page.locator("#edVx .vx-pane[data-t='style']")
     for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxStroke", "#vxColor", "#vxText"):
