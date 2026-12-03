@@ -176,3 +176,45 @@ def test_purge_removes_only_old_temp_files(tmp_path):
         os.utime(f, (long_ago, long_ago))
     assert downloads.purge_temp(tmp_path) == 1
     assert keep.exists() and fresh.exists() and not old.exists()
+
+
+def test_same_folder_ignores_case_slashes_and_trailing_separator():
+    assert downloads.same_folder(r"C:\Users\A\Студія моментів", "c:/users/a/студія моментів/")
+    assert not downloads.same_folder(r"C:\a", r"C:\b")
+    assert not downloads.same_folder("", "")
+
+
+def test_focus_open_window_reports_found_and_not_found(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return type("R", (), {"returncode": seen.get("rc", 0)})()
+
+    monkeypatch.setattr(downloads.subprocess, "run", fake_run)
+    assert downloads.focus_open_window(tmp_path) is True
+    assert seen["env"]["STUDIO_FOLDER"] == str(tmp_path) and seen["timeout"] == 10
+    seen["rc"] = 3
+    assert downloads.focus_open_window(tmp_path) is False
+
+    def boom(*a, **k):
+        raise OSError("no powershell")
+    monkeypatch.setattr(downloads.subprocess, "run", boom)
+    assert downloads.focus_open_window(tmp_path) is False
+
+
+def test_reveal_focuses_open_window_else_falls_back(monkeypatch, tmp_path):
+    monkeypatch.setattr(downloads.sys, "platform", "win32")
+    f = tmp_path / "a.mp4"
+    f.write_bytes(b"x")
+    popen, started = [], []
+    monkeypatch.setattr(downloads.subprocess, "Popen", lambda c, *a, **k: popen.append(c))
+    monkeypatch.setattr(downloads.os, "startfile", lambda p: started.append(p), raising=False)
+    monkeypatch.setattr(downloads, "focus_open_window", lambda folder: True)
+    downloads.reveal(f)
+    assert not popen and not started  # existing window focused, nothing new opened
+    monkeypatch.setattr(downloads, "focus_open_window", lambda folder: False)
+    downloads.reveal(f)
+    assert popen and popen[0].startswith("explorer /select,")
+    downloads.reveal(tmp_path)
+    assert started == [str(tmp_path)]

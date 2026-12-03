@@ -183,10 +183,63 @@ def select_command(path: Path) -> str:
     return f'explorer /select,"{path}"'
 
 
+def same_folder(a: str, b: str) -> bool:
+    """True when two Windows paths name the same folder (case, slashes and trailing separator ignored)."""
+    def norm(p: str) -> str:
+        return os.path.normcase(os.path.normpath(p.strip())) if p and p.strip() else ""
+    na, nb = norm(a), norm(b)
+    return bool(na) and na == nb
+
+
+# The folder to look for comes in the STUDIO_FOLDER environment variable, never pasted into the script text
+# (no quoting problems with spaces/Cyrillic, nothing to inject).
+FOCUS_SCRIPT = r"""
+$ErrorActionPreference = 'Stop'
+$target = [IO.Path]::GetFullPath($env:STUDIO_FOLDER).TrimEnd('\').ToLowerInvariant()
+Add-Type -Namespace Win -Name User32 -MemberDefinition '
+[DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
+[DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
+  try {
+    $p = $w.Document.Folder.Self.Path
+    if ($p -and ([IO.Path]::GetFullPath($p).TrimEnd('\').ToLowerInvariant() -eq $target)) {
+      $h = [IntPtr]$w.HWND
+      if ([Win.User32]::IsIconic($h)) { [void][Win.User32]::ShowWindow($h, 9) }
+      [void][Win.User32]::SetForegroundWindow($h)
+      exit 0
+    }
+  } catch { }
+}
+exit 3
+"""
+
+
+def focus_open_window(folder: Path) -> bool:
+    """Brings an already open Explorer window of `folder` to the front. False if none (or on any failure)."""
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", FOCUS_SCRIPT],
+            env={**os.environ, "STUDIO_FOLDER": str(folder)},
+            capture_output=True, timeout=10,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        )
+        return r.returncode == 0
+    except Exception:  # noqa: BLE001 - fall back to opening a new window
+        log.debug("focus_open_window failed", exc_info=True)
+        return False
+
+
 def reveal(path: Path) -> None:
-    """Opens Explorer with the file selected (the folder if the file is gone)."""
+    """Opens Explorer with the file selected (the folder if the file is gone).
+
+    If a window of that folder is already open, it is brought to the front instead of opening a new one.
+    """
     if sys.platform != "win32":
         raise RuntimeError("Відкрити папку можна лише у Windows.")
+    focus_dir = path.parent if path.is_file() else (path if path.suffix == "" else path.parent)
+    if focus_dir.is_dir() and focus_open_window(focus_dir):
+        return
     if path.is_file():
         subprocess.Popen(select_command(path))  # explorer's exit code is always 1: no check
     else:
