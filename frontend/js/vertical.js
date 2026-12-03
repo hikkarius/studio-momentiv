@@ -38,6 +38,7 @@ const Vertical = (() => {
     ["comfortaa", "Comfortaa", "cyr"],
     ["caveat", "Caveat", "cyr"],
     ["nunito", "Nunito", "cyr"],
+    ["fira", "Fira Condensed", "cyr"],
     ["bebas", "Bebas Neue", "lat"],
     ["anton", "Anton", "lat"],
     ["bangers", "Bangers", "lat"],
@@ -3136,8 +3137,8 @@ const Vertical = (() => {
     $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
     // ready-made titles: one click sets style, font, preset, slant and case together
     const READY = {
-      yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "anton", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
-      duo: { hook_style: "duo", hook_preset: null, hook_font: "bebas", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, color: "FF9F1C" },
+      yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
+      duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, color: "FF9F1C" },
       bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
     };
     $("vxHookReady").addEventListener("click", (e) => {

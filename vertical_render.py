@@ -223,6 +223,7 @@ FONT_CHOICES: Dict[str, Tuple[str, str, str, str]] = {
     "comfortaa": ("Comfortaa Bold", "Comfortaa-Bold.ttf", "cyr", "Comfortaa"),
     "caveat": ("Caveat Bold", "Caveat-Bold.ttf", "cyr", "Caveat"),
     "nunito": ("Nunito Black", "Nunito-Black.ttf", "cyr", "Nunito"),
+    "fira": ("Fira Sans Extra Condensed Black", "FiraSansExtraCondensed-Black.ttf", "cyr", "Fira Condensed"),
     "bebas": ("Bebas Neue", "BebasNeue-Regular.ttf", "lat", "Bebas Neue"),
     "anton": ("Anton", "Anton-Regular.ttf", "lat", "Anton"),
     "bangers": ("Bangers", "Bangers-Regular.ttf", "lat", "Bangers"),
