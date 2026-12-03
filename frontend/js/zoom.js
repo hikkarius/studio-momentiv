@@ -24,8 +24,10 @@ const Zoom = (() => {
     percent = (await res.json()).percent;
     paint();
     post("/api/settings", { studio: { ui_zoom: percent } }).catch(() => {});
-    const pill = document.getElementById("zoomPill");
-    if (pill) { pill.classList.add("zoom-flash"); clearTimeout(set.t); set.t = setTimeout(() => pill.classList.remove("zoom-flash"), 1500); }
+    const pills = document.querySelectorAll(".zoom-pill");
+    pills.forEach((el) => el.classList.add("zoom-flash"));
+    clearTimeout(set.t);
+    set.t = setTimeout(() => pills.forEach((el) => el.classList.remove("zoom-flash")), 1500);
   }
 
   function step(dir) {
