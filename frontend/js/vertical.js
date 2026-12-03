@@ -883,6 +883,55 @@ const Vertical = (() => {
     syncMusic();
   }
 
+  // ─── «Весь кадр»: the picture moved and zoomed by hand ──────────────────────
+  const FIT_MIN = 0.5, FIT_MAX = 4;
+  const fitOf = () => (st.opts && st.opts.fit) || [0, 0, 1];
+  const fitNow = () => !!(st.opts && st.opts.frame === "blur" && st.plan && st.plan.layout.kind === "blur");
+  /** Stores [dx, dy, zoom] (the default is stored as nothing, like the render's normalize_fit). */
+  function setFit(f, saveNow) {
+    const dx = Math.max(-1, Math.min(1, f[0])), dy = Math.max(-1, Math.min(1, f[1]));
+    const z = Math.max(FIT_MIN, Math.min(FIT_MAX, f[2]));
+    const r = (n, k) => Math.round(n * k) / k;
+    const next = [r(dx, 10000), r(dy, 10000), r(z, 1000)];
+    if (Math.abs(next[0]) < 0.0005 && Math.abs(next[1]) < 0.0005 && Math.abs(next[2] - 1) < 0.0005) delete st.opts.fit;
+    else st.opts.fit = next;
+    renderFit();
+    if (saveNow) save();
+  }
+  function renderFit() {
+    const z = fitOf()[2], zr = $("vxFitZoom");
+    if (document.activeElement !== zr) zr.value = String(Math.round(z * 100));
+    $("vxFitReset").disabled = !st.opts.fit;
+  }
+  function fitDown(e) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
+    const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      setFit([start[0] + (ev.clientX - x0) / pr.width, start[1] + (ev.clientY - y0) / pr.height, start[2]], false);
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      if (moved) { st.suppressClick = true; save(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  function fitWheel(e) {
+    const f = fitOf();
+    setFit([f[0], f[1], f[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)], false);
+    clearTimeout(st.fitTimer);
+    st.fitTimer = setTimeout(save, 500);
+  }
+
   // ─── «Весь кадр»: the background behind the picture ─────────────────────────
   const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
   const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
@@ -930,6 +979,7 @@ const Vertical = (() => {
     const on = !!o && o.frame === "blur";
     if (box.hidden === on) box.hidden = !on;
     if (!on) return;
+    renderFit();
     const bg = bgOf();
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
     pressed("vxBgMode", bg.mode);
@@ -1404,8 +1454,9 @@ const Vertical = (() => {
     g.filter = "none";
     if (lay.kind === "blur") {
       drawBg(g, v, W, H, vw, vh);
-      const h = (W / vw) * vh;
-      g.drawImage(v, 0, (H - h) / 2, W, h);
+      const [fx, fy, fz] = fitOf();  // moved and zoomed by hand; the render does the same (_blur_chain)
+      const fw = W * fz, h = (W / vw) * vh * fz;
+      g.drawImage(v, (W - fw) / 2 + fx * W, (H - h) / 2 + fy * H, fw, h);
     } else if (lay.kind === "stream" && curSp()) {
       const sc = sceneAt(t);
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
@@ -1511,7 +1562,7 @@ const Vertical = (() => {
       lane.hidden = !segs.length || !!st.sec;
       lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
     }
-    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), st.live, st.opts.stream_look]);
+    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look]);
     if (key === st.tilesKey) return;
     st.tilesKey = key;
     clearTimeout(st.tilesTimer);
@@ -2545,6 +2596,7 @@ const Vertical = (() => {
     const sb = splitNow();
     if (sb) { splitDown(e, sb); return; }
     if (oneNow()) { oneDown(e); return; }
+    if (fitNow()) { fitDown(e); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
     const hit = phoneHit(x0, y0);
@@ -2722,7 +2774,7 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
-    if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
+    if (e.buttons === 0 && (splitNow() || oneNow() || fitNow())) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
     if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
@@ -2735,6 +2787,7 @@ const Vertical = (() => {
     const sb = splitNow();
     if (sb) { e.preventDefault(); splitWheel(e, sb); return; }
     if (oneNow()) { e.preventDefault(); oneWheel(e); return; }
+    if (fitNow()) { e.preventDefault(); fitWheel(e); return; }
     if (!streamOn()) return;
     const hit = phoneHit(...phoneXY(e));
     if (!hit || !hit.part) return;
@@ -3270,6 +3323,8 @@ const Vertical = (() => {
       if (b) setBg(b.dataset.c2 ? { c1: b.dataset.c1, c2: b.dataset.c2 } : { c1: b.dataset.c1 });
     });
     $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
+    $("vxFitZoom").addEventListener("input", (e) => { const f = fitOf(); setFit([f[0], f[1], Number(e.target.value) / 100], true); });
+    $("vxFitReset").addEventListener("click", () => { delete st.opts.fit; renderFit(); save(); });
     $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
     $("vxBgDel").addEventListener("click", async () => {
       if (!(await askConfirm("Прибрати свою картинку з фону цього кліпу? Фоном знову стане розмите відео.", { ok: "Прибрати", danger: true }))) return;

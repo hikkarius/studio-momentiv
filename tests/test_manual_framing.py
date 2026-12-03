@@ -75,3 +75,22 @@ def test_whole_frame_background_really_renders(tmp_path, bg, cuts):
         px = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "crop=4:4:500:20", "-frames:v", "1", "-f", "rawvideo",
                              "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60).stdout
         assert px[0] > 200 and px[1] < 60 and px[2] < 60
+
+
+def test_fit_is_stored_only_when_moved_and_clamped():
+    assert "fit" not in vr.normalize_opts({"fit": [0, 0, 1]})
+    assert "fit" not in vr.normalize_opts({"fit": "x"})
+    assert vr.normalize_opts({"fit": [0.1, -0.2, 2]})["fit"] == [0.1, -0.2, 2.0]
+    assert vr.normalize_opts({"fit": [9, -9, 99]})["fit"] == [1.0, -1.0, 4.0]
+    assert vr.normalize_opts({"fit": [0, 0, 0.1]})["fit"] == [0.0, 0.0, 0.5]
+    assert vr.normalize_opts({"fit": [float("nan"), 0, 1]}).get("fit") is None
+
+
+def test_fit_applies_only_to_the_whole_frame_mode_and_reaches_the_filter():
+    opts = {"frame": "blur", "fit": [0.1, 0.0, 2.0]}
+    lay = vr.finish_layout(vr.Layout("blur"), opts)
+    assert lay.fit == [0.1, 0.0, 2.0] and lay.to_dict()["fit"] == [0.1, 0.0, 2.0]
+    assert vr.finish_layout(vr.Layout("blur"), {**opts, "frame": "auto"}).fit == []
+    chain = vr._blur_chain("v", lay.bg, lay.fit)
+    assert "scale=2160:-2" in chain and "overlay=(W-w)/2+(108.0)" in chain
+    assert "scale=1080:-2" in vr._blur_chain("v")
