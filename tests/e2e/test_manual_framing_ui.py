@@ -120,6 +120,30 @@ def test_whole_frame_zoom_by_mouse_and_slider(page, studio, project, monkeypatch
     assert not page.errors
 
 
+def test_whole_frame_drag_snaps_to_the_centre(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    page.locator("#vxBg").wait_for(state="visible")
+    page.evaluate("document.getElementById('edVideo').pause(); document.getElementById('edVideo').currentTime = 1")
+    page.wait_for_timeout(500)
+    ph = page.locator("#vxPhone").bounding_box()
+    x, y = ph["x"] + ph["width"] * 0.5, ph["y"] + ph["height"] * 0.5
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 4, y + 3, steps=3)  # a nudge: stays on the middle lines
+    page.mouse.up()
+    page.wait_for_timeout(900)
+    assert "fit" not in _opts()
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + 60, y - 90, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(900)
+    fit = _opts()["fit"]
+    assert fit[0] > 0.05 and fit[1] < -0.02 and fit[2] == 1.0
+    assert not page.errors
+
+
 def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkeypatch, tmp_path):
     import cv2
     import numpy as np

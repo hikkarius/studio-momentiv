@@ -958,23 +958,27 @@ const Vertical = (() => {
     ph.addEventListener("pointerup", up);
     ph.addEventListener("pointercancel", up);
   }
+  /** Dragging the picture: it sticks to the phone's middle and edges (guide lines show it); Alt = no snapping. */
   function fitDown(e) {
     if (fitCornerAt(e)) { fitCornerDown(e); return; }
-    const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = OW / pr.width;
     const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
+    const [rx, ry, rw, rh] = fitRect();
     let moved = false;
     try { ph.setPointerCapture(e.pointerId); } catch (_) {}
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       moved = true;
       ph.style.cursor = "grabbing";
-      setFit([start[0] + (ev.clientX - x0) / pr.width, start[1] + (ev.clientY - y0) / pr.height, start[2]], false);
+      const [sx, sy] = snapRect(rx + (ev.clientX - x0) * k, ry + (ev.clientY - y0) * k, rw, rh, null, ev.altKey);
+      setFit([start[0] + (sx - rx) / OW, start[1] + (sy - ry) / OH, start[2]], false);
     };
     const up = () => {
       ph.removeEventListener("pointermove", move);
       ph.removeEventListener("pointerup", up);
       ph.removeEventListener("pointercancel", up);
       ph.style.cursor = "";
+      showGuides([], []);
       if (moved) { st.suppressClick = true; save(); }
     };
     ph.addEventListener("pointermove", move);
