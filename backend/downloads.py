@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import urllib.request
+from datetime import date
 from email.message import Message
 from pathlib import Path
 from typing import Callable, Optional
@@ -24,6 +26,11 @@ from urllib.parse import unquote
 log = logging.getLogger(__name__)
 
 FOLDER_NAME = "Студія моментів"
+# Real downloads go into a subfolder named by the day («2026-12-03»), made on the first save that day.
+# Files of test projects go into TEMP_FOLDER instead and are removed after TEMP_DAYS days.
+TEMP_FOLDER = "_тимчасові"
+TEMP_DAYS = 7
+_PROJECT_LINK = re.compile(r"^/api/projects/([^/?#]+)/")
 _BAD_NAME = re.compile(r'[\x00-\x1f\\/:*?"<>|]')
 
 # run_studio.py puts the native folder dialog of its window here; without a window tkinter is used
@@ -45,6 +52,41 @@ def current_dir() -> Path:
 
     raw = (app_config.studio.download_dir or "").strip()
     return Path(raw) if raw else default_dir()
+
+
+def is_test_title(title: str) -> bool:
+    """«Тестовий_подкаст_1», «test clip»…: a project made only to check the studio, not a real video."""
+    t = (title or "").strip().lower()
+    return t.startswith(("тест", "test"))
+
+
+def project_id_of(link: str) -> Optional[str]:
+    m = _PROJECT_LINK.match(link or "")
+    return m.group(1) if m else None
+
+
+def target_folder(root: Path, is_test: bool = False, today: Optional[date] = None) -> Path:
+    """Where a file is saved: root/<today>, or root/_тимчасові for test projects."""
+    if is_test:
+        return root / TEMP_FOLDER
+    return root / (today or date.today()).isoformat()
+
+
+def purge_temp(root: Path, days: int = TEMP_DAYS, now: Optional[float] = None) -> int:
+    """Deletes files older than `days` from root/_тимчасові ONLY. Dated folders and the files in them are never touched."""
+    temp = root / TEMP_FOLDER
+    if not temp.is_dir():
+        return 0
+    limit = (now if now is not None else time.time()) - days * 86400
+    removed = 0
+    for f in temp.iterdir():
+        try:
+            if f.is_file() and not f.is_symlink() and f.stat().st_mtime < limit:
+                f.unlink()
+                removed += 1
+        except OSError as e:
+            log.warning("Could not remove a temporary download %s: %s", f, e)
+    return removed
 
 
 def validate_dir(raw: str) -> str:

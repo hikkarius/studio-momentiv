@@ -170,7 +170,15 @@ def downloads_save(payload: _DownloadSave, request: Request):
     """Saves a studio file (a link starting with /api/) into the download folder without asking."""
     import urllib.error
 
-    folder = downloads.current_dir()
+    root = downloads.current_dir()
+    pid = downloads.project_id_of(payload.url)
+    project = db.get_project(pid) if pid else None
+    is_test = downloads.is_test_title((project or {}).get("title", ""))
+    folder = downloads.target_folder(root, is_test)
+    try:
+        downloads.purge_temp(root)
+    except Exception as e:  # cleaning must never stop a download
+        log.warning("Temporary downloads cleanup failed: %s", e)
     try:
         target = downloads.save_from_studio(request.headers.get("host", ""), payload.url, folder)
     except ValueError as e:
