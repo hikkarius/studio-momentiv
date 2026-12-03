@@ -222,7 +222,7 @@ const Home = (() => {
     const chips = [filter, `кліпи ${defaults.min}–${defaults.max} с`, count, `мова: ${lang}`];
     if ($("heroStories") && $("heroStories").value === "on") chips.push("+ історії до 3 хв");
     const q = $("heroQuality");
-    if (q && q.value !== "best") chips.push(`якість: ${q.options[q.selectedIndex].text}`);
+    if (q && q.value !== "1080") chips.push(`якість: ${q.options[q.selectedIndex].text}`);
     $("heroHint").innerHTML = chips.map((t) => `<span class="home-chip">${escapeHtml(t)}</span>`).join("");
     fitDropHint();
   }

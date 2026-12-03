@@ -234,7 +234,7 @@
 .vx-swatches button[aria-pressed="true"] { outline: 3px solid var(--ed-accent); outline-offset: 2px; }
 .vx-hookset { display: flex; flex-direction: column; gap: 10px; }
 .vx-hookset[hidden] { display: none !important; }
-.vx-hookset input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 9px; padding: 8px 11px; width: 100%; }
+.vx-hookset textarea, .vx-hookset input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 9px; padding: 8px 11px; width: 100%; }
 .vx-lbl span { text-transform: none; letter-spacing: 0; color: var(--ed-faint); font-weight: 600; }
 .vx-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ed-fg); cursor: pointer; }
 .vx-check input { accent-color: var(--ed-accent); }
@@ -258,7 +258,7 @@
 .vx-cap .w { display: inline-block; }
 .vx-part { position: absolute; right: 4.44%; top: 2.6%; padding: .36em .36em .3em; border-radius: .5em; background: rgb(17 17 17 / .8); color: #fff;
   font: 900 calc(4.07cqw)/1 "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
-.vx-hook { position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/1.56 "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
+.vx-hook { position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/calc(1.56 * var(--vx-hlh, 1)) "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
 .vx-hook span { padding: .47em; border-radius: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .vx-hook.h-white span { background: #fff; color: #111; }
 .vx-hook.h-black span { background: #000; color: #fff; }
@@ -277,6 +277,9 @@
 .vx-s-gold .w.on { color: var(--vx-acc); }
 .vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
 .vx-s-none .vx-cap { display: none; }
+.vx-phone[data-light="1"] .vx-cap { font-family: var(--vx-lf), sans-serif !important; font-weight: 400 !important; }
+.vx-phone[data-ital="1"] .vx-cap { font-style: italic; }
+.vx-phone[data-under="1"] .vx-cap .w, .vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
 .vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
 .vx-s-neon .ln, .vx-s-pod .ln, .vx-s-pop .ln { display: block; white-space: nowrap; }
@@ -577,6 +580,8 @@
 @font-face { font-family: "VXF comfortaa"; src: url("/fonts/Comfortaa-Bold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "VXF caveat"; src: url("/fonts/Caveat-Bold.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "VXF nunito"; src: url("/fonts/Nunito-Black.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXF fira"; src: url("/fonts/FiraSansExtraCondensed-Black.ttf") format("truetype"); font-weight: 100 900; font-style: normal; font-display: swap; }
+@font-face { font-family: "VXF fira"; src: url("/fonts/FiraSansExtraCondensed-BlackItalic.ttf") format("truetype"); font-weight: 100 900; font-style: italic; font-display: swap; }
 @font-face { font-family: "VXF bebas"; src: url("/fonts/BebasNeue-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "VXF anton"; src: url("/fonts/Anton-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "VXF bangers"; src: url("/fonts/Bangers-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
@@ -1403,6 +1408,26 @@
 .vx-screen.fs .vx-fsctl { width: min(560px, calc(min(100cqh, 100cqw * 16 / 9) * 9 / 16 - 24px)); }
 .vx-screen.fs .vx-secsrc, .vx-screen.fs .vx-fed { display: none; }
 .vx-screen.fs.sec { display: grid; }
+
+/* Lighter cuts for «Ж» switched off */
+@font-face { font-family: "VXL montserrat"; src: url("/fonts/Montserrat-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL rubik"; src: url("/fonts/Rubik-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL unbounded"; src: url("/fonts/Unbounded-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL oswald"; src: url("/fonts/Oswald-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL playfair"; src: url("/fonts/PlayfairDisplay-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL comfortaa"; src: url("/fonts/Comfortaa-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL caveat"; src: url("/fonts/Caveat-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+@font-face { font-family: "VXL nunito"; src: url("/fonts/Nunito-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
+/* «Текст»: weight / slant / underline as three big toggles, then the letter case */
+.vx-textcard { display: block; padding: 12px; border: 1px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); }
+.vx-sub { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ed-muted); margin: 10px 0 6px; }
+.vx-textcard .vx-lbl + .vx-sub { margin-top: 4px; }
+.vx-tg { display: flex; gap: 8px; }
+.vx-tg button { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: var(--r-md); border: 1px solid var(--ed-line2); background: transparent; color: var(--ed-fg); font: inherit; font-weight: 600; cursor: pointer; }
+.vx-tg button em { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-style: normal; background: var(--ed-panel2); font-weight: 800; }
+.vx-tg button[aria-pressed="true"] { border-color: var(--ed-accent); }
+.vx-tg button[aria-pressed="true"] em { background: var(--ed-accent); color: var(--ed-accent-ink); }
+.vx-tg button:disabled { opacity: .45; cursor: not-allowed; }
 /* Full screen: breathing room round the frame (~85% of the height), rounded like a phone; the controls are a pill UNDER it */
 .vx-screen.fs { --fs-h: max(120px, min(85cqh, 100cqw * 16 / 9, 100cqh - 140px)); }
 #editor.is-vx .vx-screen.fs .vx-phone { height: var(--fs-h); border-radius: 20px; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 14px 56px rgb(0 0 0 / .7); }
@@ -1410,3 +1435,47 @@
 .vx-screen.fs .vx-fsx { top: 16px; right: 18px; }
 .vx-screen.fs .vx-fsbar { position: absolute; inset: 0; pointer-events: none; }
 .vx-screen.fs .vx-fsbar > * { pointer-events: auto; }
+.vx-phone[data-hcase="1"] .vx-hook { text-transform: none; }
+.vx-phone[data-hital="1"] .vx-hook { font-style: italic; }
+.vx-phone[data-hunder="1"] .vx-hook span { text-decoration: underline; }
+.vx-phone[data-hlight="1"] .vx-hook, .vx-phone[data-hlight="1"] .vx-hook span { font-family: var(--vx-hlf), sans-serif !important; font-weight: 400 !important; }
+/* «Aa» look presets: a row of swatches (two rows of four), a plate or coloured letters over any style */
+.vx-aa { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.vx-aa button { height: 44px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-lg) "VX Montserrat", sans-serif; cursor: pointer; }
+.vx-aa button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent); }
+.vx-phone[data-preset] .vx-cap { color: var(--vx-pfg); }
+.vx-phone[data-preset="plate"] .vx-cap { left: 50%; right: auto; transform: translate(-50%, -50%); width: max-content; max-width: 83%; background: var(--vx-pbg); padding: .12em .3em; -webkit-text-stroke: 0; text-shadow: none; }
+.vx-phone[data-preset="plate"] .vx-cap .ln { background: transparent; }
+.vx-phone[data-preset="text"] .vx-cap { -webkit-text-stroke-color: #000; }
+.vx-hook.h-preset span { background: var(--vx-hpbg); color: var(--vx-hpfg); }
+.vx-phone[data-preset] .vx-cap .hot { color: var(--vx-acc); }
+.vx-hook.h-outline span { color: var(--vx-hpfg, var(--vx-txt)); }
+/* «🎲 Випадковий вигляд» */
+.vx-chk { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.vx-chk label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--ed-fg); cursor: pointer; }
+.vx-rndgo { width: 100%; margin-top: 12px; padding: 10px 0; border: 0; border-radius: var(--r-md); background: var(--ed-accent); color: var(--ed-accent-ink); font: inherit; font-weight: 800; cursor: pointer; }
+.vx-rndgo:hover { filter: brightness(1.08); }
+.vx-rndgo { margin-top: 4px; }
+.vx-rndopts summary { margin-top: 10px; font-size: var(--fs-sm); color: var(--ed-muted); cursor: pointer; }
+.vx-rndopts[open] summary { margin-bottom: 4px; }
+/* Title style «Два кольори»: the first line takes the accent colour, the rest is white */
+.vx-hook.h-duo { font-size: calc(4.27cqw * var(--vx-hs)); color: var(--vx-hpfg, var(--vx-txt)); -webkit-text-stroke: calc(.7cqw * var(--vx-hs)) #000; paint-order: stroke fill; }
+.vx-hook.h-duo::first-line { color: var(--vx-acc); }
+.vx-hook.h-duo span { padding: 0; }
+.vx-ready { display: flex; flex-direction: column; gap: 6px; }
+.vx-ready button { padding: 9px 12px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-md) "VX Montserrat", sans-serif; text-align: left; cursor: pointer; }
+.vx-ready button:hover { border-color: var(--ed-muted); }
+/* Title: a hard line break (Shift+Enter) and an adjustable line gap */
+.vx-hook { white-space: pre-line; }
+.vx-hookset textarea { resize: vertical; min-height: 44px; line-height: 1.3; }
+.vx-hook[data-hfg] { color: var(--vx-hfg); }
+.vx-hook[data-hfg]:not(.h-duo) span { color: var(--vx-hfg) !important; }
+/* Plated title: the letters are drawn once more on top (::after), the plates under them stay in the span, so overlapping plates of neighbouring lines never cover text */
+.vx-hook[data-t]::after { content: attr(data-t); position: absolute; left: 0; right: 0; top: 0; padding: 0 .47em; pointer-events: none; }
+.vx-hook.vx-hook[data-t] span { color: transparent !important; text-shadow: none; -webkit-text-stroke-color: transparent; }
+.vx-hook.h-white[data-t]::after { color: #111; }
+.vx-hook.h-black[data-t]::after { color: #fff; }
+.vx-hook.h-accent[data-t]::after { color: #111; }
+.vx-hook.h-preset[data-t]::after { color: var(--vx-hpfg); }
+.vx-hook[data-hfg][data-t]::after { color: var(--vx-hfg); }
+.vx-phone[data-hunder="1"] .vx-hook[data-t]::after { text-decoration: underline; }

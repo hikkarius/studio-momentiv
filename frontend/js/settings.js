@@ -328,7 +328,7 @@ const Settings = (() => {
     }
     if (hf && !hf.dataset.touched) hf.value = v.studio.default_filter;
     const hq = $("heroQuality");
-    if (hq && !hq.dataset.touched) hq.value = v.studio.download_quality || "best";
+    if (hq && !hq.dataset.touched) hq.value = v.studio.download_quality || "1080";
     const hst = $("heroStories");
     if (hst && !hst.dataset.touched) hst.value = v.studio.find_stories === false ? "off" : "on";
     const lang = (view.choices.language.find((l) => l.value === v.whisper.language) || {}).label || v.whisper.language;

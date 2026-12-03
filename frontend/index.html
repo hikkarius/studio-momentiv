@@ -163,7 +163,7 @@
           <label class="hero-opt" title="Якість відео, яке студія скачує за посиланням. Для файлів з комп’ютера не діє."><span>Якість з посилання</span>
             <select id="heroQuality" class="input-select">
               <option value="best">Найкраща</option>
-              <option value="1080">1080p</option>
+              <option value="1080" selected>1080p</option>
               <option value="720">720p</option>
             </select>
           </label>
@@ -1115,8 +1115,46 @@
               <section class="vx-pane" data-t="style">
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
+                <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд</div>
+                  <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
+                  <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
+                  <div class="vx-sub">Шрифти</div>
+                  <div class="vx-seg" id="vxRndScript">
+                    <button type="button" data-v="cyr">Кирилиця</button>
+                    <button type="button" data-v="lat">Латиниця</button>
+                  </div>
+                  <div class="vx-sub">Що міняти</div>
+                  <div class="vx-chk" id="vxRndWhat">
+                    <label><input type="checkbox" data-k="style"> Стиль</label>
+                    <label><input type="checkbox" data-k="font"> Шрифт</label>
+                    <label><input type="checkbox" data-k="preset"> Пресет</label>
+                    <label><input type="checkbox" data-k="color"> Колір акценту</label>
+                    <label><input type="checkbox" data-k="hook"> Заголовок</label>
+                  </div>
+                  <div class="vx-sub">Плашка</div>
+                  <div class="vx-seg" id="vxRndPlate">
+                    <button type="button" data-v="any">Випадково</button>
+                    <button type="button" data-v="yes">З плашкою</button>
+                    <button type="button" data-v="no">Без плашки</button>
+                  </div>
+                  </details></div>
                 <div class="vx-tiles" id="vxStyle"></div>
+                <div class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxPreset" data-key="preset"></div></div>
                 <div class="vx-row"><div class="vx-lbl" id="vxFontLbl">Шрифт</div><div class="vx-font" id="vxFont" data-key="font"></div></div>
+                <div class="vx-row vx-textcard"><div class="vx-lbl">Текст</div>
+                  <div class="vx-sub">Накреслення</div>
+                  <div class="vx-tg" id="vxDeco">
+                    <button type="button" data-k="bold"><em style="font-weight:900">Ж</em>Жирний</button>
+                    <button type="button" data-k="ital"><em style="font-style:italic">К</em>Курсив</button>
+                    <button type="button" data-k="under"><em style="text-decoration:underline">П</em>Підкр.</button>
+                  </div>
+                  <div class="vx-sub">Регістр</div>
+                  <div class="vx-seg" id="vxCaps">
+                    <button type="button" data-v="">Як у стилі</button>
+                    <button type="button" data-v="up">ВЕЛИКІ</button>
+                    <button type="button" data-v="low">малі</button>
+                    <button type="button" data-v="cap">З великої</button>
+                  </div></div>
                 <p class="vx-hint vx-draghint">Розмір і місце можна міняти й прямо на телефоні: тягни субтитри вгору-вниз, а за кутик рамки, щоб збільшити.</p>
                 <div class="vx-row">
                   <label class="vx-lbl" for="vxSize">Розмір субтитрів <span id="vxSizeV"></span></label>
@@ -1153,15 +1191,31 @@
                   </div>
                 </div>
                 <div class="vx-hookset" id="vxHookSet">
-                  <input type="text" id="vxHookText" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка">
-                  <div class="vx-row"><div class="vx-lbl">Вигляд</div>
-                    <div class="vx-seg" id="vxHookStyle">
-                      <button type="button" data-v="white">Біла плашка</button>
-                      <button type="button" data-v="black">Чорна плашка</button>
-                      <button type="button" data-v="accent">Кольорова плашка</button>
-                      <button type="button" data-v="outline">Без плашки</button>
+                  <textarea id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка"></textarea>
+                  <p class="vx-hint">Shift+Enter у тексті переносить рядок.</p>
+                  <div class="vx-row"><div class="vx-lbl">Готові заголовки</div>
+                    <div class="vx-ready" id="vxHookReady">
+                      <button type="button" data-v="yellow" style="color:#ffe14d;font-style:italic;-webkit-text-stroke:2px #000;paint-order:stroke fill">ЖОВТИЙ КУРСИВ</button>
+                      <button type="button" data-v="duo"><span style="color:#ff9f1c">ПОМАРАНЧЕВИЙ</span> БІЛИЙ</button>
+                      <button type="button" data-v="bold" style="color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill">БІЛИЙ З ОБВЕДЕННЯМ</button>
                     </div></div>
+                  <div class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxHookPreset" data-key="hook_preset"></div></div>
+                  <div class="vx-row"><div class="vx-lbl">Колір тексту заголовка</div><div class="vx-swatches" id="vxHookFg"></div></div>
+                  <div class="vx-row"><div class="vx-lbl">Колір виділення заголовка</div><div class="vx-swatches" id="vxHookColor"></div></div>
                   <div class="vx-row"><div class="vx-lbl">Шрифт</div><div class="vx-font" id="vxHookFont" data-key="hook_font"></div></div>
+                  <div class="vx-row vx-textcard"><div class="vx-lbl">Текст заголовка</div>
+                    <div class="vx-sub">Накреслення</div>
+                    <div class="vx-tg" id="vxHookDeco">
+                      <button type="button" data-k="bold"><em style="font-weight:900">Ж</em>Жирний</button>
+                      <button type="button" data-k="ital"><em style="font-style:italic">К</em>Курсив</button>
+                      <button type="button" data-k="under"><em style="text-decoration:underline">П</em>Підкр.</button>
+                    </div>
+                    <div class="vx-sub">Регістр</div>
+                    <div class="vx-seg" id="vxHookCaps">
+                      <button type="button" data-v="">Як у стилі</button>
+                      <button type="button" data-v="low">малі</button>
+                      <button type="button" data-v="cap">З великої</button>
+                    </div></div>
                   <p class="vx-hint vx-draghint">Або прямо на телефоні: тягни заголовок вгору-вниз, а за кутик рамки, щоб змінити розмір.</p>
                   <div class="vx-row">
                     <label class="vx-lbl" for="vxHookPos">Висота заголовка</label>
@@ -1170,6 +1224,10 @@
                   <div class="vx-row">
                     <label class="vx-lbl" for="vxHookSize">Розмір заголовка</label>
                     <div class="vx-range"><span>менше</span><input type="range" id="vxHookSize" min="60" max="180" step="5"><span>більше</span></div>
+                  </div>
+                  <div class="vx-row">
+                    <label class="vx-lbl" for="vxHookLh">Міжрядковий інтервал</label>
+                    <div class="vx-range"><span>тісніше</span><input type="range" id="vxHookLh" min="60" max="180" step="5"><span>ширше</span></div>
                   </div>
                   <div class="vx-row"><div class="vx-lbl">Показувати</div>
                     <div class="vx-seg" id="vxHookDur">

@@ -91,7 +91,7 @@ def test_rounded_plates_and_edges():
     assert "Style: Txt,Rubik Black" in t and ",&H00FFFFFF,&H80000000," in t.split("Style: Txt")[1].split("\n")[0]
     h = vr.build_ass(words, 2.5, "none", hook="Дуже довгий заголовок який точно не влізе в один рядок на екрані",
                      hook_round=True, hook_stroke="000000", hook_style="white")
-    assert "\\N" in h.split("Hook,,")[-1]  # wrapped by measured width
+    assert h.count(",Hook,,") >= 3  # wrapped by measured width: one event per row
     assert h.count("\\p1") >= 4  # 2 lines × (edge + fill)
 
 
@@ -560,3 +560,122 @@ def test_pop_style_alternates_spoken_word_colour_between_phrases():
     texts = [l for l in ass.splitlines() if l.startswith("Dialogue: 2,")]
     assert any("&H006FFF" in l or "&H006F2DFF" in l for l in texts)  # pink spoken word (phrase 1)
     assert any("&H00D6E62D" in l for l in texts)                     # cyan spoken word (phrase 2)
+
+
+def test_caps_italic_underline_options():
+    words = [{"start": 0.0, "end": 0.4, "word": "ПриВіт", "key": False}, {"start": 0.4, "end": 0.8, "word": "СВІТ", "key": False}]
+    text = lambda a: next(l for l in a.splitlines() if l.startswith("Dialogue: 2,"))  # noqa: E731
+    assert "ПРИВІТ" in text(vr.build_ass(words, 1.0, "hl", caps="up"))
+    assert "привіт" in text(vr.build_ass(words, 1.0, "hl", caps="low"))
+    assert "Привіт" in text(vr.build_ass(words, 1.0, "min", caps="cap"))
+    style = vr.build_ass(words, 1.0, "min", italic=True, underline=True).split("Style: Txt")[1].split("\n")[0]
+    assert ",-1,-1,0,100,100," in style
+    plain = vr.build_ass(words, 1.0, "min").split("Style: Txt")[1].split("\n")[0]
+    assert ",0,0,0,100,100," in plain
+    o = vr.normalize_opts({"caps": "up", "ital": True, "under": False})
+    assert o["caps"] == "up" and o["ital"] is True and "under" not in o
+    assert "caps" not in vr.normalize_opts({"caps": "weird"}) and "caps" not in vr.normalize_opts({})
+    assert vr.template_of({"caps": "low", "ital": True}).get("caps") == "low"
+    assert "caps" not in vr.apply_template({"caps": "up"}, {"style": "kar"})  # a template without it puts the style's own back
+
+
+def test_sentence_case_and_light_cut():
+    words = [{"start": i * 0.3, "end": i * 0.3 + 0.28, "word": w, "key": False}
+             for i, w in enumerate(["ПРИВІТ", "МІЙ", "ДРУГ.", "ЯК", "СПРАВИ"])]
+    ass = "\n".join(l for l in vr.build_ass(words, 2.0, "min", caps="cap").splitlines() if l.startswith("Dialogue: 2,"))
+    assert "Привіт" in ass and "мій" in ass and "Як" in ass and "спрами" not in ass  # a capital only after a full stop
+    assert "Друг." not in ass and "друг." in ass
+    light = vr.build_ass(words, 2.0, "hl", light=True)
+    assert "Montserrat Medium" in light and "Montserrat Black" not in light
+    assert "Rubik Medium" in vr.build_ass(words, 2.0, "box", light=True)
+    assert "Russo One" in vr.build_ass(words, 2.0, "gold", light=True)  # one weight only: nothing changes
+    assert vr.normalize_opts({"light": True})["light"] is True and "light" not in vr.normalize_opts({"light": False})
+    for m in vr.LIGHT_CUTS.values():
+        assert (vr.FONTS_DIR / m[1]).is_file()
+
+
+def test_title_caps_light_italic_underline():
+    words = [{"start": 0.0, "end": 0.5, "word": "слово", "key": False}]
+    hook = "Як вибрати. Чоловіка ДЛЯ життя"
+    ass = lambda **kw: vr.build_ass(words, 3.0, "hl", hook=hook, **kw)  # noqa: E731
+    hook_line = lambda a: next(l for l in a.splitlines() if ",Hook," in l and l.startswith("Dialogue: 5,"))  # noqa: E731
+    assert "ЯК ВИБРАТИ. ЧОЛОВІКА ДЛЯ ЖИТТЯ" in hook_line(ass()).replace(chr(92) + "N", " ")
+    assert "як вибрати. чоловіка для життя" in hook_line(ass(hook_caps="low")).replace(chr(92) + "N", " ")
+    assert "Як вибрати. Чоловіка для життя" in hook_line(ass(hook_caps="cap")).replace(chr(92) + "N", " ")
+    style = ass(hook_italic=True, hook_underline=True).split("Style: Hook")[1].split("\n")[0]
+    assert ",-1,-1,0,100,100," in style
+    assert "Montserrat Medium" in ass(hook_light=True) and "Montserrat Medium" not in ass()
+    o = vr.normalize_opts({"hook_caps": "low", "hook_ital": True, "hook_light": True})
+    assert o["hook_caps"] == "low" and o["hook_ital"] is True and o["hook_light"] is True and "hook_under" not in o
+    assert vr.template_of({"hook_caps": "cap"}).get("hook_caps") == "cap"
+    assert "hook_caps" not in vr.apply_template({"hook_caps": "low"}, {"style": "kar"})
+
+
+def test_look_presets_for_captions_and_title():
+    words = [{"start": 0.0, "end": 0.5, "word": "привіт", "key": False}, {"start": 0.5, "end": 1.0, "word": "світе", "key": False}]
+    plain = vr.build_ass(words, 2.0, "hl")
+    yel = vr.build_ass(words, 2.0, "hl", preset="yel")
+    assert yel.count("\p1") > plain.count("\p1")  # a plate under the whole phrase on top of the word plates
+    assert "&H0000D4FF" in yel  # the plate colour FFD400 (ASS is BGR)
+    assert "&H00111111" in yel  # dark letters on it
+    ow = vr.build_ass(words, 2.0, "min", preset="ow")
+    assert "\p1" not in ow  # no plate for a text-only preset
+    hook = vr.build_ass(words, 2.0, "hl", hook="Привіт", hook_preset="pur", hook_sec=None)
+    assert "&H00FF007A" in hook  # the title plate 7A00FF
+    assert vr.normalize_opts({"preset": "yel", "hook_preset": "blk"})["preset"] == "yel"
+    assert "preset" not in vr.normalize_opts({"preset": "nope"})
+    assert vr.template_of({"preset": "pur"}).get("preset") == "pur"
+    assert "preset" not in vr.apply_template({"preset": "pur"}, {"style": "kar"})
+
+
+def test_title_two_colours_style():
+    words = [{"start": 0.0, "end": 0.5, "word": "слово", "key": False}]
+    hook = "Так закінчаться всі ці роки стосунків разом"
+    duo = vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None)
+    line = next(l for l in duo.splitlines() if l.startswith("Dialogue: 5,"))
+    assert "&H001C9FFF" in line and len([l for l in duo.splitlines() if l.startswith("Dialogue: 5,")]) >= 2  # first line orange (FF9F1C), more rows follow
+    assert "&H004D4DFF" in vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None, accent="FF4D4D")
+    assert "\p1" not in "\n".join(l for l in duo.splitlines() if l.startswith("Dialogue: 3,"))  # no plate
+    assert vr.normalize_opts({"hook_style": "duo"})["hook_style"] == "duo"
+
+
+def test_title_hard_break_and_line_gap():
+    words = [{"word": "a", "start": 0.0, "end": 1.0}]
+
+    def hook_rows(**kw):
+        ass = vr.build_ass(words, 2.0, "hl", hook="Перший\nдругий рядок", **kw)
+        return [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 5,") and ",Hook," in ln]
+
+    rows = hook_rows()
+    assert len(rows) == 2 and rows[0].endswith("ПЕРШИЙ") and rows[1].endswith("ДРУГИЙ РЯДОК")  # the break stays, each row is its own event
+
+    def y(row):
+        return int(row.split(chr(92) + "pos(540,")[1].split(")")[0])
+    gap = y(rows[1]) - y(rows[0])
+    wide = hook_rows(hook_lh=1.5)
+    tight = hook_rows(hook_lh=0.8)
+    assert y(wide[1]) - y(wide[0]) > gap > y(tight[1]) - y(tight[0])
+    assert vr.normalize_opts({"hook_lh": 1.0}).get("hook_lh") is None  # untouched clips keep their cached renders
+    assert vr.normalize_opts({"hook_lh": 9}).get("hook_lh") == 1.8
+    assert vr.normalize_opts({"hook_text": "A\nB"})["hook_text"] == "A\nB"
+
+
+def test_title_own_colours():
+    words = [{"word": "a", "start": 0.0, "end": 1.0}]
+    hook = "Перший рядок\nдругий рядок"
+
+    def rows(**kw):
+        ass = vr.build_ass(words, 2.0, "hl", hook=hook, **kw)
+        return [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 5,")], ass
+
+    r, _ = rows(hook_style="duo", accent="FF4D4D", hook_color="3FA0FF")
+    assert "&H00FFA03F" in r[0] and "&H004D4DFF" not in r[0]  # the title's accent beats the subtitles' one
+    r, _ = rows(hook_style="duo", accent="FF4D4D")
+    assert "&H004D4DFF" in r[0]  # without its own the subtitles' one is used, as before
+    _, ass = rows(hook_style="outline", text_color="FFE14D", hook_fg="FF4D4D")
+    assert "Style: Hook,Montserrat Black,72,&H004D4DFF," in ass
+    _, ass = rows(hook_style="white", hook_fg="FF4D4D")
+    assert "Style: Hook,Montserrat Black,60,&H004D4DFF," in ass
+    o = vr.normalize_opts({"hook_color": "3fa0ff", "hook_fg": "111111", "color": "D4FF00"})
+    assert (o["hook_color"], o["hook_fg"], o["color"]) == ("3FA0FF", "111111", "D4FF00")  # the new accents are no longer dropped
+    assert "hook_fg" not in vr.normalize_opts({"hook_fg": "123456"})

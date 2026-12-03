@@ -1554,10 +1554,13 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             size=opts["size"], accent=opts["color"], text_color=opts["text"],
             hook_style=opts["hook_style"], hook_size=opts["hook_size"],
             round_plates=opts["round"], stroke=opts["stroke"],
-            hook_round=opts["hook_round"], hook_stroke=opts["hook_stroke"],
+            hook_round=opts["hook_round"], hook_stroke=opts["hook_stroke"], hook_lh=opts.get("hook_lh"), hook_color=opts.get("hook_color"), hook_fg=opts.get("hook_fg"),
             hook_pos=opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos"),
             part_label=clip.get("part_label"), plate=plate_ass,
             font=opts.get("font"), hook_font=opts.get("hook_font"),
+            caps=opts.get("caps"), italic=bool(opts.get("ital")), underline=bool(opts.get("under")), light=bool(opts.get("light")),
+            hook_caps=opts.get("hook_caps"), preset=opts.get("preset"), hook_preset=opts.get("hook_preset"), hook_light=bool(opts.get("hook_light")),
+            hook_italic=bool(opts.get("hook_ital")), hook_underline=bool(opts.get("hook_under")),
         )
     elif clip.get("part_label"):
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])

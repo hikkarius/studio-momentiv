@@ -326,7 +326,7 @@ def test_download_quality_setting_is_validated():
     from pydantic import ValidationError
     from config_schema import StudioConfig
 
-    assert StudioConfig().download_quality == "best"
+    assert StudioConfig().download_quality == "1080"
     assert StudioConfig(download_quality="720").download_quality == "720"
     with pytest.raises(ValidationError):
         StudioConfig(download_quality="4k")

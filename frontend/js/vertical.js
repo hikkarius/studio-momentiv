@@ -38,6 +38,7 @@ const Vertical = (() => {
     ["comfortaa", "Comfortaa", "cyr"],
     ["caveat", "Caveat", "cyr"],
     ["nunito", "Nunito", "cyr"],
+    ["fira", "Fira Condensed", "cyr"],
     ["bebas", "Bebas Neue", "lat"],
     ["anton", "Anton", "lat"],
     ["bangers", "Bangers", "lat"],
@@ -53,11 +54,60 @@ const Vertical = (() => {
   // What each style tile shows: one short phrase drawn in that style
   const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО" };
   const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[1];
+  // The font a style draws with (when none is picked) and the fonts that have a lighter cut for «Ж» switched off
+  const STYLE_FONT = { hl: "montserrat", kar: "rubik", one: "unbounded", box: "rubik", gold: "russo", min: "oswald", neon: "montserrat", pod: "montserrat", pop: "montserrat" };
+  const LIGHT_FONTS = ["montserrat", "rubik", "unbounded", "oswald", "playfair", "comfortaa", "caveat", "nunito"];
+  const fontIdOf = (o) => (FONTS.some((f) => f[0] === o.font) ? o.font : STYLE_FONT[o.style] || "montserrat");
+  const hasLight = (o) => LIGHT_FONTS.includes(fontIdOf(o));
+  // «Aa» look presets (same ids as vertical_render.PRESETS): [id, plate colour or "", letter colour, name]
+  const PRESETS = [["yel", "FFD400", "111111", "Жовта плашка"], ["pur", "7A00FF", "FFFFFF", "Фіолетова плашка"], ["wpu", "FFFFFF", "7A00FF", "Біла, фіолетовий текст"],
+    ["wbk", "FFFFFF", "111111", "Біла плашка"], ["blk", "000000", "FFFFFF", "Чорна плашка"], ["ow", "", "FFFFFF", "Біле з обведенням"], ["oy", "", "FFE14D", "Жовте з обведенням"]];
+  function renderPresets(id, cur, withDuo) {
+    $(id).innerHTML = `<button type="button" data-v="" aria-pressed="${!cur}" title="${withDuo ? "Біла плашка" : "Як у стилі"}">⊘</button>` +
+      (withDuo ? `<button type="button" data-v="duo" aria-pressed="${cur === "duo"}" title="Два кольори: перший рядок кольоровий"><span style="color:#ff9f1c;-webkit-text-stroke:3px #000;paint-order:stroke fill">A</span><span style="color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill">a</span></button>` : "") +
+      PRESETS.map(([k, bg, fg, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === cur}" title="${n}" style="color:#${fg};${bg ? `background:#${bg}` : "-webkit-text-stroke:3px #000;paint-order:stroke fill"}">Aa</button>`).join("");
+  }
+  // «🎲 Випадковий вигляд»: what to shuffle, which alphabet the fonts come from, plate or not (remembered between visits)
+  const RND_KEY = "studio-random-look";
+  const rndPrefs = () => {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem(RND_KEY) || "{}") || {}; } catch (_) { /* no storage */ }
+    return { script: p.script === "lat" ? "lat" : "cyr", plate: ["yes", "no"].includes(p.plate) ? p.plate : "any",
+      what: { style: true, font: true, preset: true, color: true, hook: true, ...(p.what || {}) } };
+  };
+  const rndSave = (p) => { try { localStorage.setItem(RND_KEY, JSON.stringify(p)); } catch (_) { /* no storage */ } };
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  function randomLook() {
+    const p = rndPrefs(), o = st.opts, w = p.what;
+    const fonts = FONTS.filter((f) => (p.script === "cyr" ? f[2] === "cyr" : true)).map((f) => f[0]);
+    const latinFirst = FONTS.filter((f) => f[2] === "lat").map((f) => f[0]);
+    const pool = p.script === "lat" ? [...latinFirst, ...latinFirst, ...fonts] : fonts; // Latin: the display fonts come up more often
+    const presetFor = () => {
+      const plated = PRESETS.filter((x) => x[1]).map((x) => x[0]), bare = ["", ...PRESETS.filter((x) => !x[1]).map((x) => x[0])];
+      return pick(p.plate === "yes" ? plated : p.plate === "no" ? bare : [...plated, ...bare]);
+    };
+    if (w.style) o.style = pick(STYLES.filter((s) => s.id !== "none")).id;
+    if (o.style === "none") o.style = "hl";
+    if (w.font) o.font = pick(pool);
+    if (w.preset) o.preset = presetFor() || null;
+    if (w.color) o.color = pick(ACCENTS);
+    if (w.hook && o.hook) {
+      o.hook_font = pick(pool);
+      o.hook_preset = presetFor() || null;
+      o.hook_style = "white";
+      o.hook_caps = pick([null, null, "low", "cap"]);
+    }
+    renderControls();
+    renderNote();
+    writeTemplate(o);
+    save();
+  }
+  const presetOf = (k) => PRESETS.find((p) => p[0] === k);
   const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "fx"];
+    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
   const letterEdge = (stroke, text) => (stroke && !(stroke === "FFFFFF" && LIGHT.includes(text)) ? `#${stroke}` : "#000");
@@ -240,6 +290,16 @@ const Vertical = (() => {
       else { delete ph.dataset[attr]; ph.style.removeProperty(v); }
     }
     ph.style.setProperty("--vx-s", o.size || 1);
+    ph.dataset.ital = o.ital ? "1" : "";
+    const pp = presetOf(o.preset), hp = presetOf(o.hook_preset);
+    ph.dataset.preset = pp ? (pp[1] ? "plate" : "text") : "";
+    ph.style.setProperty("--vx-pbg", pp && pp[1] ? `#${pp[1]}` : "transparent");
+    ph.style.setProperty("--vx-pfg", pp ? `#${pp[2]}` : "inherit");
+    ph.style.setProperty("--vx-hpbg", hp && hp[1] ? `#${hp[1]}` : "transparent");
+    ph.style.setProperty("--vx-hpfg", hp ? `#${hp[2]}` : "inherit");
+    ph.dataset.light = o.light && hasLight(o) ? "1" : "";
+    ph.style.setProperty("--vx-lf", `"VXL ${fontIdOf(o)}"`);
+    ph.dataset.under = o.under ? "1" : "";
     ph.style.setProperty("--vx-acc", `#${acc}`);
     ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
     ph.style.setProperty("--vx-hs", o.hook_size || 1);
@@ -252,9 +312,26 @@ const Vertical = (() => {
     $("vxCap").style.top = `${capTop}%`;
     const hook = $("vxHook");
     hook.style.top = `${hookPos}%`;
-    hook.className = `vx-hook h-${o.hook_style || "white"}`;
-    hook.innerHTML = `<span>${escapeText(o.hook_text || ctx.clip().title || "")}</span>`;
+    // the title's own colours (else the subtitles' or the preset's): accent = plate / first line, fg = the letters
+    if (o.hook_color) hook.style.setProperty("--vx-acc", `#${o.hook_color}`); else hook.style.removeProperty("--vx-acc");
+    if (o.hook_fg) { hook.dataset.hfg = "1"; hook.style.setProperty("--vx-hfg", `#${o.hook_fg}`); } else { delete hook.dataset.hfg; hook.style.removeProperty("--vx-hfg"); }
+    hook.className = `vx-hook h-${hp ? (hp[1] ? "preset" : "outline") : o.hook_style || "white"}`;
+    setHookText(hook, hookCase(o, o.hook_text || ctx.clip().title || ""), !!hp ? !!hp[1] : ["white", "black", "accent"].includes(o.hook_style || "white"));
+    ph.dataset.hcase = o.hook_caps === "low" || o.hook_caps === "cap" ? "1" : "";
+    ph.dataset.hital = o.hook_ital ? "1" : "";
+    ph.style.setProperty("--vx-hlh", o.hook_lh || 1);
+    ph.dataset.hunder = o.hook_under ? "1" : "";
+    ph.dataset.hlight = o.hook_light && hasLight({ font: o.hook_font, style: "hl" }) ? "1" : "";
+    ph.style.setProperty("--vx-hlf", `"VXL ${FONTS.some((f) => f[0] === o.hook_font) ? o.hook_font : "montserrat"}"`);
   }
+  /** The title in the letter case picked for it (the plain look is all capitals, as the renderer draws it). */
+  /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
+  function setHookText(hook, text, plated) {
+    hook.innerHTML = `<span>${escapeText(text)}</span>`;
+    if (plated) hook.dataset.t = text; else delete hook.dataset.t;
+  }
+  const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
+    : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
   const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 66), o.hook_pos ?? 9.9];
   function renderControls() { holdFocus(renderControlsNow); }
   function renderControlsNow() {
@@ -277,12 +354,18 @@ const Vertical = (() => {
     $("vxColor").innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!o.color}" title="Колір стилю">Стилю</button>` +
       ACCENTS.map((c) => `<button type="button" data-v="${c}" aria-pressed="${o.color === c}" style="background:#${c}" title="#${c}"></button>`).join("");
     $("vxText").innerHTML = TEXTS.map(([c, n], i) => `<button type="button" data-v="${i ? c : ""}" aria-pressed="${(o.text || "") === (i ? c : "")}" style="background:#${c}" title="${n}"></button>`).join("");
+    const swatches = (id, list, cur, autoTitle) => {
+      $(id).innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!cur}" title="${autoTitle}">Авто</button>` +
+        list.map((c) => `<button type="button" data-v="${c}" aria-pressed="${cur === c}" style="background:#${c}" title="#${c}"></button>`).join("");
+    };
+    swatches("vxHookFg", ["FFFFFF", "111111", ...ACCENTS], o.hook_fg || "", "Колір із пресету або з вкладки «Субтитри»");
+    swatches("vxHookColor", ACCENTS, o.hook_color || "", "Колір із вкладки «Субтитри»");
     $("vxHookOn").checked = !!o.hook;
     $("vxHookSet").hidden = !o.hook;
     renderIdeas();
     renderTemplates();
     if (document.activeElement !== $("vxHookText")) $("vxHookText").value = o.hook_text || ctx.clip().title || "";
-    document.querySelectorAll("#vxHookStyle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (o.hook_style || "white"))));
+    $("vxHookLh").value = Math.round((o.hook_lh || 1) * 100);
     document.querySelectorAll("#vxHookDur button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "all") === !!o.hook_full)));
     $("vxHookSize").value = Math.round((o.hook_size || 1) * 100);
     const streamHook = ssp ? ssp.hook_pos : null;
@@ -292,6 +375,22 @@ const Vertical = (() => {
     pressed("vxRound", o.round ? "1" : "0");
     pressed("vxHookRound", o.hook_round ? "1" : "0");
     pressed("vxStroke", o.stroke || "");
+    pressed("vxCaps", o.caps || "");
+    renderPresets("vxPreset", o.preset || "");
+    renderPresets("vxHookPreset", o.hook_style === "duo" ? "duo" : o.hook_preset || "", true);
+    pressed("vxHookCaps", o.hook_caps || "");
+    document.querySelectorAll("#vxHookDeco button").forEach((b) => {
+      const bold = b.dataset.k === "bold", can = !bold || hasLight({ font: o.hook_font, style: "hl" });
+      b.setAttribute("aria-pressed", String(bold ? !o.hook_light || !can : !!o[`hook_${b.dataset.k}`]));
+      b.disabled = !can;
+      b.title = can ? "" : "У цього шрифту є лише одна товщина";
+    });
+    document.querySelectorAll("#vxDeco button").forEach((b) => {
+      const bold = b.dataset.k === "bold", can = !bold || hasLight(o);
+      b.setAttribute("aria-pressed", String(bold ? !o.light || !can : !!o[b.dataset.k]));
+      b.disabled = !can;
+      b.title = can ? "" : "У цього шрифту є лише одна товщина";
+    });
     pressed("vxHookStroke", o.hook_stroke || "");
     paintPhoneLook(o, $("vxPos").value, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
@@ -1773,9 +1872,13 @@ const Vertical = (() => {
     const key = `${ci}:${wi}:${s.id}`;
     if (key === st.capKey) return;
     st.capKey = key;
-    const up = (x) => (["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
+    const co = st.opts.caps;
+    const starts = new Set();  // «З великої»: a capital only for the first word of a sentence
+    words.forEach((x, n) => { if (!n || /[.!?…]$/.test(words[n - 1].word)) starts.add(x); });
+    const up = (x, w) => (co === "up" ? x.toUpperCase() : co === "low" ? x.toLowerCase() : co === "cap" ? (starts.has(w) ? x.charAt(0).toUpperCase() + x.slice(1).toLowerCase() : x.toLowerCase())
+      : ["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
     if (s.mode === "none") {
-      el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => w.word).join(" "))}</span>` : escapeText(ch.map((w) => w.word).join(" "));
+      el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => up(w.word, w)).join(" "))}</span>` : escapeText(ch.map((w) => up(w.word, w)).join(" "));
       return;
     }
     if (s.mode === "lines") {
@@ -1794,14 +1897,14 @@ const Vertical = (() => {
         if (ch.length > 1) rows.push(ch.slice(k));
       }
       el.dataset.alt = s.cycle && ci % 2 ? "1" : "";
-      el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${s.cycle ? (ch.indexOf(w) === wi ? " on" : "") : r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word))}</span>`).join(" ")}</span>`).join("");
+      el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${s.cycle ? (ch.indexOf(w) === wi ? " on" : "") : r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word, w))}</span>`).join(" ")}</span>`).join("");
       return;
     }
     el.innerHTML = ch.map((w, i) => {
       let c = "w";
       if (i === wi) c += " on"; else if (i < wi) c += " past";
       if (w.key) c += " k";
-      return `<span class="${c}">${escapeText(up(w.word))}</span>`;
+      return `<span class="${c}">${escapeText(up(w.word, w))}</span>`;
     }).join("");
   }
 
@@ -2593,7 +2696,7 @@ const Vertical = (() => {
   // a template without «frame» (saved on a stream) matches whatever frame the clip has
   const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => (!t || k !== "frame" || "frame" in t) && (k !== "fx" || !t || t.fx))
     .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
-  const NORM = (o) => ({ pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
+  const NORM = (o) => ({ preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, caps: null, ital: false, under: false, light: false, preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
   const tplMatch = (o) => (st.templates.find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
   const tplOptions = (sel, empty) => (empty ? `<option value="">${empty}</option>` : "") +
     st.templates.map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
@@ -3048,17 +3151,56 @@ const Vertical = (() => {
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
     $("vxColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("color", b.dataset.v || null); });
+    $("vxHookFg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_fg", b.dataset.v || null); });
+    $("vxHookColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_color", b.dataset.v || null); });
     $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
-    $("vxHookStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_style", b.dataset.v); });
+    // ready-made titles: one click sets style, font, preset, slant and case together
+    const READY = {
+      yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
+      duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, color: "FF9F1C" },
+      bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
+    };
+    $("vxHookReady").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !READY[b.dataset.v]) return;
+      Object.assign(st.opts, READY[b.dataset.v], { hook: true });
+      renderControls(); renderNote(); writeTemplate(st.opts); save();
+    });
+    $("vxHookLh").addEventListener("input", (e) => $("vxPhone").style.setProperty("--vx-hlh", e.target.value / 100));
+    $("vxHookLh").addEventListener("change", (e) => { const v = Number(e.target.value) / 100; setOpt("hook_lh", Math.abs(v - 1) < 0.01 ? null : v); });
     const seg = (id, key, conv) => $(id).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt(key, conv(b.dataset.v)); });
     buildFx();
     buildMusic();
     seg("vxRound", "round", (v) => v === "1");
     seg("vxHookRound", "hook_round", (v) => v === "1");
     seg("vxStroke", "stroke", (v) => v || null);
+    seg("vxCaps", "caps", (v) => v || null);
+    seg("vxPreset", "preset", (v) => v || null);
+    const rndPaint = () => {
+      const p = rndPrefs();
+      document.querySelectorAll("#vxRndScript button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.script)));
+      document.querySelectorAll("#vxRndPlate button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.plate)));
+      document.querySelectorAll("#vxRndWhat input").forEach((i) => { i.checked = !!p.what[i.dataset.k]; });
+    };
+    rndPaint();
+    $("vxRndScript").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.script = b.dataset.v; rndSave(p); rndPaint(); } });
+    $("vxRndPlate").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.plate = b.dataset.v; rndSave(p); rndPaint(); } });
+    $("vxRndWhat").addEventListener("change", (e) => { const i = e.target.closest("input"); if (i) { const p = rndPrefs(); p.what[i.dataset.k] = i.checked; rndSave(p); } });
+    $("vxRndGo").addEventListener("click", randomLook);
+    $("vxHookPreset").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      // «Два кольори» is a look of its own; every other tile (or ⊘) is a plate / letter-colour preset on the usual plated title
+      if (b.dataset.v === "duo") { st.opts.hook_style = "duo"; st.opts.hook_preset = null; }
+      else { if (st.opts.hook_style === "duo") st.opts.hook_style = "white"; st.opts.hook_preset = b.dataset.v || null; }
+      setOpt("hook_style", st.opts.hook_style);
+    });
+    seg("vxHookCaps", "hook_caps", (v) => v || null);
+    $("vxHookDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "hook_light" : `hook_${b.dataset.k}`; setOpt(k, !st.opts[k]); } });
+    $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "light" : b.dataset.k; setOpt(k, !st.opts[k]); } });
     seg("vxHookStroke", "hook_stroke", (v) => v || null);
     $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_full", b.dataset.v === "all"); });
-    $("vxHookText").addEventListener("input", (e) => { $("vxHook").innerHTML = `<span>${escapeText(e.target.value)}</span>`; });
+    $("vxHookText").addEventListener("input", (e) => { const h = $("vxHook"); setHookText(h, hookCase(st.opts, e.target.value), "t" in h.dataset); });
     $("vxHookText").addEventListener("change", (e) => {
       const v = e.target.value.trim();
       setOpt("hook_text", v && v !== (ctx.clip().title || "") ? v : null);
@@ -3127,7 +3269,7 @@ const Vertical = (() => {
     loadTemplates();
     $("vxIdeaList").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) pickIdea(Number(b.dataset.i)); });
     $("vxIdeaMore").addEventListener("click", () => fetchIdeas());
-    $("vxHookText").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
+    $("vxHookText").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); } e.stopPropagation(); });
     // Scrub through the clip under the preview
     wireStrip();
     wireSec();
