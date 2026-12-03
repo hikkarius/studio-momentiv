@@ -40,7 +40,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 9  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 10  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -399,6 +399,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
+HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 
 
 def build_ass(
@@ -600,7 +601,7 @@ def build_ass(
     if hook and hook.strip():
         until = duration if hook_sec is None else min(hook_sec, duration)
         fade = "" if hook_sec is None else "\\fad(0,250)"
-        hs = max(0.6, min(1.8, float(hook_size or 1.0)))
+        hs = max(0.6, min(3.0, float(hook_size or 1.0)))
         hacc = hook_color  # the title's own accent colour (plate of «Кольорова», first line of «Два кольори»): never the subtitles'
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (hacc or "FFE14D", "111111")}
         hpr = PRESETS.get(hook_preset or "")
@@ -624,6 +625,14 @@ def build_ass(
         hparas = [pt.split() for pt in htxt.split("\n")]
         hparas = [pt for pt in hparas if pt] or [[]]
         hwords = [w for pt in hparas for w in pt]
+        # a big title must stay inside the frame: shrink it until its widest word fits between the side margins
+        for _ in range(3):
+            _base = (60 if hook_style in hook_bg else 72) * hs
+            _widest = max((text_width(hfont, False, w, int(_base)) for w in hwords), default=0.0)
+            _room = HOOK_LINE_W - (2 * 18 * hs if hook_style in hook_bg else 0)
+            if _widest <= _room or _widest <= 0:
+                break
+            hs = max(0.6, hs * _room / _widest * 0.98)
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
             fg = hook_fg or fg
@@ -640,11 +649,12 @@ def build_ass(
         hsp = text_width(hst.font, False, " ", hst.size)
         hlines, base = [], 0
         for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
-            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, MAX_LINE_W - 2 * hpad)]
+            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, HOOK_LINE_W - 2 * hpad)]
             base += len(pt)
         hlh = float(hst.size)
         hpitch = hlh * max(0.6, min(1.8, float(hook_lh or 1.0)))  # distance between the lines (1.0 = usual)
         htop = 190.0 if hook_pos is None else OUT_H * max(3.0, min(80.0, float(hook_pos))) / 100
+        htop = max(0.0, min(htop, OUT_H - 60 - len(hlines) * hpitch - 2 * hpad))  # many big lines: lift the block so it never leaves the frame
         if hook_style in hook_bg:
             rects = []
             for li, ln in enumerate(hlines):
@@ -2162,7 +2172,7 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             return 1.0
     o["size"] = num("size", 0.1, 1.6)
-    o["hook_size"] = num("hook_size", 0.6, 1.8)
+    o["hook_size"] = num("hook_size", 0.6, 3.0)
     o["color"] = _hex(raw.get("color"))  # any colour from the picker, not only the old swatches
     o["text"] = _hex(raw.get("text"))
     ht = raw.get("hook_text")
