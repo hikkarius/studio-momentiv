@@ -901,8 +901,10 @@
               </div>
               <div class="vx-phone" id="vxPhone" role="button" tabindex="0" aria-label="Попередній вигляд вертикального кліпу. Клік: грати або пауза">
                   <canvas id="vxCanvas" width="360" height="640"></canvas>
+                  <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="fxSharp" color-interpolation-filters="sRGB"><feConvolveMatrix id="fxSharpKernel" order="3" preserveAlpha="true" kernelMatrix="0 0 0 0 1 0 0 0 0"/></filter></svg>
                   <div class="vx-hook" id="vxHook" hidden></div>
                   <div class="vx-vig" id="vxVig" hidden></div>
+                  <div class="vx-grain" id="vxGrain" hidden></div>
                   <div class="vx-plate" id="vxPlate" hidden></div>
                   <div class="vx-part" id="vxPart" hidden></div>
                   <div class="vx-music-badge" id="vxMusicBadge" hidden></div>
@@ -1317,8 +1319,19 @@
                   <div class="fx-card fx-wide">
                     <div class="fx-head"><label class="vx-check vx-switch"><input type="checkbox" id="fxHdrOn"> 4K HDR</label>
                       <button type="button" class="ed-btn sm" id="fxHdrReset">Скинути</button></div>
-                    <div class="ed-small">Яскравіші деталі й кольори. Різкість і сяйво видно лише у готовому відео.</div>
-                    <div class="fx-sls two" id="fxHdrSl"></div>
+                    <div class="ed-small">Як «4K HDR» у CapCut: чіткіші деталі, глибші тіні й яскравіші світла.</div>
+                    <div class="fx-sls" id="fxHdrSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxColorOn"> Колір</label>
+                    <div class="ed-small">Кольоровий стиль як у CapCut: обери вигляд і силу.</div>
+                    <div class="vx-seg" id="fxColorPreset"></div>
+                    <div class="fx-sls" id="fxColorSl"></div>
+                  </div>
+                  <div class="fx-card fx-wide">
+                    <label class="vx-check vx-switch"><input type="checkbox" id="fxGrainOn"> Зерно плівки</label>
+                    <div class="ed-small">Дрібний шум, як на плівці. Робить картинку живішою.</div>
+                    <div class="fx-sls" id="fxGrainSl"></div>
                   </div>
                   <div class="fx-card fx-wide">
                     <label class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Плашка</label>

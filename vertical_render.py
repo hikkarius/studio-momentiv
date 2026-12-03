@@ -1864,9 +1864,18 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
 
 # ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
 
+# «Колір»: CapCut-style looks; every preset is a filter string for strength k = 0..1 (same looks as COLOR_PREVIEW in vertical.js)
+COLOR_PRESETS = {
+    "warm": lambda k: f"colorbalance=rs={0.06 * k:.3f}:rm={0.05 * k:.3f}:bs={-0.07 * k:.3f}:bm={-0.05 * k:.3f},eq=saturation={1 + 0.12 * k:.3f}",
+    "cold": lambda k: f"colorbalance=rs={-0.05 * k:.3f}:rm={-0.03 * k:.3f}:bs={0.08 * k:.3f}:bm={0.05 * k:.3f},eq=contrast={1 + 0.04 * k:.3f}:saturation={1 - 0.05 * k:.3f}",
+    "cinema": lambda k: f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=contrast={1 + 0.1 * k:.3f}:saturation={1 - 0.08 * k:.3f}",
+    "vivid": lambda k: f"eq=saturation={1 + 0.45 * k:.3f}:contrast={1 + 0.08 * k:.3f}",
+}
+
+
 def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
     """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
-    Order: mirror → blur → sharpen → range → filters → glow → soft light → vignette."""
+    Order: mirror → 4K HDR (sharpen + clarity) → colour look → grain → vignette."""
     fx = fx or {}
     parts: List[str] = []
     cur = src
@@ -1895,21 +1904,22 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         simple("hflip")
     h = fx.get("hdr") or {}
     if h.get("on"):
-        v = lambda k: max(0.0, min(100.0, float(h.get(k, 0)))) / 100  # noqa: E731
-        if v("blur") > 0:
-            simple(f"gblur=sigma={0.4 + v('blur') * 5:.2f}")
-        if v("sharp") > 0:
-            size = 3 + 2 * int(round(v("size") * 5))  # 3..13, odd (ffmpeg: (lx/2+ly/2)*2 must stay under 25)
-            simple(f"unsharp=lx={size}:ly={size}:la={v('sharp') * 2.2:.2f}")
-        if v("range") > 0:
-            simple(f"eq=contrast={1 + v('range') * 0.35:.3f}:saturation={1 + v('range') * 0.3:.3f}:gamma_r={1 + v('range') * 0.04:.3f}")
-        if v("filters") > 0:
-            k = v("filters")
-            simple(f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=saturation={1 + k * 0.25:.3f}")
-        if v("glow") > 0:
-            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=7,scale={OUT_W}:{OUT_H}:flags=bilinear", "screen", v("glow") * 0.7)
-        if v("soft") > 0:
-            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=5,scale={OUT_W}:{OUT_H}:flags=bilinear", "softlight", v("soft"))
+        # CapCut-style «4K HDR»: one «Різкість» slider. Fitted to CapCut stills at 0/25/50/100 %:
+        # fine + broad sharpening (clarity); contrast and a lifted highlight only grow towards the top.
+        t = max(0.0, min(100.0, float(h.get("sharp", 0)))) / 100
+        if t > 0:
+            simple(f"unsharp=lx=7:ly=7:la={0.75 * t:.3f}:cx=7:cy=7:ca=0")
+            simple(f"unsharp=lx=11:ly=11:la={0.75 * t:.3f}:cx=11:cy=11:ca=0")
+            simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
+    c = fx.get("color") or {}
+    if c.get("on") and c.get("preset") in COLOR_PRESETS:
+        k = max(0.0, min(100.0, float((c.get("powers") or {}).get(c["preset"], 60)))) / 100
+        if k > 0:
+            simple(COLOR_PRESETS[c["preset"]](k))
+    gr = fx.get("grain") or {}
+    if gr.get("on") and float(gr.get("power", 0)) > 0:
+        # temporal luma+chroma noise, like film grain; 100 % = alls 40
+        simple(f"noise=alls={max(0.0, min(100.0, float(gr['power']))) * 0.4:.1f}:allf=t")
     g = fx.get("vig") or {}
     if g.get("on"):
         power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
@@ -2106,8 +2116,8 @@ STROKE_COLORS = ("000000", "FFFFFF")
 PLATE_COLORS = ("6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333")
 LIGHT_PLATES = ("FFFFFF", "E6C068")
 PLATE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm")
-HDR_KEYS = ("glow", "blur", "sharp", "range", "size", "soft", "filters")
-HDR_DEFAULTS = {"glow": 0, "blur": 0, "sharp": 30, "range": 0, "size": 50, "soft": 0, "filters": 0}
+HDR_KEYS = ("sharp",)
+HDR_DEFAULTS = {"sharp": 30}
 
 
 def _pct(v: Any, default: float, lo: float = 0.0, hi: float = 100.0) -> float:
@@ -2122,11 +2132,16 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     h = raw.get("hdr") if isinstance(raw.get("hdr"), dict) else {}
     g = raw.get("vig") if isinstance(raw.get("vig"), dict) else {}
+    co = raw.get("color") if isinstance(raw.get("color"), dict) else {}
+    gr = raw.get("grain") if isinstance(raw.get("grain"), dict) else {}
     pl = raw.get("plate") if isinstance(raw.get("plate"), dict) else None
     out: Dict[str, Any] = {
         "mirror": bool(raw.get("mirror", True)),
         "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
         "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
+        "color": {"on": bool(co.get("on", False)), "preset": co.get("preset") if co.get("preset") in COLOR_PRESETS else "warm",
+                  "powers": {k: _pct((co.get("powers") if isinstance(co.get("powers"), dict) else {}).get(k, 60), 60) for k in COLOR_PRESETS}},
+        "grain": {"on": bool(gr.get("on", False)), "power": _pct(gr.get("power", 25), 25)},
         "plate": None,
     }
     if pl is not None:

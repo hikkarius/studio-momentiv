@@ -7,21 +7,21 @@ import vertical_render as vr
 def test_defaults_mirror_on_rest_off():
     fx = vr.normalize_opts({})["fx"]
     assert fx["mirror"] is True
-    assert fx["hdr"]["on"] is False and fx["hdr"]["sharp"] == 30 and fx["hdr"]["size"] == 50
+    assert fx["hdr"]["on"] is False and fx["hdr"]["sharp"] == 30
     assert fx["vig"]["on"] is False and fx["plate"] is None
 
 
 def test_normalize_clamps_and_rejects_bad_values():
-    fx = vr.normalize_fx({"hdr": {"on": True, "glow": 999, "sharp": "x"}, "plate": {"on": True, "color": "zzz", "img": "../../etc/passwd", "from": 5, "to": 1}})
-    assert fx["hdr"]["glow"] == 100 and fx["hdr"]["sharp"] == 30
+    fx = vr.normalize_fx({"hdr": {"on": True, "sharp": 999, "glow": 5}, "plate": {"on": True, "color": "zzz", "img": "../../etc/passwd", "from": 5, "to": 1}})
+    assert fx["hdr"]["sharp"] == 100 and "glow" not in fx["hdr"]
+    assert vr.normalize_fx({"hdr": {"sharp": "x"}})["hdr"]["sharp"] == 30
     p = fx["plate"]
     assert p["color"] == vr.PLATE_COLORS[0] and p["img"] is None and p["to"] > p["from"]
     assert vr.normalize_fx({"plate": {"img": "a1b2.png"}})["plate"]["img"] == "a1b2.png"
 
 
 def test_graph_runs_in_ffmpeg():
-    fx = vr.normalize_fx({"mirror": True, "hdr": {"on": True, "glow": 50, "blur": 10, "sharp": 100, "range": 50, "size": 100,
-                                                   "soft": 50, "filters": 50}, "vig": {"on": True}})
+    fx = vr.normalize_fx({"mirror": True, "hdr": {"on": True, "sharp": 100}, "vig": {"on": True}})
     g = vr.fx_graph(fx, "in", "out")
     assert g.startswith("[in]hflip") and g.endswith("[out]")
     r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10", "-t", "0.3",
@@ -65,3 +65,24 @@ def test_clean_video_cache_ignores_the_plate():
     other = vr.normalize_opts({"fx": {"plate": {"on": True, "text": "б"}}})
     assert vr.cache_key(0, 5, base, False) == vr.cache_key(0, 5, other, False)
     assert vr.cache_key(0, 5, base, True) != vr.cache_key(0, 5, other, True)
+
+
+def test_colour_looks_and_grain_run_in_ffmpeg():
+    d = vr.normalize_opts({})["fx"]
+    assert d["color"] == {"on": False, "preset": "warm", "powers": {k: 60.0 for k in vr.COLOR_PRESETS}} and d["grain"] == {"on": False, "power": 25.0}
+    assert vr.normalize_fx({"color": {"preset": "bogus"}})["color"]["preset"] == "warm"
+    for preset in vr.COLOR_PRESETS:
+        fx = vr.normalize_fx({"mirror": False, "color": {"on": True, "preset": preset, "powers": {preset: 100}}, "grain": {"on": True, "power": 100}})
+        g = vr.fx_graph(fx, "in", "out")
+        assert "noise=alls=40.0:allf=t" in g
+        r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10", "-t", "0.3",
+                            "-filter_complex", "[0:v]null[in];" + g, "-map", "[out]", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, (preset, r.stderr)
+    assert vr.fx_graph({"mirror": False, "color": {"on": False}, "grain": {"on": False}}) == ""
+
+
+def test_each_colour_look_keeps_its_own_strength():
+    fx = vr.normalize_fx({"mirror": False, "color": {"on": True, "preset": "vivid", "powers": {"warm": 30, "vivid": 100}}})
+    assert fx["color"]["powers"]["warm"] == 30 and fx["color"]["powers"]["cold"] == 60
+    assert "saturation=1.450" in vr.fx_graph(fx, "in", "out")

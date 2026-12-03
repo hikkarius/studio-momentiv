@@ -9,7 +9,7 @@ def test_fx_tab_controls_and_live_phone(page, studio, project):
     assert pane.is_visible()
     assert page.is_checked("#fxMirror")  # mirror is on by default
     assert not page.is_checked("#fxHdrOn") and not page.is_checked("#fxVigOn")
-    assert page.locator("#fxHdrSl input[type=range]").count() == 7
+    assert page.locator("#fxHdrSl input[type=range]").count() == 1
     assert page.input_value("#fxHdrSl input[data-k='hdr.sharp']") == "30"
     assert "scaleX(-1)" in page.evaluate("document.getElementById('vxCanvas').style.transform")
     page.check("#fxVigOn")
