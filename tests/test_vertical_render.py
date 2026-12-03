@@ -702,3 +702,27 @@ def test_custom_plate_colours_and_text_over_preset():
     h = vr.build_ass(words, 2.0, "hl", hook="Заголовок", hook_plate="3FA0FF")
     assert "&H00FFA03F" in h and "Style: Hook" in h
     assert vr.contrast_fg("FFFFFF") == "111111" and vr.contrast_fg("000000") == "FFFFFF"
+
+
+def _dialogues(ass):
+    return [ln for ln in ass.splitlines() if ln.startswith("Dialogue:")]
+
+
+@pytest.mark.parametrize("style", list(vr.CAPTION_STYLES))
+def test_title_and_subtitle_looks_are_independent(style):
+    """The title's own look never changes the subtitle events, and the subtitles' look never changes the title events."""
+    words = vr.clip_words(WORDS, 10.0, 15.0)
+    base_sub = _dialogues(vr.build_ass(words, 5.0, style, None))
+    title_opts = [dict(hook_color="FF2D6F"), dict(hook_fg="00FF00"), dict(hook_plate="123456"), dict(hook_font="anton"),
+                  dict(hook_preset="pur"), dict(hook_style="duo"), dict(hook_caps="low", hook_italic=True, hook_lh=1.4)]
+    for kw in title_opts:
+        with_title = _dialogues(vr.build_ass(words, 5.0, style, None, hook="Чесний бізнес", **kw))
+        assert all(ln in with_title for ln in base_sub), kw  # every subtitle event is untouched
+    sub_opts = [dict(accent="FF2D6F"), dict(text_color="00FF00"), dict(plate_bg="123456"), dict(font="anton"), dict(preset="pur"),
+                dict(caps="low", italic=True, size=1.4)]
+    ref = _dialogues(vr.build_ass(words, 5.0, style, None, hook="Чесний бізнес"))
+    ref_title = [ln for ln in ref if ln not in base_sub]
+    for kw in sub_opts:
+        sub_base = _dialogues(vr.build_ass(words, 5.0, style, None, **kw))
+        out = _dialogues(vr.build_ass(words, 5.0, style, None, hook="Чесний бізнес", **kw))
+        assert [ln for ln in out if ln not in sub_base] == ref_title, kw  # the title events stay the same

@@ -654,15 +654,11 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     assert wait_for(page, lambda: clip(idx)["review_status"] == "keep")
     assert page.evaluate("Editor.state().clipIndex") == idx
     assert page.locator("#vxStatus").inner_text().startswith("В роботі")
-    # Rounded plates with a white edge, for captions and for the title
+    # Rounded plates, for captions and for the title
     page.click("#vxRound button[data-v='1']")
-    page.click("#vxStroke button[data-v='FFFFFF']")
     vx_tab(page, "hook")
     page.click("#vxHookRound button[data-v='1']")
-    page.click("#vxHookStroke button[data-v='000000']")
-    assert wait_for(page, lambda: (lambda o: o.get("round") is True and o.get("stroke") == "FFFFFF" and o.get("hook_round") is True
-                                   and o.get("hook_stroke") == "000000")(clip(idx).get("vertical_opts", {})))
-    assert page.evaluate("getComputedStyle(document.getElementById('vxPhone')).getPropertyValue('--vx-edge').trim()") == "#FFFFFF"
+    assert wait_for(page, lambda: (lambda o: o.get("round") is True and o.get("hook_round") is True)(clip(idx).get("vertical_opts", {})))
     assert not page.errors
 
 

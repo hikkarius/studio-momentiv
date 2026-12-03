@@ -1117,7 +1117,7 @@
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
                 <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд субтитрів</div>
                   <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
-                  <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
+                  <details class="vx-rndopts"><summary>⚙ Налаштувати генератор: шрифти, що міняти, плашка ▾</summary>
                   <div class="vx-sub">Шрифти</div>
                   <div class="vx-seg" id="vxRndScript">
                     <button type="button" data-v="cyr">Кирилиця</button>
@@ -1163,13 +1163,8 @@
                   <label class="vx-lbl" for="vxPos">Висота субтитрів</label>
                   <div class="vx-range"><span>вище</span><input type="range" id="vxPos" min="30" max="80" step="1"><span>нижче</span></div>
                 </div>
-                <div class="vx-row"><div class="vx-lbl">Обведення субтитрів</div>
-                  <div class="vx-seg" id="vxStroke">
-                    <button type="button" data-v="">Як у стилі</button>
-                    <button type="button" data-v="000000"><i class="vx-dot" style="background:#000"></i>Чорне</button>
-                    <button type="button" data-v="FFFFFF"><i class="vx-dot" style="background:#fff"></i>Біле</button>
-                  </div></div>
                 <div class="vx-cfs" id="vxSubColors"></div>
+                <p class="vx-hint vx-warn" id="vxSubRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни 🎲 ще раз.</p>
                 <div class="vx-row"><div class="vx-lbl">Кути плашки</div>
                   <div class="vx-seg" id="vxRound">
                     <button type="button" data-v="0">▭ Прямі</button>
@@ -1193,7 +1188,7 @@
                   <p class="vx-hint">Shift+Enter у тексті переносить рядок.</p>
                   <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд заголовка</div>
                   <button type="button" class="vx-rndgo" id="vxHRndGo">🎲 Згенерувати</button>
-                  <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
+                  <details class="vx-rndopts"><summary>⚙ Налаштувати генератор: шрифти, що міняти, плашка ▾</summary>
                   <div class="vx-sub">Шрифти</div>
                   <div class="vx-seg" id="vxHRndScript">
                     <button type="button" data-v="cyr">Кирилиця</button>
@@ -1222,6 +1217,7 @@
                     </div></div>
                   <div class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxHookPreset" data-key="hook_preset"></div></div>
                   <div class="vx-cfs" id="vxHookColors"></div>
+                  <p class="vx-hint vx-warn" id="vxHookRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни 🎲 ще раз.</p>
                   <div class="vx-row"><div class="vx-lbl">Шрифт</div><div class="vx-font" id="vxHookFont" data-key="hook_font"></div></div>
                   <div class="vx-row vx-textcard"><div class="vx-lbl">Текст заголовка</div>
                     <div class="vx-sub">Накреслення</div>
@@ -1258,12 +1254,6 @@
                     <div class="vx-seg" id="vxHookRound">
                       <button type="button" data-v="0">▭ Прямі</button>
                       <button type="button" data-v="1">▢ Закруглені</button>
-                    </div></div>
-                  <div class="vx-row"><div class="vx-lbl">Обведення заголовка</div>
-                    <div class="vx-seg" id="vxHookStroke">
-                      <button type="button" data-v="">Як у стилі</button>
-                      <button type="button" data-v="000000"><i class="vx-dot" style="background:#000"></i>Чорне</button>
-                      <button type="button" data-v="FFFFFF"><i class="vx-dot" style="background:#fff"></i>Біле</button>
                     </div></div>
                 </div>
               </section>

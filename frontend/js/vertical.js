@@ -79,7 +79,27 @@ const Vertical = (() => {
   };
   const rndSave = (p, kind = "sub") => { try { localStorage.setItem(RND_KEYS[kind], JSON.stringify(p)); } catch (_) { /* no storage */ } };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  // Readability (WCAG contrast): the letters against what they sit on (plate, or the dark edge when there is none)
+  const lum = (h) => { const n = parseInt(h, 16); return [n >> 16, (n >> 8) & 255, n & 255].map((v) => { v /= 255; return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4; }).reduce((a, v, i) => a + v * [0.2126, 0.7152, 0.0722][i], 0); };
+  const ratio = (a, b) => { const x = lum(a), y = lum(b); return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05); };
+  /** Lowest contrast ratio of the look's letters (and accent) against their background: >= 4.5 reads well, < 3 is hard to read. */
+  function readability(o, kind) {
+    if (kind === "hook") {
+      if (o.hook_style === "duo") { const bg = "000000"; return Math.min(ratio(o.hook_fg || "FFFFFF", bg), ratio(o.hook_color || "FF9F1C", bg)); }
+      const p = presetOf(o.hook_preset), plate = o.hook_plate || (p ? p[1] : "FFFFFF");
+      if (!plate) return ratio(o.hook_fg || (p ? p[2] : "FFFFFF"), "000000");
+      return ratio(o.hook_fg || (p && !o.hook_plate ? p[2] : contrastFg(plate)), plate);
+    }
+    const p = presetOf(o.preset), plate = o.plate_bg || (p ? p[1] : ""), bg = plate || "000000";
+    const fg = o.text || (p ? p[2] : "FFFFFF"), acc = o.color || DEFAULT_ACCENT[o.style] || "FFE14D";
+    return Math.min(ratio(fg, bg), plate ? 99 : ratio(acc, bg) + 1.5);
+  }
   function randomLook(kind = "sub") {
+    const o = st.opts;
+    for (let i = 0; i < 40; i++) { rollLook(kind); if (readability(o, kind) >= 4.5) break; } // an unreadable roll is thrown away
+    renderControls(); renderNote(); writeTemplate(o); save();
+  }
+  function rollLook(kind) {
     const p = rndPrefs(kind), o = st.opts, w = p.what;
     const fonts = FONTS.filter((f) => (p.script === "cyr" ? f[2] === "cyr" : true)).map((f) => f[0]);
     const latinFirst = FONTS.filter((f) => f[2] === "lat").map((f) => f[0]);
@@ -103,7 +123,6 @@ const Vertical = (() => {
         o.hook_color = pick(ACCENTS);
         o.hook_fg = pick([null, null, "FFFFFF", "111111", ...ACCENTS]);
       }
-      renderControls(); renderNote(); writeTemplate(o); save();
       return;
     }
     if (w.style) o.style = pick(STYLES.filter((s) => s.id !== "none")).id;
@@ -111,10 +130,6 @@ const Vertical = (() => {
     if (w.font) o.font = pick(pool);
     if (w.preset) o.preset = presetFor() || null;
     if (w.color) o.color = pick(ACCENTS);
-    renderControls();
-    renderNote();
-    writeTemplate(o);
-    save();
   }
   const presetOf = (k) => PRESETS.find((p) => p[0] === k);
   const contrastFg = (hex) => { const n = parseInt(hex, 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "111111" : "FFFFFF"; };
@@ -160,12 +175,11 @@ const Vertical = (() => {
         <div class="vx-cfp" hidden>
           <div class="vx-sv"><i></i></div>
           <div class="vx-hue"><i></i></div>
-          <div class="vx-cfrow"><button type="button" class="vx-eye ed-btn sm" hidden>Піпетка</button><input class="vx-hex" maxlength="7" spellcheck="false" aria-label="${label}: HEX"><button type="button" class="vx-auto ed-btn sm" title="${auto}">Авто</button></div>
+          <div class="vx-cfrow"><input class="vx-hex" maxlength="7" spellcheck="false" aria-label="${label}: HEX"><button type="button" class="vx-auto ed-btn sm" title="${auto}">Авто</button></div>
           <div class="vx-sub">Мої кольори</div><div class="vx-grid vx-my"></div>
           <div class="vx-sub">Базові</div><div class="vx-grid vx-base">${PALETTE.map((c) => sqBtn(c)).join("")}</div>
         </div></div>`).join("");
     }
-    document.querySelectorAll(".vx-eye").forEach((b) => { if (window.EyeDropper) b.hidden = false; });
   }
   function paintField(f) {
     const key = f.dataset.key, v = colorOf(key), eff = v || autoOf(key), open = cp.open === key;
@@ -192,7 +206,10 @@ const Vertical = (() => {
       myColors().map((c) => `<span class="vx-mq">${sqBtn(c, c === v ? "on" : "")}<button type="button" class="vx-del" data-c="${c}" title="Видалити #${c} зі «Моїх кольорів»" aria-label="Видалити #${c}">×</button></span>`).join("");
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
-  function syncColors() { document.querySelectorAll(".vx-cf").forEach(paintField); }
+  function syncColors() {
+    document.querySelectorAll(".vx-cf").forEach(paintField);
+    for (const [id, kind] of [["vxSubRead", "sub"], ["vxHookRead", "hook"]]) { const el = $(id); if (el && st.opts) el.hidden = readability(st.opts, kind) >= 3; }
+  }
   /** commit = false while dragging (live preview only); true saves the colour like any other option. */
   function applyColor(key, hex, commit) {
     if (key === "hook_plate" && hex && st.opts.hook_style === "duo") st.opts.hook_style = "white"; // «Два кольори» has no plate
@@ -229,8 +246,6 @@ const Vertical = (() => {
           applyColor(key, c, true);
         } else if (e.target.closest(".vx-auto")) {
           applyColor(key, null, true);
-        } else if (e.target.closest(".vx-eye")) {
-          new window.EyeDropper().open().then((r) => { const c = r.sRGBHex.slice(1).toUpperCase(); cp.hsv = hexToHsv(c); applyColor(key, c, true); }).catch(() => {});
         }
       });
       root.addEventListener("input", (e) => {
@@ -548,7 +563,6 @@ const Vertical = (() => {
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
     pressed("vxRound", o.round ? "1" : "0");
     pressed("vxHookRound", o.hook_round ? "1" : "0");
-    pressed("vxStroke", o.stroke || "");
     pressed("vxCaps", o.caps || "");
     renderPresets("vxPreset", o.preset || "");
     renderPresets("vxHookPreset", o.hook_style === "duo" ? "duo" : o.hook_preset || "", true);
@@ -565,7 +579,6 @@ const Vertical = (() => {
       b.disabled = !can;
       b.title = can ? "" : "У цього шрифту є лише одна товщина";
     });
-    pressed("vxHookStroke", o.hook_stroke || "");
     paintPhoneLook(o, $("vxPos").value, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
     st.capKey = "";
@@ -3347,7 +3360,6 @@ const Vertical = (() => {
     buildMusic();
     seg("vxRound", "round", (v) => v === "1");
     seg("vxHookRound", "hook_round", (v) => v === "1");
-    seg("vxStroke", "stroke", (v) => v || null);
     seg("vxCaps", "caps", (v) => v || null);
     seg("vxPreset", "preset", (v) => v || null);
     // the two dice (subtitles / title) share the same panel code, each with its own element ids and remembered options
@@ -3375,7 +3387,6 @@ const Vertical = (() => {
     seg("vxHookCaps", "hook_caps", (v) => v || null);
     $("vxHookDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "hook_light" : `hook_${b.dataset.k}`; setOpt(k, !st.opts[k]); } });
     $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "light" : b.dataset.k; setOpt(k, !st.opts[k]); } });
-    seg("vxHookStroke", "hook_stroke", (v) => v || null);
     $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_full", b.dataset.v === "all"); });
     $("vxHookText").addEventListener("input", (e) => { const h = $("vxHook"); setHookText(h, hookCase(st.opts, e.target.value), "t" in h.dataset); });
     $("vxHookText").addEventListener("change", (e) => {

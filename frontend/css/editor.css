@@ -1456,7 +1456,9 @@
 .vx-rndgo { width: 100%; margin-top: 12px; padding: 10px 0; border: 0; border-radius: var(--r-md); background: var(--ed-accent); color: var(--ed-accent-ink); font: inherit; font-weight: 800; cursor: pointer; }
 .vx-rndgo:hover { filter: brightness(1.08); }
 .vx-rndgo { margin-top: 4px; }
-.vx-rndopts summary { margin-top: 10px; font-size: var(--fs-sm); color: var(--ed-muted); cursor: pointer; }
+.vx-rndopts summary { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--ed-line2); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--ed-fg); cursor: pointer; list-style: none; text-align: center; }
+.vx-rndopts summary::-webkit-details-marker { display: none; }
+.vx-rndopts summary:hover { border-color: var(--ed-accent); }
 .vx-rndopts[open] summary { margin-bottom: 4px; }
 /* Title style «Два кольори»: the first line takes the accent colour, the rest is white */
 .vx-hook.h-duo { font-size: calc(4.27cqw * var(--vx-hs)); color: var(--vx-hpfg, var(--vx-txt)); -webkit-text-stroke: calc(.7cqw * var(--vx-hs)) #000; paint-order: stroke fill; }
@@ -1502,3 +1504,4 @@
 .vx-mq .vx-q { width: 100%; }
 .vx-del { position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font-size: 12px; line-height: 1; cursor: pointer; opacity: 0; }
 .vx-mq:hover .vx-del, .vx-del:focus-visible { opacity: 1; }
+.vx-warn { color: var(--warn); }

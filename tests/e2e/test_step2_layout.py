@@ -23,11 +23,11 @@ def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project)
     assert btns.evaluate_all("els => els.map(e => e.title)") == names
     page.click("#vxTabs button[data-t='style']")
     pane = page.locator("#edVx .vx-pane[data-t='style']")
-    for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxStroke", "#vxSubColors"):
+    for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxSubColors"):
         assert pane.locator(sel).is_visible(), sel
     page.click("#vxTabs button[data-t='hook']")
     pane = page.locator("#edVx .vx-pane[data-t='hook']")
-    for sel in ("#vxHookOn", "#vxHookSize", "#vxHookPos", "#vxHookLh", "#vxHookStroke"):
+    for sel in ("#vxHookOn", "#vxHookSize", "#vxHookPos", "#vxHookLh"):
         assert pane.locator(sel).count() == 1, sel
     # the template bar is shared by every tab
     page.click("#vxTabs button[data-t='text']")
