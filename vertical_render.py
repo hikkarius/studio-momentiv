@@ -409,6 +409,8 @@ def build_ass(
     stroke: Optional[str] = None,
     hook_round: bool = False,
     hook_lh: Optional[float] = None,
+    hook_color: Optional[str] = None,
+    hook_fg: Optional[str] = None,
     hook_stroke: Optional[str] = None,
     hook_pos: Optional[float] = None,
     part_label: Optional[str] = None,
@@ -587,7 +589,8 @@ def build_ass(
         until = duration if hook_sec is None else min(hook_sec, duration)
         fade = "" if hook_sec is None else "\\fad(0,250)"
         hs = max(0.6, min(1.8, float(hook_size or 1.0)))
-        hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (accent or "FFE14D", "111111")}
+        hacc = hook_color or accent  # the title's own accent colour (plate of «Кольорова», first line of «Два кольори»), else the subtitles'
+        hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (hacc or "FFE14D", "111111")}
         hpr = PRESETS.get(hook_preset or "")
         duo = hook_style == "duo"
         if hpr and not duo:  # a preset replaces the title's plate and letter colours
@@ -609,11 +612,12 @@ def build_ass(
         hwords = [w for pt in hparas for w in pt]
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
+            fg = hook_fg or fg
             hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
             styles.append(_style_line("Hook", hst, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
-            hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=(hpr[1] if hpr else text_color) or "FFFFFF",
+            hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=hook_fg or (hpr[1] if hpr else text_color) or "FFFFFF",
                                outline=round((4 if duo else 6) * hs * (0.6 if hlight else 1), 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8, italic=hook_italic, underline=hook_underline))
@@ -640,7 +644,7 @@ def build_ass(
                 events[before:] = [e.replace("{\\an7\\pos(0,0)", "{\\an7\\pos(0,0)" + fade, 1) for e in events[before:]]
         hrows = [" ".join(hwords[i] for i in ln) for ln in hlines]
         if duo and len(hrows) > 1:  # the first line takes the accent colour (orange unless one is picked)
-            hrows[0] = "{\\c" + _ass_color(accent or "FF9F1C") + "}" + hrows[0] + "{\\r}"
+            hrows[0] = "{\\c" + _ass_color(hacc or "FF9F1C") + "}" + hrows[0] + "{\\r}"
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
             ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch)) + ")" + fade + "}" + row)
 
@@ -2011,7 +2015,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -2028,14 +2032,15 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
-    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh"):
+    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
 
 
 # Colour presets offered in the editor (RGB hex). None = the style's own colour.
-ACCENT_COLORS = ("FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C")
+ACCENT_COLORS = ("FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F")  # as the editor offers them
+HOOK_LETTER_COLORS = ("FFFFFF", "111111") + ACCENT_COLORS  # the title has its own letter and accent colours
 TEXT_COLORS = ("FFFFFF", "FFE14D", "FFF8EC")
 HOOK_STYLES = ("white", "black", "accent", "outline", "duo")  # duo: first line in the accent colour, the rest white, no plate
 STROKE_COLORS = ("000000", "FFFFFF")
@@ -2142,6 +2147,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         o["hook_pos"] = None
     o["hook_round"] = bool(raw.get("hook_round", False))
+    for k, ok in (("hook_color", ACCENT_COLORS), ("hook_fg", HOOK_LETTER_COLORS)):  # stored only when picked (cached renders stay)
+        v = str(raw.get(k) or "").upper().lstrip("#")
+        if v in ok:
+            o[k] = v
     try:  # stored only when moved, so untouched clips keep their cached renders
         lh = float(raw.get("hook_lh"))
         if abs(lh - 1.0) > 0.01:

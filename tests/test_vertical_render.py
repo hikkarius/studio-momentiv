@@ -650,7 +650,7 @@ def test_title_hard_break_and_line_gap():
     assert len(rows) == 2 and rows[0].endswith("ПЕРШИЙ") and rows[1].endswith("ДРУГИЙ РЯДОК")  # the break stays, each row is its own event
 
     def y(row):
-        return int(row.split("\pos(540,")[1].split(")")[0])
+        return int(row.split(chr(92) + "pos(540,")[1].split(")")[0])
     gap = y(rows[1]) - y(rows[0])
     wide = hook_rows(hook_lh=1.5)
     tight = hook_rows(hook_lh=0.8)
@@ -658,3 +658,24 @@ def test_title_hard_break_and_line_gap():
     assert vr.normalize_opts({"hook_lh": 1.0}).get("hook_lh") is None  # untouched clips keep their cached renders
     assert vr.normalize_opts({"hook_lh": 9}).get("hook_lh") == 1.8
     assert vr.normalize_opts({"hook_text": "A\nB"})["hook_text"] == "A\nB"
+
+
+def test_title_own_colours():
+    words = [{"word": "a", "start": 0.0, "end": 1.0}]
+    hook = "Перший рядок\nдругий рядок"
+
+    def rows(**kw):
+        ass = vr.build_ass(words, 2.0, "hl", hook=hook, **kw)
+        return [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 5,")], ass
+
+    r, _ = rows(hook_style="duo", accent="FF4D4D", hook_color="3FA0FF")
+    assert "&H00FFA03F" in r[0] and "&H004D4DFF" not in r[0]  # the title's accent beats the subtitles' one
+    r, _ = rows(hook_style="duo", accent="FF4D4D")
+    assert "&H004D4DFF" in r[0]  # without its own the subtitles' one is used, as before
+    _, ass = rows(hook_style="outline", text_color="FFE14D", hook_fg="FF4D4D")
+    assert "Style: Hook,Montserrat Black,72,&H004D4DFF," in ass
+    _, ass = rows(hook_style="white", hook_fg="FF4D4D")
+    assert "Style: Hook,Montserrat Black,60,&H004D4DFF," in ass
+    o = vr.normalize_opts({"hook_color": "3fa0ff", "hook_fg": "111111", "color": "D4FF00"})
+    assert (o["hook_color"], o["hook_fg"], o["color"]) == ("3FA0FF", "111111", "D4FF00")  # the new accents are no longer dropped
+    assert "hook_fg" not in vr.normalize_opts({"hook_fg": "123456"})

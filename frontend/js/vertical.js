@@ -312,6 +312,9 @@ const Vertical = (() => {
     $("vxCap").style.top = `${capTop}%`;
     const hook = $("vxHook");
     hook.style.top = `${hookPos}%`;
+    // the title's own colours (else the subtitles' or the preset's): accent = plate / first line, fg = the letters
+    if (o.hook_color) hook.style.setProperty("--vx-acc", `#${o.hook_color}`); else hook.style.removeProperty("--vx-acc");
+    if (o.hook_fg) { hook.dataset.hfg = "1"; hook.style.setProperty("--vx-hfg", `#${o.hook_fg}`); } else { delete hook.dataset.hfg; hook.style.removeProperty("--vx-hfg"); }
     hook.className = `vx-hook h-${hp ? (hp[1] ? "preset" : "outline") : o.hook_style || "white"}`;
     hook.innerHTML = `<span>${escapeText(hookCase(o, o.hook_text || ctx.clip().title || ""))}</span>`;
     ph.dataset.hcase = o.hook_caps === "low" || o.hook_caps === "cap" ? "1" : "";
@@ -346,6 +349,12 @@ const Vertical = (() => {
     $("vxColor").innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!o.color}" title="Колір стилю">Стилю</button>` +
       ACCENTS.map((c) => `<button type="button" data-v="${c}" aria-pressed="${o.color === c}" style="background:#${c}" title="#${c}"></button>`).join("");
     $("vxText").innerHTML = TEXTS.map(([c, n], i) => `<button type="button" data-v="${i ? c : ""}" aria-pressed="${(o.text || "") === (i ? c : "")}" style="background:#${c}" title="${n}"></button>`).join("");
+    const swatches = (id, list, cur, autoTitle) => {
+      $(id).innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!cur}" title="${autoTitle}">Авто</button>` +
+        list.map((c) => `<button type="button" data-v="${c}" aria-pressed="${cur === c}" style="background:#${c}" title="#${c}"></button>`).join("");
+    };
+    swatches("vxHookFg", ["FFFFFF", "111111", ...ACCENTS], o.hook_fg || "", "Колір із пресету або з вкладки «Субтитри»");
+    swatches("vxHookColor", ACCENTS, o.hook_color || "", "Колір із вкладки «Субтитри»");
     $("vxHookOn").checked = !!o.hook;
     $("vxHookSet").hidden = !o.hook;
     renderIdeas();
@@ -3137,6 +3146,8 @@ const Vertical = (() => {
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
     $("vxColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("color", b.dataset.v || null); });
+    $("vxHookFg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_fg", b.dataset.v || null); });
+    $("vxHookColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_color", b.dataset.v || null); });
     $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
     // ready-made titles: one click sets style, font, preset, slant and case together
     const READY = {
