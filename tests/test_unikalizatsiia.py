@@ -7,21 +7,21 @@ import vertical_render as vr
 def test_defaults_mirror_on_rest_off():
     fx = vr.normalize_opts({})["fx"]
     assert fx["mirror"] is True
-    assert fx["hdr"]["on"] is False and fx["hdr"]["sharp"] == 30 and fx["hdr"]["size"] == 50
+    assert fx["hdr"]["on"] is False and fx["hdr"]["sharp"] == 30
     assert fx["vig"]["on"] is False and fx["plate"] is None
 
 
 def test_normalize_clamps_and_rejects_bad_values():
-    fx = vr.normalize_fx({"hdr": {"on": True, "glow": 999, "sharp": "x"}, "plate": {"on": True, "color": "zzz", "img": "../../etc/passwd", "from": 5, "to": 1}})
-    assert fx["hdr"]["glow"] == 100 and fx["hdr"]["sharp"] == 30
+    fx = vr.normalize_fx({"hdr": {"on": True, "sharp": 999, "glow": 5}, "plate": {"on": True, "color": "zzz", "img": "../../etc/passwd", "from": 5, "to": 1}})
+    assert fx["hdr"]["sharp"] == 100 and "glow" not in fx["hdr"]
+    assert vr.normalize_fx({"hdr": {"sharp": "x"}})["hdr"]["sharp"] == 30
     p = fx["plate"]
     assert p["color"] == vr.PLATE_COLORS[0] and p["img"] is None and p["to"] > p["from"]
     assert vr.normalize_fx({"plate": {"img": "a1b2.png"}})["plate"]["img"] == "a1b2.png"
 
 
 def test_graph_runs_in_ffmpeg():
-    fx = vr.normalize_fx({"mirror": True, "hdr": {"on": True, "glow": 50, "blur": 10, "sharp": 100, "range": 50, "size": 100,
-                                                   "soft": 50, "filters": 50}, "vig": {"on": True}})
+    fx = vr.normalize_fx({"mirror": True, "hdr": {"on": True, "sharp": 100}, "vig": {"on": True}})
     g = vr.fx_graph(fx, "in", "out")
     assert g.startswith("[in]hflip") and g.endswith("[out]")
     r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10", "-t", "0.3",

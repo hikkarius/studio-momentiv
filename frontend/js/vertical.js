@@ -592,13 +592,13 @@ const Vertical = (() => {
 
 
   // ─── «Унікалізація»: mirror, 4K HDR, vignette, plate ───────────────────────
-  const HDR_SL = [["glow", "Сяйво"], ["blur", "Розмиття"], ["sharp", "Різкість"], ["range", "Діапазон"], ["size", "Розмір"], ["soft", "М’яке світло"], ["filters", "Фільтри"]];
-  const HDR_DEF = { glow: 0, blur: 0, sharp: 30, range: 0, size: 50, soft: 0, filters: 0 };
+  const HDR_SL = [["sharp", "Різкість"]];
+  const HDR_DEF = { sharp: 30 };
   const PLATE_COLORS = ["6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333"];
   const PLATE_DEF = { on: false, text: null, color: "6A1FD0", size: 55, round: 70, x: 50, y: 72, all: true, from: 0, to: 3, img: null, key: false, keysens: 40 };
   const fxOf = (o) => {
     const f = (o && o.fx) || {};
-    return { mirror: f.mirror !== false, hdr: { on: false, ...HDR_DEF, ...(f.hdr || {}) }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
+    return { mirror: f.mirror !== false, hdr: { on: !!(f.hdr && f.hdr.on), sharp: f.hdr && Number.isFinite(Number(f.hdr.sharp)) ? Number(f.hdr.sharp) : HDR_DEF.sharp }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
       plate: f.plate ? { ...PLATE_DEF, ...f.plate } : null };
   };
   /** Changes the clip's effects through fn(fx), then saves; the phone is redrawn right away. */
@@ -699,7 +699,7 @@ const Vertical = (() => {
     HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
     set("vig.power", f.vig.power); set("vig.size", f.vig.size);
     set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
-    document.querySelector('.vx-fx .fx-sls.two').closest(".fx-card").classList.toggle("off", !f.hdr.on);
+    $("fxHdrSl").closest(".fx-card").classList.toggle("off", !f.hdr.on);
     $("fxVigSl").closest(".fx-card").classList.toggle("off", !f.vig.on);
     $("fxPlateSet").classList.toggle("off", !(f.plate && f.plate.on));
     if (document.activeElement !== $("fxPlateText")) $("fxPlateText").value = p.text || "";
@@ -720,9 +720,12 @@ const Vertical = (() => {
     cv.style.transform = f.mirror && !streamLayout ? "scaleX(-1)" : "";
     const bits = [];
     if (h.on) {
-      bits.push(`contrast(${(1 + v("range") * 0.35).toFixed(2)})`, `saturate(${(1 + v("range") * 0.3 + v("filters") * 0.25).toFixed(2)})`,
-        `brightness(${(1 + v("glow") * 0.1 + v("soft") * 0.05).toFixed(2)})`);
-      if (v("blur") > 0) bits.push(`blur(${(v("blur") * 2.5).toFixed(1)}px)`);
+      // same maths as vertical_render.fx_graph: sharpen (SVG convolution) + contrast/brightness that grow towards 100 %
+      const t = v("sharp"), q = t * t, a = t * 0.75 * 2;
+      const km = $("fxSharpKernel");
+      if (km) km.setAttribute("kernelMatrix", `0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0`);
+      if (t > 0) bits.push("url(#fxSharp)");
+      bits.push(`contrast(${(1 + 0.18 * q).toFixed(3)})`, `brightness(${(1 + 0.03 * q).toFixed(3)})`);
     }
     cv.style.filter = bits.join(" ");
     const vg = $("vxVig");

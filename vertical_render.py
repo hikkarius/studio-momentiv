@@ -1866,7 +1866,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
 
 def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
     """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
-    Order: mirror → blur → sharpen → range → filters → glow → soft light → vignette."""
+    Order: mirror → 4K HDR (sharpen + clarity) → vignette."""
     fx = fx or {}
     parts: List[str] = []
     cur = src
@@ -1895,21 +1895,13 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         simple("hflip")
     h = fx.get("hdr") or {}
     if h.get("on"):
-        v = lambda k: max(0.0, min(100.0, float(h.get(k, 0)))) / 100  # noqa: E731
-        if v("blur") > 0:
-            simple(f"gblur=sigma={0.4 + v('blur') * 5:.2f}")
-        if v("sharp") > 0:
-            size = 3 + 2 * int(round(v("size") * 5))  # 3..13, odd (ffmpeg: (lx/2+ly/2)*2 must stay under 25)
-            simple(f"unsharp=lx={size}:ly={size}:la={v('sharp') * 2.2:.2f}")
-        if v("range") > 0:
-            simple(f"eq=contrast={1 + v('range') * 0.35:.3f}:saturation={1 + v('range') * 0.3:.3f}:gamma_r={1 + v('range') * 0.04:.3f}")
-        if v("filters") > 0:
-            k = v("filters")
-            simple(f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=saturation={1 + k * 0.25:.3f}")
-        if v("glow") > 0:
-            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=7,scale={OUT_W}:{OUT_H}:flags=bilinear", "screen", v("glow") * 0.7)
-        if v("soft") > 0:
-            mixed(f"scale={OUT_W // 4}:{OUT_H // 4},gblur=sigma=5,scale={OUT_W}:{OUT_H}:flags=bilinear", "softlight", v("soft"))
+        # CapCut-style «4K HDR»: one «Різкість» slider. Fitted to CapCut stills at 0/25/50/100 %:
+        # fine + broad sharpening (clarity); contrast and a lifted highlight only grow towards the top.
+        t = max(0.0, min(100.0, float(h.get("sharp", 0)))) / 100
+        if t > 0:
+            simple(f"unsharp=lx=7:ly=7:la={0.75 * t:.3f}:cx=7:cy=7:ca=0")
+            simple(f"unsharp=lx=11:ly=11:la={0.75 * t:.3f}:cx=11:cy=11:ca=0")
+            simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
     g = fx.get("vig") or {}
     if g.get("on"):
         power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
@@ -2106,8 +2098,8 @@ STROKE_COLORS = ("000000", "FFFFFF")
 PLATE_COLORS = ("6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333")
 LIGHT_PLATES = ("FFFFFF", "E6C068")
 PLATE_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".mp4", ".mov", ".webm")
-HDR_KEYS = ("glow", "blur", "sharp", "range", "size", "soft", "filters")
-HDR_DEFAULTS = {"glow": 0, "blur": 0, "sharp": 30, "range": 0, "size": 50, "soft": 0, "filters": 0}
+HDR_KEYS = ("sharp",)
+HDR_DEFAULTS = {"sharp": 30}
 
 
 def _pct(v: Any, default: float, lo: float = 0.0, hi: float = 100.0) -> float:
