@@ -736,3 +736,39 @@ def test_huge_title_stays_in_frame():
         assert sizes and sizes[0] > 100
         ys = [int(l.split("\\pos(540,")[1].split(")")[0]) for l in ass.splitlines() if l.startswith("Dialogue") and ",Hook," in l]
         assert max(ys) < vr.OUT_H
+
+
+# ─── preview = render: letter size of the title, 4K HDR strength, bitrate cap ─
+
+def _hook_style_size(ass: str) -> int:
+    line = next(l for l in ass.splitlines() if l.startswith("Style: Hook,"))
+    return int(line.split(",")[2])
+
+
+@pytest.mark.parametrize("font", ["montserrat", "russo", "oswald", "anton"])
+@pytest.mark.parametrize("style,em", [("outline", vr.HOOK_EM_OUTLINE), ("white", vr.HOOK_EM_PLATE)])
+def test_title_letters_have_the_preview_size_in_any_font(font, style, em):
+    """The phone preview draws the title with a font size of 4.27 % (3.56 % on a plate) of the width, whatever the font;
+    the .ass size must give letters of that size (a font with a short line height used to come out ~30 % bigger)."""
+    ass = vr.build_ass(WORDS, 2.5, "box", hook="Тест", hook_style=style, hook_size=1.3, hook_font=font, hook_sec=None)
+    letters = _hook_style_size(ass) / vr.line_ratio(vr.FONT_CHOICES[font][0])
+    assert letters == pytest.approx(em * 1.3, rel=0.03)
+
+
+def test_subtitle_font_change_keeps_the_letter_size():
+    def size(font):
+        ass = vr.build_ass(WORDS, 2.5, "box", font=font)
+        return int(next(l for l in ass.splitlines() if l.startswith("Style: Txt,")).split(",")[2]) / vr.line_ratio(vr.FONT_CHOICES[font][0] if font else vr.CAPTION_STYLES["box"].font)
+    assert size("russo") == pytest.approx(size(None), rel=0.03)
+
+
+def test_hdr_is_a_clearly_visible_sharpening():
+    g = vr.fx_graph({"hdr": {"on": True, "sharp": 50}})
+    assert "unsharp=lx=7:ly=7:la=2.500" in g and "unsharp=lx=13:ly=13:la=2.000" in g
+    assert vr.fx_graph({"hdr": {"on": True, "sharp": 0}}) == ""
+
+
+def test_encoders_cap_the_bitrate():
+    for has_nvenc in (False, True):
+        for enc in vr._encoders(has_nvenc):
+            assert enc[enc.index("-maxrate") + 1] == vr.VIDEO_MAXRATE
