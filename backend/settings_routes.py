@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import app_update, backup, db, downloads, support_report
+from backend import app_update, backup, db, downloads, support_report, ui_zoom
 from languages import is_supported, language_choices
 
 log = logging.getLogger("shorts_core")
@@ -43,7 +43,7 @@ _EDITABLE_SETTINGS = {
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
     "gemini": {"rerank"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
-               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality"},
+               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality", "ui_zoom"},
 }
 
 
@@ -133,6 +133,26 @@ def downloads_info():
         "ask_daily": bool(app_config.studio.download_ask_daily),
         "asked_on": app_config.studio.download_asked_on,
     }
+
+
+@router.get("/api/ui-zoom")
+def ui_zoom_info():
+    """available=false in a plain browser: it has its own Ctrl +/- zoom."""
+    from config_loader import app_config
+
+    return {"available": ui_zoom.available(), "percent": int(app_config.studio.ui_zoom)}
+
+
+class _UiZoom(BaseModel):
+    percent: int
+
+
+@router.post("/api/ui-zoom")
+def ui_zoom_apply(payload: _UiZoom):
+    """Applies the zoom to the studio window (the page saves the value itself through /api/settings)."""
+    if not ui_zoom.available():
+        raise HTTPException(status_code=501, detail="Масштаб у браузері змінюється клавішами Ctrl і +/−.")
+    return {"percent": ui_zoom.apply(payload.percent)}
 
 
 @router.post("/api/downloads/pick-folder")

@@ -192,6 +192,16 @@ def _enable_browser_keys(window) -> None:
         log.warning(f"Could not enable browser keys: {e}")
 
 
+def _make_zoom_applier(window):
+    def apply(percent: int) -> None:
+        try:
+            from System import Func, Type
+            window.native.Invoke(Func[Type](lambda: setattr(window.native.browser.webview, "ZoomFactor", percent / 100.0)))
+        except Exception as e:
+            log.warning(f"Could not set zoom: {e}")
+    return apply
+
+
 def run_window(webview, url: str, own_server: bool) -> None:
     """Shows the studio window and returns when it is closed. Raises if the window cannot start."""
     if sys.platform == "win32":
@@ -228,6 +238,14 @@ def run_window(webview, url: str, own_server: bool) -> None:
 
     window.events.closing += on_closing
     window.events.loaded += lambda: _enable_browser_keys(window)
+
+    try:
+        from backend import ui_zoom
+        from config_loader import app_config
+        ui_zoom.set_applier(_make_zoom_applier(window))
+        window.events.loaded += lambda: ui_zoom.apply(app_config.studio.ui_zoom)
+    except Exception as e:
+        log.warning(f"Zoom not connected: {e}")
 
     store = storage_dir()
     store.mkdir(parents=True, exist_ok=True)

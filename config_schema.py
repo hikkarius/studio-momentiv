@@ -79,6 +79,7 @@ class StudioConfig(BaseModel):
     download_dir: str = ""          # where downloaded clips / ZIP / SRT are saved; "" = Downloads\Студія моментів
     download_ask_daily: bool = True   # on the first download of each day ask «Куди зберігати?» once
     download_asked_on: str = ""     # YYYY-MM-DD of the last such question
+    ui_zoom: int = Field(default=100, ge=50, le=200)  # window zoom in %, like the browser Ctrl +/-
     find_stories: bool = True       # also look for 1–3 whole long stories (1–3 min) besides the short clips
 
 

@@ -664,6 +664,20 @@
             </div>
           </div>
           <div class="set-grp">
+            <h4>Масштаб</h4>
+            <div class="set-box">
+              <div class="set-line zoom-ctl" hidden>
+                <div class="set-l"><b>Розмір студії: <span class="zoom-val">100%</span></b><small>Те саме, що Ctrl + «+», Ctrl + «−» і Ctrl + 0 або Ctrl + колесо миші.</small></div>
+                <div class="disk-action-ctl">
+                  <button type="button" class="btn btn-secondary" onclick="Zoom.step(-1)" aria-label="Менше">−</button>
+                  <button type="button" class="btn btn-secondary" onclick="Zoom.step(1)" aria-label="Більше">+</button>
+                  <button type="button" class="btn btn-secondary" onclick="Zoom.reset()">Скинути</button>
+                </div>
+              </div>
+              <div class="set-line zoom-browser-note"><div class="set-l"><small>У браузері розмір міняється клавішами Ctrl і «+» / «−», скинути — Ctrl + 0.</small></div></div>
+            </div>
+          </div>
+          <div class="set-grp">
             <h4>Щось не працює?</h4>
             <div class="set-box">
               <div class="set-line">
@@ -1427,6 +1441,7 @@
     </div>
   </section>
 
+  <script src="/js/zoom.js"></script>
   <script src="/js/downloads.js"></script>
   <script src="/js/app.js"></script>
   <script src="/js/vertical_geometry.js"></script>
