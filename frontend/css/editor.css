@@ -1505,3 +1505,4 @@
 .vx-del { position: absolute; top: -5px; right: -5px; width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 1px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font-size: 12px; line-height: 1; cursor: pointer; opacity: 0; }
 .vx-mq:hover .vx-del, .vx-del:focus-visible { opacity: 1; }
 .vx-warn { color: var(--warn); }
+.vx-resetlook { margin-top: 10px; align-self: flex-start; }

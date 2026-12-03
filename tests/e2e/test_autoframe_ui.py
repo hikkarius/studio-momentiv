@@ -481,3 +481,20 @@ def test_title_presets_after_ready_made_title(page, studio, project):
         page.click(f"#vxHookPreset button[data-v='{pid}']")
         n = page.evaluate("document.querySelectorAll('#vxHook .vx-hp').length")
         assert (n > 0) == (pid in ("", "yel", "pur", "wpu", "wbk", "blk")), (pid, n)  # ⊘ is the white plate even right after an outline title
+
+
+def test_reset_style_to_default(page, studio, project):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    vx_tab(page, "style")
+    page.click("#vxStyle button[data-v='kar']")
+    page.click("#vxDeco button[data-k='ital']")
+    page.click("#vxDeco button[data-k='bold']")
+    page.click("#vxCaps button[data-v='low']")
+    assert page.evaluate("Vertical.state().opts.ital") is True and page.evaluate("Vertical.state().opts.light") is True
+    page.click("#vxSubReset")
+    o = page.evaluate("Vertical.state().opts")
+    assert o["style"] == "kar"  # the style itself stays
+    assert not o.get("ital") and not o.get("light") and not o.get("caps") and o.get("size") == 1

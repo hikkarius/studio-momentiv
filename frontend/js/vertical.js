@@ -3311,6 +3311,20 @@ const Vertical = (() => {
       if (e.code !== "KeyZ" && e.code !== "KeyY") return;
       if (undoLook(!redo)) e.preventDefault();
     });
+    // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
+    const RESET_KEYS = {
+      sub: { font: null, caps: null, ital: false, under: false, light: false, preset: null, color: null, text: null, plate_bg: null, round: false, stroke: null, size: 1, pos: null },
+      hook: { hook_font: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, hook_preset: null, hook_color: null, hook_fg: null, hook_plate: null,
+        hook_lh: null, hook_round: false, hook_stroke: null, hook_size: 1, hook_pos: null, hook_style: "white" },
+    };
+    for (const [id, kind] of [["vxSubReset", "sub"], ["vxHookReset", "hook"]]) {
+      $(id).addEventListener("click", () => {
+        for (const [k, v] of Object.entries(RESET_KEYS[kind])) { if (v === null) delete st.opts[k]; else st.opts[k] = v; }
+        if (kind === "sub") st.opts.pos = null;
+        st.capKey = "";
+        renderControls(); renderNote(); writeTemplate(st.opts); save();
+      });
+    }
     $("vxLookReset").addEventListener("click", () => {
       const d = {};
       SIZE_KEYS.forEach((k) => { d[k] = LOOK_DEFAULT[k]; });
