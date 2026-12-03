@@ -399,6 +399,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
+HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 
 
 def build_ass(
@@ -628,7 +629,7 @@ def build_ass(
         for _ in range(3):
             _base = (60 if hook_style in hook_bg else 72) * hs
             _widest = max((text_width(hfont, False, w, int(_base)) for w in hwords), default=0.0)
-            _room = MAX_LINE_W - (2 * 18 * hs if hook_style in hook_bg else 0)
+            _room = HOOK_LINE_W - (2 * 18 * hs if hook_style in hook_bg else 0)
             if _widest <= _room or _widest <= 0:
                 break
             hs = max(0.6, hs * _room / _widest * 0.98)
@@ -648,7 +649,7 @@ def build_ass(
         hsp = text_width(hst.font, False, " ", hst.size)
         hlines, base = [], 0
         for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
-            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, MAX_LINE_W - 2 * hpad)]
+            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, HOOK_LINE_W - 2 * hpad)]
             base += len(pt)
         hlh = float(hst.size)
         hpitch = hlh * max(0.6, min(1.8, float(hook_lh or 1.0)))  # distance between the lines (1.0 = usual)
