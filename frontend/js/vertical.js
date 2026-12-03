@@ -161,8 +161,8 @@ const Vertical = (() => {
     return [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
   }
   const COLOR_FIELDS = {
-    vxSubColors: [["text", "Колір тексту", "Авто: колір стилю"], ["color", "Колір виділення", "Авто: колір стилю"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
-    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір виділення", "Авто: помаранчевий для «Двох кольорів»"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
+    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
+    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
   };
   const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
   const colorOf = (key) => (st.opts && st.opts[key]) || "";
@@ -206,7 +206,10 @@ const Vertical = (() => {
       myColors().map((c) => `<span class="vx-mq">${sqBtn(c, c === v ? "on" : "")}<button type="button" class="vx-del" data-c="${c}" title="Видалити #${c} зі «Моїх кольорів»" aria-label="Видалити #${c}">×</button></span>`).join("");
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
+  // A colour that the current look never draws is hidden instead of sitting there as a button that does nothing
+  const fieldShown = (key) => (key === "color" ? !["box", "min"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo" : true);
   function syncColors() {
+    document.querySelectorAll(".vx-cf").forEach((f) => { f.hidden = !fieldShown(f.dataset.key); });
     document.querySelectorAll(".vx-cf").forEach(paintField);
     for (const [id, kind] of [["vxSubRead", "sub"], ["vxHookRead", "hook"]]) { const el = $(id); if (el && st.opts) el.hidden = readability(st.opts, kind) >= 3; }
   }
@@ -472,7 +475,7 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.dataset.ital = o.ital ? "1" : "";
     const pp = lookOf(o.preset, o.plate_bg, o.text), hp = o.hook_style === "duo" ? null : lookOf(o.hook_preset, o.hook_plate, o.hook_fg);
-    ph.dataset.preset = pp ? (pp[1] ? "plate" : "text") : "";
+    if (pp) ph.dataset.preset = pp[1] ? "plate" : "text"; else delete ph.dataset.preset; // an EMPTY data-preset would still match [data-preset] and hide the picked text colour
     ph.style.setProperty("--vx-pbg", pp && pp[1] ? `#${pp[1]}` : "transparent");
     ph.style.setProperty("--vx-pfg", pp ? `#${pp[2]}` : "inherit");
     ph.style.setProperty("--vx-hpbg", hp && hp[1] ? `#${hp[1]}` : "transparent");
@@ -912,13 +915,13 @@ const Vertical = (() => {
     const w = OW * fz, h = (OW / (v.videoWidth || 16)) * (v.videoHeight || 9) * fz;
     return [(OW - w) / 2 + fx * OW, (OH - h) / 2 + fy * OH, w, h];
   }
-  /** The frame with corner handles over the picture (like the stream's boxes): drag a corner to zoom. */
-  function renderFitBox() {
-    const el = $("vxFitBox");
   /** The picture is drawn on a canvas that «Дзеркало» flips on screen (and in the render, after the picture is placed), so the frame
    *  that sits on top and every mouse move have to be mirrored too, or the picture would go the other way from the mouse. */
   const fitFlip = () => fxOf(st.opts).mirror;
   const onScreen = (r) => (fitFlip() ? [OW - r[0] - r[2], r[1], r[2], r[3]] : r);
+  /** The frame with corner handles over the picture (like the stream's boxes): drag a corner to zoom. */
+  function renderFitBox() {
+    const el = $("vxFitBox");
     const on = fitNow() && st.view === "phone" && ctx.video().paused && ctx.video().videoWidth > 0;
     if (el.hidden === on) el.hidden = !on;
     if (!on) return;

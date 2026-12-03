@@ -445,6 +445,7 @@ def test_colour_picker_free_colour_and_my_colours(page, studio, project):
     page.fill("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "#12AB34")
     page.dispatch_event("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "change")
     assert page.evaluate("Vertical.state().opts.text") == "12AB34"  # any colour, not only the old three
+    assert page.evaluate("getComputedStyle(document.getElementById('vxCap')).color") == "rgb(18, 171, 52)"  # and the preview really shows it
     page.click("#vxSubColors .vx-cf[data-key='text'] .vx-add")  # «+»: keep it in «Мої кольори»
     assert page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-q:not(.vx-add)").count() == 1
     page.click("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-del")  # the little × removes it again
