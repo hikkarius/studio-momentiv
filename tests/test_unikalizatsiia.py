@@ -65,3 +65,18 @@ def test_clean_video_cache_ignores_the_plate():
     other = vr.normalize_opts({"fx": {"plate": {"on": True, "text": "б"}}})
     assert vr.cache_key(0, 5, base, False) == vr.cache_key(0, 5, other, False)
     assert vr.cache_key(0, 5, base, True) != vr.cache_key(0, 5, other, True)
+
+
+def test_colour_looks_and_grain_run_in_ffmpeg():
+    d = vr.normalize_opts({})["fx"]
+    assert d["color"] == {"on": False, "preset": "warm", "power": 60.0} and d["grain"] == {"on": False, "power": 25.0}
+    assert vr.normalize_fx({"color": {"preset": "bogus"}})["color"]["preset"] == "warm"
+    for preset in vr.COLOR_PRESETS:
+        fx = vr.normalize_fx({"mirror": False, "color": {"on": True, "preset": preset, "power": 100}, "grain": {"on": True, "power": 100}})
+        g = vr.fx_graph(fx, "in", "out")
+        assert "noise=alls=40.0:allf=t" in g
+        r = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=size=1080x1920:rate=10", "-t", "0.3",
+                            "-filter_complex", "[0:v]null[in];" + g, "-map", "[out]", "-f", "null", "-"],
+                           capture_output=True, text=True, timeout=60)
+        assert r.returncode == 0, (preset, r.stderr)
+    assert vr.fx_graph({"mirror": False, "color": {"on": False}, "grain": {"on": False}}) == ""

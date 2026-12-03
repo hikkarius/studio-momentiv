@@ -1864,9 +1864,18 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
 
 # ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
 
+# «Колір»: CapCut-style looks; every preset is a filter string for strength k = 0..1 (same looks as COLOR_PREVIEW in vertical.js)
+COLOR_PRESETS = {
+    "warm": lambda k: f"colorbalance=rs={0.06 * k:.3f}:rm={0.05 * k:.3f}:bs={-0.07 * k:.3f}:bm={-0.05 * k:.3f},eq=saturation={1 + 0.12 * k:.3f}",
+    "cold": lambda k: f"colorbalance=rs={-0.05 * k:.3f}:rm={-0.03 * k:.3f}:bs={0.08 * k:.3f}:bm={0.05 * k:.3f},eq=contrast={1 + 0.04 * k:.3f}:saturation={1 - 0.05 * k:.3f}",
+    "cinema": lambda k: f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=contrast={1 + 0.1 * k:.3f}:saturation={1 - 0.08 * k:.3f}",
+    "vivid": lambda k: f"eq=saturation={1 + 0.45 * k:.3f}:contrast={1 + 0.08 * k:.3f}",
+}
+
+
 def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
     """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
-    Order: mirror → 4K HDR (sharpen + clarity) → vignette."""
+    Order: mirror → 4K HDR (sharpen + clarity) → colour look → grain → vignette."""
     fx = fx or {}
     parts: List[str] = []
     cur = src
@@ -1902,6 +1911,15 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
             simple(f"unsharp=lx=7:ly=7:la={0.75 * t:.3f}:cx=7:cy=7:ca=0")
             simple(f"unsharp=lx=11:ly=11:la={0.75 * t:.3f}:cx=11:cy=11:ca=0")
             simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
+    c = fx.get("color") or {}
+    if c.get("on") and c.get("preset") in COLOR_PRESETS:
+        k = max(0.0, min(100.0, float(c.get("power", 60)))) / 100
+        if k > 0:
+            simple(COLOR_PRESETS[c["preset"]](k))
+    gr = fx.get("grain") or {}
+    if gr.get("on") and float(gr.get("power", 0)) > 0:
+        # temporal luma+chroma noise, like film grain; 100 % = alls 40
+        simple(f"noise=alls={max(0.0, min(100.0, float(gr['power']))) * 0.4:.1f}:allf=t")
     g = fx.get("vig") or {}
     if g.get("on"):
         power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
@@ -2114,11 +2132,16 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
     raw = raw if isinstance(raw, dict) else {}
     h = raw.get("hdr") if isinstance(raw.get("hdr"), dict) else {}
     g = raw.get("vig") if isinstance(raw.get("vig"), dict) else {}
+    co = raw.get("color") if isinstance(raw.get("color"), dict) else {}
+    gr = raw.get("grain") if isinstance(raw.get("grain"), dict) else {}
     pl = raw.get("plate") if isinstance(raw.get("plate"), dict) else None
     out: Dict[str, Any] = {
         "mirror": bool(raw.get("mirror", True)),
         "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
         "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
+        "color": {"on": bool(co.get("on", False)), "preset": co.get("preset") if co.get("preset") in COLOR_PRESETS else "warm",
+                  "power": _pct(co.get("power", 60), 60)},
+        "grain": {"on": bool(gr.get("on", False)), "power": _pct(gr.get("power", 25), 25)},
         "plate": None,
     }
     if pl is not None:

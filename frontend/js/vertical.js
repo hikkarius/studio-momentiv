@@ -594,11 +594,20 @@ const Vertical = (() => {
   // ─── «Унікалізація»: mirror, 4K HDR, vignette, plate ───────────────────────
   const HDR_SL = [["sharp", "Різкість"]];
   const HDR_DEF = { sharp: 30 };
+  const COLOR_PRESETS = [["warm", "Тепле"], ["cold", "Холодне"], ["cinema", "Кіно"], ["vivid", "Яскраве"]];
+  // CSS look of every preset for strength k = 0..1 (same looks as COLOR_PRESETS in vertical_render.py)
+  const COLOR_PREVIEW = {
+    warm: (k) => `sepia(${(0.25 * k).toFixed(2)}) hue-rotate(${(-6 * k).toFixed(1)}deg) saturate(${(1 + 0.1 * k).toFixed(2)})`,
+    cold: (k) => `hue-rotate(${(14 * k).toFixed(1)}deg) saturate(${(1 - 0.05 * k).toFixed(2)}) contrast(${(1 + 0.04 * k).toFixed(2)})`,
+    cinema: (k) => `sepia(${(0.15 * k).toFixed(2)}) hue-rotate(${(-12 * k).toFixed(1)}deg) contrast(${(1 + 0.1 * k).toFixed(2)}) saturate(${(1 - 0.05 * k).toFixed(2)})`,
+    vivid: (k) => `saturate(${(1 + 0.45 * k).toFixed(2)}) contrast(${(1 + 0.08 * k).toFixed(2)})`,
+  };
   const PLATE_COLORS = ["6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333"];
   const PLATE_DEF = { on: false, text: null, color: "6A1FD0", size: 55, round: 70, x: 50, y: 72, all: true, from: 0, to: 3, img: null, key: false, keysens: 40 };
   const fxOf = (o) => {
     const f = (o && o.fx) || {};
     return { mirror: f.mirror !== false, hdr: { on: !!(f.hdr && f.hdr.on), sharp: f.hdr && Number.isFinite(Number(f.hdr.sharp)) ? Number(f.hdr.sharp) : HDR_DEF.sharp }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
+      color: { on: false, preset: "warm", power: 60, ...(f.color || {}) }, grain: { on: false, power: 25, ...(f.grain || {}) },
       plate: f.plate ? { ...PLATE_DEF, ...f.plate } : null };
   };
   /** Changes the clip's effects through fn(fx), then saves; the phone is redrawn right away. */
@@ -613,6 +622,12 @@ const Vertical = (() => {
   const slider = (id, label, key, min = 0, max = 100) => `<label class="fx-sl"><span>${label}</span><input type="range" data-k="${key}" min="${min}" max="${max}" step="1" aria-label="${label}"><output></output></label>`;
   function buildFx() {
     $("fxHdrSl").innerHTML = HDR_SL.map(([k, n]) => slider("", n, "hdr." + k)).join("");
+    $("fxColorSl").innerHTML = slider("", "Сила", "color.power");
+    $("fxGrainSl").innerHTML = slider("", "Сила", "grain.power");
+    $("fxColorPreset").innerHTML = COLOR_PRESETS.map(([k, n]) => `<button type="button" data-v="${k}">${n}</button>`).join("");
+    $("fxColorPreset").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.color.preset = b.dataset.v; f.color.on = true; }); });
+    $("fxColorOn").addEventListener("change", (e) => setFx((f) => { f.color.on = e.target.checked; }));
+    $("fxGrainOn").addEventListener("change", (e) => setFx((f) => { f.grain.on = e.target.checked; }));
     $("fxVigSl").innerHTML = slider("", "Сила", "vig.power") + slider("", "Розмір", "vig.size");
     $("fxPlateSl").innerHTML = slider("", "Розмір", "plate.size") + slider("", "Заокруглення", "plate.round");
     $("fxKeySl").innerHTML = slider("", "Чутливість", "plate.keysens");
@@ -693,10 +708,16 @@ const Vertical = (() => {
     $("fxMirror").disabled = !!streamLayout;
     $("fxHdrOn").checked = f.hdr.on;
     $("fxVigOn").checked = f.vig.on;
+    $("fxColorOn").checked = f.color.on;
+    $("fxGrainOn").checked = f.grain.on;
+    document.querySelectorAll("#fxColorPreset button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === f.color.preset)));
+    $("fxColorSl").closest(".fx-card").classList.toggle("off", !f.color.on);
+    $("fxGrainSl").closest(".fx-card").classList.toggle("off", !f.grain.on);
     const p = f.plate || PLATE_DEF;
     $("fxPlateOn").checked = !!(f.plate && f.plate.on);
     const set = (k, v) => { const r = document.querySelector(`.vx-fx input[data-k="${k}"]`); if (r && document.activeElement !== r) { r.value = v; r.nextElementSibling.textContent = Math.round(v); } };
     HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
+    set("color.power", f.color.power); set("grain.power", f.grain.power);
     set("vig.power", f.vig.power); set("vig.size", f.vig.size);
     set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
     $("fxHdrSl").closest(".fx-card").classList.toggle("off", !f.hdr.on);
@@ -727,7 +748,11 @@ const Vertical = (() => {
       if (t > 0) bits.push("url(#fxSharp)");
       bits.push(`contrast(${(1 + 0.18 * q).toFixed(3)})`, `brightness(${(1 + 0.03 * q).toFixed(3)})`);
     }
+    if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.power / 100));
     cv.style.filter = bits.join(" ");
+    const gn = $("vxGrain");
+    gn.hidden = !f.grain.on;
+    gn.style.opacity = (f.grain.power / 100 * 0.6).toFixed(2);
     const vg = $("vxVig");
     vg.hidden = !f.vig.on;
     if (f.vig.on) vg.style.background = `radial-gradient(ellipse at center, transparent ${Math.round(25 + f.vig.size * 0.5)}%, rgb(0 0 0 / ${(f.vig.power / 100 * 0.85).toFixed(2)}) 100%)`;
