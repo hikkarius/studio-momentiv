@@ -1441,6 +1441,11 @@
     </div>
   </section>
 
+  <div class="zoom-pill zoom-ctl" id="zoomPill" role="group" aria-label="Масштаб студії" hidden>
+    <button type="button" onclick="Zoom.step(-1)" aria-label="Менше" title="Менше (Ctrl −)">−</button>
+    <button type="button" class="zoom-val" onclick="Zoom.reset()" title="Скинути до 100% (Ctrl 0)">100%</button>
+    <button type="button" onclick="Zoom.step(1)" aria-label="Більше" title="Більше (Ctrl +)">+</button>
+  </div>
   <script src="/js/zoom.js"></script>
   <script src="/js/downloads.js"></script>
   <script src="/js/app.js"></script>

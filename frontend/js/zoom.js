@@ -24,7 +24,8 @@ const Zoom = (() => {
     percent = (await res.json()).percent;
     paint();
     post("/api/settings", { studio: { ui_zoom: percent } }).catch(() => {});
-    if (typeof showToast === "function") showToast(`Масштаб ${percent}%`);
+    const pill = document.getElementById("zoomPill");
+    if (pill) { pill.classList.add("zoom-flash"); clearTimeout(set.t); set.t = setTimeout(() => pill.classList.remove("zoom-flash"), 1500); }
   }
 
   function step(dir) {
