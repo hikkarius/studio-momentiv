@@ -592,3 +592,20 @@ def test_sentence_case_and_light_cut():
     assert vr.normalize_opts({"light": True})["light"] is True and "light" not in vr.normalize_opts({"light": False})
     for m in vr.LIGHT_CUTS.values():
         assert (vr.FONTS_DIR / m[1]).is_file()
+
+
+def test_title_caps_light_italic_underline():
+    words = [{"start": 0.0, "end": 0.5, "word": "слово", "key": False}]
+    hook = "Як вибрати. Чоловіка ДЛЯ життя"
+    ass = lambda **kw: vr.build_ass(words, 3.0, "hl", hook=hook, **kw)  # noqa: E731
+    hook_line = lambda a: next(l for l in a.splitlines() if ",Hook," in l and l.startswith("Dialogue: 5,"))  # noqa: E731
+    assert "ЯК ВИБРАТИ. ЧОЛОВІКА ДЛЯ ЖИТТЯ" in hook_line(ass()).replace(chr(92) + "N", " ")
+    assert "як вибрати. чоловіка для життя" in hook_line(ass(hook_caps="low")).replace(chr(92) + "N", " ")
+    assert "Як вибрати. Чоловіка для життя" in hook_line(ass(hook_caps="cap")).replace(chr(92) + "N", " ")
+    style = ass(hook_italic=True, hook_underline=True).split("Style: Hook")[1].split("\n")[0]
+    assert ",-1,-1,0,100,100," in style
+    assert "Montserrat Medium" in ass(hook_light=True) and "Montserrat Medium" not in ass()
+    o = vr.normalize_opts({"hook_caps": "low", "hook_ital": True, "hook_light": True})
+    assert o["hook_caps"] == "low" and o["hook_ital"] is True and o["hook_light"] is True and "hook_under" not in o
+    assert vr.template_of({"hook_caps": "cap"}).get("hook_caps") == "cap"
+    assert "hook_caps" not in vr.apply_template({"hook_caps": "low"}, {"style": "kar"})

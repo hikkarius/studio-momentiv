@@ -410,6 +410,10 @@ def build_ass(
     italic: bool = False,
     underline: bool = False,
     light: bool = False,
+    hook_caps: Optional[str] = None,
+    hook_light: bool = False,
+    hook_italic: bool = False,
+    hook_underline: bool = False,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
@@ -565,18 +569,27 @@ def build_ass(
         hs = max(0.6, min(1.8, float(hook_size or 1.0)))
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (accent or "FFE14D", "111111")}
         hfont = FONT_CHOICES[hook_font][0] if hook_font in FONT_CHOICES else "Montserrat Black"
-        htxt = _ass_text(hook.upper())
+        hlight = bool(hook_light and light_font(hfont))
+        if hlight:
+            hfont = light_font(hfont)[0]
+        htxt = _ass_text(hook)
+        if hook_caps == "low":
+            htxt = htxt.lower()
+        elif hook_caps == "cap":  # as in a sentence: a capital at the start and after . ! ?
+            htxt = re.sub(r"(^|[.!?…]\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), htxt.lower())
+        else:
+            htxt = htxt.upper()
         hwords = htxt.split()
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
             hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
-            styles.append(_style_line("Hook", hst, align=8))
+            styles.append(_style_line("Hook", hst, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
             hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=text_color or "FFFFFF",
-                               outline=round(6 * hs, 1), shadow=round(3 * hs, 1))
+                               outline=round(6 * hs * (0.6 if hlight else 1), 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
-            styles.append(_style_line("Hook", hst, outline_col=edge, align=8))
+            styles.append(_style_line("Hook", hst, outline_col=edge, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 0.0
         hw = [text_width(hst.font, False, t, hst.size) for t in hwords]
         hsp = text_width(hst.font, False, " ", hst.size)
@@ -1964,7 +1977,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -1981,7 +1994,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
-    for k in ("font", "hook_font", "caps", "ital", "under", "light"):
+    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
@@ -2073,6 +2086,11 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     for k in ("font", "hook_font"):  # stored only when picked, so untouched clips keep their cached renders
         if raw.get(k) in FONT_CHOICES:
             o[k] = raw[k]
+    if raw.get("hook_caps") in ("up", "low", "cap"):
+        o["hook_caps"] = raw["hook_caps"]
+    for k in ("hook_ital", "hook_under", "hook_light"):
+        if raw.get(k) is True:
+            o[k] = True
     if raw.get("caps") in ("up", "low", "cap"):  # letter case / slant / underline: stored only when picked (cached renders stay)
         o["caps"] = raw["caps"]
     for k in ("ital", "under", "light"):

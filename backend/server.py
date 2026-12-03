@@ -1559,6 +1559,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             part_label=clip.get("part_label"), plate=plate_ass,
             font=opts.get("font"), hook_font=opts.get("hook_font"),
             caps=opts.get("caps"), italic=bool(opts.get("ital")), underline=bool(opts.get("under")), light=bool(opts.get("light")),
+            hook_caps=opts.get("hook_caps"), hook_light=bool(opts.get("hook_light")),
+            hook_italic=bool(opts.get("hook_ital")), hook_underline=bool(opts.get("hook_under")),
         )
     elif clip.get("part_label"):
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])
