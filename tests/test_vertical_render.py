@@ -89,7 +89,7 @@ def test_rounded_plates_and_edges():
     t = vr.build_ass(words, 2.5, "kar", stroke="FFFFFF", text_color="FFE14D")
     assert ",&H00000000,&H80000000," in vr.build_ass(words, 2.5, "kar", stroke="FFFFFF").split("Style: Txt")[1].split("\n")[0]
     assert "Style: Txt,Rubik Black" in t and ",&H00FFFFFF,&H80000000," in t.split("Style: Txt")[1].split("\n")[0]
-    h = vr.build_ass(words, 2.5, "none", hook="Дуже довгий заголовок який точно не влізе в один рядок на екрані",
+    h = vr.build_ass(words, 2.5, "none", hook="Дуже довгий заголовок який точно не влізе в один рядок на екрані і ще трохи довшого тексту",
                      hook_round=True, hook_stroke="000000", hook_style="white")
     assert h.count(",Hook,,") >= 3  # wrapped by measured width: one event per row
     assert h.count("\\p1") >= 4  # 2 lines × (edge + fill)
@@ -731,7 +731,7 @@ def test_title_and_subtitle_looks_are_independent(style):
 def test_huge_title_stays_in_frame():
     assert vr.normalize_opts({"hook_size": 9})["hook_size"] == 3.0
     for hs in vr.HOOK_STYLES:
-        ass = vr.build_ass(words, 2.5, "box", hook="Мільйонерство понад усе і ще багато слів тут", hook_style=hs, hook_size=3.0, hook_sec=None)
+        ass = vr.build_ass(WORDS, 2.5, "box", hook="Мільйонерство понад усе і ще багато слів тут", hook_style=hs, hook_size=3.0, hook_sec=None)
         sizes = [int(l.split(",")[2]) for l in ass.splitlines() if l.startswith("Style: Hook,")]
         assert sizes and sizes[0] > 100
         ys = [int(l.split("\\pos(540,")[1].split(")")[0]) for l in ass.splitlines() if l.startswith("Dialogue") and ",Hook," in l]
