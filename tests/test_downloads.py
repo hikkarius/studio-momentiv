@@ -1,6 +1,7 @@
 """
 tests/test_downloads.py — «Папка для завантажень»: the folder setting, saving a file into it, «Відкрити папку».
 """
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -178,6 +179,7 @@ def test_purge_removes_only_old_temp_files(tmp_path):
     assert keep.exists() and fresh.exists() and not old.exists()
 
 
+@pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
 def test_same_folder_ignores_case_slashes_and_trailing_separator():
     assert downloads.same_folder(r"C:\Users\A\Студія моментів", "c:/users/a/студія моментів/")
     assert not downloads.same_folder(r"C:\a", r"C:\b")
