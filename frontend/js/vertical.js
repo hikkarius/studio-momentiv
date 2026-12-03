@@ -918,7 +918,7 @@ const Vertical = (() => {
     const on = fitNow() && st.view === "phone" && ctx.video().paused && ctx.video().videoWidth > 0;
     if (el.hidden === on) el.hidden = !on;
     if (!on) return;
-    const r = fitRect(), [x, y, w, h] = r;
+    const r = st.fitDrawn || fitRect(), [x, y, w, h] = r;
     const key = r.map((n) => Math.round(n)).join();
     if (el.dataset.key === key) return;
     el.dataset.key = key;
@@ -972,6 +972,7 @@ const Vertical = (() => {
       moved = true;
       ph.style.cursor = "grabbing";
       const [sx, sy] = snapRect(rx + (ev.clientX - x0) * k, ry + (ev.clientY - y0) * k, rw, rh, null, ev.altKey);
+      $("vxFitBox").classList.toggle("snap", $("vxGuides").children.length > 0);  // stuck to the middle or an edge: the frame lights up
       setFit([start[0] + (sx - rx) / OW, start[1] + (sy - ry) / OH, start[2]], false);
     };
     const up = () => {
@@ -980,6 +981,7 @@ const Vertical = (() => {
       ph.removeEventListener("pointercancel", up);
       ph.style.cursor = "";
       showGuides([], []);
+      $("vxFitBox").classList.remove("snap");
       if (moved) { st.suppressClick = true; save(); }
     };
     ph.addEventListener("pointermove", move);
@@ -1518,7 +1520,9 @@ const Vertical = (() => {
       drawBg(g, v, W, H, vw, vh);
       const [fx, fy, fz] = fitOf();  // moved and zoomed by hand; the render does the same (_blur_chain)
       const fw = W * fz, h = (W / vw) * vh * fz;
-      g.drawImage(v, (W - fw) / 2 + fx * W, (H - h) / 2 + fy * H, fw, h);
+      const px = (W - fw) / 2 + fx * W, py = (H - h) / 2 + fy * H;
+      g.drawImage(v, px, py, fw, h);
+      st.fitDrawn = [px / W * OW, py / H * OH, fw / W * OW, h / H * OH];  // the frame on the phone is taken from what was drawn
     } else if (lay.kind === "stream" && curSp()) {
       const sc = sceneAt(t);
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);

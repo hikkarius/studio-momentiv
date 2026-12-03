@@ -131,6 +131,7 @@ def test_whole_frame_drag_snaps_to_the_centre(page, studio, project, monkeypatch
     page.mouse.move(x, y)
     page.mouse.down()
     page.mouse.move(x + 4, y + 3, steps=3)  # a nudge: stays on the middle lines
+    assert "snap" in page.locator("#vxFitBox").get_attribute("class")  # the frame lights up while it sticks
     page.mouse.up()
     page.wait_for_timeout(900)
     assert "fit" not in _opts()

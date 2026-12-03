@@ -829,6 +829,8 @@
 .vx-guides i.v { top: 0; bottom: 0; width: 2px; margin-left: -1px; }
 .vx-guides i.h { left: 0; right: 0; height: 2px; margin-top: -1px; }
 .vx-sel[hidden] { display: none; }
+.vx-sel.fit.snap { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent), 0 0 14px rgb(var(--scrim-rgb) / .5); }
+.vx-guides i { z-index: 1; }
 .vx-sel i { position: absolute; width: 14px; height: 14px; border-radius: 3px; background: var(--white); border: 2px solid var(--black); }
 /* where each handle sits is set from vertical.js: at the phone's edge they move in, past its rounded corners */
 .vx-selchip { position: absolute; left: 50%; top: 6px; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; white-space: nowrap;
