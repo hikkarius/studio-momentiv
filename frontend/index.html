@@ -1115,7 +1115,7 @@
               <section class="vx-pane" data-t="style">
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
-                <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд</div>
+                <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд субтитрів</div>
                   <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
                   <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
                   <div class="vx-sub">Шрифти</div>
@@ -1129,7 +1129,6 @@
                     <label><input type="checkbox" data-k="font"> Шрифт</label>
                     <label><input type="checkbox" data-k="preset"> Пресет</label>
                     <label><input type="checkbox" data-k="color"> Колір акценту</label>
-                    <label><input type="checkbox" data-k="hook"> Заголовок</label>
                   </div>
                   <div class="vx-sub">Плашка</div>
                   <div class="vx-seg" id="vxRndPlate">
@@ -1193,6 +1192,29 @@
                 <div class="vx-hookset" id="vxHookSet">
                   <textarea id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка"></textarea>
                   <p class="vx-hint">Shift+Enter у тексті переносить рядок.</p>
+                  <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд заголовка</div>
+                  <button type="button" class="vx-rndgo" id="vxHRndGo">🎲 Згенерувати</button>
+                  <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
+                  <div class="vx-sub">Шрифти</div>
+                  <div class="vx-seg" id="vxHRndScript">
+                    <button type="button" data-v="cyr">Кирилиця</button>
+                    <button type="button" data-v="lat">Латиниця</button>
+                  </div>
+                  <div class="vx-sub">Що міняти</div>
+                  <div class="vx-chk" id="vxHRndWhat">
+                    <label><input type="checkbox" data-k="font"> Шрифт</label>
+                    <label><input type="checkbox" data-k="preset"> Пресет</label>
+                    <label><input type="checkbox" data-k="caps"> Регістр</label>
+                    <label><input type="checkbox" data-k="ital"> Курсив</label>
+                    <label><input type="checkbox" data-k="color"> Кольори</label>
+                  </div>
+                  <div class="vx-sub">Плашка</div>
+                  <div class="vx-seg" id="vxHRndPlate">
+                    <button type="button" data-v="any">Випадково</button>
+                    <button type="button" data-v="yes">З плашкою</button>
+                    <button type="button" data-v="no">Без плашки</button>
+                  </div>
+                  </details></div>
                   <div class="vx-row"><div class="vx-lbl">Готові заголовки</div>
                     <div class="vx-ready" id="vxHookReady">
                       <button type="button" data-v="yellow" style="color:#ffe14d;font-style:italic;-webkit-text-stroke:2px #000;paint-order:stroke fill">ЖОВТИЙ КУРСИВ</button>

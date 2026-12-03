@@ -68,17 +68,19 @@ const Vertical = (() => {
       PRESETS.map(([k, bg, fg, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === cur}" title="${n}" style="color:#${fg};${bg ? `background:#${bg}` : "-webkit-text-stroke:3px #000;paint-order:stroke fill"}">Aa</button>`).join("");
   }
   // «🎲 Випадковий вигляд»: what to shuffle, which alphabet the fonts come from, plate or not (remembered between visits)
-  const RND_KEY = "studio-random-look";
-  const rndPrefs = () => {
+  // two separate dice: «sub» (the subtitles) and «hook» (the title), each with its own remembered options
+  const RND_KEYS = { sub: "studio-random-look", hook: "studio-random-look-hook" };
+  const RND_WHAT = { sub: { style: true, font: true, preset: true, color: true }, hook: { font: true, preset: true, caps: true, ital: false, color: true } };
+  const rndPrefs = (kind = "sub") => {
     let p = {};
-    try { p = JSON.parse(localStorage.getItem(RND_KEY) || "{}") || {}; } catch (_) { /* no storage */ }
+    try { p = JSON.parse(localStorage.getItem(RND_KEYS[kind]) || "{}") || {}; } catch (_) { /* no storage */ }
     return { script: p.script === "lat" ? "lat" : "cyr", plate: ["yes", "no"].includes(p.plate) ? p.plate : "any",
-      what: { style: true, font: true, preset: true, color: true, hook: true, ...(p.what || {}) } };
+      what: { ...RND_WHAT[kind], ...(p.what || {}) } };
   };
-  const rndSave = (p) => { try { localStorage.setItem(RND_KEY, JSON.stringify(p)); } catch (_) { /* no storage */ } };
+  const rndSave = (p, kind = "sub") => { try { localStorage.setItem(RND_KEYS[kind], JSON.stringify(p)); } catch (_) { /* no storage */ } };
   const pick = (a) => a[Math.floor(Math.random() * a.length)];
-  function randomLook() {
-    const p = rndPrefs(), o = st.opts, w = p.what;
+  function randomLook(kind = "sub") {
+    const p = rndPrefs(kind), o = st.opts, w = p.what;
     const fonts = FONTS.filter((f) => (p.script === "cyr" ? f[2] === "cyr" : true)).map((f) => f[0]);
     const latinFirst = FONTS.filter((f) => f[2] === "lat").map((f) => f[0]);
     const pool = p.script === "lat" ? [...latinFirst, ...latinFirst, ...fonts] : fonts; // Latin: the display fonts come up more often
@@ -86,17 +88,29 @@ const Vertical = (() => {
       const plated = PRESETS.filter((x) => x[1]).map((x) => x[0]), bare = ["", ...PRESETS.filter((x) => !x[1]).map((x) => x[0])];
       return pick(p.plate === "yes" ? plated : p.plate === "no" ? bare : [...plated, ...bare]);
     };
+    if (kind === "hook") {
+      if (w.font) o.hook_font = pick(pool);
+      if (w.preset) {
+        // on the title ⊘ is the usual white plate, «Два кольори» has none
+        const plated = ["", ...PRESETS.filter((x) => x[1]).map((x) => x[0])], bare = ["duo", ...PRESETS.filter((x) => !x[1]).map((x) => x[0])];
+        const v = pick(p.plate === "yes" ? plated : p.plate === "no" ? bare : [...plated, ...bare]);
+        o.hook_style = v === "duo" ? "duo" : "white";
+        o.hook_preset = v && v !== "duo" ? v : null;
+      }
+      if (w.caps) o.hook_caps = pick([null, null, "low", "cap"]);
+      if (w.ital) o.hook_ital = Math.random() < 0.4;
+      if (w.color) {
+        o.hook_color = pick(ACCENTS);
+        o.hook_fg = pick([null, null, "FFFFFF", "111111", ...ACCENTS]);
+      }
+      renderControls(); renderNote(); writeTemplate(o); save();
+      return;
+    }
     if (w.style) o.style = pick(STYLES.filter((s) => s.id !== "none")).id;
     if (o.style === "none") o.style = "hl";
     if (w.font) o.font = pick(pool);
     if (w.preset) o.preset = presetFor() || null;
     if (w.color) o.color = pick(ACCENTS);
-    if (w.hook && o.hook) {
-      o.hook_font = pick(pool);
-      o.hook_preset = presetFor() || null;
-      o.hook_style = "white";
-      o.hook_caps = pick([null, null, "low", "cap"]);
-    }
     renderControls();
     renderNote();
     writeTemplate(o);
@@ -3176,17 +3190,20 @@ const Vertical = (() => {
     seg("vxStroke", "stroke", (v) => v || null);
     seg("vxCaps", "caps", (v) => v || null);
     seg("vxPreset", "preset", (v) => v || null);
-    const rndPaint = () => {
-      const p = rndPrefs();
-      document.querySelectorAll("#vxRndScript button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.script)));
-      document.querySelectorAll("#vxRndPlate button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.plate)));
-      document.querySelectorAll("#vxRndWhat input").forEach((i) => { i.checked = !!p.what[i.dataset.k]; });
-    };
-    rndPaint();
-    $("vxRndScript").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.script = b.dataset.v; rndSave(p); rndPaint(); } });
-    $("vxRndPlate").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.plate = b.dataset.v; rndSave(p); rndPaint(); } });
-    $("vxRndWhat").addEventListener("change", (e) => { const i = e.target.closest("input"); if (i) { const p = rndPrefs(); p.what[i.dataset.k] = i.checked; rndSave(p); } });
-    $("vxRndGo").addEventListener("click", randomLook);
+    // the two dice (subtitles / title) share the same panel code, each with its own element ids and remembered options
+    for (const [kind, pre] of [["sub", "vxRnd"], ["hook", "vxHRnd"]]) {
+      const paint = () => {
+        const p = rndPrefs(kind);
+        document.querySelectorAll(`#${pre}Script button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.script)));
+        document.querySelectorAll(`#${pre}Plate button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.plate)));
+        document.querySelectorAll(`#${pre}What input`).forEach((i) => { i.checked = !!p.what[i.dataset.k]; });
+      };
+      paint();
+      $(`${pre}Script`).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(kind); p.script = b.dataset.v; rndSave(p, kind); paint(); } });
+      $(`${pre}Plate`).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(kind); p.plate = b.dataset.v; rndSave(p, kind); paint(); } });
+      $(`${pre}What`).addEventListener("change", (e) => { const i = e.target.closest("input"); if (i) { const p = rndPrefs(kind); p.what[i.dataset.k] = i.checked; rndSave(p, kind); } });
+      $(`${pre}Go`).addEventListener("click", () => randomLook(kind));
+    }
     $("vxHookPreset").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;

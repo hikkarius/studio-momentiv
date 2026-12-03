@@ -394,10 +394,10 @@ def test_random_look_button_respects_alphabet_and_choices(page, studio, project)
     page.evaluate("document.querySelector('.vx-rndopts').open = true")  # the options sit under «Налаштувати»
     # Cyrillic + only «Шрифт»: the font must come from the Cyrillic list, the style stays
     page.click("#vxRndScript button[data-v='cyr']")
-    for k in ("style", "preset", "color", "hook"):
+    for k in ("style", "preset", "color"):
         page.uncheck(f"#vxRndWhat input[data-k='{k}']")
     style_before = page.evaluate("Vertical.state().opts.style")
-    cyr = {"montserrat", "rubik", "unbounded", "oswald", "russo", "playfair", "pacifico", "lobster", "comfortaa", "caveat", "nunito"}
+    cyr = {"montserrat", "rubik", "unbounded", "oswald", "russo", "playfair", "pacifico", "lobster", "comfortaa", "caveat", "nunito", "fira"}
     for _ in range(12):
         page.click("#vxRndGo")
         assert page.evaluate("Vertical.state().opts.font") in cyr
@@ -409,3 +409,27 @@ def test_random_look_button_respects_alphabet_and_choices(page, studio, project)
     for _ in range(12):
         page.click("#vxRndGo")
         assert page.evaluate("Vertical.state().opts.preset") in (None, "ow", "oy")
+
+
+def test_title_random_look_has_its_own_button(page, studio, project):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    vx_tab(page, "hook")
+    page.check("#vxHookOn")
+    style_before = page.evaluate("Vertical.state().opts.style")
+    font_before = page.evaluate("Vertical.state().opts.font")
+    page.evaluate("document.querySelector('#vxHRndGo').closest('.vx-rnd').querySelector('.vx-rndopts').open = true")
+    page.click("#vxHRndScript button[data-v='cyr']")
+    page.click("#vxHRndPlate button[data-v='no']")
+    cyr = {"montserrat", "rubik", "unbounded", "oswald", "russo", "playfair", "pacifico", "lobster", "comfortaa", "caveat", "nunito", "fira"}
+    for _ in range(10):
+        page.click("#vxHRndGo")
+        o = page.evaluate("Vertical.state().opts")
+        assert o["hook_font"] in cyr
+        assert o.get("hook_preset") in (None, "ow", "oy")  # no plate asked: only plate-less looks, never a plate one
+        assert o["hook_style"] in ("white", "duo") and (o["hook_style"] == "duo" or o.get("hook_preset"))
+    # the title's dice never touch the subtitles
+    assert page.evaluate("Vertical.state().opts.style") == style_before
+    assert page.evaluate("Vertical.state().opts.font") == font_before
