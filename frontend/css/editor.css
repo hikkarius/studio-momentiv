@@ -1456,3 +1456,10 @@
 .vx-rndgo { margin-top: 4px; }
 .vx-rndopts summary { margin-top: 10px; font-size: var(--fs-sm); color: var(--ed-muted); cursor: pointer; }
 .vx-rndopts[open] summary { margin-bottom: 4px; }
+/* Title style «Два кольори»: the first line takes the accent colour, the rest is white */
+.vx-hook.h-duo { font-size: calc(4.27cqw * var(--vx-hs)); color: var(--vx-hpfg, var(--vx-txt)); -webkit-text-stroke: calc(.7cqw * var(--vx-hs)) #000; paint-order: stroke fill; }
+.vx-hook.h-duo::first-line { color: var(--vx-acc); }
+.vx-hook.h-duo span { padding: 0; }
+.vx-ready { display: flex; flex-direction: column; gap: 6px; }
+.vx-ready button { padding: 9px 12px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-md) "VX Montserrat", sans-serif; text-align: left; cursor: pointer; }
+.vx-ready button:hover { border-color: var(--ed-muted); }

@@ -626,3 +626,14 @@ def test_look_presets_for_captions_and_title():
     assert "preset" not in vr.normalize_opts({"preset": "nope"})
     assert vr.template_of({"preset": "pur"}).get("preset") == "pur"
     assert "preset" not in vr.apply_template({"preset": "pur"}, {"style": "kar"})
+
+
+def test_title_two_colours_style():
+    words = [{"start": 0.0, "end": 0.5, "word": "слово", "key": False}]
+    hook = "Так закінчаться всі ці роки стосунків разом"
+    duo = vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None)
+    line = next(l for l in duo.splitlines() if l.startswith("Dialogue: 5,"))
+    assert "&H001C9FFF" in line and line.count(chr(92) + "N") >= 1  # first line orange (FF9F1C), more lines follow
+    assert "&H004D4DFF" in vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None, accent="FF4D4D")
+    assert "\p1" not in "\n".join(l for l in duo.splitlines() if l.startswith("Dialogue: 3,"))  # no plate
+    assert vr.normalize_opts({"hook_style": "duo"})["hook_style"] == "duo"

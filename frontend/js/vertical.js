@@ -3134,6 +3134,18 @@ const Vertical = (() => {
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
     $("vxColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("color", b.dataset.v || null); });
     $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
+    // ready-made titles: one click sets style, font, preset, slant and case together
+    const READY = {
+      yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "anton", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
+      duo: { hook_style: "duo", hook_preset: null, hook_font: "bebas", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, color: "FF9F1C" },
+      bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
+    };
+    $("vxHookReady").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b || !READY[b.dataset.v]) return;
+      Object.assign(st.opts, READY[b.dataset.v], { hook: true });
+      renderControls(); renderNote(); writeTemplate(st.opts); save();
+    });
     $("vxHookStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_style", b.dataset.v); });
     const seg = (id, key, conv) => $(id).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt(key, conv(b.dataset.v)); });
     buildFx();

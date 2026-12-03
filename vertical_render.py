@@ -587,7 +587,8 @@ def build_ass(
         hs = max(0.6, min(1.8, float(hook_size or 1.0)))
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (accent or "FFE14D", "111111")}
         hpr = PRESETS.get(hook_preset or "")
-        if hpr:  # a preset replaces the title's plate and letter colours
+        duo = hook_style == "duo"
+        if hpr and not duo:  # a preset replaces the title's plate and letter colours
             hook_bg["preset"] = hpr
             hook_style = "preset" if hpr[0] else "outline"
         hfont = FONT_CHOICES[hook_font][0] if hook_font in FONT_CHOICES else "Montserrat Black"
@@ -609,7 +610,7 @@ def build_ass(
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
             hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=(hpr[1] if hpr else text_color) or "FFFFFF",
-                               outline=round(6 * hs * (0.6 if hlight else 1), 1), shadow=round(3 * hs, 1))
+                               outline=round((4 if duo else 6) * hs * (0.6 if hlight else 1), 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 0.0
@@ -629,7 +630,10 @@ def build_ass(
             plates(3, 0.0, until, rects, bg, 0, (hlh + 2 * hpad) * (0.32 if hook_round else 0.0), hook_stroke, max(3.0, 5 * hs))
             if fade:
                 events[before:] = [e.replace("{\\an7\\pos(0,0)", "{\\an7\\pos(0,0)" + fade, 1) for e in events[before:]]
-        text = "\\N".join(" ".join(hwords[i] for i in ln) for ln in hlines)
+        hrows = [" ".join(hwords[i] for i in ln) for ln in hlines]
+        if duo and len(hrows) > 1:  # the first line takes the accent colour (orange unless one is picked)
+            hrows[0] = "{\\c" + _ass_color(accent or "FF9F1C") + "}" + hrows[0] + "{\\r}"
+        text = "\\N".join(hrows)
         ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop)) + ")" + fade + "}" + text)
 
     if plate and str(plate.get("text") or "").strip():
@@ -2025,7 +2029,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
 # Colour presets offered in the editor (RGB hex). None = the style's own colour.
 ACCENT_COLORS = ("FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C")
 TEXT_COLORS = ("FFFFFF", "FFE14D", "FFF8EC")
-HOOK_STYLES = ("white", "black", "accent", "outline")
+HOOK_STYLES = ("white", "black", "accent", "outline", "duo")  # duo: first line in the accent colour, the rest white, no plate
 STROKE_COLORS = ("000000", "FFFFFF")
 
 
