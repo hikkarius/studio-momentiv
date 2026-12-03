@@ -40,7 +40,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 10  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 11  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -283,6 +283,7 @@ class _FontMetrics:
         o = tables["OS/2"]
         asc, desc = struct.unpack(">HH", d[o + 74:o + 78])
         self.height = float(asc + desc)
+        self.upm = float(struct.unpack(">H", d[tables["head"] + 18:tables["head"] + 20])[0] or 1000)
         o = tables["hmtx"]
         self.adv = [struct.unpack(">H", d[o + 4 * i:o + 4 * i + 2])[0] for i in range(n_hm)]
         self.cmap: Dict[int, int] = {}
@@ -334,6 +335,16 @@ def _metrics(font: str, bold: bool) -> Optional[_FontMetrics]:
     except Exception as e:  # pragma: no cover - a broken font file must not break rendering
         log.warning("font metrics for %s failed: %s", name, e)
         return None
+
+
+def line_ratio(font: str, bold: bool = False) -> float:
+    """libass line height of the font in ems (winAscent+winDescent over unitsPerEm): an .ass size of S draws letters of S / ratio px.
+    The phone preview sets the letters' own size, so the title and the changed fonts use this to keep the same letter size."""
+    m = _metrics(font, bold)
+    return m.height / m.upm if m else MONTSERRAT_RATIO
+
+
+MONTSERRAT_RATIO = 1.562  # the font the caption sizes (and the phone preview) were tuned on
 
 
 def text_width(font: str, bold: bool, text: str, size: float) -> float:
@@ -399,6 +410,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
+HOOK_EM_PLATE, HOOK_EM_OUTLINE = 38.448, 46.116  # the title's letters in the preview: 3.56 / 4.27 % of the frame width (editor.css .vx-hook)
 HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 
 
@@ -457,7 +469,9 @@ def build_ass(
     st = replace(st, size=int(round(st.size * size)), outline=round(st.outline * size, 1), shadow=round(st.shadow * size, 1),
                  active=accent or st.active, key=accent or st.key, primary=text_color or st.primary)
     if font in FONT_CHOICES:
+        was = line_ratio(st.font, st.bold)
         st = replace(st, font=FONT_CHOICES[font][0], bold=False)  # the chosen file already has its weight
+        st = replace(st, size=int(round(st.size * line_ratio(st.font) / was)))  # same letter size as the preview, whatever the font's line height
     pr = PRESETS.get(preset or "")
     if plate_bg:  # a plate colour of one's own: a plate even without a preset
         pr = (plate_bg, pr[1] if pr else contrast_fg(plate_bg))
@@ -626,8 +640,10 @@ def build_ass(
         hparas = [pt for pt in hparas if pt] or [[]]
         hwords = [w for pt in hparas for w in pt]
         # a big title must stay inside the frame: shrink it until its widest word fits between the side margins
+        _em = HOOK_EM_PLATE if hook_style in hook_bg else HOOK_EM_OUTLINE  # letter size in px of the 1080-wide frame at 100 %, as in the preview
+        _ratio = line_ratio(hfont, False)
         for _ in range(3):
-            _base = (60 if hook_style in hook_bg else 72) * hs
+            _base = _em * _ratio * hs
             _widest = max((text_width(hfont, False, w, int(_base)) for w in hwords), default=0.0)
             _room = HOOK_LINE_W - (2 * 18 * hs if hook_style in hook_bg else 0)
             if _widest <= _room or _widest <= 0:
@@ -636,11 +652,11 @@ def build_ass(
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
             fg = hook_fg or fg
-            hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
+            hst = CaptionStyle("hook", "", hfont, int(_em * _ratio * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
             styles.append(_style_line("Hook", hst, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 18 * hs
         else:  # "outline": big letters with an edge, no plate
-            hst = CaptionStyle("hook", "", hfont, int(72 * hs), True, 0, 0, "none", primary=hook_fg or (hpr[1] if hpr else None) or "FFFFFF",
+            hst = CaptionStyle("hook", "", hfont, int(_em * _ratio * hs), True, 0, 0, "none", primary=hook_fg or (hpr[1] if hpr else None) or "FFFFFF",
                                outline=round((4 if duo else 6) * hs * (0.6 if hlight else 1), 1), shadow=round(3 * hs, 1))
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8, italic=hook_italic, underline=hook_underline))
@@ -1908,8 +1924,9 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         # fine + broad sharpening (clarity); contrast and a lifted highlight only grow towards the top.
         t = max(0.0, min(100.0, float(h.get("sharp", 0)))) / 100
         if t > 0:
-            simple(f"unsharp=lx=7:ly=7:la={0.75 * t:.3f}:cx=7:cy=7:ca=0")
-            simple(f"unsharp=lx=11:ly=11:la={0.75 * t:.3f}:cx=11:cy=11:ca=0")
+            # strength measured against the phone preview (3x3 sharpening of its 360 px picture): a fine and a broad pass
+            simple(f"unsharp=lx=7:ly=7:la={min(5.0, 5 * t):.3f}:cx=7:cy=7:ca=0")
+            simple(f"unsharp=lx=13:ly=13:la={min(5.0, 4 * t):.3f}:cx=13:cy=13:ca=0")
             simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
     c = fx.get("color") or {}
     if c.get("on") and c.get("preset") in COLOR_PRESETS:
@@ -1948,11 +1965,14 @@ def plate_overlay(plate: Dict[str, Any], src: str, dst: str, input_idx: int = 1)
 
 # ─── 3. Rendering ─────────────────────────────────────────────────────────────
 
+VIDEO_MAXRATE = "10M"  # a vertical clip for phones: 1080x1920 needs no more, and grain/sharpening can make x264 spend 25+ Mbit/s
+
+
 def _encoders(has_nvenc: bool) -> List[List[str]]:
-    x264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "20", "-pix_fmt", "yuv420p", "-profile:v", "high"]
+    cap = ["-maxrate", VIDEO_MAXRATE, "-bufsize", "20M"]
+    x264 = ["-c:v", "libx264", "-preset", "veryfast", "-crf", "21", *cap, "-pix_fmt", "yuv420p", "-profile:v", "high"]
     if has_nvenc:
-        nv = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "21", "-b:v", "10M", "-maxrate", "16M",
-              "-bufsize", "20M", "-pix_fmt", "yuv420p", "-profile:v", "high"]
+        nv = ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "22", "-b:v", "8M", *cap, "-pix_fmt", "yuv420p", "-profile:v", "high"]
         return [nv, x264]
     return [x264]
 

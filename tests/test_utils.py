@@ -330,3 +330,19 @@ def test_download_quality_setting_is_validated():
     assert StudioConfig(download_quality="720").download_quality == "720"
     with pytest.raises(ValidationError):
         StudioConfig(download_quality="4k")
+
+
+def test_nvenc_hint_when_a_card_is_there_but_the_encoder_fails(monkeypatch):
+    """A friend's GTX 1650 with an old driver: nvidia-smi works, h264_nvenc fails «Invalid argument» → say what to do."""
+    import subprocess
+    import utils
+
+    def fake_run(cmd, **kw):
+        if cmd[0] == "nvidia-smi":
+            return subprocess.CompletedProcess(cmd, 0, stdout="NVIDIA GeForce GTX 1650\n", stderr="")
+        return subprocess.CompletedProcess(cmd, 1, stdout=b"", stderr=b"Task finished with error: Invalid argument")
+
+    monkeypatch.setattr(utils, "_ensure_ffmpeg_on_path", lambda: None)
+    monkeypatch.setattr(utils.subprocess, "run", fake_run)
+    caps = utils.probe_gpu_capabilities()
+    assert not caps.has_nvenc and "драйвер" in caps.nvenc_hint

@@ -516,6 +516,12 @@ class GpuCapabilities:
     nvenc_device_name: str = ""
     has_cuda: bool = False
     cuda_device_name: str = ""
+    nvenc_hint: str = ""  # a card is there but the encoder does not work: what to do (shown in «Налаштування»)
+
+NVENC_DRIVER_HINT = ("Відеокарта є, але кодування відео на ній не запускається: найчастіше застарів драйвер NVIDIA. "
+                     "Онови його на nvidia.com/drivers (або через NVIDIA App / GeForce Experience) і перезапусти студію: "
+                     "кліпи збиратимуться значно швидше. Поки що їх збирає процесор.")
+
 
 def probe_gpu_capabilities() -> GpuCapabilities:
     """
@@ -583,6 +589,7 @@ def probe_gpu_capabilities() -> GpuCapabilities:
         nvenc_device_name=gpu_name or ("NVIDIA GPU" if has_nvenc else ""),
         has_cuda=has_cuda,
         cuda_device_name=cuda_name or gpu_name,
+        nvenc_hint=NVENC_DRIVER_HINT if (gpu_name and not has_nvenc) else "",
     )
     log.info(f"GPU capabilities probed: NVENC={caps.has_nvenc}, CUDA={caps.has_cuda}, Model={gpu_name or 'N/A'}")
     return caps

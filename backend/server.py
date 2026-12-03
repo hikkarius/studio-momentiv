@@ -273,6 +273,7 @@ def get_health():
         "has_nvenc": caps.has_nvenc,
         "has_cuda": caps.has_cuda,
         "gpu_name": caps.nvenc_device_name or caps.cuda_device_name or "CPU Mode",
+        "nvenc_hint": caps.nvenc_hint,
     }
 
 

@@ -520,9 +520,9 @@ const Settings = (() => {
       const h = await (await fetch("/api/health")).json();
       const gpu = h.has_cuda;
       box.dataset.done = "1";
-      box.classList.toggle("slow", !gpu);
+      box.classList.toggle("slow", !gpu || !!h.nvenc_hint);
       box.innerHTML = gpu
-        ? `<i aria-hidden="true">⚡</i><span>${escapeHtml(h.gpu_name)}</span>`
+        ? `<i aria-hidden="true">⚡</i><span>${escapeHtml(h.gpu_name)}${h.nvenc_hint ? `<br><small>${escapeHtml(h.nvenc_hint)}</small>` : ""}</span>`
         : `<i aria-hidden="true">🐢</i><span>Без відеокарти: година відео ≈ 30–40 хв</span>`;
     } catch (_) {
       box.innerHTML = `<i aria-hidden="true">?</i><span>Не вдалося дізнатися</span>`;

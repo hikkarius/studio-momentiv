@@ -108,6 +108,7 @@ textarea.hero-input { resize: none; line-height: 1.45; min-height: 46px; max-hei
 .set-key .input-text { flex: 1; min-width: 220px; }
 .set-hw { display: flex; align-items: center; gap: 10px; font-size: var(--fs-md); font-weight: 600; color: var(--text-strong); }
 .set-hw i { font-style: normal; width: 34px; height: 34px; border-radius: var(--r-md); display: grid; place-items: center; background: rgb(var(--ok-rgb) / .14); color: var(--accent-emerald); }
+.set-hw small { font-weight: 400; font-size: var(--fs-sm); color: var(--text-muted, inherit); display: inline-block; margin-top: 4px; }
 .set-hw.slow i { background: rgb(var(--warn-rgb) / .16); }
 .linkish { font-size: var(--fs-md); }
 a.linkish { color: var(--orange-text); font-weight: 700; text-decoration: none; }
