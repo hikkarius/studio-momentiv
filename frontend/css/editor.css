@@ -234,7 +234,7 @@
 .vx-swatches button[aria-pressed="true"] { outline: 3px solid var(--ed-accent); outline-offset: 2px; }
 .vx-hookset { display: flex; flex-direction: column; gap: 10px; }
 .vx-hookset[hidden] { display: none !important; }
-.vx-hookset input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 9px; padding: 8px 11px; width: 100%; }
+.vx-hookset textarea, .vx-hookset input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 9px; padding: 8px 11px; width: 100%; }
 .vx-lbl span { text-transform: none; letter-spacing: 0; color: var(--ed-faint); font-weight: 600; }
 .vx-check { display: flex; align-items: center; gap: 8px; font-size: 14px; color: var(--ed-fg); cursor: pointer; }
 .vx-check input { accent-color: var(--ed-accent); }
@@ -258,7 +258,7 @@
 .vx-cap .w { display: inline-block; }
 .vx-part { position: absolute; right: 4.44%; top: 2.6%; padding: .36em .36em .3em; border-radius: .5em; background: rgb(17 17 17 / .8); color: #fff;
   font: 900 calc(4.07cqw)/1 "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
-.vx-hook { position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/1.56 "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
+.vx-hook { position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/calc(1.56 * var(--vx-hlh, 1)) "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
 .vx-hook span { padding: .47em; border-radius: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .vx-hook.h-white span { background: #fff; color: #111; }
 .vx-hook.h-black span { background: #000; color: #fff; }
@@ -1465,3 +1465,6 @@
 .vx-ready { display: flex; flex-direction: column; gap: 6px; }
 .vx-ready button { padding: 9px 12px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-md) "VX Montserrat", sans-serif; text-align: left; cursor: pointer; }
 .vx-ready button:hover { border-color: var(--ed-muted); }
+/* Title: a hard line break (Shift+Enter) and an adjustable line gap */
+.vx-hook { white-space: pre-line; }
+.vx-hookset textarea { resize: vertical; min-height: 44px; line-height: 1.3; }

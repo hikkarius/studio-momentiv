@@ -408,6 +408,7 @@ def build_ass(
     round_plates: bool = False,
     stroke: Optional[str] = None,
     hook_round: bool = False,
+    hook_lh: Optional[float] = None,
     hook_stroke: Optional[str] = None,
     hook_pos: Optional[float] = None,
     part_label: Optional[str] = None,
@@ -596,14 +597,16 @@ def build_ass(
         hlight = bool(hook_light and light_font(hfont))
         if hlight:
             hfont = light_font(hfont)[0]
-        htxt = _ass_text(hook)
+        htxt = "\n".join(_ass_text(part) for part in hook.replace("\r", "").split("\n"))  # Shift+Enter in the editor = a hard break
         if hook_caps == "low":
             htxt = htxt.lower()
         elif hook_caps == "cap":  # as in a sentence: a capital at the start and after . ! ?
             htxt = re.sub(r"(^|[.!?…]\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), htxt.lower())
         else:
             htxt = htxt.upper()
-        hwords = htxt.split()
+        hparas = [pt.split() for pt in htxt.split("\n")]
+        hparas = [pt for pt in hparas if pt] or [[]]
+        hwords = [w for pt in hparas for w in pt]
         if hook_style in hook_bg:
             bg, fg = hook_bg[hook_style]
             hst = CaptionStyle("hook", "", hfont, int(60 * hs), True, 0, 0, "none", primary=fg, outline=0, shadow=0)
@@ -617,14 +620,18 @@ def build_ass(
             hpad = 0.0
         hw = [text_width(hst.font, False, t, hst.size) for t in hwords]
         hsp = text_width(hst.font, False, " ", hst.size)
-        hlines = wrap_lines(hw, hsp, MAX_LINE_W - 2 * hpad)
+        hlines, base = [], 0
+        for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
+            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, MAX_LINE_W - 2 * hpad)]
+            base += len(pt)
         hlh = float(hst.size)
+        hpitch = hlh * max(0.6, min(1.8, float(hook_lh or 1.0)))  # distance between the lines (1.0 = usual)
         htop = 190.0 if hook_pos is None else OUT_H * max(3.0, min(80.0, float(hook_pos))) / 100
         if hook_style in hook_bg:
             rects = []
             for li, ln in enumerate(hlines):
                 lw = sum(hw[i] for i in ln) + hsp * (len(ln) - 1)
-                y1 = htop + li * hlh
+                y1 = htop + li * hpitch
                 rects.append((x - lw / 2 - hpad, y1 - hpad, x + lw / 2 + hpad, y1 + hlh + hpad))
             # the fade must also apply to the plate, so it goes into the drawing too
             before = len(events)
@@ -634,8 +641,8 @@ def build_ass(
         hrows = [" ".join(hwords[i] for i in ln) for ln in hlines]
         if duo and len(hrows) > 1:  # the first line takes the accent colour (orange unless one is picked)
             hrows[0] = "{\\c" + _ass_color(accent or "FF9F1C") + "}" + hrows[0] + "{\\r}"
-        text = "\\N".join(hrows)
-        ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop)) + ")" + fade + "}" + text)
+        for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
+            ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch)) + ")" + fade + "}" + row)
 
     if plate and str(plate.get("text") or "").strip():
         psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
@@ -2004,7 +2011,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -2021,7 +2028,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> 
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     if (template or {}).get("frame") in (None, "stream"):
         look.pop("frame", None)  # a template without a frame keeps the clip's own
-    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset"):
+    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
@@ -2135,6 +2142,12 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     except (TypeError, ValueError):
         o["hook_pos"] = None
     o["hook_round"] = bool(raw.get("hook_round", False))
+    try:  # stored only when moved, so untouched clips keep their cached renders
+        lh = float(raw.get("hook_lh"))
+        if abs(lh - 1.0) > 0.01:
+            o["hook_lh"] = round(max(0.6, min(1.8, lh)), 2)
+    except (TypeError, ValueError):
+        pass
     for k in ("stroke", "hook_stroke"):
         v = str(raw.get(k) or "").upper().lstrip("#")
         o[k] = v if v in STROKE_COLORS else None

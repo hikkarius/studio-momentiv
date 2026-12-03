@@ -628,13 +628,13 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     page.check("#vxHookOn")
     page.fill("#vxHookText", "МІЙ ЗАГОЛОВОК")
     page.keyboard.press("Enter")
-    page.click("#vxHookStyle button[data-v='black']")
+    page.click("#vxHookPreset button[data-v='blk']")
     page.click("#vxHookDur button[data-v='all']")
     vx_tab(page, "style")  # every subtitle setting is on «Субтитри» now (no «Тонко»)
     page.click("#vxColor button[data-v='FF4D4D']")
     page.locator("#vxSize").fill("130")
     page.locator("#vxSize").dispatch_event("change")
-    assert wait_for(page, lambda: (lambda o: o.get("hook_text") == "МІЙ ЗАГОЛОВОК" and o.get("hook_style") == "black"
+    assert wait_for(page, lambda: (lambda o: o.get("hook_text") == "МІЙ ЗАГОЛОВОК" and o.get("hook_preset") == "blk"
                                    and o.get("hook_full") is True and o.get("color") == "FF4D4D" and o.get("size") == 1.3)(clip(idx).get("vertical_opts", {})))
     assert page.locator("#vxHook").inner_text() == "МІЙ ЗАГОЛОВОК"
     # Scrub to the middle of the clip

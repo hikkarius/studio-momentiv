@@ -91,7 +91,7 @@ def test_rounded_plates_and_edges():
     assert "Style: Txt,Rubik Black" in t and ",&H00FFFFFF,&H80000000," in t.split("Style: Txt")[1].split("\n")[0]
     h = vr.build_ass(words, 2.5, "none", hook="Дуже довгий заголовок який точно не влізе в один рядок на екрані",
                      hook_round=True, hook_stroke="000000", hook_style="white")
-    assert "\\N" in h.split("Hook,,")[-1]  # wrapped by measured width
+    assert h.count(",Hook,,") >= 3  # wrapped by measured width: one event per row
     assert h.count("\\p1") >= 4  # 2 lines × (edge + fill)
 
 
@@ -633,7 +633,28 @@ def test_title_two_colours_style():
     hook = "Так закінчаться всі ці роки стосунків разом"
     duo = vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None)
     line = next(l for l in duo.splitlines() if l.startswith("Dialogue: 5,"))
-    assert "&H001C9FFF" in line and line.count(chr(92) + "N") >= 1  # first line orange (FF9F1C), more lines follow
+    assert "&H001C9FFF" in line and len([l for l in duo.splitlines() if l.startswith("Dialogue: 5,")]) >= 2  # first line orange (FF9F1C), more rows follow
     assert "&H004D4DFF" in vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None, accent="FF4D4D")
     assert "\p1" not in "\n".join(l for l in duo.splitlines() if l.startswith("Dialogue: 3,"))  # no plate
     assert vr.normalize_opts({"hook_style": "duo"})["hook_style"] == "duo"
+
+
+def test_title_hard_break_and_line_gap():
+    words = [{"word": "a", "start": 0.0, "end": 1.0}]
+
+    def hook_rows(**kw):
+        ass = vr.build_ass(words, 2.0, "hl", hook="Перший\nдругий рядок", **kw)
+        return [ln for ln in ass.splitlines() if ln.startswith("Dialogue: 5,") and ",Hook," in ln]
+
+    rows = hook_rows()
+    assert len(rows) == 2 and rows[0].endswith("ПЕРШИЙ") and rows[1].endswith("ДРУГИЙ РЯДОК")  # the break stays, each row is its own event
+
+    def y(row):
+        return int(row.split("\pos(540,")[1].split(")")[0])
+    gap = y(rows[1]) - y(rows[0])
+    wide = hook_rows(hook_lh=1.5)
+    tight = hook_rows(hook_lh=0.8)
+    assert y(wide[1]) - y(wide[0]) > gap > y(tight[1]) - y(tight[0])
+    assert vr.normalize_opts({"hook_lh": 1.0}).get("hook_lh") is None  # untouched clips keep their cached renders
+    assert vr.normalize_opts({"hook_lh": 9}).get("hook_lh") == 1.8
+    assert vr.normalize_opts({"hook_text": "A\nB"})["hook_text"] == "A\nB"
