@@ -258,7 +258,7 @@
 .vx-cap .w { display: inline-block; }
 .vx-part { position: absolute; right: 4.44%; top: 2.6%; padding: .36em .36em .3em; border-radius: .5em; background: rgb(17 17 17 / .8); color: #fff;
   font: 900 calc(4.07cqw)/1 "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
-.vx-hook { position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/calc(1.56 * var(--vx-hlh, 1)) "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
+.vx-hook { overflow-wrap: anywhere; position: absolute; left: 8.33%; right: 8.33%; top: 9.9%; text-align: center; font: 900 calc(3.56cqw * var(--vx-hs))/calc(1.56 * var(--vx-hlh, 1)) "VX Montserrat", sans-serif; text-transform: uppercase; pointer-events: none; }
 .vx-hook span { padding: .47em; border-radius: 0; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .vx-hook.h-white span { background: #fff; color: #111; }
 .vx-hook.h-black span { background: #000; color: #fff; }
