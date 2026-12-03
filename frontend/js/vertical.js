@@ -885,6 +885,7 @@ const Vertical = (() => {
 
   // ─── «Весь кадр»: the picture moved and zoomed by hand ──────────────────────
   const FIT_MIN = 0.5, FIT_MAX = 4;
+  const GRAB_PX = 22;  // screen pixels: how close the mouse must be to a handle to take it
   const fitOf = () => (st.opts && st.opts.fit) || [0, 0, 1];
   const fitNow = () => !!(st.opts && st.opts.frame === "blur" && st.plan && st.plan.layout.kind === "blur");
   /** Stores [dx, dy, zoom] (the default is stored as nothing, like the render's normalize_fit). */
@@ -902,8 +903,63 @@ const Vertical = (() => {
     const z = fitOf()[2], zr = $("vxFitZoom");
     if (document.activeElement !== zr) zr.value = String(Math.round(z * 100));
     $("vxFitReset").disabled = !st.opts.fit;
+    $("vxFitBox").dataset.key = "";
+  }
+  /** The picture's rectangle on the 1080×1920 phone. */
+  function fitRect() {
+    const v = ctx.video(), [fx, fy, fz] = fitOf();
+    const w = OW * fz, h = (OW / (v.videoWidth || 16)) * (v.videoHeight || 9) * fz;
+    return [(OW - w) / 2 + fx * OW, (OH - h) / 2 + fy * OH, w, h];
+  }
+  /** The frame with corner handles over the picture (like the stream's boxes): drag a corner to zoom. */
+  function renderFitBox() {
+    const el = $("vxFitBox");
+    const on = fitNow() && st.view === "phone" && ctx.video().paused && ctx.video().videoWidth > 0;
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    const r = fitRect(), [x, y, w, h] = r;
+    const key = r.map((n) => Math.round(n)).join();
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    Object.assign(el.style, { left: `${(x / OW) * 100}%`, top: `${(y / OH) * 100}%`, width: `${(w / OW) * 100}%`, height: `${(h / OH) * 100}%` });
+    for (const [name, hx, hy] of handlePoints(r)) {
+      const i = el.querySelector(`i[data-h="${name}"]`);
+      i.style.left = `calc(${((hx - x) / Math.max(1, w)) * 100}% - 8px)`;
+      i.style.top = `calc(${((hy - y) / Math.max(1, h)) * 100}% - 8px)`;
+    }
+    el.classList.toggle("attop", y <= 0);
+    $("vxFitPct").textContent = `${Math.round(fitOf()[2] * 100)}%`;
+  }
+  /** A corner under the pointer (a generous grab area, in screen pixels, so it does not take aiming). */
+  function fitCornerAt(e) {
+    if ($("vxFitBox").hidden) return null;
+    const pr = $("vxPhone").getBoundingClientRect(), k = pr.width / OW;
+    for (const [name, hx, hy] of handlePoints(fitRect())) {
+      if (Math.hypot(e.clientX - (pr.left + hx * k), e.clientY - (pr.top + hy * k)) < GRAB_PX) return name;
+    }
+    return null;
+  }
+  /** Dragging a corner: the picture grows or shrinks around its centre, the corner follows the mouse. */
+  function fitCornerDown(e) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = pr.width / OW;
+    const [rx, ry, rw, rh] = fitRect();
+    const cx = pr.left + (rx + rw / 2) * k, cy = pr.top + (ry + rh / 2) * k;
+    const d0 = Math.max(10, Math.hypot(e.clientX - cx, e.clientY - cy)), start = [...fitOf()];
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => setFit([start[0], start[1], start[2] * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0], false);
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      st.suppressClick = true;
+      save();
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
   }
   function fitDown(e) {
+    if (fitCornerAt(e)) { fitCornerDown(e); return; }
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
     const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
     let moved = false;
@@ -1493,6 +1549,7 @@ const Vertical = (() => {
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
     paintFrame(g, v, W, H, t);
+    renderFitBox();
     renderFocus(t);
     drawCaption(t, v.paused);
     const tc = `${fmtT(t)} / ${fmtT(c.end_sec - c.start_sec)}`;
@@ -2518,19 +2575,22 @@ const Vertical = (() => {
   function phoneHit(x, y) {
     const sp = curSp();
     if (!sp || st.view !== "phone") return null;
+    // grab areas are set in screen pixels, so a small phone does not make the targets tiny
+    const k = OW / Math.max(120, $("vxCanvas").getBoundingClientRect().width);
+    const grab = Math.max(HANDLE, GRAB_PX * k), seamTol = Math.max(30, 12 * k), nickPad = Math.max(10, 8 * k);
     const cam = sp.parts.find((p) => p.role === "cam"), game = sp.parts.find((p) => p.role === "game");
     const inside = (r) => r && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
     const nk = sp.nick;
-    if (nk && inside([nk.x - 10, nk.y - 10, nk.w + 20, nk.h + 20])) return { mode: "nick" };
+    if (nk && inside([nk.x - nickPad, nk.y - nickPad, nk.w + 2 * nickPad, nk.h + 2 * nickPad])) return { mode: "nick" };
     const sel = st.sel && sp.parts.find((p) => p.role === st.sel);
     if (sel) {
       const [px, py, pw, ph] = sel.dst;
       for (const [h, hx, hy] of handlePoints(sel.dst)) {
-        if (Math.abs(x - hx) < HANDLE && Math.abs(y - hy) < HANDLE) return { mode: "corner", h, part: sel };
+        if (Math.abs(x - hx) < grab && Math.abs(y - hy) < grab) return { mode: "corner", h, part: sel };
       }
     }
     const free = sp.layout === "pip" || sp.layout === "full";  // pictures are windows: move them, resize by a corner
-    if (cam && sp.layout === "top" && Math.abs(y - cam.dst[3]) < 30) return { mode: "seam", part: cam };
+    if (cam && sp.layout === "top" && Math.abs(y - cam.dst[3]) < seamTol) return { mode: "seam", part: cam };
     if (cam && free && inside(cam.dst)) return { mode: "pipmove", part: cam };
     if (inside(cam && cam.dst)) return { mode: "cam", part: cam };
     if (inside(game && game.dst)) return { mode: free ? "gamemove" : "game", part: game };
@@ -2774,7 +2834,8 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
-    if (e.buttons === 0 && (splitNow() || oneNow() || fitNow())) { ph.style.cursor = "grab"; return; }
+    if (e.buttons === 0 && fitNow()) { ph.style.cursor = fitCornerAt(e) ? "nwse-resize" : "grab"; return; }
+    if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
     if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
@@ -3324,6 +3385,8 @@ const Vertical = (() => {
     });
     $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
     $("vxFitZoom").addEventListener("input", (e) => { const f = fitOf(); setFit([f[0], f[1], Number(e.target.value) / 100], true); });
+    $("vxFitBoxReset").addEventListener("pointerdown", (e) => e.stopPropagation());
+    $("vxFitBoxReset").addEventListener("click", () => { delete st.opts.fit; renderFit(); save(); });
     $("vxFitReset").addEventListener("click", () => { delete st.opts.fit; renderFit(); save(); });
     $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
     $("vxBgDel").addEventListener("click", async () => {

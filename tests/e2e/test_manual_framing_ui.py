@@ -90,6 +90,36 @@ def test_whole_frame_background(page, studio, project, monkeypatch):
     assert not page.errors
 
 
+def test_whole_frame_zoom_by_mouse_and_slider(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    page.locator("#vxBg").wait_for(state="visible")
+    assert page.locator("#vxFitReset").is_disabled() and "fit" not in _opts()
+    page.evaluate("document.getElementById('edVideo').pause(); document.getElementById('edVideo').currentTime = 1")
+    page.wait_for_timeout(500)
+    ph = page.locator("#vxPhone").bounding_box()
+    cx, cy = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] / 2
+    page.mouse.move(cx, cy)
+    page.mouse.wheel(0, -300)  # the wheel zooms in
+    page.wait_for_timeout(1500)
+    assert _opts()["fit"][2] > 1.0
+    z1 = _opts()["fit"][2]
+    page.locator("#vxFitBox").wait_for(state="visible")
+    # a corner of the frame, grabbed a few pixels off its handle, still zooms
+    box = page.locator("#vxFitBox i[data-h='se']").bounding_box()
+    hx, hy = box["x"] + box["width"] / 2 + 6, box["y"] + box["height"] / 2 + 6
+    page.mouse.move(hx, hy)
+    page.mouse.down()
+    page.mouse.move(cx + (hx - cx) * 0.6, cy + (hy - cy) * 0.6, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(1000)
+    assert _opts()["fit"][2] < z1
+    page.click("#vxFitReset")
+    page.wait_for_timeout(800)
+    assert "fit" not in _opts()
+    assert not page.errors
+
+
 def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkeypatch, tmp_path):
     import cv2
     import numpy as np
