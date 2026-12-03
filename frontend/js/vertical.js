@@ -58,11 +58,19 @@ const Vertical = (() => {
   const LIGHT_FONTS = ["montserrat", "rubik", "unbounded", "oswald", "playfair", "comfortaa", "caveat", "nunito"];
   const fontIdOf = (o) => (FONTS.some((f) => f[0] === o.font) ? o.font : STYLE_FONT[o.style] || "montserrat");
   const hasLight = (o) => LIGHT_FONTS.includes(fontIdOf(o));
+  // «Aa» look presets (same ids as vertical_render.PRESETS): [id, plate colour or "", letter colour, name]
+  const PRESETS = [["yel", "FFD400", "111111", "Жовта плашка"], ["pur", "7A00FF", "FFFFFF", "Фіолетова плашка"], ["wpu", "FFFFFF", "7A00FF", "Біла, фіолетовий текст"],
+    ["wbk", "FFFFFF", "111111", "Біла плашка"], ["blk", "000000", "FFFFFF", "Чорна плашка"], ["ow", "", "FFFFFF", "Біле з обведенням"], ["oy", "", "FFE14D", "Жовте з обведенням"]];
+  function renderPresets(id, cur) {
+    $(id).innerHTML = `<button type="button" data-v="" aria-pressed="${!cur}" title="Як у стилі">⊘</button>` +
+      PRESETS.map(([k, bg, fg, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === cur}" title="${n}" style="color:#${fg};${bg ? `background:#${bg}` : "-webkit-text-stroke:3px #000;paint-order:stroke fill"}">Aa</button>`).join("");
+  }
+  const presetOf = (k) => PRESETS.find((p) => p[0] === k);
   const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
-    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
+    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
   const letterEdge = (stroke, text) => (stroke && !(stroke === "FFFFFF" && LIGHT.includes(text)) ? `#${stroke}` : "#000");
@@ -246,6 +254,12 @@ const Vertical = (() => {
     }
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.dataset.ital = o.ital ? "1" : "";
+    const pp = presetOf(o.preset), hp = presetOf(o.hook_preset);
+    ph.dataset.preset = pp ? (pp[1] ? "plate" : "text") : "";
+    ph.style.setProperty("--vx-pbg", pp && pp[1] ? `#${pp[1]}` : "transparent");
+    ph.style.setProperty("--vx-pfg", pp ? `#${pp[2]}` : "inherit");
+    ph.style.setProperty("--vx-hpbg", hp && hp[1] ? `#${hp[1]}` : "transparent");
+    ph.style.setProperty("--vx-hpfg", hp ? `#${hp[2]}` : "inherit");
     ph.dataset.light = o.light && hasLight(o) ? "1" : "";
     ph.style.setProperty("--vx-lf", `"VXL ${fontIdOf(o)}"`);
     ph.dataset.under = o.under ? "1" : "";
@@ -261,7 +275,7 @@ const Vertical = (() => {
     $("vxCap").style.top = `${capTop}%`;
     const hook = $("vxHook");
     hook.style.top = `${hookPos}%`;
-    hook.className = `vx-hook h-${o.hook_style || "white"}`;
+    hook.className = `vx-hook h-${hp ? (hp[1] ? "preset" : "outline") : o.hook_style || "white"}`;
     hook.innerHTML = `<span>${escapeText(hookCase(o, o.hook_text || ctx.clip().title || ""))}</span>`;
     ph.dataset.hcase = o.hook_caps === "low" || o.hook_caps === "cap" ? "1" : "";
     ph.dataset.hital = o.hook_ital ? "1" : "";
@@ -310,6 +324,8 @@ const Vertical = (() => {
     pressed("vxHookRound", o.hook_round ? "1" : "0");
     pressed("vxStroke", o.stroke || "");
     pressed("vxCaps", o.caps || "");
+    renderPresets("vxPreset", o.preset || "");
+    renderPresets("vxHookPreset", o.hook_preset || "");
     pressed("vxHookCaps", o.hook_caps || "");
     document.querySelectorAll("#vxHookDeco button").forEach((b) => {
       const bold = b.dataset.k === "bold", can = !bold || hasLight({ font: o.hook_font, style: "hl" });
@@ -2628,7 +2644,7 @@ const Vertical = (() => {
   // a template without «frame» (saved on a stream) matches whatever frame the clip has
   const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => (!t || k !== "frame" || "frame" in t) && (k !== "fx" || !t || t.fx))
     .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
-  const NORM = (o) => ({ caps: null, ital: false, under: false, light: false, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
+  const NORM = (o) => ({ preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, caps: null, ital: false, under: false, light: false, preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
   const tplMatch = (o) => (st.templates.find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
   const tplOptions = (sel, empty) => (empty ? `<option value="">${empty}</option>` : "") +
     st.templates.map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
@@ -3092,6 +3108,8 @@ const Vertical = (() => {
     seg("vxHookRound", "hook_round", (v) => v === "1");
     seg("vxStroke", "stroke", (v) => v || null);
     seg("vxCaps", "caps", (v) => v || null);
+    seg("vxPreset", "preset", (v) => v || null);
+    seg("vxHookPreset", "hook_preset", (v) => v || null);
     seg("vxHookCaps", "hook_caps", (v) => v || null);
     $("vxHookDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "hook_light" : `hook_${b.dataset.k}`; setOpt(k, !st.opts[k]); } });
     $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "light" : b.dataset.k; setOpt(k, !st.opts[k]); } });

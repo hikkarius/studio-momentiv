@@ -609,3 +609,20 @@ def test_title_caps_light_italic_underline():
     assert o["hook_caps"] == "low" and o["hook_ital"] is True and o["hook_light"] is True and "hook_under" not in o
     assert vr.template_of({"hook_caps": "cap"}).get("hook_caps") == "cap"
     assert "hook_caps" not in vr.apply_template({"hook_caps": "low"}, {"style": "kar"})
+
+
+def test_look_presets_for_captions_and_title():
+    words = [{"start": 0.0, "end": 0.5, "word": "привіт", "key": False}, {"start": 0.5, "end": 1.0, "word": "світе", "key": False}]
+    plain = vr.build_ass(words, 2.0, "hl")
+    yel = vr.build_ass(words, 2.0, "hl", preset="yel")
+    assert yel.count("\p1") > plain.count("\p1")  # a plate under the whole phrase on top of the word plates
+    assert "&H0000D4FF" in yel  # the plate colour FFD400 (ASS is BGR)
+    assert "&H00111111" in yel  # dark letters on it
+    ow = vr.build_ass(words, 2.0, "min", preset="ow")
+    assert "\p1" not in ow  # no plate for a text-only preset
+    hook = vr.build_ass(words, 2.0, "hl", hook="Привіт", hook_preset="pur", hook_sec=None)
+    assert "&H00FF007A" in hook  # the title plate 7A00FF
+    assert vr.normalize_opts({"preset": "yel", "hook_preset": "blk"})["preset"] == "yel"
+    assert "preset" not in vr.normalize_opts({"preset": "nope"})
+    assert vr.template_of({"preset": "pur"}).get("preset") == "pur"
+    assert "preset" not in vr.apply_template({"preset": "pur"}, {"style": "kar"})

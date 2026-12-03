@@ -1437,3 +1437,14 @@
 .vx-phone[data-hital="1"] .vx-hook { font-style: italic; }
 .vx-phone[data-hunder="1"] .vx-hook span { text-decoration: underline; }
 .vx-phone[data-hlight="1"] .vx-hook, .vx-phone[data-hlight="1"] .vx-hook span { font-family: var(--vx-hlf), sans-serif !important; font-weight: 400 !important; }
+/* «Aa» look presets: a row of swatches (two rows of four), a plate or coloured letters over any style */
+.vx-aa { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.vx-aa button { height: 44px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-lg) "VX Montserrat", sans-serif; cursor: pointer; }
+.vx-aa button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent); }
+.vx-phone[data-preset] .vx-cap { color: var(--vx-pfg); }
+.vx-phone[data-preset="plate"] .vx-cap { left: 50%; right: auto; transform: translate(-50%, -50%); width: max-content; max-width: 83%; background: var(--vx-pbg); padding: .12em .3em; -webkit-text-stroke: 0; text-shadow: none; }
+.vx-phone[data-preset="plate"] .vx-cap .ln { background: transparent; }
+.vx-phone[data-preset="text"] .vx-cap { -webkit-text-stroke-color: #000; }
+.vx-hook.h-preset span { background: var(--vx-hpbg); color: var(--vx-hpfg); }
+.vx-phone[data-preset] .vx-cap .hot { color: var(--vx-acc); }
+.vx-hook.h-outline span { color: var(--vx-hpfg, var(--vx-txt)); }
