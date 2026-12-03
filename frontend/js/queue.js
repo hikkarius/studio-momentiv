@@ -58,10 +58,10 @@ const Queue = (() => {
   async function askAdd(kind, names) {
     let quality = ($("heroQuality") && $("heroQuality").value) || "";
     if (!quality) {
-      quality = "best";
+      quality = "1080";
       try {
         const r = await fetch("/api/settings");
-        if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "best";
+        if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "1080";
       } catch (_) { /* the default stays */ }
     }
     let framing = "auto";
