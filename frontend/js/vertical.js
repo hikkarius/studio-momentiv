@@ -1442,6 +1442,7 @@ const Vertical = (() => {
     const c = ctx.clip();
     const opts = JSON.parse(JSON.stringify(st.opts));
     c.vertical_opts = opts;
+    uhQueue();
     clearTimeout(st.saveTimer);
     st.pending = async () => { st.pending = null; await ctx.patch({ vertical_opts: opts }, true, c); };
     st.saveTimer = setTimeout(() => { st.saveTimer = null; if (st.pending) st.pending(); }, 400);
@@ -1725,32 +1726,67 @@ const Vertical = (() => {
     if (st.secSel == null || st.secSel >= segs.length) st.secSel = Math.max(0, segs.findIndex((s) => st.lastT >= s.t0 && st.lastT < s.t1));
     return segs[st.secSel] ? st.secSel : 0;
   }
-  // undo / redo of everything the panel changes: the marks, the cuts and the hand-moved crops
-  const secSnap = () => JSON.parse(JSON.stringify({ focus: secList(), cuts: secCuts(), halves: (st.opts && st.opts.halves) || {}, frames: (st.opts && st.opts.seg_frames) || [] }));
-  const secHist = () => st.secHist || (st.secHist = { undo: [], redo: [] });
-  function secPush(snap) {
-    const h = secHist();
-    h.undo.push(snap || secSnap());
-    if (h.undo.length > 100) h.undo.shift();
-    h.redo.length = 0;
+  // ONE undo / redo for everything on every tab: the whole settings object of the clip, the cuts of the panel and the
+  // video's shared stream look. Each change is noticed by comparing with the last state (see uhNote), so a tab needs no code of its own.
+  const uh = { undo: [], redo: [], last: null, t: 0, timer: null };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const uhSnap = () => ({ o: clone(st.opts), c: clone(secCuts()), l: !st.opts.stream_look && st.stream && st.stream.look ? cleanLook(st.stream.look) : null });
+  function uhReset() {
+    clearTimeout(uh.timer); uh.timer = null;
+    uh.undo = []; uh.redo = []; uh.t = 0;
+    uh.last = st.opts ? JSON.stringify(uhSnap()) : null;
+    renderHist();
   }
-  function secUndo(back) {
-    const h = secHist(), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
-    if (!from.length) return false;
-    to.push(secSnap());
-    const s = from.pop();
-    st.opts.focus = s.focus;
-    st.secCuts = s.cuts;
-    if (Object.keys(s.halves).length) st.opts.halves = s.halves; else delete st.opts.halves;
-    if (s.frames.length) st.opts.seg_frames = s.frames; else delete st.opts.seg_frames;
-    st.half = {};
-    st.secKey = "";
-    st.focusKey = "";
+  /** Compares the clip with its last known state; a difference becomes a step (quick changes in a row, like a slider drag, are one step). */
+  function uhNote() {
+    clearTimeout(uh.timer); uh.timer = null;
+    if (!st.opts || uh.last == null) return;
+    const cur = JSON.stringify(uhSnap());
+    if (cur === uh.last) return;
+    const prev = JSON.parse(uh.last), next = JSON.parse(cur);
+    if (prev.l === null && JSON.stringify({ ...next, l: null }) === uh.last) { uh.last = cur; return; }  // the video's look just arrived from the server: not a user step
+    const now = Date.now();
+    const keys = Object.keys(next.o).filter((k) => JSON.stringify(next.o[k]) !== JSON.stringify(prev.o[k])).sort().join() + (JSON.stringify(next.c) !== JSON.stringify(prev.c) ? ",cuts" : "");
+    // only a drag in progress (button held) joins the previous step; separate clicks are always separate steps
+    if (!uh.undo.length || !uh.down || now - uh.t > 500 || uh.keys !== keys) {
+      uh.undo.push(JSON.parse(uh.last));
+      if (uh.undo.length > 100) uh.undo.shift();
+    }
+    uh.t = now;
+    uh.keys = keys;
+    uh.redo.length = 0;
+    uh.last = cur;
+    renderHist();
+  }
+  document.addEventListener("pointerdown", () => { uh.down = true; }, true);
+  for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { uh.down = false; }, true);
+  const uhQueue = () => { if (!uh.timer) uh.timer = setTimeout(uhNote, 0); };
+  function uhGo(back) {
+    uhNote();
+    const from = back ? uh.undo : uh.redo, to = back ? uh.redo : uh.undo;
+    if (!from.length || !st.opts) return false;
+    to.push(JSON.parse(uh.last));
+    const s = from.pop(), wasFrame = st.opts.frame;
+    st.opts = s.o;
+    st.secCuts = s.c;
+    st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
+    if (!st.opts.stream_look && s.l && st.stream && JSON.stringify(cleanLook(st.stream.look)) !== JSON.stringify(s.l)) commitLook(s.l, { keepHistory: true });
+    if (wasFrame !== st.opts.frame) { setStreamUse(st.opts.frame === "stream"); if (st.opts.frame !== "stream") st.view = "phone"; }
+    uh.last = JSON.stringify(uhSnap());
+    uh.t = 0;
     save();
+    renderControls();
+    renderNote();
+    renderWordChips();
+    if (hookPaneOpen()) onHookPane();
+    afterLook();
     loadPlan(true).then(() => { renderControls(); st.secKey = ""; });
+    renderHist();
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
   }
+  const secPush = () => { uhNote(); uhQueue(); };
+  const secUndo = uhGo;
   function secCommit(list, cuts, frames) {
     secPush();
     if (frames) { if (frames.length) st.opts.seg_frames = frames; else delete st.opts.seg_frames; }
@@ -1815,7 +1851,7 @@ const Vertical = (() => {
     document.querySelector(".vx-screen").classList.toggle("sec", on);
     $("edVx").classList.toggle("sec-open", on); // hides «Скачати із субтитрами» and «Інші формати» until «Готово»
     $("vxLane").hidden = on || $("vxLane").hidden;
-    if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
+    if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; }
     else { $("vxLane").dataset.key = ""; stripSync(); }
   }
   /** What the plan really shows at clip time t: one | split | blur. */
@@ -1864,9 +1900,7 @@ const Vertical = (() => {
     const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
     const phEl = $("vxSecLane").querySelector(".ph");
     if (phEl) { phEl.style.left = `${Math.min(100, (t / dur) * 100)}%`; phEl.dataset.t = fmtT(t); }
-    const hs = secHist();
-    if ($("vxSecUndo").disabled === !!hs.undo.length) $("vxSecUndo").disabled = !hs.undo.length;
-    if ($("vxSecRedo").disabled === !!hs.redo.length) $("vxSecRedo").disabled = !hs.redo.length;
+    renderHist();
     renderRuler(dur);
     {
       const n = peopleAt(t).length, kind = layKindAt(t + 0.01);
@@ -1979,7 +2013,6 @@ const Vertical = (() => {
     const x0 = e.clientX, y0 = e.clientY, start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
     const segsNow = secCurSegs(), segNow = segsNow.find((x) => st.lastT >= x.t0 && st.lastT < x.t1), ownNow = segNow && frameOf(secFrames(), segNow);
     const saved = (ownNow && ownNow.halves[key]) || (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
-    const pre = secSnap();
     const cap = $("vxSecCap");
     cap.hidden = false;
     clearTimeout(st.capTimer);
@@ -1995,7 +2028,7 @@ const Vertical = (() => {
       src.removeEventListener("pointermove", move);
       src.removeEventListener("pointerup", up);
       src.removeEventListener("pointercancel", up);
-      if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush(pre);
+      if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush();
       st.capTimer = setTimeout(() => { $("vxSecCap").hidden = true; }, 2500);
       commitHalves();
     };
@@ -2022,15 +2055,6 @@ const Vertical = (() => {
     $("vxSecAuto").addEventListener("click", () => { st.secSel = 0; secCommit([], []); });
     $("vxSecUndo").addEventListener("click", () => secUndo(true));
     $("vxSecRedo").addEventListener("click", () => secUndo(false));
-    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while the panel is open (by key position: works with the Ukrainian layout); not in text fields
-    document.addEventListener("keydown", (e) => {
-      if (!st.sec || !(e.ctrlKey || e.metaKey) || e.altKey || $("edVx").hidden || $("editor").hidden) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-      if (e.code !== "KeyZ" && e.code !== "KeyY") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      secUndo(!(e.code === "KeyY" || e.shiftKey));
-    }, true);
     $("vxSecTiles").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
@@ -2411,31 +2435,19 @@ const Vertical = (() => {
     st.live = { ...look(), ...patch };
     afterLook();
   }
-  /** Ctrl+Z / Ctrl+Shift+Z over the stream look (sizes, places, styling) of the open clip. */
-  const hist = { undo: [], redo: [] };
   const savedLook = () => cleanLook((st.opts && st.opts.stream_look) || (st.stream && st.stream.look));
-  function undoLook(back) {
-    const from = back ? hist.undo : hist.redo, to = back ? hist.redo : hist.undo;
-    if (!from.length || !streamOn()) return false;
-    to.push(savedLook());
-    commitLook(from.pop(), { keepHistory: true });
-    ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
-    return true;
-  }
+  const undoLook = uhGo;
   function renderHist() {
-    $("vxUndo").disabled = !hist.undo.length;
-    $("vxRedo").disabled = !hist.redo.length;
+    for (const [id, list] of [["vxUndo", uh.undo], ["vxRedo", uh.redo], ["vxSecUndo", uh.undo], ["vxSecRedo", uh.redo]]) {
+      const el = $(id);
+      if (el && el.disabled === !!list.length) el.disabled = !list.length;
+    }
   }
 
   /** Keeps the change: in this clip (own look) or in the video (every clip without its own). */
   async function commitLook(patch, { keepHistory = false } = {}) {
-    const before = savedLook();
     const lk = cleanLook({ ...look(), ...patch });
-    if (!keepHistory && JSON.stringify(before) !== JSON.stringify(cleanLook(lk))) {
-      hist.undo.push(before);
-      if (hist.undo.length > 50) hist.undo.shift();
-      hist.redo.length = 0;
-    }
+    if (!keepHistory) uhNote();
     SIZE_KEYS.forEach((k) => { if (typeof lk[k] === "number") lk[k] = r4(lk[k]); });
     st.live = null;
     if (st.opts.stream_look) {
@@ -2445,6 +2457,7 @@ const Vertical = (() => {
       return;
     }
     if (st.stream) st.stream = { ...st.stream, look: lk }; // show it right away; the server answer replaces it
+    if (!keepHistory) uhNote();
     afterLook();
     const seq = (st.lookSeq = (st.lookSeq || 0) + 1);
     try {
@@ -3246,17 +3259,16 @@ const Vertical = (() => {
     if (!c) return;
     flush();
     st.opts = optsFor(c);
-    hist.undo.length = 0; hist.redo.length = 0;  // another clip: its own history
     st.plan = null;
     st.planKey = "";
     st.words = [];
     st.selWord = null;
     st.secCuts = [];
     st.secSel = null;
-    st.secHist = { undo: [], redo: [] };
     if (st.sec) secOpen(false);
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;
+    uhReset();
     autoStream();
     $("vxWedit").hidden = true;
     renderControls();
@@ -3427,13 +3439,15 @@ const Vertical = (() => {
     $("vxUndo").addEventListener("click", () => undoLook(true));
     $("vxRedo").addEventListener("click", () => undoLook(false));
     document.addEventListener("keydown", (e) => {
-      // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y on step 2 (by key position, so it works with the Ukrainian layout too)
+      // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y everywhere in the vertical editor (by key position, so it works with the Ukrainian layout too);
+      // inside a text field the browser's own text undo stays
       if (!(e.ctrlKey || e.metaKey) || e.altKey || $("edVx").hidden || $("editor").hidden) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-      const redo = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
       if (e.code !== "KeyZ" && e.code !== "KeyY") return;
-      if (undoLook(!redo)) e.preventDefault();
-    });
+      const t = e.target;
+      if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
+      const redo = e.code === "KeyY" || e.shiftKey;
+      if (uhGo(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {
       sub: { font: null, caps: null, ital: false, under: false, light: false, preset: null, color: null, text: null, plate_bg: null, round: false, stroke: null, size: 1, pos: null },

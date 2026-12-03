@@ -58,3 +58,32 @@ def test_font_picker_changes_subtitles_and_title(page, studio, project):
     page.click("#vxFont .vx-fsel")
     page.click("#vxFont .vx-flist button.plain")
     assert page.evaluate("Vertical.state().opts.font") is None
+
+
+def test_undo_redo_works_on_every_tab(page, studio, project):
+    """One history for all tabs: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, but not inside a text field."""
+    _project(studio)
+    page.goto(studio["url"] + "/")
+    page.locator(".history-item-left", has_text="font picker").click()
+    page.locator("#editor").wait_for(state="visible")
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    page.click("#vxTabs button[data-t='style']")
+    before = page.evaluate("Vertical.state().opts.font")
+    page.click("#vxFont .vx-fsel")
+    page.click("#vxFont [data-s='lat']")
+    page.click("#vxFont .vx-flist button[data-v='bebas']")
+    assert page.evaluate("Vertical.state().opts.font") == "bebas"
+    page.wait_for_timeout(700)
+    page.click("#vxTabs button[data-t='hook']")
+    page.click("#vxHookOn", force=True)
+    on = page.evaluate("Vertical.state().opts.hook")
+    page.keyboard.press("Control+z")  # the title switch
+    assert page.evaluate("Vertical.state().opts.hook") != on
+    page.keyboard.press("Control+Shift+Z")
+    assert page.evaluate("Vertical.state().opts.hook") == on
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")  # the font, from another tab
+    assert page.evaluate("Vertical.state().opts.font") == before
+    page.keyboard.press("Control+y")
+    assert page.evaluate("Vertical.state().opts.font") == "bebas"
