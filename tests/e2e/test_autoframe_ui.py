@@ -447,6 +447,9 @@ def test_colour_picker_free_colour_and_my_colours(page, studio, project):
     assert page.evaluate("Vertical.state().opts.text") == "12AB34"  # any colour, not only the old three
     page.click("#vxSubColors .vx-cf[data-key='text'] .vx-add")  # «+»: keep it in «Мої кольори»
     assert page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-q:not(.vx-add)").count() == 1
+    page.click("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-del")  # the little × removes it again
+    assert page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-q:not(.vx-add)").count() == 0
+    page.click("#vxSubColors .vx-cf[data-key='text'] .vx-add")
     # dragging in the square changes the colour live and saves on release
     box = page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-sv").bounding_box()
     page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
@@ -458,3 +461,23 @@ def test_colour_picker_free_colour_and_my_colours(page, studio, project):
     page.click("#vxSubColors .vx-cf[data-key='text'] .vx-auto")
     assert page.evaluate("Vertical.state().opts.text") is None
     assert page.evaluate("Vertical.state().opts.hook_fg || null") is None
+
+
+def test_title_presets_after_ready_made_title(page, studio, project):
+    """Every ready-made title and every «Aa» preset of the title draws what it promises (plates under the letters, none for the rest)."""
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    vx_tab(page, "hook")
+    page.check("#vxHookOn")
+    page.fill("#vxHookText", "ЩО Я ЗАМІЖНЯ ТАКЕ ВЖЕ ДОВГО ТАК")
+    page.keyboard.press("Enter")
+    for v in ("yellow", "duo", "bold"):
+        page.click(f"#vxHookReady button[data-v='{v}']")
+        assert page.evaluate("document.querySelector('#vxHook').innerText.length") > 5
+        assert page.evaluate("document.querySelectorAll('#vxHook .vx-hp').length") == 0  # no plate on these
+    for pid in ("", "duo", "yel", "pur", "wpu", "wbk", "blk", "ow", "oy"):
+        page.click(f"#vxHookPreset button[data-v='{pid}']")
+        n = page.evaluate("document.querySelectorAll('#vxHook .vx-hp').length")
+        assert (n > 0) == (pid in ("", "yel", "pur", "wpu", "wbk", "blk")), (pid, n)  # ⊘ is the white plate even right after an outline title

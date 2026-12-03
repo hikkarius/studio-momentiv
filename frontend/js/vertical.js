@@ -189,7 +189,7 @@ const Vertical = (() => {
     const cur = hsvToHex(h, s, b);
     const my = f.querySelector(".vx-my");
     const html = `<button type="button" class="vx-q vx-add" title="Додати #${cur} у «Мої кольори»" aria-label="Додати поточний колір">+</button>` +
-      myColors().map((c) => sqBtn(c, c === v ? "on" : "")).join("");
+      myColors().map((c) => `<span class="vx-mq">${sqBtn(c, c === v ? "on" : "")}<button type="button" class="vx-del" data-c="${c}" title="Видалити #${c} зі «Моїх кольорів»" aria-label="Видалити #${c}">×</button></span>`).join("");
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
   function syncColors() { document.querySelectorAll(".vx-cf").forEach(paintField); }
@@ -215,6 +215,10 @@ const Vertical = (() => {
           cp.open = cp.open === key ? "" : key;
           cp.hsv = hexToHsv(colorOf(key) || autoOf(key) || "FFFFFF");
           syncColors();
+        } else if (e.target.closest(".vx-del")) {
+          const c = e.target.closest(".vx-del").dataset.c;
+          saveMy(myColors().filter((x) => x !== c));
+          syncColors();
         } else if (e.target.closest(".vx-add")) {
           const c = hsvToHex(...cp.hsv), a = myColors().filter((x) => x !== c);
           saveMy([c, ...a]);
@@ -228,10 +232,6 @@ const Vertical = (() => {
         } else if (e.target.closest(".vx-eye")) {
           new window.EyeDropper().open().then((r) => { const c = r.sRGBHex.slice(1).toUpperCase(); cp.hsv = hexToHsv(c); applyColor(key, c, true); }).catch(() => {});
         }
-      });
-      root.addEventListener("dblclick", (e) => { // double click on a saved colour removes it
-        const q = e.target.closest(".vx-my .vx-q:not(.vx-add)");
-        if (q) { saveMy(myColors().filter((x) => x !== q.dataset.c)); syncColors(); }
       });
       root.addEventListener("input", (e) => {
         const f = field(e);
@@ -488,12 +488,30 @@ const Vertical = (() => {
     ph.dataset.hunder = o.hook_under ? "1" : "";
     ph.dataset.hlight = o.hook_light && hasLight({ font: o.hook_font, style: "hl" }) ? "1" : "";
     ph.style.setProperty("--vx-hlf", `"VXL ${FONTS.some((f) => f[0] === o.hook_font) ? o.hook_font : "montserrat"}"`);
+    paintHookPlates(); // after the font, case and line gap are in
   }
   /** The title in the letter case picked for it (the plain look is all capitals, as the renderer draws it). */
   /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
+  function paintHookPlates() {
+    const hook = $("vxHook");
+    hook.querySelectorAll(".vx-hp").forEach((n) => n.remove());
+    const span = hook.querySelector("span");
+    if (!span || !("t" in hook.dataset) || !span.firstChild) return;
+    const range = document.createRange();
+    range.selectNodeContents(span);
+    const host = hook.getBoundingClientRect(), pad = parseFloat(getComputedStyle(span).fontSize) * 0.47;
+    for (const r of range.getClientRects()) {
+      if (r.width < 1) continue;
+      const p = document.createElement("i");
+      p.className = "vx-hp";
+      p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
+      hook.insertBefore(p, span);
+    }
+  }
   function setHookText(hook, text, plated) {
     hook.innerHTML = `<span>${escapeText(text)}</span>`;
-    if (plated) hook.dataset.t = text; else delete hook.dataset.t;
+    if (plated) hook.dataset.t = "1"; else delete hook.dataset.t;
+    paintHookPlates();
   }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
@@ -3302,7 +3320,10 @@ const Vertical = (() => {
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
     $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); $("vxSizeV").textContent = `${e.target.value}%`; st.capKey = ""; });
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
-    $("vxHookSize").addEventListener("input", (e) => $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100));
+    $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); });
+    $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));
+    if (window.ResizeObserver) { const ro = new ResizeObserver(() => paintHookPlates()); ro.observe($("vxPhone")); ro.observe($("vxHook")); } // the phone is scaled with the window
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintHookPlates);
     $("vxHookPos").addEventListener("input", (e) => { $("vxHook").style.top = `${e.target.value}%`; });
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
@@ -3348,7 +3369,7 @@ const Vertical = (() => {
       if (!b) return;
       // «Два кольори» is a look of its own; every other tile (or ⊘) is a plate / letter-colour preset on the usual plated title
       if (b.dataset.v === "duo") { st.opts.hook_style = "duo"; st.opts.hook_preset = null; }
-      else { if (st.opts.hook_style === "duo") st.opts.hook_style = "white"; st.opts.hook_preset = b.dataset.v || null; }
+      else { st.opts.hook_style = "white"; st.opts.hook_preset = b.dataset.v || null; } // ⊘ = the usual white plate, also after a ready-made «outline» title
       setOpt("hook_style", st.opts.hook_style);
     });
     seg("vxHookCaps", "hook_caps", (v) => v || null);
