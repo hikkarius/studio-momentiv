@@ -915,10 +915,14 @@ const Vertical = (() => {
   /** The frame with corner handles over the picture (like the stream's boxes): drag a corner to zoom. */
   function renderFitBox() {
     const el = $("vxFitBox");
+  /** The picture is drawn on a canvas that «Дзеркало» flips on screen (and in the render, after the picture is placed), so the frame
+   *  that sits on top and every mouse move have to be mirrored too, or the picture would go the other way from the mouse. */
+  const fitFlip = () => fxOf(st.opts).mirror;
+  const onScreen = (r) => (fitFlip() ? [OW - r[0] - r[2], r[1], r[2], r[3]] : r);
     const on = fitNow() && st.view === "phone" && ctx.video().paused && ctx.video().videoWidth > 0;
     if (el.hidden === on) el.hidden = !on;
     if (!on) return;
-    const r = st.fitDrawn || fitRect(), [x, y, w, h] = r;
+    const r = onScreen(st.fitDrawn || fitRect()), [x, y, w, h] = r;
     const key = r.map((n) => Math.round(n)).join();
     if (el.dataset.key === key) return;
     el.dataset.key = key;
@@ -935,7 +939,7 @@ const Vertical = (() => {
   function fitCornerAt(e) {
     if ($("vxFitBox").hidden) return null;
     const pr = $("vxPhone").getBoundingClientRect(), k = pr.width / OW;
-    for (const [name, hx, hy] of handlePoints(fitRect())) {
+    for (const [name, hx, hy] of handlePoints(onScreen(fitRect()))) {
       if (Math.hypot(e.clientX - (pr.left + hx * k), e.clientY - (pr.top + hy * k)) < GRAB_PX) return name;
     }
     return null;
@@ -943,7 +947,7 @@ const Vertical = (() => {
   /** Dragging a corner: the picture grows or shrinks around its centre, the corner follows the mouse. */
   function fitCornerDown(e) {
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = pr.width / OW;
-    const [rx, ry, rw, rh] = fitRect();
+    const [rx, ry, rw, rh] = onScreen(fitRect());
     const cx = pr.left + (rx + rw / 2) * k, cy = pr.top + (ry + rh / 2) * k;
     const d0 = Math.max(10, Math.hypot(e.clientX - cx, e.clientY - cy)), start = [...fitOf()];
     try { ph.setPointerCapture(e.pointerId); } catch (_) {}
@@ -964,7 +968,7 @@ const Vertical = (() => {
     if (fitCornerAt(e)) { fitCornerDown(e); return; }
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = OW / pr.width;
     const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
-    const [rx, ry, rw, rh] = fitRect();
+    const [rx, ry, rw, rh] = onScreen(fitRect()), flip = fitFlip() ? -1 : 1;
     let moved = false;
     try { ph.setPointerCapture(e.pointerId); } catch (_) {}
     const move = (ev) => {
@@ -973,7 +977,7 @@ const Vertical = (() => {
       ph.style.cursor = "grabbing";
       const [sx, sy] = snapRect(rx + (ev.clientX - x0) * k, ry + (ev.clientY - y0) * k, rw, rh, null, ev.altKey);
       $("vxFitBox").classList.toggle("snap", $("vxGuides").children.length > 0);  // stuck to the middle or an edge: the frame lights up
-      setFit([start[0] + (sx - rx) / OW, start[1] + (sy - ry) / OH, start[2]], false);
+      setFit([start[0] + flip * (sx - rx) / OW, start[1] + (sy - ry) / OH, start[2]], false);
     };
     const up = () => {
       ph.removeEventListener("pointermove", move);

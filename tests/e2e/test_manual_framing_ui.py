@@ -141,7 +141,20 @@ def test_whole_frame_drag_snaps_to_the_centre(page, studio, project, monkeypatch
     page.mouse.up()
     page.wait_for_timeout(900)
     fit = _opts()["fit"]
-    assert fit[0] > 0.05 and fit[1] < -0.02 and fit[2] == 1.0
+    # «Дзеркало» is on: the canvas is flipped on screen, so a drag to the right stores a shift to the left
+    assert fit[0] < -0.05 and fit[1] < -0.02 and fit[2] == 1.0
+    # the frame sits on the picture as it is seen: its top-left corner is where the picture's edge is on the screen
+    page.click("#vxBgMode button[data-v='color']")
+    page.click("#vxBgSw button[data-c1='000000']")
+    page.wait_for_timeout(500)
+    edge = page.evaluate("""() => { const cv = document.getElementById('vxCanvas'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
+      const row = g.getImageData(0, Math.round(H * 0.45), W, 1).data; let last = -1;
+      for (let i = 0; i < W; i++) if (row[i * 4] + row[i * 4 + 1] + row[i * 4 + 2] > 30) last = i;
+      // the canvas is flipped by CSS: its picture's edge as the mouse sees it
+      const seen = (W - last) / W;
+      const pr = document.getElementById('vxPhone').getBoundingClientRect(), r = document.getElementById('vxFitBox').getBoundingClientRect();
+      return { seen, box: (r.left - pr.left) / pr.width }; }""")
+    assert abs(edge["seen"] - edge["box"]) < 0.03, edge
     assert not page.errors
 
 
