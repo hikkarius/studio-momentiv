@@ -1448,3 +1448,11 @@
 .vx-hook.h-preset span { background: var(--vx-hpbg); color: var(--vx-hpfg); }
 .vx-phone[data-preset] .vx-cap .hot { color: var(--vx-acc); }
 .vx-hook.h-outline span { color: var(--vx-hpfg, var(--vx-txt)); }
+/* «🎲 Випадковий вигляд» */
+.vx-chk { display: flex; flex-wrap: wrap; gap: 6px 14px; }
+.vx-chk label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--ed-fg); cursor: pointer; }
+.vx-rndgo { width: 100%; margin-top: 12px; padding: 10px 0; border: 0; border-radius: var(--r-md); background: var(--ed-accent); color: var(--ed-accent-ink); font: inherit; font-weight: 800; cursor: pointer; }
+.vx-rndgo:hover { filter: brightness(1.08); }
+.vx-rndgo { margin-top: 4px; }
+.vx-rndopts summary { margin-top: 10px; font-size: var(--fs-sm); color: var(--ed-muted); cursor: pointer; }
+.vx-rndopts[open] summary { margin-bottom: 4px; }

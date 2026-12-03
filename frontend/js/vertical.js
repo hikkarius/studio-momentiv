@@ -65,6 +65,40 @@ const Vertical = (() => {
     $(id).innerHTML = `<button type="button" data-v="" aria-pressed="${!cur}" title="Як у стилі">⊘</button>` +
       PRESETS.map(([k, bg, fg, n]) => `<button type="button" data-v="${k}" aria-pressed="${k === cur}" title="${n}" style="color:#${fg};${bg ? `background:#${bg}` : "-webkit-text-stroke:3px #000;paint-order:stroke fill"}">Aa</button>`).join("");
   }
+  // «🎲 Випадковий вигляд»: what to shuffle, which alphabet the fonts come from, plate or not (remembered between visits)
+  const RND_KEY = "studio-random-look";
+  const rndPrefs = () => {
+    let p = {};
+    try { p = JSON.parse(localStorage.getItem(RND_KEY) || "{}") || {}; } catch (_) { /* no storage */ }
+    return { script: p.script === "lat" ? "lat" : "cyr", plate: ["yes", "no"].includes(p.plate) ? p.plate : "any",
+      what: { style: true, font: true, preset: true, color: true, hook: true, ...(p.what || {}) } };
+  };
+  const rndSave = (p) => { try { localStorage.setItem(RND_KEY, JSON.stringify(p)); } catch (_) { /* no storage */ } };
+  const pick = (a) => a[Math.floor(Math.random() * a.length)];
+  function randomLook() {
+    const p = rndPrefs(), o = st.opts, w = p.what;
+    const fonts = FONTS.filter((f) => (p.script === "cyr" ? f[2] === "cyr" : true)).map((f) => f[0]);
+    const latinFirst = FONTS.filter((f) => f[2] === "lat").map((f) => f[0]);
+    const pool = p.script === "lat" ? [...latinFirst, ...latinFirst, ...fonts] : fonts; // Latin: the display fonts come up more often
+    const presetFor = () => {
+      const plated = PRESETS.filter((x) => x[1]).map((x) => x[0]), bare = ["", ...PRESETS.filter((x) => !x[1]).map((x) => x[0])];
+      return pick(p.plate === "yes" ? plated : p.plate === "no" ? bare : [...plated, ...bare]);
+    };
+    if (w.style) o.style = pick(STYLES.filter((s) => s.id !== "none")).id;
+    if (o.style === "none") o.style = "hl";
+    if (w.font) o.font = pick(pool);
+    if (w.preset) o.preset = presetFor() || null;
+    if (w.color) o.color = pick(ACCENTS);
+    if (w.hook && o.hook) {
+      o.hook_font = pick(pool);
+      o.hook_preset = presetFor() || null;
+      o.hook_caps = pick([null, null, "low", "cap"]);
+    }
+    renderControls();
+    renderNote();
+    writeTemplate(o);
+    save();
+  }
   const presetOf = (k) => PRESETS.find((p) => p[0] === k);
   const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
@@ -3109,6 +3143,17 @@ const Vertical = (() => {
     seg("vxStroke", "stroke", (v) => v || null);
     seg("vxCaps", "caps", (v) => v || null);
     seg("vxPreset", "preset", (v) => v || null);
+    const rndPaint = () => {
+      const p = rndPrefs();
+      document.querySelectorAll("#vxRndScript button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.script)));
+      document.querySelectorAll("#vxRndPlate button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.plate)));
+      document.querySelectorAll("#vxRndWhat input").forEach((i) => { i.checked = !!p.what[i.dataset.k]; });
+    };
+    rndPaint();
+    $("vxRndScript").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.script = b.dataset.v; rndSave(p); rndPaint(); } });
+    $("vxRndPlate").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(); p.plate = b.dataset.v; rndSave(p); rndPaint(); } });
+    $("vxRndWhat").addEventListener("change", (e) => { const i = e.target.closest("input"); if (i) { const p = rndPrefs(); p.what[i.dataset.k] = i.checked; rndSave(p); } });
+    $("vxRndGo").addEventListener("click", randomLook);
     seg("vxHookPreset", "hook_preset", (v) => v || null);
     seg("vxHookCaps", "hook_caps", (v) => v || null);
     $("vxHookDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "hook_light" : `hook_${b.dataset.k}`; setOpt(k, !st.opts[k]); } });

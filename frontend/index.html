@@ -1115,6 +1115,29 @@
               <section class="vx-pane" data-t="style">
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
+                <div class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд</div>
+                  <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
+                  <details class="vx-rndopts"><summary>Налаштувати: шрифти, що міняти, плашка</summary>
+                  <div class="vx-sub">Шрифти</div>
+                  <div class="vx-seg" id="vxRndScript">
+                    <button type="button" data-v="cyr">Кирилиця</button>
+                    <button type="button" data-v="lat">Латиниця</button>
+                  </div>
+                  <div class="vx-sub">Що міняти</div>
+                  <div class="vx-chk" id="vxRndWhat">
+                    <label><input type="checkbox" data-k="style"> Стиль</label>
+                    <label><input type="checkbox" data-k="font"> Шрифт</label>
+                    <label><input type="checkbox" data-k="preset"> Пресет</label>
+                    <label><input type="checkbox" data-k="color"> Колір акценту</label>
+                    <label><input type="checkbox" data-k="hook"> Заголовок</label>
+                  </div>
+                  <div class="vx-sub">Плашка</div>
+                  <div class="vx-seg" id="vxRndPlate">
+                    <button type="button" data-v="any">Випадково</button>
+                    <button type="button" data-v="yes">З плашкою</button>
+                    <button type="button" data-v="no">Без плашки</button>
+                  </div>
+                  </details></div>
                 <div class="vx-tiles" id="vxStyle"></div>
                 <div class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxPreset" data-key="preset"></div></div>
                 <div class="vx-row"><div class="vx-lbl" id="vxFontLbl">Шрифт</div><div class="vx-font" id="vxFont" data-key="font"></div></div>

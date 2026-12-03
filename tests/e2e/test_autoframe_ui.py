@@ -383,3 +383,29 @@ def test_sec_editor_done_row_reachable_on_laptop_screen(page, studio, project, m
     stage = page.locator("#edVx .vx-stage").bounding_box()
     assert done["y"] + done["height"] <= stage["y"] + stage["height"] + 1
     assert done["y"] >= stage["y"]
+
+
+def test_random_look_button_respects_alphabet_and_choices(page, studio, project):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    vx_tab(page, "style")
+    page.evaluate("document.querySelector('.vx-rndopts').open = true")  # the options sit under «Налаштувати»
+    # Cyrillic + only «Шрифт»: the font must come from the Cyrillic list, the style stays
+    page.click("#vxRndScript button[data-v='cyr']")
+    for k in ("style", "preset", "color", "hook"):
+        page.uncheck(f"#vxRndWhat input[data-k='{k}']")
+    style_before = page.evaluate("Vertical.state().opts.style")
+    cyr = {"montserrat", "rubik", "unbounded", "oswald", "russo", "playfair", "pacifico", "lobster", "comfortaa", "caveat", "nunito"}
+    for _ in range(12):
+        page.click("#vxRndGo")
+        assert page.evaluate("Vertical.state().opts.font") in cyr
+    assert page.evaluate("Vertical.state().opts.style") == style_before
+    # Latin + only the plate-less preset: the preset is never a plate one
+    page.click("#vxRndScript button[data-v='lat']")
+    page.click("#vxRndPlate button[data-v='no']")
+    page.check("#vxRndWhat input[data-k='preset']")
+    for _ in range(12):
+        page.click("#vxRndGo")
+        assert page.evaluate("Vertical.state().opts.preset") in (None, "ow", "oy")
