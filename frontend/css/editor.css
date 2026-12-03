@@ -1426,3 +1426,14 @@
 .vx-tg button[aria-pressed="true"] { border-color: var(--ed-accent); }
 .vx-tg button[aria-pressed="true"] em { background: var(--ed-accent); color: var(--ed-accent-ink); }
 .vx-tg button:disabled { opacity: .45; cursor: not-allowed; }
+/* Full screen: breathing room round the frame (~85% of the height), rounded like a phone; the controls are a pill UNDER it */
+.vx-screen.fs { --fs-h: max(120px, min(85cqh, 100cqw * 16 / 9, 100cqh - 140px)); }
+#editor.is-vx .vx-screen.fs .vx-phone { height: var(--fs-h); border-radius: 20px; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 14px 56px rgb(0 0 0 / .7); }
+.vx-screen.fs .vx-fsctl { bottom: auto; top: calc(50cqh + var(--fs-h) / 2 + 10px); width: min(560px, max(300px, calc(var(--fs-h) * 9 / 16))); max-width: calc(100cqw - 24px); box-sizing: border-box; background: rgb(24 24 28 / .92); border: 1px solid rgb(255 255 255 / .12); }
+.vx-screen.fs .vx-fsx { top: 16px; right: 18px; }
+.vx-screen.fs .vx-fsbar { position: absolute; inset: 0; pointer-events: none; }
+.vx-screen.fs .vx-fsbar > * { pointer-events: auto; }
+.vx-phone[data-hcase="1"] .vx-hook { text-transform: none; }
+.vx-phone[data-hital="1"] .vx-hook { font-style: italic; }
+.vx-phone[data-hunder="1"] .vx-hook span { text-decoration: underline; }
+.vx-phone[data-hlight="1"] .vx-hook, .vx-phone[data-hlight="1"] .vx-hook span { font-family: var(--vx-hlf), sans-serif !important; font-weight: 400 !important; }
