@@ -84,11 +84,6 @@
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
-      <div class="zoom-pill zoom-ctl" role="group" aria-label="Масштаб студії" hidden>
-        <button type="button" onclick="Zoom.step(-1)" aria-label="Менше" title="Менше (Ctrl −)">−</button>
-        <button type="button" class="zoom-val" onclick="Zoom.reset()" title="Скинути до 100% (Ctrl 0)">100%</button>
-        <button type="button" onclick="Zoom.step(1)" aria-label="Більше" title="Більше (Ctrl +)">+</button>
-      </div>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
           <div class="theme-switch theme-menu-pop" role="group" aria-label="Тема" hidden>
@@ -1451,6 +1446,11 @@
     </div>
   </section>
 
+  <div class="zoom-pill zoom-ctl zoom-home" role="group" aria-label="Масштаб студії" hidden>
+        <button type="button" onclick="Zoom.step(-1)" aria-label="Менше" title="Менше (Ctrl −)">−</button>
+        <button type="button" class="zoom-val" onclick="Zoom.reset()" title="Скинути до 100% (Ctrl 0)">100%</button>
+        <button type="button" onclick="Zoom.step(1)" aria-label="Більше" title="Більше (Ctrl +)">+</button>
+      </div>
   <script src="/js/zoom.js"></script>
   <script src="/js/downloads.js"></script>
   <script src="/js/app.js"></script>
