@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import app_update, backup, db, downloads, support_report
+from backend import app_update, backup, db, downloads, support_report, ui_zoom
 from languages import is_supported, language_choices
 
 log = logging.getLogger("shorts_core")
@@ -43,7 +43,7 @@ _EDITABLE_SETTINGS = {
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec"},
     "gemini": {"rerank"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
-               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality"},
+               "wait_for_limit", "find_stories", "download_dir", "download_ask_daily", "download_asked_on", "download_quality", "ui_zoom"},
 }
 
 
@@ -135,6 +135,26 @@ def downloads_info():
     }
 
 
+@router.get("/api/ui-zoom")
+def ui_zoom_info():
+    """available=false in a plain browser: it has its own Ctrl +/- zoom."""
+    from config_loader import app_config
+
+    return {"available": ui_zoom.available(), "percent": int(app_config.studio.ui_zoom)}
+
+
+class _UiZoom(BaseModel):
+    percent: int
+
+
+@router.post("/api/ui-zoom")
+def ui_zoom_apply(payload: _UiZoom):
+    """Applies the zoom to the studio window (the page saves the value itself through /api/settings)."""
+    if not ui_zoom.available():
+        raise HTTPException(status_code=501, detail="Масштаб у браузері змінюється клавішами Ctrl і +/−.")
+    return {"percent": ui_zoom.apply(payload.percent)}
+
+
 @router.post("/api/downloads/pick-folder")
 def downloads_pick_folder():
     """The native «choose a folder» window. Only returns the choice: the page saves it through /api/settings."""
@@ -150,7 +170,15 @@ def downloads_save(payload: _DownloadSave, request: Request):
     """Saves a studio file (a link starting with /api/) into the download folder without asking."""
     import urllib.error
 
-    folder = downloads.current_dir()
+    root = downloads.current_dir()
+    pid = downloads.project_id_of(payload.url)
+    project = db.get_project(pid) if pid else None
+    is_test = downloads.is_test_title((project or {}).get("title", ""))
+    folder = downloads.target_folder(root, is_test)
+    try:
+        downloads.purge_temp(root)
+    except Exception as e:  # cleaning must never stop a download
+        log.warning("Temporary downloads cleanup failed: %s", e)
     try:
         target = downloads.save_from_studio(request.headers.get("host", ""), payload.url, folder)
     except ValueError as e:

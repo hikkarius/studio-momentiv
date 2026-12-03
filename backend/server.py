@@ -36,7 +36,7 @@ import streamer
 import title_ideas
 import translation
 import vertical_render
-from backend import backup, db, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
+from backend import backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from state import app_state
 from transcription import load_transcript_cache
@@ -137,6 +137,10 @@ async def lifespan(app: FastAPI):
         storage.auto_cleanup(UPLOADS_DIR, OUTPUT_DIR)
     except Exception as e:
         log.warning(f"Автоприбирання не вдалося: {e}")
+    try:
+        downloads.purge_temp(downloads.current_dir())
+    except Exception as e:
+        log.warning(f"Прибирання тимчасових завантажень не вдалося: {e}")
     queue_runner.start()
     backup.start()
     # the GPU check (NVENC, hardware decoding) once at start, off the request path

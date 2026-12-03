@@ -1,6 +1,7 @@
 """
 tests/test_downloads.py — «Папка для завантажень»: the folder setting, saving a file into it, «Відкрити папку».
 """
+import os
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -83,7 +84,7 @@ def test_save_endpoint_uses_the_configured_folder(tmp_path, fake_studio, monkeyp
     r = client.post("/api/downloads/save", json={"url": "/api/x"})
     assert r.status_code == 200
     body = r.json()
-    assert Path(body["path"]).parent == folder and Path(body["path"]).read_bytes() == b"VIDEO"
+    assert Path(body["path"]).parent == folder / downloads.date.today().isoformat() and Path(body["path"]).read_bytes() == b"VIDEO"
 
 
 def _wrap(host):
@@ -134,3 +135,94 @@ def test_download_quality_setting_is_saved_and_validated():
         assert client.post("/api/settings", json={"studio": {"download_quality": "4k"}}).status_code == 400
     finally:
         client.post("/api/settings", json={"studio": {"download_quality": "best"}})
+
+
+# ── dated subfolders, test files, temporary cleanup ──────────────────────────
+
+def test_target_folder_is_today_or_temp(tmp_path):
+    from datetime import date
+    assert downloads.target_folder(tmp_path, False, date(2026, 12, 3)) == tmp_path / "2026-12-03"
+    assert downloads.target_folder(tmp_path, True) == tmp_path / downloads.TEMP_FOLDER
+
+
+def test_test_projects_are_recognised_by_title():
+    assert downloads.is_test_title("Тестовий_подкаст_1") and downloads.is_test_title("test clip")
+    assert not downloads.is_test_title("Подкаст про вінірі") and not downloads.is_test_title("")
+    assert downloads.project_id_of("/api/projects/abc-1/clips/0/download") == "abc-1"
+    assert downloads.project_id_of("/api/other") is None
+
+
+def test_save_endpoint_makes_a_dated_folder_and_a_temp_one_for_tests(tmp_path, fake_studio, monkeypatch):
+    from datetime import date
+    root = tmp_path / "saved"
+    client.post("/api/settings", json={"studio": {"download_dir": str(root)}})
+    monkeypatch.setattr(downloads, "save_from_studio", _wrap(fake_studio))
+    real = Path(client.post("/api/downloads/save", json={"url": "/api/x"}).json()["path"])
+    assert real.parent == root / date.today().isoformat()
+    from backend import db
+    monkeypatch.setattr(db, "get_project", lambda pid: {"title": "Тестовий_подкаст_1"})
+    test = Path(client.post("/api/downloads/save", json={"url": "/api/projects/p1/x"}).json()["path"])
+    assert test.parent == root / downloads.TEMP_FOLDER
+
+
+def test_purge_removes_only_old_temp_files(tmp_path):
+    import os, time
+    old_day = tmp_path / "2026-11-01"; old_day.mkdir()
+    keep = old_day / "clip.mp4"; keep.write_bytes(b"1")
+    temp = tmp_path / downloads.TEMP_FOLDER; temp.mkdir()
+    old, fresh = temp / "old.mp4", temp / "fresh.mp4"
+    old.write_bytes(b"1"); fresh.write_bytes(b"1")
+    long_ago = time.time() - 30 * 86400
+    for f in (keep, old):
+        os.utime(f, (long_ago, long_ago))
+    assert downloads.purge_temp(tmp_path) == 1
+    assert keep.exists() and fresh.exists() and not old.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows path rules")
+def test_same_folder_ignores_case_slashes_and_trailing_separator():
+    assert downloads.same_folder(r"C:\Users\A\Студія моментів", "c:/users/a/студія моментів/")
+    assert not downloads.same_folder(r"C:\a", r"C:\b")
+    assert not downloads.same_folder("", "")
+
+
+def test_focus_open_window_reports_found_and_not_found(monkeypatch, tmp_path):
+    seen = {}
+
+    def fake_run(cmd, **kw):
+        seen.update(kw)
+        return type("R", (), {"returncode": seen.get("rc", 0)})()
+
+    monkeypatch.setattr(downloads.subprocess, "run", fake_run)
+    assert downloads.focus_open_window(tmp_path) is True
+    assert seen["env"]["STUDIO_FOLDER"] == str(tmp_path) and seen["timeout"] == 10
+    seen["rc"] = 3
+    assert downloads.focus_open_window(tmp_path) is False
+
+    def boom(*a, **k):
+        raise OSError("no powershell")
+    monkeypatch.setattr(downloads.subprocess, "run", boom)
+    assert downloads.focus_open_window(tmp_path) is False
+
+
+def test_reveal_focuses_open_window_else_falls_back(monkeypatch, tmp_path):
+    monkeypatch.setattr(downloads.sys, "platform", "win32")
+    f = tmp_path / "a.mp4"
+    f.write_bytes(b"x")
+    popen, started = [], []
+    monkeypatch.setattr(downloads.subprocess, "Popen", lambda c, *a, **k: popen.append(c))
+    monkeypatch.setattr(downloads.os, "startfile", lambda p: started.append(p), raising=False)
+    monkeypatch.setattr(downloads, "focus_open_window", lambda folder: True)
+    downloads.reveal(f)
+    assert not popen and not started  # existing window focused, nothing new opened
+    monkeypatch.setattr(downloads, "focus_open_window", lambda folder: False)
+    downloads.reveal(f)
+    assert popen and popen[0].startswith("explorer /select,")
+    downloads.reveal(tmp_path)
+    assert started == [str(tmp_path)]
+
+
+def test_focus_script_handles_the_foreground_lock():
+    # the pure script text: restore + raise + the ALT tap / thread attach that beat the foreground lock
+    for needle in ("keybd_event", "AttachThreadInput", "BringWindowToTop", "SetForegroundWindow", "ShowWindow", "exit 3"):
+        assert needle in downloads.FOCUS_SCRIPT
