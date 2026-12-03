@@ -600,7 +600,7 @@ def build_ass(
     if hook and hook.strip():
         until = duration if hook_sec is None else min(hook_sec, duration)
         fade = "" if hook_sec is None else "\\fad(0,250)"
-        hs = max(0.6, min(3.6, float(hook_size or 1.0)))
+        hs = max(0.6, min(3.0, float(hook_size or 1.0)))
         hacc = hook_color  # the title's own accent colour (plate of «Кольорова», first line of «Два кольори»): never the subtitles'
         hook_bg = {"white": ("FFFFFF", "111111"), "black": ("000000", "FFFFFF"), "accent": (hacc or "FFE14D", "111111")}
         hpr = PRESETS.get(hook_preset or "")
@@ -2171,7 +2171,7 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         except (TypeError, ValueError):
             return 1.0
     o["size"] = num("size", 0.1, 1.6)
-    o["hook_size"] = num("hook_size", 0.6, 3.6)
+    o["hook_size"] = num("hook_size", 0.6, 3.0)
     o["color"] = _hex(raw.get("color"))  # any colour from the picker, not only the old swatches
     o["text"] = _hex(raw.get("text"))
     ht = raw.get("hook_text")

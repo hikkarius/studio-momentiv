@@ -1851,7 +1851,8 @@ def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, 
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
-    return FileResponse(path, media_type="video/mp4", filename=filename)
+    # same URL, new settings = new file: never let the browser reuse an earlier download of this URL
+    return FileResponse(path, media_type="video/mp4", filename=filename, headers={"Cache-Control": "no-store"})
 
 
 class VerticalZipRequest(BaseModel):

@@ -729,9 +729,9 @@ def test_title_and_subtitle_looks_are_independent(style):
 
 
 def test_huge_title_stays_in_frame():
-    assert vr.normalize_opts({"hook_size": 9})["hook_size"] == 3.6
+    assert vr.normalize_opts({"hook_size": 9})["hook_size"] == 3.0
     for hs in vr.HOOK_STYLES:
-        ass = vr.build_ass(words, 2.5, "box", hook="Мільйонерство понад усе і ще багато слів тут", hook_style=hs, hook_size=3.6, hook_sec=None)
+        ass = vr.build_ass(words, 2.5, "box", hook="Мільйонерство понад усе і ще багато слів тут", hook_style=hs, hook_size=3.0, hook_sec=None)
         sizes = [int(l.split(",")[2]) for l in ass.splitlines() if l.startswith("Style: Hook,")]
         assert sizes and sizes[0] > 100
         ys = [int(l.split("\\pos(540,")[1].split(")")[0]) for l in ass.splitlines() if l.startswith("Dialogue") and ",Hook," in l]
