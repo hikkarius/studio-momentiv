@@ -1913,7 +1913,7 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
             simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
     c = fx.get("color") or {}
     if c.get("on") and c.get("preset") in COLOR_PRESETS:
-        k = max(0.0, min(100.0, float(c.get("power", 60)))) / 100
+        k = max(0.0, min(100.0, float((c.get("powers") or {}).get(c["preset"], 60)))) / 100
         if k > 0:
             simple(COLOR_PRESETS[c["preset"]](k))
     gr = fx.get("grain") or {}
@@ -2140,7 +2140,7 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
         "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
         "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
         "color": {"on": bool(co.get("on", False)), "preset": co.get("preset") if co.get("preset") in COLOR_PRESETS else "warm",
-                  "power": _pct(co.get("power", 60), 60)},
+                  "powers": {k: _pct((co.get("powers") if isinstance(co.get("powers"), dict) else {}).get(k, 60), 60) for k in COLOR_PRESETS}},
         "grain": {"on": bool(gr.get("on", False)), "power": _pct(gr.get("power", 25), 25)},
         "plate": None,
     }

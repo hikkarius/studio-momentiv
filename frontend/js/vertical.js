@@ -607,7 +607,7 @@ const Vertical = (() => {
   const fxOf = (o) => {
     const f = (o && o.fx) || {};
     return { mirror: f.mirror !== false, hdr: { on: !!(f.hdr && f.hdr.on), sharp: f.hdr && Number.isFinite(Number(f.hdr.sharp)) ? Number(f.hdr.sharp) : HDR_DEF.sharp }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
-      color: { on: false, preset: "warm", power: 60, ...(f.color || {}) }, grain: { on: false, power: 25, ...(f.grain || {}) },
+      color: { on: false, preset: "warm", ...(f.color || {}), powers: { warm: 60, cold: 60, cinema: 60, vivid: 60, ...((f.color && f.color.powers) || {}) } }, grain: { on: false, power: 25, ...(f.grain || {}) },
       plate: f.plate ? { ...PLATE_DEF, ...f.plate } : null };
   };
   /** Changes the clip's effects through fn(fx), then saves; the phone is redrawn right away. */
@@ -639,7 +639,7 @@ const Vertical = (() => {
       if (!r) return;
       const [g, k] = r.dataset.k.split(".");
       r.nextElementSibling.textContent = r.value;
-      setFx((f) => { f[g][k] = Number(r.value); }, true);
+      setFx((f) => { if (g === "color") f.color.powers[f.color.preset] = Number(r.value); else f[g][k] = Number(r.value); }, true);
     });
     $("fxMirror").addEventListener("change", (e) => setFx((f) => { f.mirror = e.target.checked; }));
     $("fxHdrOn").addEventListener("change", (e) => setFx((f) => { f.hdr.on = e.target.checked; }));
@@ -717,7 +717,7 @@ const Vertical = (() => {
     $("fxPlateOn").checked = !!(f.plate && f.plate.on);
     const set = (k, v) => { const r = document.querySelector(`.vx-fx input[data-k="${k}"]`); if (r && document.activeElement !== r) { r.value = v; r.nextElementSibling.textContent = Math.round(v); } };
     HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
-    set("color.power", f.color.power); set("grain.power", f.grain.power);
+    set("color.power", f.color.powers[f.color.preset]); set("grain.power", f.grain.power);
     set("vig.power", f.vig.power); set("vig.size", f.vig.size);
     set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
     $("fxHdrSl").closest(".fx-card").classList.toggle("off", !f.hdr.on);
@@ -748,7 +748,7 @@ const Vertical = (() => {
       if (t > 0) bits.push("url(#fxSharp)");
       bits.push(`contrast(${(1 + 0.18 * q).toFixed(3)})`, `brightness(${(1 + 0.03 * q).toFixed(3)})`);
     }
-    if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.power / 100));
+    if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.powers[f.color.preset] / 100));
     cv.style.filter = bits.join(" ");
     const gn = $("vxGrain");
     gn.hidden = !f.grain.on;
