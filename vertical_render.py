@@ -2202,9 +2202,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             o["hook_lh"] = round(max(0.6, min(1.8, lh)), 2)
     except (TypeError, ValueError):
         pass
+    # the plate/letter edge has no control any more (the «Обведення» rows were removed), so an old saved edge is dropped:
+    # nobody could see where it came from or switch it off
     for k in ("stroke", "hook_stroke"):
-        v = str(raw.get(k) or "").upper().lstrip("#")
-        o[k] = v if v in STROKE_COLORS else None
+        o[k] = None
     # «Кого показувати» in «Авто»: [[t, who], ...], clip seconds, each from t until the next one
     focus: Dict[float, str] = {}
     for item in (raw.get("focus") if isinstance(raw.get("focus"), list) else [])[:50]:

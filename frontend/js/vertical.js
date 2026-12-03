@@ -443,6 +443,7 @@ const Vertical = (() => {
     // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
     else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
+    o.stroke = null; o.hook_stroke = null;  // the edge rows are gone: an old saved edge would show with no way to remove it
     return o;
   }
 

@@ -338,7 +338,7 @@ def test_normalize_new_opts():
 
 def test_normalize_plate_opts():
     o = vr.normalize_opts({"round": 1, "stroke": "#ffffff", "hook_round": True, "hook_stroke": "123456"})
-    assert o["round"] is True and o["stroke"] == "FFFFFF" and o["hook_round"] is True and o["hook_stroke"] is None
+    assert o["round"] is True and o["stroke"] is None and o["hook_round"] is True and o["hook_stroke"] is None
     d = vr.normalize_opts({})
     assert d["round"] is False and d["stroke"] is None
 
