@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -718,6 +719,7 @@ class Layout:
     parts: List[Dict[str, Any]] = field(default_factory=list)
     two: bool = False                           # some shot has two people (the «Кого показувати» choice matters)
     bg: Dict[str, Any] = field(default_factory=dict)  # «Весь кадр»: what is behind the picture (see normalize_bg); empty = blur
+    fit: List[float] = field(default_factory=list)  # «Весь кадр»: the picture moved/zoomed by hand [dx, dy, zoom] (see normalize_fit); empty = centred, full width
     one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
     duration: float = 0.0                       # length of the plan, set by plan_layout
     seg_frames: List[Dict[str, Any]] = field(default_factory=list)  # hand-moved frames of stretches (see normalize_seg_frames)
@@ -727,7 +729,7 @@ class Layout:
         return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
                 "stream": self.stream, "two": self.two, "one": list(self.one),
-                "bg": {k: v for k, v in self.bg.items() if k != "path"},
+                "bg": {k: v for k, v in self.bg.items() if k != "path"}, "fit": list(self.fit),
                 "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"]),
                            **({"one": [round(v, 4) for v in p["one"]]} if p.get("one") else {})}
                           for p in self.parts]}
@@ -840,6 +842,8 @@ def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] =
             else:
                 bg["path"] = str(path)
         layout.bg = bg
+    if opts.get("frame") == "blur" and layout.kind == "blur":
+        layout.fit = normalize_fit(opts.get("fit"))
     return layout
 
 
@@ -1658,6 +1662,25 @@ def normalize_bg(raw: Any) -> Dict[str, Any]:
     return out
 
 
+FIT_ZOOM = (0.5, 4.0)
+
+
+def normalize_fit(raw: Any) -> List[float]:
+    """«Весь кадр» hand frame: [dx, dy, zoom]. dx, dy move the picture's centre (fractions of the screen's width and height,
+    -1..1), zoom 0.5..4 scales it (1 = the picture as wide as the screen). [] = the default, untouched."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 3:
+        return []
+    try:
+        dx, dy, z = (float(v) for v in raw)
+    except (TypeError, ValueError):
+        return []
+    if not all(math.isfinite(v) for v in (dx, dy, z)):
+        return []
+    dx, dy = round(max(-1.0, min(1.0, dx)), 4), round(max(-1.0, min(1.0, dy)), 4)
+    z = round(max(FIT_ZOOM[0], min(FIT_ZOOM[1], z)), 3)
+    return [] if abs(dx) < 0.0005 and abs(dy) < 0.0005 and abs(z - 1) < 0.0005 else [dx, dy, z]
+
+
 def _bg_file(bg: Dict[str, Any]) -> str:
     """The name of the picture in the render's work folder (see prepare_bg)."""
     return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
@@ -1701,7 +1724,7 @@ def blurred_fill(brightness: float) -> str:
             f"eq=brightness={brightness},scale={OUT_W}:{OUT_H}:flags=bicubic")
 
 
-def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
+def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Sequence[float]] = None) -> str:
     """The whole frame over a blurred copy of itself (or over the user's background). Unlabelled input and output, 1080×1920."""
     mode = (bg or {}).get("mode", "blur")
     dim = float((bg or {}).get("dim") or 0)
@@ -1714,10 +1737,12 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None) -> str:
                 f"[{tag}bgz][{tag}bgi]overlay=0:0")
     if dim:
         back += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{dim / 100:.2f}:t=fill"
+    dx, dy, z = fit if fit else (0.0, 0.0, 1.0)
+    fw = _even(OUT_W * z) if fit else OUT_W
     return (f"split=2[{tag}bga][{tag}fga];"
             f"{back}[{tag}bg];"
-            f"[{tag}fga]scale={OUT_W}:-2:flags=lanczos[{tag}fg];"
-            f"[{tag}bg][{tag}fg]overlay=(W-w)/2:(H-h)/2")
+            f"[{tag}fga]scale={fw}:-2:flags=lanczos[{tag}fg];"
+            f"[{tag}bg][{tag}fg]overlay=(W-w)/2+({dx * OUT_W:.1f}):(H-h)/2+({dy * OUT_H:.1f})")
 
 
 def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w: int, src_h: int,
@@ -1795,7 +1820,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         import streamer
         chain = streamer.video_filter(layout.stream, src_w, src_h, OUT_FPS)
     elif layout.kind == "blur":
-        chain = "[0:v]" + _blur_chain("v", layout.bg) + f",setsar=1,fps={OUT_FPS}[base]"
+        chain = "[0:v]" + _blur_chain("v", layout.bg, layout.fit) + f",setsar=1,fps={OUT_FPS}[base]"
     elif layout.kind == "split":
         parts = []
         for name, (cx, cy, hf) in zip(("top", "bot"), layout.split):
@@ -2177,9 +2202,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             o["hook_lh"] = round(max(0.6, min(1.8, lh)), 2)
     except (TypeError, ValueError):
         pass
+    # the plate/letter edge has no control any more (the «Обведення» rows were removed), so an old saved edge is dropped:
+    # nobody could see where it came from or switch it off
     for k in ("stroke", "hook_stroke"):
-        v = str(raw.get(k) or "").upper().lstrip("#")
-        o[k] = v if v in STROKE_COLORS else None
+        o[k] = None
     # «Кого показувати» in «Авто»: [[t, who], ...], clip seconds, each from t until the next one
     focus: Dict[float, str] = {}
     for item in (raw.get("focus") if isinstance(raw.get("focus"), list) else [])[:50]:
@@ -2200,6 +2226,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     bg = normalize_bg(raw.get("bg"))
     if bg:
         o["bg"] = bg
+    fit = normalize_fit(raw.get("fit"))
+    if fit:
+        o["fit"] = fit
     mus = music_mod.normalize(raw.get("music"))
     if mus:
         o["music"] = mus

@@ -161,8 +161,8 @@ const Vertical = (() => {
     return [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
   }
   const COLOR_FIELDS = {
-    vxSubColors: [["text", "Колір тексту", "Авто: колір стилю"], ["color", "Колір виділення", "Авто: колір стилю"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
-    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір виділення", "Авто: помаранчевий для «Двох кольорів»"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
+    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
+    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
   };
   const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
   const colorOf = (key) => (st.opts && st.opts[key]) || "";
@@ -206,7 +206,10 @@ const Vertical = (() => {
       myColors().map((c) => `<span class="vx-mq">${sqBtn(c, c === v ? "on" : "")}<button type="button" class="vx-del" data-c="${c}" title="Видалити #${c} зі «Моїх кольорів»" aria-label="Видалити #${c}">×</button></span>`).join("");
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
+  // A colour that the current look never draws is hidden instead of sitting there as a button that does nothing
+  const fieldShown = (key) => (key === "color" ? !["box", "min"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo" : true);
   function syncColors() {
+    document.querySelectorAll(".vx-cf").forEach((f) => { f.hidden = !fieldShown(f.dataset.key); });
     document.querySelectorAll(".vx-cf").forEach(paintField);
     for (const [id, kind] of [["vxSubRead", "sub"], ["vxHookRead", "hook"]]) { const el = $(id); if (el && st.opts) el.hidden = readability(st.opts, kind) >= 3; }
   }
@@ -443,6 +446,7 @@ const Vertical = (() => {
     // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
     else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
+    o.stroke = null; o.hook_stroke = null;  // the edge rows are gone: an old saved edge would show with no way to remove it
     return o;
   }
 
@@ -471,7 +475,7 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.dataset.ital = o.ital ? "1" : "";
     const pp = lookOf(o.preset, o.plate_bg, o.text), hp = o.hook_style === "duo" ? null : lookOf(o.hook_preset, o.hook_plate, o.hook_fg);
-    ph.dataset.preset = pp ? (pp[1] ? "plate" : "text") : "";
+    if (pp) ph.dataset.preset = pp[1] ? "plate" : "text"; else delete ph.dataset.preset; // an EMPTY data-preset would still match [data-preset] and hide the picked text colour
     ph.style.setProperty("--vx-pbg", pp && pp[1] ? `#${pp[1]}` : "transparent");
     ph.style.setProperty("--vx-pfg", pp ? `#${pp[2]}` : "inherit");
     ph.style.setProperty("--vx-hpbg", hp && hp[1] ? `#${hp[1]}` : "transparent");
@@ -883,6 +887,121 @@ const Vertical = (() => {
     syncMusic();
   }
 
+  // ─── «Весь кадр»: the picture moved and zoomed by hand ──────────────────────
+  const FIT_MIN = 0.5, FIT_MAX = 4;
+  const GRAB_PX = 22;  // screen pixels: how close the mouse must be to a handle to take it
+  const fitOf = () => (st.opts && st.opts.fit) || [0, 0, 1];
+  const fitNow = () => !!(st.opts && st.opts.frame === "blur" && st.plan && st.plan.layout.kind === "blur");
+  /** Stores [dx, dy, zoom] (the default is stored as nothing, like the render's normalize_fit). */
+  function setFit(f, saveNow) {
+    const dx = Math.max(-1, Math.min(1, f[0])), dy = Math.max(-1, Math.min(1, f[1]));
+    const z = Math.max(FIT_MIN, Math.min(FIT_MAX, f[2]));
+    const r = (n, k) => Math.round(n * k) / k;
+    const next = [r(dx, 10000), r(dy, 10000), r(z, 1000)];
+    if (Math.abs(next[0]) < 0.0005 && Math.abs(next[1]) < 0.0005 && Math.abs(next[2] - 1) < 0.0005) delete st.opts.fit;
+    else st.opts.fit = next;
+    renderFit();
+    if (saveNow) save();
+  }
+  function renderFit() {
+    const z = fitOf()[2], zr = $("vxFitZoom");
+    if (document.activeElement !== zr) zr.value = String(Math.round(z * 100));
+    $("vxFitReset").disabled = !st.opts.fit;
+    $("vxFitBox").dataset.key = "";
+  }
+  /** The picture's rectangle on the 1080×1920 phone. */
+  function fitRect() {
+    const v = ctx.video(), [fx, fy, fz] = fitOf();
+    const w = OW * fz, h = (OW / (v.videoWidth || 16)) * (v.videoHeight || 9) * fz;
+    return [(OW - w) / 2 + fx * OW, (OH - h) / 2 + fy * OH, w, h];
+  }
+  /** The picture is drawn on a canvas that «Дзеркало» flips on screen (and in the render, after the picture is placed), so the frame
+   *  that sits on top and every mouse move have to be mirrored too, or the picture would go the other way from the mouse. */
+  const fitFlip = () => fxOf(st.opts).mirror;
+  const onScreen = (r) => (fitFlip() ? [OW - r[0] - r[2], r[1], r[2], r[3]] : r);
+  /** The frame with corner handles over the picture (like the stream's boxes): drag a corner to zoom. */
+  function renderFitBox() {
+    const el = $("vxFitBox");
+    const on = fitNow() && st.view === "phone" && ctx.video().paused && ctx.video().videoWidth > 0;
+    if (el.hidden === on) el.hidden = !on;
+    if (!on) return;
+    const r = onScreen(st.fitDrawn || fitRect()), [x, y, w, h] = r;
+    const key = r.map((n) => Math.round(n)).join();
+    if (el.dataset.key === key) return;
+    el.dataset.key = key;
+    Object.assign(el.style, { left: `${(x / OW) * 100}%`, top: `${(y / OH) * 100}%`, width: `${(w / OW) * 100}%`, height: `${(h / OH) * 100}%` });
+    for (const [name, hx, hy] of handlePoints(r)) {
+      const i = el.querySelector(`i[data-h="${name}"]`);
+      i.style.left = `calc(${((hx - x) / Math.max(1, w)) * 100}% - 8px)`;
+      i.style.top = `calc(${((hy - y) / Math.max(1, h)) * 100}% - 8px)`;
+    }
+    el.classList.toggle("attop", y <= 0);
+    $("vxFitPct").textContent = `${Math.round(fitOf()[2] * 100)}%`;
+  }
+  /** A corner under the pointer (a generous grab area, in screen pixels, so it does not take aiming). */
+  function fitCornerAt(e) {
+    if ($("vxFitBox").hidden) return null;
+    const pr = $("vxPhone").getBoundingClientRect(), k = pr.width / OW;
+    for (const [name, hx, hy] of handlePoints(onScreen(fitRect()))) {
+      if (Math.hypot(e.clientX - (pr.left + hx * k), e.clientY - (pr.top + hy * k)) < GRAB_PX) return name;
+    }
+    return null;
+  }
+  /** Dragging a corner: the picture grows or shrinks around its centre, the corner follows the mouse. */
+  function fitCornerDown(e) {
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = pr.width / OW;
+    const [rx, ry, rw, rh] = onScreen(fitRect());
+    const cx = pr.left + (rx + rw / 2) * k, cy = pr.top + (ry + rh / 2) * k;
+    const d0 = Math.max(10, Math.hypot(e.clientX - cx, e.clientY - cy)), start = [...fitOf()];
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => setFit([start[0], start[1], start[2] * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0], false);
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      st.suppressClick = true;
+      save();
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  /** Dragging the picture: it sticks to the phone's middle and edges (guide lines show it); Alt = no snapping. */
+  function fitDown(e) {
+    if (fitCornerAt(e)) { fitCornerDown(e); return; }
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), k = OW / pr.width;
+    const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
+    const [rx, ry, rw, rh] = onScreen(fitRect()), flip = fitFlip() ? -1 : 1;
+    let moved = false;
+    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    const move = (ev) => {
+      if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
+      moved = true;
+      ph.style.cursor = "grabbing";
+      const [sx, sy] = snapRect(rx + (ev.clientX - x0) * k, ry + (ev.clientY - y0) * k, rw, rh, null, ev.altKey);
+      $("vxFitBox").classList.toggle("snap", $("vxGuides").children.length > 0);  // stuck to the middle or an edge: the frame lights up
+      setFit([start[0] + flip * (sx - rx) / OW, start[1] + (sy - ry) / OH, start[2]], false);
+    };
+    const up = () => {
+      ph.removeEventListener("pointermove", move);
+      ph.removeEventListener("pointerup", up);
+      ph.removeEventListener("pointercancel", up);
+      ph.style.cursor = "";
+      showGuides([], []);
+      $("vxFitBox").classList.remove("snap");
+      if (moved) { st.suppressClick = true; save(); }
+    };
+    ph.addEventListener("pointermove", move);
+    ph.addEventListener("pointerup", up);
+    ph.addEventListener("pointercancel", up);
+  }
+  function fitWheel(e) {
+    const f = fitOf();
+    setFit([f[0], f[1], f[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)], false);
+    clearTimeout(st.fitTimer);
+    st.fitTimer = setTimeout(save, 500);
+  }
+
   // ─── «Весь кадр»: the background behind the picture ─────────────────────────
   const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
   const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
@@ -930,6 +1049,7 @@ const Vertical = (() => {
     const on = !!o && o.frame === "blur";
     if (box.hidden === on) box.hidden = !on;
     if (!on) return;
+    renderFit();
     const bg = bgOf();
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
     pressed("vxBgMode", bg.mode);
@@ -1331,6 +1451,7 @@ const Vertical = (() => {
     const c = ctx.clip();
     const opts = JSON.parse(JSON.stringify(st.opts));
     c.vertical_opts = opts;
+    uhQueue();
     clearTimeout(st.saveTimer);
     st.pending = async () => { st.pending = null; await ctx.patch({ vertical_opts: opts }, true, c); };
     st.saveTimer = setTimeout(() => { st.saveTimer = null; if (st.pending) st.pending(); }, 400);
@@ -1404,8 +1525,11 @@ const Vertical = (() => {
     g.filter = "none";
     if (lay.kind === "blur") {
       drawBg(g, v, W, H, vw, vh);
-      const h = (W / vw) * vh;
-      g.drawImage(v, 0, (H - h) / 2, W, h);
+      const [fx, fy, fz] = fitOf();  // moved and zoomed by hand; the render does the same (_blur_chain)
+      const fw = W * fz, h = (W / vw) * vh * fz;
+      const px = (W - fw) / 2 + fx * W, py = (H - h) / 2 + fy * H;
+      g.drawImage(v, px, py, fw, h);
+      st.fitDrawn = [px / W * OW, py / H * OH, fw / W * OW, h / H * OH];  // the frame on the phone is taken from what was drawn
     } else if (lay.kind === "stream" && curSp()) {
       const sc = sceneAt(t);
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
@@ -1442,6 +1566,7 @@ const Vertical = (() => {
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
     paintFrame(g, v, W, H, t);
+    renderFitBox();
     renderFocus(t);
     drawCaption(t, v.paused);
     const tc = `${fmtT(t)} / ${fmtT(c.end_sec - c.start_sec)}`;
@@ -1511,7 +1636,7 @@ const Vertical = (() => {
       lane.hidden = !segs.length || !!st.sec;
       lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
     }
-    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), st.live, st.opts.stream_look]);
+    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look]);
     if (key === st.tilesKey) return;
     st.tilesKey = key;
     clearTimeout(st.tilesTimer);
@@ -1612,32 +1737,67 @@ const Vertical = (() => {
     if (st.secSel == null || st.secSel >= segs.length) st.secSel = Math.max(0, segs.findIndex((s) => st.lastT >= s.t0 && st.lastT < s.t1));
     return segs[st.secSel] ? st.secSel : 0;
   }
-  // undo / redo of everything the panel changes: the marks, the cuts and the hand-moved crops
-  const secSnap = () => JSON.parse(JSON.stringify({ focus: secList(), cuts: secCuts(), halves: (st.opts && st.opts.halves) || {}, frames: (st.opts && st.opts.seg_frames) || [] }));
-  const secHist = () => st.secHist || (st.secHist = { undo: [], redo: [] });
-  function secPush(snap) {
-    const h = secHist();
-    h.undo.push(snap || secSnap());
-    if (h.undo.length > 100) h.undo.shift();
-    h.redo.length = 0;
+  // ONE undo / redo for everything on every tab: the whole settings object of the clip, the cuts of the panel and the
+  // video's shared stream look. Each change is noticed by comparing with the last state (see uhNote), so a tab needs no code of its own.
+  const uh = { undo: [], redo: [], last: null, t: 0, timer: null };
+  const clone = (x) => JSON.parse(JSON.stringify(x));
+  const uhSnap = () => ({ o: clone(st.opts), c: clone(secCuts()), l: !st.opts.stream_look && st.stream && st.stream.look ? cleanLook(st.stream.look) : null });
+  function uhReset() {
+    clearTimeout(uh.timer); uh.timer = null;
+    uh.undo = []; uh.redo = []; uh.t = 0;
+    uh.last = st.opts ? JSON.stringify(uhSnap()) : null;
+    renderHist();
   }
-  function secUndo(back) {
-    const h = secHist(), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
-    if (!from.length) return false;
-    to.push(secSnap());
-    const s = from.pop();
-    st.opts.focus = s.focus;
-    st.secCuts = s.cuts;
-    if (Object.keys(s.halves).length) st.opts.halves = s.halves; else delete st.opts.halves;
-    if (s.frames.length) st.opts.seg_frames = s.frames; else delete st.opts.seg_frames;
-    st.half = {};
-    st.secKey = "";
-    st.focusKey = "";
+  /** Compares the clip with its last known state; a difference becomes a step (quick changes in a row, like a slider drag, are one step). */
+  function uhNote() {
+    clearTimeout(uh.timer); uh.timer = null;
+    if (!st.opts || uh.last == null) return;
+    const cur = JSON.stringify(uhSnap());
+    if (cur === uh.last) return;
+    const prev = JSON.parse(uh.last), next = JSON.parse(cur);
+    if (prev.l === null && JSON.stringify({ ...next, l: null }) === uh.last) { uh.last = cur; return; }  // the video's look just arrived from the server: not a user step
+    const now = Date.now();
+    const keys = Object.keys(next.o).filter((k) => JSON.stringify(next.o[k]) !== JSON.stringify(prev.o[k])).sort().join() + (JSON.stringify(next.c) !== JSON.stringify(prev.c) ? ",cuts" : "");
+    // only a drag in progress (button held) joins the previous step; separate clicks are always separate steps
+    if (!uh.undo.length || !uh.down || now - uh.t > 500 || uh.keys !== keys) {
+      uh.undo.push(JSON.parse(uh.last));
+      if (uh.undo.length > 100) uh.undo.shift();
+    }
+    uh.t = now;
+    uh.keys = keys;
+    uh.redo.length = 0;
+    uh.last = cur;
+    renderHist();
+  }
+  document.addEventListener("pointerdown", () => { uh.down = true; }, true);
+  for (const ev of ["pointerup", "pointercancel"]) document.addEventListener(ev, () => { uh.down = false; }, true);
+  const uhQueue = () => { if (!uh.timer) uh.timer = setTimeout(uhNote, 0); };
+  function uhGo(back) {
+    uhNote();
+    const from = back ? uh.undo : uh.redo, to = back ? uh.redo : uh.undo;
+    if (!from.length || !st.opts) return false;
+    to.push(JSON.parse(uh.last));
+    const s = from.pop(), wasFrame = st.opts.frame;
+    st.opts = s.o;
+    st.secCuts = s.c;
+    st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
+    if (!st.opts.stream_look && s.l && st.stream && JSON.stringify(cleanLook(st.stream.look)) !== JSON.stringify(s.l)) commitLook(s.l, { keepHistory: true });
+    if (wasFrame !== st.opts.frame) { setStreamUse(st.opts.frame === "stream"); if (st.opts.frame !== "stream") st.view = "phone"; }
+    uh.last = JSON.stringify(uhSnap());
+    uh.t = 0;
     save();
+    renderControls();
+    renderNote();
+    renderWordChips();
+    if (hookPaneOpen()) onHookPane();
+    afterLook();
     loadPlan(true).then(() => { renderControls(); st.secKey = ""; });
+    renderHist();
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
   }
+  const secPush = () => { uhNote(); uhQueue(); };
+  const secUndo = uhGo;
   function secCommit(list, cuts, frames) {
     secPush();
     if (frames) { if (frames.length) st.opts.seg_frames = frames; else delete st.opts.seg_frames; }
@@ -1702,7 +1862,7 @@ const Vertical = (() => {
     document.querySelector(".vx-screen").classList.toggle("sec", on);
     $("edVx").classList.toggle("sec-open", on); // hides «Скачати із субтитрами» and «Інші формати» until «Готово»
     $("vxLane").hidden = on || $("vxLane").hidden;
-    if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; st.secHist = { undo: [], redo: [] }; }
+    if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; }
     else { $("vxLane").dataset.key = ""; stripSync(); }
   }
   /** What the plan really shows at clip time t: one | split | blur. */
@@ -1751,9 +1911,7 @@ const Vertical = (() => {
     const shown = live ? segs.map((s, i) => i === live.i ? { ...s, t1: live.t } : i === live.i + 1 ? { ...s, t0: live.t } : s) : segs;
     const phEl = $("vxSecLane").querySelector(".ph");
     if (phEl) { phEl.style.left = `${Math.min(100, (t / dur) * 100)}%`; phEl.dataset.t = fmtT(t); }
-    const hs = secHist();
-    if ($("vxSecUndo").disabled === !!hs.undo.length) $("vxSecUndo").disabled = !hs.undo.length;
-    if ($("vxSecRedo").disabled === !!hs.redo.length) $("vxSecRedo").disabled = !hs.redo.length;
+    renderHist();
     renderRuler(dur);
     {
       const n = peopleAt(t).length, kind = layKindAt(t + 0.01);
@@ -1866,7 +2024,6 @@ const Vertical = (() => {
     const x0 = e.clientX, y0 = e.clientY, start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
     const segsNow = secCurSegs(), segNow = segsNow.find((x) => st.lastT >= x.t0 && st.lastT < x.t1), ownNow = segNow && frameOf(secFrames(), segNow);
     const saved = (ownNow && ownNow.halves[key]) || (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
-    const pre = secSnap();
     const cap = $("vxSecCap");
     cap.hidden = false;
     clearTimeout(st.capTimer);
@@ -1882,7 +2039,7 @@ const Vertical = (() => {
       src.removeEventListener("pointermove", move);
       src.removeEventListener("pointerup", up);
       src.removeEventListener("pointercancel", up);
-      if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush(pre);
+      if (JSON.stringify(st.half[key] || null) !== JSON.stringify(start)) secPush();
       st.capTimer = setTimeout(() => { $("vxSecCap").hidden = true; }, 2500);
       commitHalves();
     };
@@ -1909,15 +2066,6 @@ const Vertical = (() => {
     $("vxSecAuto").addEventListener("click", () => { st.secSel = 0; secCommit([], []); });
     $("vxSecUndo").addEventListener("click", () => secUndo(true));
     $("vxSecRedo").addEventListener("click", () => secUndo(false));
-    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y while the panel is open (by key position: works with the Ukrainian layout); not in text fields
-    document.addEventListener("keydown", (e) => {
-      if (!st.sec || !(e.ctrlKey || e.metaKey) || e.altKey || $("edVx").hidden || $("editor").hidden) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-      if (e.code !== "KeyZ" && e.code !== "KeyY") return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      secUndo(!(e.code === "KeyY" || e.shiftKey));
-    }, true);
     $("vxSecTiles").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
@@ -2298,31 +2446,19 @@ const Vertical = (() => {
     st.live = { ...look(), ...patch };
     afterLook();
   }
-  /** Ctrl+Z / Ctrl+Shift+Z over the stream look (sizes, places, styling) of the open clip. */
-  const hist = { undo: [], redo: [] };
   const savedLook = () => cleanLook((st.opts && st.opts.stream_look) || (st.stream && st.stream.look));
-  function undoLook(back) {
-    const from = back ? hist.undo : hist.redo, to = back ? hist.redo : hist.undo;
-    if (!from.length || !streamOn()) return false;
-    to.push(savedLook());
-    commitLook(from.pop(), { keepHistory: true });
-    ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
-    return true;
-  }
+  const undoLook = uhGo;
   function renderHist() {
-    $("vxUndo").disabled = !hist.undo.length;
-    $("vxRedo").disabled = !hist.redo.length;
+    for (const [id, list] of [["vxUndo", uh.undo], ["vxRedo", uh.redo], ["vxSecUndo", uh.undo], ["vxSecRedo", uh.redo]]) {
+      const el = $(id);
+      if (el && el.disabled === !!list.length) el.disabled = !list.length;
+    }
   }
 
   /** Keeps the change: in this clip (own look) or in the video (every clip without its own). */
   async function commitLook(patch, { keepHistory = false } = {}) {
-    const before = savedLook();
     const lk = cleanLook({ ...look(), ...patch });
-    if (!keepHistory && JSON.stringify(before) !== JSON.stringify(cleanLook(lk))) {
-      hist.undo.push(before);
-      if (hist.undo.length > 50) hist.undo.shift();
-      hist.redo.length = 0;
-    }
+    if (!keepHistory) uhNote();
     SIZE_KEYS.forEach((k) => { if (typeof lk[k] === "number") lk[k] = r4(lk[k]); });
     st.live = null;
     if (st.opts.stream_look) {
@@ -2332,6 +2468,7 @@ const Vertical = (() => {
       return;
     }
     if (st.stream) st.stream = { ...st.stream, look: lk }; // show it right away; the server answer replaces it
+    if (!keepHistory) uhNote();
     afterLook();
     const seq = (st.lookSeq = (st.lookSeq || 0) + 1);
     try {
@@ -2467,19 +2604,22 @@ const Vertical = (() => {
   function phoneHit(x, y) {
     const sp = curSp();
     if (!sp || st.view !== "phone") return null;
+    // grab areas are set in screen pixels, so a small phone does not make the targets tiny
+    const k = OW / Math.max(120, $("vxCanvas").getBoundingClientRect().width);
+    const grab = Math.max(HANDLE, GRAB_PX * k), seamTol = Math.max(30, 12 * k), nickPad = Math.max(10, 8 * k);
     const cam = sp.parts.find((p) => p.role === "cam"), game = sp.parts.find((p) => p.role === "game");
     const inside = (r) => r && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
     const nk = sp.nick;
-    if (nk && inside([nk.x - 10, nk.y - 10, nk.w + 20, nk.h + 20])) return { mode: "nick" };
+    if (nk && inside([nk.x - nickPad, nk.y - nickPad, nk.w + 2 * nickPad, nk.h + 2 * nickPad])) return { mode: "nick" };
     const sel = st.sel && sp.parts.find((p) => p.role === st.sel);
     if (sel) {
       const [px, py, pw, ph] = sel.dst;
       for (const [h, hx, hy] of handlePoints(sel.dst)) {
-        if (Math.abs(x - hx) < HANDLE && Math.abs(y - hy) < HANDLE) return { mode: "corner", h, part: sel };
+        if (Math.abs(x - hx) < grab && Math.abs(y - hy) < grab) return { mode: "corner", h, part: sel };
       }
     }
     const free = sp.layout === "pip" || sp.layout === "full";  // pictures are windows: move them, resize by a corner
-    if (cam && sp.layout === "top" && Math.abs(y - cam.dst[3]) < 30) return { mode: "seam", part: cam };
+    if (cam && sp.layout === "top" && Math.abs(y - cam.dst[3]) < seamTol) return { mode: "seam", part: cam };
     if (cam && free && inside(cam.dst)) return { mode: "pipmove", part: cam };
     if (inside(cam && cam.dst)) return { mode: "cam", part: cam };
     if (inside(game && game.dst)) return { mode: free ? "gamemove" : "game", part: game };
@@ -2545,6 +2685,7 @@ const Vertical = (() => {
     const sb = splitNow();
     if (sb) { splitDown(e, sb); return; }
     if (oneNow()) { oneDown(e); return; }
+    if (fitNow()) { fitDown(e); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
     const hit = phoneHit(x0, y0);
@@ -2722,6 +2863,7 @@ const Vertical = (() => {
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
+    if (e.buttons === 0 && fitNow()) { ph.style.cursor = fitCornerAt(e) ? "nwse-resize" : "grab"; return; }
     if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
     const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
     let c = hit ? CURSOR[hit.mode] : "";
@@ -2735,6 +2877,7 @@ const Vertical = (() => {
     const sb = splitNow();
     if (sb) { e.preventDefault(); splitWheel(e, sb); return; }
     if (oneNow()) { e.preventDefault(); oneWheel(e); return; }
+    if (fitNow()) { e.preventDefault(); fitWheel(e); return; }
     if (!streamOn()) return;
     const hit = phoneHit(...phoneXY(e));
     if (!hit || !hit.part) return;
@@ -3127,17 +3270,16 @@ const Vertical = (() => {
     if (!c) return;
     flush();
     st.opts = optsFor(c);
-    hist.undo.length = 0; hist.redo.length = 0;  // another clip: its own history
     st.plan = null;
     st.planKey = "";
     st.words = [];
     st.selWord = null;
     st.secCuts = [];
     st.secSel = null;
-    st.secHist = { undo: [], redo: [] };
     if (st.sec) secOpen(false);
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;
+    uhReset();
     autoStream();
     $("vxWedit").hidden = true;
     renderControls();
@@ -3270,6 +3412,10 @@ const Vertical = (() => {
       if (b) setBg(b.dataset.c2 ? { c1: b.dataset.c1, c2: b.dataset.c2 } : { c1: b.dataset.c1 });
     });
     $("vxBgDim").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setBg({ dim: Number(b.dataset.v) }); });
+    $("vxFitZoom").addEventListener("input", (e) => { const f = fitOf(); setFit([f[0], f[1], Number(e.target.value) / 100], true); });
+    $("vxFitBoxReset").addEventListener("pointerdown", (e) => e.stopPropagation());
+    $("vxFitBoxReset").addEventListener("click", () => { delete st.opts.fit; renderFit(); save(); });
+    $("vxFitReset").addEventListener("click", () => { delete st.opts.fit; renderFit(); save(); });
     $("vxBgUp").addEventListener("click", () => $("vxBgFile").click());
     $("vxBgDel").addEventListener("click", async () => {
       if (!(await askConfirm("Прибрати свою картинку з фону цього кліпу? Фоном знову стане розмите відео.", { ok: "Прибрати", danger: true }))) return;
@@ -3304,13 +3450,15 @@ const Vertical = (() => {
     $("vxUndo").addEventListener("click", () => undoLook(true));
     $("vxRedo").addEventListener("click", () => undoLook(false));
     document.addEventListener("keydown", (e) => {
-      // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y on step 2 (by key position, so it works with the Ukrainian layout too)
+      // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y everywhere in the vertical editor (by key position, so it works with the Ukrainian layout too);
+      // inside a text field the browser's own text undo stays
       if (!(e.ctrlKey || e.metaKey) || e.altKey || $("edVx").hidden || $("editor").hidden) return;
-      if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable) return;
-      const redo = e.code === "KeyY" || (e.code === "KeyZ" && e.shiftKey);
       if (e.code !== "KeyZ" && e.code !== "KeyY") return;
-      if (undoLook(!redo)) e.preventDefault();
-    });
+      const t = e.target;
+      if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
+      const redo = e.code === "KeyY" || e.shiftKey;
+      if (uhGo(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {
       sub: { font: null, caps: null, ital: false, under: false, light: false, preset: null, color: null, text: null, plate_bg: null, round: false, stroke: null, size: 1, pos: null },

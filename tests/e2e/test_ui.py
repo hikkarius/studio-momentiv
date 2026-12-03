@@ -631,8 +631,11 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     page.click("#vxHookPreset button[data-v='blk']")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-q[data-c='FF4D4D']")
+    assert page.locator("#vxHookColors .vx-cf[data-key='hook_color']").is_hidden()  # the first-line colour exists only for «Два кольори»
+    page.click("#vxHookPreset button[data-v='duo']")
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-q[data-c='3FA0FF']")
+    page.click("#vxHookPreset button[data-v='blk']")
     page.click("#vxHookDur button[data-v='all']")
     vx_tab(page, "style")  # every subtitle setting is on «Субтитри» now (no «Тонко»)
     page.click("#vxSubColors .vx-cf[data-key='color'] .vx-cfh")
