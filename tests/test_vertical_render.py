@@ -679,3 +679,11 @@ def test_title_own_colours():
     o = vr.normalize_opts({"hook_color": "3fa0ff", "hook_fg": "111111", "color": "D4FF00"})
     assert (o["hook_color"], o["hook_fg"], o["color"]) == ("3FA0FF", "111111", "D4FF00")  # the new accents are no longer dropped
     assert "hook_fg" not in vr.normalize_opts({"hook_fg": "123456"})
+
+
+def test_subtitle_size_down_to_ten_percent():
+    assert vr.normalize_opts({"size": 0.1})["size"] == 0.1
+    assert vr.normalize_opts({"size": 0.01})["size"] == 0.1
+    words = [{"word": "слово", "start": 0.0, "end": 1.0}]
+    ass = vr.build_ass(words, 2.0, "hl", size=0.1)  # must still build a valid script
+    assert "Dialogue:" in ass

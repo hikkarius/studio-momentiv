@@ -442,7 +442,7 @@ def build_ass(
     and of a plate's edge; None keeps the style's own look (black letter outline, no plate edge).
     """
     st = CAPTION_STYLES.get(style_id) or CAPTION_STYLES[DEFAULT_STYLE]
-    size = max(0.6, min(1.6, float(size or 1.0)))
+    size = max(0.1, min(1.6, float(size or 1.0)))
     st = replace(st, size=int(round(st.size * size)), outline=round(st.outline * size, 1), shadow=round(st.shadow * size, 1),
                  active=accent or st.active, key=accent or st.key, primary=text_color or st.primary)
     if font in FONT_CHOICES:
@@ -2114,7 +2114,7 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             return round(max(lo, min(hi, float(raw.get(key, 1.0)))), 2)
         except (TypeError, ValueError):
             return 1.0
-    o["size"] = num("size", 0.6, 1.6)
+    o["size"] = num("size", 0.1, 1.6)
     o["hook_size"] = num("hook_size", 0.6, 1.8)
     c = str(raw.get("color") or "").upper().lstrip("#")
     o["color"] = c if c in ACCENT_COLORS else None
