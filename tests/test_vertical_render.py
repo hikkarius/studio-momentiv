@@ -327,7 +327,7 @@ def test_build_ass_size_colours_and_title_variants():
 
 
 def test_normalize_new_opts():
-    o = vr.normalize_opts({"size": 9, "hook_size": "1.4", "color": "#ff4d4d", "text": "123456", "hook_text": "  Привіт ",
+    o = vr.normalize_opts({"size": 9, "hook_size": "1.4", "color": "#ff4d4d", "text": "not a colour", "hook_text": "  Привіт ",
                            "hook_style": "black", "hook_full": 1})
     assert o["size"] == 1.6 and o["hook_size"] == 1.4 and o["color"] == "FF4D4D" and o["text"] is None
     assert o["hook_text"] == "Привіт" and o["hook_style"] == "black" and o["hook_full"] is True
@@ -671,14 +671,18 @@ def test_title_own_colours():
     r, _ = rows(hook_style="duo", accent="FF4D4D", hook_color="3FA0FF")
     assert "&H00FFA03F" in r[0] and "&H004D4DFF" not in r[0]  # the title's accent beats the subtitles' one
     r, _ = rows(hook_style="duo", accent="FF4D4D")
-    assert "&H004D4DFF" in r[0]  # without its own the subtitles' one is used, as before
+    assert "&H004D4DFF" not in r[0] and "&H001C9FFF" in r[0]  # without its own: the title's default orange, never the subtitles' colour
     _, ass = rows(hook_style="outline", text_color="FFE14D", hook_fg="FF4D4D")
     assert "Style: Hook,Montserrat Black,72,&H004D4DFF," in ass
+    _, ass = rows(hook_style="outline", text_color="FFE14D")
+    assert "Style: Hook,Montserrat Black,72,&H00FFFFFF," in ass  # the subtitles' text colour does not reach the title
     _, ass = rows(hook_style="white", hook_fg="FF4D4D")
     assert "Style: Hook,Montserrat Black,60,&H004D4DFF," in ass
     o = vr.normalize_opts({"hook_color": "3fa0ff", "hook_fg": "111111", "color": "D4FF00"})
     assert (o["hook_color"], o["hook_fg"], o["color"]) == ("3FA0FF", "111111", "D4FF00")  # the new accents are no longer dropped
-    assert "hook_fg" not in vr.normalize_opts({"hook_fg": "123456"})
+    assert vr.normalize_opts({"hook_fg": "123456", "text": "#abcdef", "plate_bg": "12ab34"}).get("hook_fg") == "123456"  # any colour is fine now
+    assert vr.normalize_opts({"text": "#abcdef", "plate_bg": "12ab34"})["text"] == "ABCDEF"
+    assert "hook_fg" not in vr.normalize_opts({"hook_fg": "nope"}) and "plate_bg" not in vr.normalize_opts({"plate_bg": "12"})
 
 
 def test_subtitle_size_down_to_ten_percent():
@@ -687,3 +691,14 @@ def test_subtitle_size_down_to_ten_percent():
     words = [{"word": "слово", "start": 0.0, "end": 1.0}]
     ass = vr.build_ass(words, 2.0, "hl", size=0.1)  # must still build a valid script
     assert "Dialogue:" in ass
+
+
+def test_custom_plate_colours_and_text_over_preset():
+    words = [{"word": "слово", "start": 0.0, "end": 1.0}]
+    a = vr.build_ass(words, 2.0, "none", plate_bg="FFC400")  # a plate of one's own with no preset: dark letters on a light plate
+    assert "&H0000C4FF" in a and "&H00111111" in a
+    b = vr.build_ass(words, 2.0, "none", preset="blk", text_color="FF4D4D")  # a picked text colour beats the preset's
+    assert "&H004D4DFF" in b.split("Style: Txt")[1].split(chr(10))[0]
+    h = vr.build_ass(words, 2.0, "hl", hook="Заголовок", hook_plate="3FA0FF")
+    assert "&H00FFA03F" in h and "Style: Hook" in h
+    assert vr.contrast_fg("FFFFFF") == "111111" and vr.contrast_fg("000000") == "FFFFFF"

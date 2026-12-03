@@ -117,8 +117,158 @@ const Vertical = (() => {
     save();
   }
   const presetOf = (k) => PRESETS.find((p) => p[0] === k);
+  const contrastFg = (hex) => { const n = parseInt(hex, 16); return 0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255) > 150 ? "111111" : "FFFFFF"; };
+  /** The «Aa» look of a preset with the picked plate and text colours over it (mirrors vertical_render.build_ass): [id, plate, letters, name] */
+  function lookOf(presetId, plate, fg) {
+    let p = presetOf(presetId);
+    if (plate) p = [p ? p[0] : "custom", plate, fg || (p ? p[2] : contrastFg(plate)), ""];
+    else if (p && fg) p = [p[0], p[1], fg, p[3]];
+    return p;
+  }
   const ACCENTS = ["FFE14D", "7CFF4F", "FF4D4D", "4DC3FF", "FF5EC4", "E6C068", "FF9F1C", "3FA0FF", "D4FF00", "FF2D6F"];
   const TEXTS = [["FFFFFF", "Біле"], ["FFE14D", "Жовте"], ["FFF8EC", "Кремове"]];
+  // ---- Colour fields (as in CapCut): a square swatch + hex; opens a free picker, «my colours» and a base palette
+  const PALETTE = ["FFFFFF", "F2F2F2", "BFBFBF", "808080", "404040", "000000", "FFF8EC", "FFE14D", "FFC400", "FF9F1C", "FF6B35", "FF4D4D",
+    "E02020", "FF2D6F", "FF5EC4", "D6249F", "7A00FF", "5B3DF5", "3FA0FF", "4DC3FF", "2BD9A5", "7CFF4F", "D4FF00", "E6C068"];
+  const MY_KEY = "studio-my-colours";
+  const HEX_RE = /^[0-9A-F]{6}$/;
+  const myColors = () => { try { const a = JSON.parse(localStorage.getItem(MY_KEY) || "[]"); return Array.isArray(a) ? a.filter((c) => HEX_RE.test(c)) : []; } catch (_) { return []; } };
+  const saveMy = (a) => { try { localStorage.setItem(MY_KEY, JSON.stringify(a.slice(0, 18))); } catch (_) { /* no storage */ } };
+  function hexToHsv(hex) {
+    const n = parseInt(hex, 16), r = (n >> 16) / 255, g = ((n >> 8) & 255) / 255, b = (n & 255) / 255;
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b), d = mx - mn;
+    let h = 0;
+    if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+    return [h * 60, mx ? d / mx : 0, mx];
+  }
+  function hsvToHex(h, s, v) {
+    const f = (n) => { const k = (n + h / 60) % 6; return v - v * s * Math.max(0, Math.min(k, 4 - k, 1)); };
+    return [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
+  }
+  const COLOR_FIELDS = {
+    vxSubColors: [["text", "Колір тексту", "Авто: колір стилю"], ["color", "Колір виділення", "Авто: колір стилю"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
+    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір виділення", "Авто: помаранчевий для «Двох кольорів»"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
+  };
+  const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
+  const colorOf = (key) => (st.opts && st.opts[key]) || "";
+  const autoOf = (key) => (key === "color" ? DEFAULT_ACCENT[st.opts.style] || "FFE14D" : key === "text" ? "FFFFFF" : "");
+  const sqBtn = (c, cls = "") => `<button type="button" class="vx-q ${cls}" data-c="${c}" style="background:#${c}" title="#${c}" aria-label="#${c}"></button>`;
+  function buildColorFields() {
+    for (const [cid, list] of Object.entries(COLOR_FIELDS)) {
+      $(cid).innerHTML = list.map(([key, label, auto]) => `<div class="vx-cf" data-key="${key}">
+        <button type="button" class="vx-cfh" aria-expanded="false"><i class="vx-sq"></i><span>${label}</span><em></em></button>
+        <div class="vx-cfp" hidden>
+          <div class="vx-sv"><i></i></div>
+          <div class="vx-hue"><i></i></div>
+          <div class="vx-cfrow"><button type="button" class="vx-eye ed-btn sm" hidden>Піпетка</button><input class="vx-hex" maxlength="7" spellcheck="false" aria-label="${label}: HEX"><button type="button" class="vx-auto ed-btn sm" title="${auto}">Авто</button></div>
+          <div class="vx-sub">Мої кольори</div><div class="vx-grid vx-my"></div>
+          <div class="vx-sub">Базові</div><div class="vx-grid vx-base">${PALETTE.map((c) => sqBtn(c)).join("")}</div>
+        </div></div>`).join("");
+    }
+    document.querySelectorAll(".vx-eye").forEach((b) => { if (window.EyeDropper) b.hidden = false; });
+  }
+  function paintField(f) {
+    const key = f.dataset.key, v = colorOf(key), eff = v || autoOf(key), open = cp.open === key;
+    const sq = f.querySelector(".vx-sq");
+    sq.style.background = eff ? `#${eff}` : "";
+    sq.classList.toggle("none", !eff);
+    f.querySelector(".vx-cfh em").textContent = v ? `#${v}` : "Авто";
+    f.querySelector(".vx-cfh").setAttribute("aria-expanded", String(open));
+    const panel = f.querySelector(".vx-cfp");
+    panel.hidden = !open;
+    if (!open) return;
+    const [h, s, b] = cp.hsv;
+    const sv = f.querySelector(".vx-sv");
+    sv.style.setProperty("--h", Math.round(h));
+    sv.firstElementChild.style.left = `${s * 100}%`;
+    sv.firstElementChild.style.top = `${(1 - b) * 100}%`;
+    f.querySelector(".vx-hue i").style.left = `${(h / 360) * 100}%`;
+    const hx = f.querySelector(".vx-hex");
+    if (document.activeElement !== hx) hx.value = v ? `#${v}` : "";
+    f.querySelectorAll(".vx-base .vx-q").forEach((q) => q.setAttribute("aria-pressed", String(q.dataset.c === v)));
+    const cur = hsvToHex(h, s, b);
+    const my = f.querySelector(".vx-my");
+    const html = `<button type="button" class="vx-q vx-add" title="Додати #${cur} у «Мої кольори»" aria-label="Додати поточний колір">+</button>` +
+      myColors().map((c) => sqBtn(c, c === v ? "on" : "")).join("");
+    if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
+  }
+  function syncColors() { document.querySelectorAll(".vx-cf").forEach(paintField); }
+  /** commit = false while dragging (live preview only); true saves the colour like any other option. */
+  function applyColor(key, hex, commit) {
+    if (key === "hook_plate" && hex && st.opts.hook_style === "duo") st.opts.hook_style = "white"; // «Два кольори» has no plate
+    if (commit) { setOpt(key, hex || null); return; }
+    st.opts[key] = hex || null;
+    st.capKey = "";
+    paintPhoneLook(st.opts, parseFloat($("vxCap").style.top) || 66, parseFloat($("vxHook").style.top) || 9.9);
+    syncColors();
+  }
+  function wireColorFields() {
+    buildColorFields();
+    const field = (e) => e.target.closest(".vx-cf");
+    for (const cid of Object.keys(COLOR_FIELDS)) {
+      const root = $(cid);
+      root.addEventListener("click", (e) => {
+        const f = field(e);
+        if (!f) return;
+        const key = f.dataset.key;
+        if (e.target.closest(".vx-cfh")) {
+          cp.open = cp.open === key ? "" : key;
+          cp.hsv = hexToHsv(colorOf(key) || autoOf(key) || "FFFFFF");
+          syncColors();
+        } else if (e.target.closest(".vx-add")) {
+          const c = hsvToHex(...cp.hsv), a = myColors().filter((x) => x !== c);
+          saveMy([c, ...a]);
+          syncColors();
+        } else if (e.target.closest(".vx-q")) {
+          const c = e.target.closest(".vx-q").dataset.c;
+          cp.hsv = hexToHsv(c);
+          applyColor(key, c, true);
+        } else if (e.target.closest(".vx-auto")) {
+          applyColor(key, null, true);
+        } else if (e.target.closest(".vx-eye")) {
+          new window.EyeDropper().open().then((r) => { const c = r.sRGBHex.slice(1).toUpperCase(); cp.hsv = hexToHsv(c); applyColor(key, c, true); }).catch(() => {});
+        }
+      });
+      root.addEventListener("dblclick", (e) => { // double click on a saved colour removes it
+        const q = e.target.closest(".vx-my .vx-q:not(.vx-add)");
+        if (q) { saveMy(myColors().filter((x) => x !== q.dataset.c)); syncColors(); }
+      });
+      root.addEventListener("input", (e) => {
+        const f = field(e);
+        if (!f || !e.target.classList.contains("vx-hex")) return;
+        const c = e.target.value.trim().replace("#", "").toUpperCase();
+        if (HEX_RE.test(c)) { cp.hsv = hexToHsv(c); applyColor(f.dataset.key, c, false); }
+      });
+      root.addEventListener("change", (e) => {
+        const f = field(e);
+        if (!f || !e.target.classList.contains("vx-hex")) return;
+        const c = e.target.value.trim().replace("#", "").toUpperCase();
+        if (HEX_RE.test(c)) applyColor(f.dataset.key, c, true); else { e.target.value = colorOf(f.dataset.key) ? `#${colorOf(f.dataset.key)}` : ""; }
+      });
+      root.addEventListener("keydown", (e) => { e.stopPropagation(); });
+      root.addEventListener("pointerdown", (e) => {
+        const area = e.target.closest(".vx-sv, .vx-hue"), f = field(e);
+        if (!area || !f) return;
+        e.preventDefault();
+        const key = f.dataset.key, isSv = area.classList.contains("vx-sv");
+        const move = (ev) => {
+          const r = area.getBoundingClientRect(), x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height));
+          cp.hsv = isSv ? [cp.hsv[0], x, 1 - y] : [x * 360 % 360 || (x === 1 ? 359.9 : 0), cp.hsv[1], cp.hsv[2]];
+          cp.drag = true;
+          applyColor(key, hsvToHex(...cp.hsv), false);
+        };
+        const up = () => {
+          window.removeEventListener("pointermove", move);
+          window.removeEventListener("pointerup", up);
+          cp.drag = false;
+          applyColor(key, hsvToHex(...cp.hsv), true);
+        };
+        window.addEventListener("pointermove", move);
+        window.addEventListener("pointerup", up);
+        move(e);
+      });
+    }
+  }
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
@@ -305,7 +455,7 @@ const Vertical = (() => {
     }
     ph.style.setProperty("--vx-s", o.size || 1);
     ph.dataset.ital = o.ital ? "1" : "";
-    const pp = presetOf(o.preset), hp = presetOf(o.hook_preset);
+    const pp = lookOf(o.preset, o.plate_bg, o.text), hp = o.hook_style === "duo" ? null : lookOf(o.hook_preset, o.hook_plate, o.hook_fg);
     ph.dataset.preset = pp ? (pp[1] ? "plate" : "text") : "";
     ph.style.setProperty("--vx-pbg", pp && pp[1] ? `#${pp[1]}` : "transparent");
     ph.style.setProperty("--vx-pfg", pp ? `#${pp[2]}` : "inherit");
@@ -322,12 +472,13 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-edge", o.stroke ? `#${o.stroke}` : "transparent");
     ph.style.setProperty("--vx-hedge", o.hook_stroke ? `#${o.hook_stroke}` : "transparent");
     ph.style.setProperty("--vx-stroke", letterEdge(o.stroke, o.text || "FFFFFF"));
-    ph.style.setProperty("--vx-hstroke", letterEdge(o.hook_stroke, o.text || "FFFFFF"));
+    ph.style.setProperty("--vx-hstroke", letterEdge(o.hook_stroke, o.hook_fg || "FFFFFF"));
     $("vxCap").style.top = `${capTop}%`;
     const hook = $("vxHook");
     hook.style.top = `${hookPos}%`;
     // the title's own colours (else the subtitles' or the preset's): accent = plate / first line, fg = the letters
-    if (o.hook_color) hook.style.setProperty("--vx-acc", `#${o.hook_color}`); else hook.style.removeProperty("--vx-acc");
+    hook.style.setProperty("--vx-acc", `#${o.hook_color || (o.hook_style === "duo" ? "FF9F1C" : "FFE14D")}`); // never the subtitles' colours
+    hook.style.setProperty("--vx-txt", `#${o.hook_fg || "FFFFFF"}`);
     if (o.hook_fg) { hook.dataset.hfg = "1"; hook.style.setProperty("--vx-hfg", `#${o.hook_fg}`); } else { delete hook.dataset.hfg; hook.style.removeProperty("--vx-hfg"); }
     hook.className = `vx-hook h-${hp ? (hp[1] ? "preset" : "outline") : o.hook_style || "white"}`;
     setHookText(hook, hookCase(o, o.hook_text || ctx.clip().title || ""), !!hp ? !!hp[1] : ["white", "black", "accent"].includes(o.hook_style || "white"));
@@ -364,16 +515,7 @@ const Vertical = (() => {
     $("vxPos").value = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
     $("vxSize").value = Math.round((o.size || 1) * 100);
     $("vxSizeV").textContent = `${Math.round((o.size || 1) * 100)}%`;
-    const acc = o.color || DEFAULT_ACCENT[o.style] || "FFE14D";
-    $("vxColor").innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!o.color}" title="Колір стилю">Стилю</button>` +
-      ACCENTS.map((c) => `<button type="button" data-v="${c}" aria-pressed="${o.color === c}" style="background:#${c}" title="#${c}"></button>`).join("");
-    $("vxText").innerHTML = TEXTS.map(([c, n], i) => `<button type="button" data-v="${i ? c : ""}" aria-pressed="${(o.text || "") === (i ? c : "")}" style="background:#${c}" title="${n}"></button>`).join("");
-    const swatches = (id, list, cur, autoTitle) => {
-      $(id).innerHTML = `<button type="button" class="auto" data-v="" aria-pressed="${!cur}" title="${autoTitle}">Авто</button>` +
-        list.map((c) => `<button type="button" data-v="${c}" aria-pressed="${cur === c}" style="background:#${c}" title="#${c}"></button>`).join("");
-    };
-    swatches("vxHookFg", ["FFFFFF", "111111", ...ACCENTS], o.hook_fg || "", "Колір із пресету або з вкладки «Субтитри»");
-    swatches("vxHookColor", ACCENTS, o.hook_color || "", "Колір із вкладки «Субтитри»");
+    syncColors();
     $("vxHookOn").checked = !!o.hook;
     $("vxHookSet").hidden = !o.hook;
     renderIdeas();
@@ -3164,14 +3306,11 @@ const Vertical = (() => {
     $("vxHookPos").addEventListener("input", (e) => { $("vxHook").style.top = `${e.target.value}%`; });
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
-    $("vxColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("color", b.dataset.v || null); });
-    $("vxHookFg").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_fg", b.dataset.v || null); });
-    $("vxHookColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_color", b.dataset.v || null); });
-    $("vxText").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("text", b.dataset.v || null); });
+    wireColorFields();
     // ready-made titles: one click sets style, font, preset, slant and case together
     const READY = {
       yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
-      duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, color: "FF9F1C" },
+      duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, hook_color: "FF9F1C" },
       bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
     };
     $("vxHookReady").addEventListener("click", (e) => {

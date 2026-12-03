@@ -1479,3 +1479,24 @@
 .vx-hook.h-preset[data-t]::after { color: var(--vx-hpfg); }
 .vx-hook[data-hfg][data-t]::after { color: var(--vx-hfg); }
 .vx-phone[data-hunder="1"] .vx-hook[data-t]::after { text-decoration: underline; }
+/* Colour fields: a square swatch + hex, a picker (free choice, my colours, base palette) opens under it */
+.vx-cfs { display: flex; flex-direction: column; gap: 8px; }
+.vx-cf { border: 1px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); }
+.vx-cfh { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; background: none; border: 0; color: var(--ed-fg); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.vx-cfh span { flex: 1; text-align: left; }
+.vx-cfh em { font-style: normal; color: var(--ed-muted); font-size: var(--fs-xs); }
+.vx-sq { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--ed-line2); flex: none; }
+.vx-sq.none { background: repeating-conic-gradient(var(--ed-line2) 0 25%, transparent 0 50%) 0 0 / 10px 10px !important; }
+.vx-cfp { padding: 0 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+.vx-cfp[hidden] { display: none; }
+.vx-sv { --h: 0; position: relative; height: 150px; border-radius: 8px; cursor: crosshair; touch-action: none;
+  background: linear-gradient(to top, #000, transparent), linear-gradient(to right, #fff, hsl(var(--h) 100% 50%)); }
+.vx-sv i, .vx-hue i { position: absolute; width: 16px; height: 16px; margin: -8px 0 0 -8px; border-radius: 50%; border: 2px solid #fff; box-shadow: 0 0 0 1px #000; pointer-events: none; }
+.vx-hue { position: relative; height: 14px; border-radius: 7px; cursor: pointer; touch-action: none; background: linear-gradient(to right, #f00, #ff0, #0f0, #0ff, #00f, #f0f, #f00); }
+.vx-hue i { top: 50%; }
+.vx-cfrow { display: flex; gap: 8px; align-items: center; }
+.vx-hex { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-sm); text-transform: uppercase; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line2); border-radius: var(--r-md); padding: 7px 10px; }
+.vx-grid { display: grid; grid-template-columns: repeat(8, 1fr); gap: 6px; }
+.vx-q { aspect-ratio: 1; border-radius: 6px; border: 1px solid var(--ed-line2); padding: 0; cursor: pointer; color: var(--ed-fg); font-size: 18px; line-height: 1; }
+.vx-q[aria-pressed="true"], .vx-q.on { outline: 2px solid var(--ed-accent); outline-offset: 1px; }
+.vx-q.vx-add { background: var(--ed-panel2); }

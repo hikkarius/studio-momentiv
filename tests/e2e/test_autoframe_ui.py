@@ -433,3 +433,28 @@ def test_title_random_look_has_its_own_button(page, studio, project):
     # the title's dice never touch the subtitles
     assert page.evaluate("Vertical.state().opts.style") == style_before
     assert page.evaluate("Vertical.state().opts.font") == font_before
+
+
+def test_colour_picker_free_colour_and_my_colours(page, studio, project):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    vx_tab(page, "style")
+    page.click("#vxSubColors .vx-cf[data-key='text'] .vx-cfh")
+    page.fill("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "#12AB34")
+    page.dispatch_event("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "change")
+    assert page.evaluate("Vertical.state().opts.text") == "12AB34"  # any colour, not only the old three
+    page.click("#vxSubColors .vx-cf[data-key='text'] .vx-add")  # «+»: keep it in «Мої кольори»
+    assert page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-my .vx-q:not(.vx-add)").count() == 1
+    # dragging in the square changes the colour live and saves on release
+    box = page.locator("#vxSubColors .vx-cf[data-key='text'] .vx-sv").bounding_box()
+    page.mouse.move(box["x"] + box["width"] * 0.5, box["y"] + box["height"] * 0.5)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.9, box["y"] + box["height"] * 0.2)
+    page.mouse.up()
+    assert page.evaluate("Vertical.state().opts.text") not in (None, "12AB34")
+    # «Авто» clears it; the title's colours are separate and stay untouched
+    page.click("#vxSubColors .vx-cf[data-key='text'] .vx-auto")
+    assert page.evaluate("Vertical.state().opts.text") is None
+    assert page.evaluate("Vertical.state().opts.hook_fg || null") is None
