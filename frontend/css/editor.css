@@ -1470,3 +1470,12 @@
 .vx-hookset textarea { resize: vertical; min-height: 44px; line-height: 1.3; }
 .vx-hook[data-hfg] { color: var(--vx-hfg); }
 .vx-hook[data-hfg]:not(.h-duo) span { color: var(--vx-hfg) !important; }
+/* Plated title: the letters are drawn once more on top (::after), the plates under them stay in the span, so overlapping plates of neighbouring lines never cover text */
+.vx-hook[data-t]::after { content: attr(data-t); position: absolute; left: 0; right: 0; top: 0; padding: 0 .47em; pointer-events: none; }
+.vx-hook.vx-hook[data-t] span { color: transparent !important; text-shadow: none; -webkit-text-stroke-color: transparent; }
+.vx-hook.h-white[data-t]::after { color: #111; }
+.vx-hook.h-black[data-t]::after { color: #fff; }
+.vx-hook.h-accent[data-t]::after { color: #111; }
+.vx-hook.h-preset[data-t]::after { color: var(--vx-hpfg); }
+.vx-hook[data-hfg][data-t]::after { color: var(--vx-hfg); }
+.vx-phone[data-hunder="1"] .vx-hook[data-t]::after { text-decoration: underline; }

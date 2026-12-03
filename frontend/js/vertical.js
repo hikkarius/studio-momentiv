@@ -316,7 +316,7 @@ const Vertical = (() => {
     if (o.hook_color) hook.style.setProperty("--vx-acc", `#${o.hook_color}`); else hook.style.removeProperty("--vx-acc");
     if (o.hook_fg) { hook.dataset.hfg = "1"; hook.style.setProperty("--vx-hfg", `#${o.hook_fg}`); } else { delete hook.dataset.hfg; hook.style.removeProperty("--vx-hfg"); }
     hook.className = `vx-hook h-${hp ? (hp[1] ? "preset" : "outline") : o.hook_style || "white"}`;
-    hook.innerHTML = `<span>${escapeText(hookCase(o, o.hook_text || ctx.clip().title || ""))}</span>`;
+    setHookText(hook, hookCase(o, o.hook_text || ctx.clip().title || ""), !!hp ? !!hp[1] : ["white", "black", "accent"].includes(o.hook_style || "white"));
     ph.dataset.hcase = o.hook_caps === "low" || o.hook_caps === "cap" ? "1" : "";
     ph.dataset.hital = o.hook_ital ? "1" : "";
     ph.style.setProperty("--vx-hlh", o.hook_lh || 1);
@@ -325,6 +325,11 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-hlf", `"VXL ${FONTS.some((f) => f[0] === o.hook_font) ? o.hook_font : "montserrat"}"`);
   }
   /** The title in the letter case picked for it (the plain look is all capitals, as the renderer draws it). */
+  /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
+  function setHookText(hook, text, plated) {
+    hook.innerHTML = `<span>${escapeText(text)}</span>`;
+    if (plated) hook.dataset.t = text; else delete hook.dataset.t;
+  }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
   const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 66), o.hook_pos ?? 9.9];
@@ -3195,7 +3200,7 @@ const Vertical = (() => {
     $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "light" : b.dataset.k; setOpt(k, !st.opts[k]); } });
     seg("vxHookStroke", "hook_stroke", (v) => v || null);
     $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_full", b.dataset.v === "all"); });
-    $("vxHookText").addEventListener("input", (e) => { $("vxHook").innerHTML = `<span>${escapeText(hookCase(st.opts, e.target.value))}</span>`; });
+    $("vxHookText").addEventListener("input", (e) => { const h = $("vxHook"); setHookText(h, hookCase(st.opts, e.target.value), "t" in h.dataset); });
     $("vxHookText").addEventListener("change", (e) => {
       const v = e.target.value.trim();
       setOpt("hook_text", v && v !== (ctx.clip().title || "") ? v : null);
