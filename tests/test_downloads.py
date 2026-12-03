@@ -218,3 +218,9 @@ def test_reveal_focuses_open_window_else_falls_back(monkeypatch, tmp_path):
     assert popen and popen[0].startswith("explorer /select,")
     downloads.reveal(tmp_path)
     assert started == [str(tmp_path)]
+
+
+def test_focus_script_handles_the_foreground_lock():
+    # the pure script text: restore + raise + the ALT tap / thread attach that beat the foreground lock
+    for needle in ("keybd_event", "AttachThreadInput", "BringWindowToTop", "SetForegroundWindow", "ShowWindow", "exit 3"):
+        assert needle in downloads.FOCUS_SCRIPT

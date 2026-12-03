@@ -199,14 +199,32 @@ $target = [IO.Path]::GetFullPath($env:STUDIO_FOLDER).TrimEnd('\').ToLowerInvaria
 Add-Type -Namespace Win -Name User32 -MemberDefinition '
 [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int n);
 [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
-[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);'
+[DllImport("user32.dll")] public static extern bool BringWindowToTop(IntPtr h);
+[DllImport("user32.dll")] public static extern bool IsIconic(IntPtr h);
+[DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, IntPtr pid);
+[DllImport("user32.dll")] public static extern bool AttachThreadInput(uint a, uint b, bool attach);
+[DllImport("user32.dll")] public static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extra);
+[DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();'
+function Focus-Window($h) {
+  # Windows refuses SetForegroundWindow from a background process: tap ALT and attach to the foreground thread first
+  [Win.User32]::keybd_event(0x12, 0, 0, [UIntPtr]::Zero)
+  [Win.User32]::keybd_event(0x12, 0, 2, [UIntPtr]::Zero)
+  $fg = [Win.User32]::GetForegroundWindow()
+  $fgThread = [Win.User32]::GetWindowThreadProcessId($fg, [IntPtr]::Zero)
+  $me = [Win.User32]::GetCurrentThreadId()
+  $attached = $false
+  if ($fgThread -ne 0 -and $fgThread -ne $me) { $attached = [Win.User32]::AttachThreadInput($me, $fgThread, $true) }
+  if ([Win.User32]::IsIconic($h)) { [void][Win.User32]::ShowWindow($h, 9) }
+  [void][Win.User32]::BringWindowToTop($h)
+  [void][Win.User32]::SetForegroundWindow($h)
+  if ($attached) { [void][Win.User32]::AttachThreadInput($me, $fgThread, $false) }
+}
 foreach ($w in (New-Object -ComObject Shell.Application).Windows()) {
   try {
     $p = $w.Document.Folder.Self.Path
     if ($p -and ([IO.Path]::GetFullPath($p).TrimEnd('\').ToLowerInvariant() -eq $target)) {
-      $h = [IntPtr]$w.HWND
-      if ([Win.User32]::IsIconic($h)) { [void][Win.User32]::ShowWindow($h, 9) }
-      [void][Win.User32]::SetForegroundWindow($h)
+      Focus-Window ([IntPtr]$w.HWND)
       exit 0
     }
   } catch { }
