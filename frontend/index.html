@@ -904,6 +904,14 @@
                 <button type="button" data-v="frame" aria-pressed="false">Рамки на кадрі</button>
                 <button type="button" data-v="phone" aria-pressed="true">Як на телефоні</button>
               </div>
+              <div class="vx-safebar" id="vxSafeBar" role="group" aria-label="Безпечна зона соцмереж" title="Показати, де інтерфейс соцмережі закриє кадр. Лише в перегляді, у відео не потрапляє">
+                <span>Безпечна зона</span>
+                <button type="button" data-n="off" aria-pressed="true" title="Вимкнути безпечну зону">Вимк</button>
+                <button type="button" data-n="tiktok" aria-pressed="false">TikTok</button>
+                <button type="button" data-n="reels" aria-pressed="false">Reels</button>
+                <button type="button" data-n="shorts" aria-pressed="false">Shorts</button>
+                <button type="button" data-n="fb" aria-pressed="false">Facebook</button>
+              </div>
               <div class="vx-screen">
               <button type="button" class="vx-arrow prev" id="vxPrev" title="Попередній кліп (↑)" aria-label="Попередній кліп">‹</button>
               <button type="button" class="vx-arrow next" id="vxNext" title="Наступний кліп (↓)" aria-label="Наступний кліп">›</button>
@@ -928,6 +936,8 @@
                   <div class="vx-part" id="vxPart" hidden></div>
                   <div class="vx-music-badge" id="vxMusicBadge" hidden></div>
                   <div class="vx-cap" id="vxCap"></div>
+                  <div class="vx-safe" id="vxSafe" hidden aria-hidden="true"></div>
+                  <div class="vx-safenote" id="vxSafeNote" hidden role="status">Текст заходить у закриту зону</div>
                   <div class="vx-bigplay" id="vxBigPlay" aria-hidden="true">▶</div>
                   <button type="button" class="vx-fsbtn" id="vxFsBtn" title="На весь екран (F)" aria-label="Відкрити кліп на весь екран"><svg class="i" aria-hidden="true"><use href="#i-expand"/></svg></button>
                   <div class="vx-busy" id="vxBusy" hidden>Шукаю обличчя…</div>
@@ -1456,6 +1466,7 @@
   <script src="/js/app.js"></script>
   <script src="/js/vertical_geometry.js"></script>
   <script src="/js/vertical.js"></script>
+  <script src="/js/safe_zone.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/js/home.js"></script>
   <script src="/js/queue.js"></script>

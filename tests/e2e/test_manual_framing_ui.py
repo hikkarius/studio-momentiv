@@ -148,7 +148,7 @@ def test_whole_frame_drag_snaps_to_the_centre(page, studio, project, monkeypatch
     page.click("#vxBgSw button[data-c1='000000']")
     page.wait_for_timeout(500)
     edge = page.evaluate("""() => { const cv = document.getElementById('vxCanvas'), g = cv.getContext('2d'), W = cv.width, H = cv.height;
-      const row = g.getImageData(0, Math.round(H * 0.45), W, 1).data; let last = -1;
+      const row = g.getImageData(0, Math.round(H * 0.3), W, 1).data; let last = -1;
       for (let i = 0; i < W; i++) if (row[i * 4] + row[i * 4 + 1] + row[i * 4 + 2] > 30) last = i;
       // the canvas is flipped by CSS: its picture's edge as the mouse sees it
       const seen = (W - last) / W;

@@ -412,6 +412,26 @@ LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
 HOOK_EM_PLATE, HOOK_EM_OUTLINE = 38.448, 46.116  # the title's letters in the preview: 3.56 / 4.27 % of the frame width (editor.css .vx-hook)
 HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
+# «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
+# real iPhone screenshots). Text that sits lower than `col` is kept narrower than the right-hand column of buttons.
+SAFE_ZONES: Dict[str, Dict[str, float]] = {
+    "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50},
+    "reels": {"right": 0.13, "left": 0.04, "col": 0.49},
+    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47},
+    "fb": {"right": 0.13, "left": 0.03, "col": 0.54},
+}
+
+
+SAFE_POS_MAX = 90.0  # with a safe zone picked, subtitles may sit lower (down to the app's bottom panel); 85 without one
+
+
+def safe_line_width(safe: Optional[str], y_px: float, default: float, factor: float = 1.0) -> float:
+    """Line width for text whose middle is at y_px: narrower than the app's button column when the text is that low."""
+    z = SAFE_ZONES.get(safe or "")
+    if not z or y_px < OUT_H * (z["col"] - 0.04):
+        return default
+    m = max(z["right"], z["left"]) * OUT_W + 12  # symmetric around the centre, so the text does not move
+    return min(default, (OUT_W - 2 * m) * factor)
 
 
 def build_ass(
@@ -450,6 +470,7 @@ def build_ass(
     hook_underline: bool = False,
     preset: Optional[str] = None,
     hook_preset: Optional[str] = None,
+    safe: Optional[str] = None,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
@@ -481,7 +502,7 @@ def build_ass(
             st = replace(st, outline=round(st.size * 0.16, 1), shadow=0)  # the plate's padding (letters get no edge on a plate)
     if light and light_font(st.font):  # «Ж» switched off: the lighter cut of the same family
         st = replace(st, font=light_font(st.font)[0], bold=False, outline=round(st.outline * 0.6, 1))  # thinner letters, thinner edge
-    y = int(OUT_H * (max(20.0, min(85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
+    y = int(OUT_H * (max(20.0, min(SAFE_POS_MAX if safe in SAFE_ZONES else 85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
     x = OUT_W // 2
 
     events: List[str] = []
@@ -493,18 +514,17 @@ def build_ass(
 
     def plates(layer: int, a: float, b: float, rects: Sequence[Tuple[float, float, float, float]], fill: str,
                fill_alpha: int, radius: float, edge: Optional[str], edge_w: float) -> None:
-        """Fill (+ optional edge) for a group of rectangles. Edges go one layer below all fills, so
-        overlapping plates of one group merge into one shape with one outline."""
+        """Fill (+ optional edge) for a group of rectangles, drawn as one merged shape with one outline."""
         if not rects:
             return
-        shape = lambda r: rounded_rect(r[0], r[1], r[2], r[3], radius)  # noqa: E731
+        # ONE drawing event per layer: libass fills all its sub-shapes together, so where plates of
+        # neighbouring lines overlap they are one shape (no doubled opacity or dark seam while fading).
+        path = " ".join(rounded_rect(r[0], r[1], r[2], r[3], radius) for r in rects)
         if edge:
-            for r in rects:
-                ev(layer, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(edge) + f"\\1a&H00&\\bord{edge_w:g}\\3c"
-                   + _ass_color(edge) + "}" + shape(r) + "{\\p0}")
-        for r in rects:
-            ev(layer + 1, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(fill) + f"\\1a&H{fill_alpha:02X}&\\bord0" + "}"
-               + shape(r) + "{\\p0}")
+            ev(layer, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(edge) + f"\\1a&H00&\\bord{edge_w:g}\\3c"
+               + _ass_color(edge) + "}" + path + "{\\p0}")
+        ev(layer + 1, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(fill) + f"\\1a&H{fill_alpha:02X}&\\bord0" + "}"
+           + path + "{\\p0}")
 
     sentence_starts: set = set()
     prev_word: Optional[Dict[str, Any]] = None
@@ -534,6 +554,7 @@ def build_ass(
     radius_k = 0.32 if round_plates else 0.0
     edge_w = max(3.0, round(st.size * 0.06, 1))
     pos = f"\\an5\\pos({x},{y})"
+    line_w = safe_line_width(safe, y, MAX_LINE_W)
 
     chunks = chunk_words(words, st.max_words, st.max_chars)
     for ci, ch in enumerate(chunks):
@@ -543,7 +564,7 @@ def build_ass(
         texts = [disp(w) for w in ch]
         widths = [text_width(st.font, st.bold, t, st.size) for t in texts]
         space = text_width(st.font, st.bold, " ", st.size)
-        lines = balanced_lines(widths, space, MAX_LINE_W) if (st.mode == "lines" and st.balance) or st.split2 else wrap_lines(widths, space, MAX_LINE_W)
+        lines = balanced_lines(widths, space, line_w) if (st.mode == "lines" and st.balance) or st.split2 else wrap_lines(widths, space, line_w)
         line_of = {i: li for li, ln in enumerate(lines) for i in ln}
         top = y - len(lines) * lh / 2
         boxes: List[Tuple[float, float, float, float]] = []  # per word: x1, y1, x2, y2 (no padding)
@@ -639,13 +660,14 @@ def build_ass(
         hparas = [pt.split() for pt in htxt.split("\n")]
         hparas = [pt for pt in hparas if pt] or [[]]
         hwords = [w for pt in hparas for w in pt]
+        hook_w = safe_line_width(safe, OUT_H * (9.9 if hook_pos is None else float(hook_pos)) / 100, HOOK_LINE_W, 1.05)
         # a big title must stay inside the frame: shrink it until its widest word fits between the side margins
         _em = HOOK_EM_PLATE if hook_style in hook_bg else HOOK_EM_OUTLINE  # letter size in px of the 1080-wide frame at 100 %, as in the preview
         _ratio = line_ratio(hfont, False)
         for _ in range(3):
             _base = _em * _ratio * hs
             _widest = max((text_width(hfont, False, w, int(_base)) for w in hwords), default=0.0)
-            _room = HOOK_LINE_W - (2 * 18 * hs if hook_style in hook_bg else 0)
+            _room = hook_w - (2 * 18 * hs if hook_style in hook_bg else 0)
             if _widest <= _room or _widest <= 0:
                 break
             hs = max(0.6, hs * _room / _widest * 0.98)
@@ -665,7 +687,7 @@ def build_ass(
         hsp = text_width(hst.font, False, " ", hst.size)
         hlines, base = [], 0
         for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
-            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, HOOK_LINE_W - 2 * hpad)]
+            hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, hook_w - 2 * hpad)]
             base += len(pt)
         hlh = float(hst.size)
         hpitch = hlh * max(0.6, min(1.8, float(hook_lh or 1.0)))  # distance between the lines (1.0 = usual)
@@ -2192,8 +2214,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     frame = raw.get("frame", o["frame"])
     o["frame"] = frame if frame in FRAME_MODES else "auto"
     pos = raw.get("pos")
+    pos_max = SAFE_POS_MAX if raw.get("safe") in SAFE_ZONES else 85.0  # lower only under a picked safe zone, so other renders keep their cache
     try:
-        o["pos"] = None if pos in (None, "") else max(20.0, min(85.0, float(pos)))
+        o["pos"] = None if pos in (None, "") else max(20.0, min(pos_max, float(pos)))
     except (TypeError, ValueError):
         o["pos"] = None
     o["hook"] = bool(raw.get("hook", False))
@@ -2261,6 +2284,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         if who in FOCUS_CHOICES:
             focus[t] = who
     o["focus"] = [[t, focus[t]] for t in sorted(focus)]
+    if raw.get("safe") in SAFE_ZONES:  # stored only when picked (cached renders stay)
+        o["safe"] = raw["safe"]
+    else:
+        o.pop("safe", None)
     # hand work is stored only when used, so clips nobody touched keep their cached renders
     halves = normalize_halves(raw.get("halves"))
     if halves:
