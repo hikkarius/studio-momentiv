@@ -1465,6 +1465,8 @@ const Vertical = (() => {
     const id = st.fontOpen; st.fontOpen = ""; renderFont(id);
   });
 
+  document.addEventListener("vxsafe", (e) => { if (st.opts) setOpt("safe", e.detail.net); });
+
   function setOpt(k, v) {
     st.opts[k] = v;
     if (k === "frame") setStreamUse(v === "stream");
@@ -3301,6 +3303,7 @@ const Vertical = (() => {
     if (!c) return;
     flush();
     st.opts = optsFor(c);
+    { const net = window.VxSafe && window.VxSafe.get(); if ((st.opts.safe || null) !== net) { st.opts.safe = net; save(); } }  // the remembered safe zone (or «Вимк») applies to every clip you open
     st.plan = null;
     st.planKey = "";
     st.words = [];
