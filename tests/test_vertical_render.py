@@ -774,3 +774,15 @@ def test_encoders_cap_the_bitrate():
     for has_nvenc in (False, True):
         for enc in vr._encoders(has_nvenc):
             assert enc[enc.index("-maxrate") + 1] == vr.VIDEO_MAXRATE
+
+
+def test_safe_zone_lets_subtitles_sit_lower_but_only_with_a_zone():
+    assert vr.normalize_opts({"pos": 95})["pos"] == 85.0  # no zone: unchanged
+    assert "safe" not in vr.normalize_opts({"pos": 95})
+    assert vr.normalize_opts({"pos": 95, "safe": "tiktok"})["pos"] == vr.SAFE_POS_MAX
+    assert vr.normalize_opts({"pos": 87, "safe": "fb"})["pos"] == 87.0
+    low = vr.build_ass([{"start": 0.0, "end": 1.0, "word": "тест"}], 2.0, pos_pct=89, safe="tiktok")
+    plain = vr.build_ass([{"start": 0.0, "end": 1.0, "word": "тест"}], 2.0, pos_pct=89)
+    y = lambda s: int(s.split("\\pos(")[1].split(",")[1].split(")")[0])
+    ass_y = lambda a: [y(l) for l in a.splitlines() if l.startswith("Dialogue") and "Txt" in l][0]
+    assert ass_y(low) == int(vr.OUT_H * 0.89) and ass_y(plain) == int(vr.OUT_H * 0.85)

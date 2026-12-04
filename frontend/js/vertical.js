@@ -463,6 +463,25 @@ const Vertical = (() => {
     const same = v !== undefined ? [...box.querySelectorAll("[data-v]")].find((b) => b.dataset.v === v) : null;
     (same || box.querySelectorAll(a.tagName)[i])?.focus({ preventScroll: true });
   }
+  /** How low the subtitles may go: with a safe zone picked, until their bottom edge meets the app's bottom panel
+   *  (never less than the usual 80). Without a zone: the slider's own limit. */
+  function capPosMax() {
+    const z = window.VxSafe && window.VxSafe.zone();
+    if (!z) return 80;
+    const ph = $("vxPhone").getBoundingClientRect(), cap = $("vxCap");
+    let half = 3;  // an empty or hidden line: about one line of text
+    if (ph.height && !cap.hidden && cap.textContent.trim()) {
+      const r = document.createRange(); r.selectNodeContents(cap);
+      const h = r.getBoundingClientRect().height;
+      if (h) half = (h / 2 / ph.height) * 100;
+    }
+    return Math.max(80, Math.min(90, Math.floor((1 - z.bottom) * 100 - half)));
+  }
+  /** The height slider's limit follows the zone; never below the value it holds now (a clip already lower is left where it is). */
+  function syncPosMax() {
+    const inp = $("vxPos");
+    inp.max = Math.max(capPosMax(), Math.ceil(Number(inp.value) || 0));
+  }
   /** Puts a look on the phone preview: caption style, fonts, colours, title plate. Used by the panels and by the template preview. */
   function paintPhoneLook(o, capTop, hookPos) {
     const acc = o.color || DEFAULT_ACCENT[o.style] || "FFE14D";
@@ -493,6 +512,7 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-stroke", letterEdge(o.stroke, o.text || "FFFFFF"));
     ph.style.setProperty("--vx-hstroke", letterEdge(o.hook_stroke, o.hook_fg || "FFFFFF"));
     $("vxCap").style.top = `${capTop}%`;
+    syncPosMax();
     const hook = $("vxHook");
     hook.style.top = `${hookPos}%`;
     // the title's own colours (else the subtitles' or the preset's): accent = plate / first line, fg = the letters
@@ -1465,7 +1485,7 @@ const Vertical = (() => {
     const id = st.fontOpen; st.fontOpen = ""; renderFont(id);
   });
 
-  document.addEventListener("vxsafe", (e) => { if (st.opts) setOpt("safe", e.detail.net); });
+  document.addEventListener("vxsafe", (e) => { if (st.opts) setOpt("safe", e.detail.net); syncPosMax(); });
 
   function setOpt(k, v) {
     st.opts[k] = v;
@@ -2862,6 +2882,7 @@ const Vertical = (() => {
   function textDown(e, hit) {
     const [, posId, sizeId] = TEXT_EL[hit.which];
     selectText(hit.which);
+    if (hit.which === "cap") syncPosMax();
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
     const inp = $(hit.mode === "size" ? sizeId : posId);
     const v0 = Number(inp.value), cx = hit.rect.left + hit.rect.width / 2, d0 = Math.max(20, Math.abs(e.clientX - cx));
@@ -3524,6 +3545,7 @@ const Vertical = (() => {
       setView("frame");
     });
     $("vxFed").addEventListener("pointerdown", startDrag);
+    $("vxPos").addEventListener("pointerdown", syncPosMax);
     $("vxPos").addEventListener("input", (e) => { $("vxCap").style.top = `${e.target.value}%`; });
     $("vxPos").addEventListener("change", (e) => setOpt("pos", Number(e.target.value)));
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));

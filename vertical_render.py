@@ -422,6 +422,9 @@ SAFE_ZONES: Dict[str, Dict[str, float]] = {
 }
 
 
+SAFE_POS_MAX = 90.0  # with a safe zone picked, subtitles may sit lower (down to the app's bottom panel); 85 without one
+
+
 def safe_line_width(safe: Optional[str], y_px: float, default: float, factor: float = 1.0) -> float:
     """Line width for text whose middle is at y_px: narrower than the app's button column when the text is that low."""
     z = SAFE_ZONES.get(safe or "")
@@ -499,7 +502,7 @@ def build_ass(
             st = replace(st, outline=round(st.size * 0.16, 1), shadow=0)  # the plate's padding (letters get no edge on a plate)
     if light and light_font(st.font):  # «Ж» switched off: the lighter cut of the same family
         st = replace(st, font=light_font(st.font)[0], bold=False, outline=round(st.outline * 0.6, 1))  # thinner letters, thinner edge
-    y = int(OUT_H * (max(20.0, min(85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
+    y = int(OUT_H * (max(20.0, min(SAFE_POS_MAX if safe in SAFE_ZONES else 85.0, float(pos_pct if pos_pct is not None else st.default_pos)))) / 100)
     x = OUT_W // 2
 
     events: List[str] = []
@@ -2211,8 +2214,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     frame = raw.get("frame", o["frame"])
     o["frame"] = frame if frame in FRAME_MODES else "auto"
     pos = raw.get("pos")
+    pos_max = SAFE_POS_MAX if raw.get("safe") in SAFE_ZONES else 85.0  # lower only under a picked safe zone, so other renders keep their cache
     try:
-        o["pos"] = None if pos in (None, "") else max(20.0, min(85.0, float(pos)))
+        o["pos"] = None if pos in (None, "") else max(20.0, min(pos_max, float(pos)))
     except (TypeError, ValueError):
         o["pos"] = None
     o["hook"] = bool(raw.get("hook", False))

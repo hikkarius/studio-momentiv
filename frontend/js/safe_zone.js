@@ -124,6 +124,6 @@
     });
     apply();
   }
-  window.VxSafe = { get: () => (net === "off" ? null : net), set };
+  window.VxSafe = { zone: () => (net === "off" ? null : NETS[net]), get: () => (net === "off" ? null : net), set };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();
