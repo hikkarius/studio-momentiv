@@ -92,7 +92,9 @@ def test_rounded_plates_and_edges():
     h = vr.build_ass(words, 2.5, "none", hook="Дуже довгий заголовок який точно не влізе в один рядок на екрані і ще трохи довшого тексту",
                      hook_round=True, hook_stroke="000000", hook_style="white")
     assert h.count(",Hook,,") >= 3  # wrapped by measured width: one event per row
-    assert h.count("\\p1") >= 4  # 2 lines × (edge + fill)
+    hp = [l for l in h.splitlines() if l.startswith("Dialogue: 3,") or l.startswith("Dialogue: 4,")]
+    assert len(hp) == 2 and all("\\p1" in l for l in hp)  # ONE merged shape for the whole title: edge + fill, never one per line
+    assert all(l.count("m ") >= 3 for l in hp)  # ...made of the sub-shapes of every line
 
 
 def test_build_ass_escapes_braces():

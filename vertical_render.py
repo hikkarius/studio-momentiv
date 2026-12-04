@@ -493,18 +493,17 @@ def build_ass(
 
     def plates(layer: int, a: float, b: float, rects: Sequence[Tuple[float, float, float, float]], fill: str,
                fill_alpha: int, radius: float, edge: Optional[str], edge_w: float) -> None:
-        """Fill (+ optional edge) for a group of rectangles. Edges go one layer below all fills, so
-        overlapping plates of one group merge into one shape with one outline."""
+        """Fill (+ optional edge) for a group of rectangles, drawn as one merged shape with one outline."""
         if not rects:
             return
-        shape = lambda r: rounded_rect(r[0], r[1], r[2], r[3], radius)  # noqa: E731
+        # ONE drawing event per layer: libass fills all its sub-shapes together, so where plates of
+        # neighbouring lines overlap they are one shape (no doubled opacity or dark seam while fading).
+        path = " ".join(rounded_rect(r[0], r[1], r[2], r[3], radius) for r in rects)
         if edge:
-            for r in rects:
-                ev(layer, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(edge) + f"\\1a&H00&\\bord{edge_w:g}\\3c"
-                   + _ass_color(edge) + "}" + shape(r) + "{\\p0}")
-        for r in rects:
-            ev(layer + 1, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(fill) + f"\\1a&H{fill_alpha:02X}&\\bord0" + "}"
-               + shape(r) + "{\\p0}")
+            ev(layer, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(edge) + f"\\1a&H00&\\bord{edge_w:g}\\3c"
+               + _ass_color(edge) + "}" + path + "{\\p0}")
+        ev(layer + 1, a, b, "Shape", "{\\an7\\pos(0,0)\\p1\\1c" + _ass_color(fill) + f"\\1a&H{fill_alpha:02X}&\\bord0" + "}"
+           + path + "{\\p0}")
 
     sentence_starts: set = set()
     prev_word: Optional[Dict[str, Any]] = None

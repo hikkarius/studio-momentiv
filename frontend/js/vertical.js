@@ -513,7 +513,7 @@ const Vertical = (() => {
   /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
   function paintHookPlates() {
     const hook = $("vxHook");
-    hook.querySelectorAll(".vx-hp").forEach((n) => n.remove());
+    hook.querySelectorAll(".vx-hp, .vx-hpe").forEach((n) => n.remove());
     const span = hook.querySelector("span");
     if (!span || !("t" in hook.dataset) || !span.firstChild) return;
     const range = document.createRange();
@@ -521,10 +521,13 @@ const Vertical = (() => {
     const host = hook.getBoundingClientRect(), pad = parseFloat(getComputedStyle(span).fontSize) * 0.47;
     for (const r of range.getClientRects()) {
       if (r.width < 1) continue;
-      const p = document.createElement("i");
-      p.className = "vx-hp";
-      p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
-      hook.insertBefore(p, span);
+      // two layers, as in the render: all edges first, all fills over them, so neighbouring lines merge into one plate with one outline
+      for (const kind of ["vx-hpe", "vx-hp"]) {
+        const p = document.createElement("i");
+        p.className = kind;
+        p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
+        hook.insertBefore(p, span);
+      }
     }
   }
   function setHookText(hook, text, plated) {

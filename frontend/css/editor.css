@@ -1479,8 +1479,10 @@
 .vx-hook[data-hfg] { color: var(--vx-hfg); }
 .vx-hook[data-hfg]:not(.h-duo) span { color: var(--vx-hfg) !important; }
 /* Plated title: the plates are drawn by script from the measured lines (.vx-hp) and sit UNDER the letters, so a plate never hides the text of the line above it */
-.vx-hook[data-t] span { background: none !important; box-shadow: none !important; position: relative; z-index: 1; }
-.vx-hp { position: absolute; z-index: 0; pointer-events: none; border-radius: var(--vx-hr); box-shadow: 0 0 0 calc(.45cqw * var(--vx-hs)) var(--vx-hedge); }
+.vx-hook[data-t] span { background: none !important; box-shadow: none !important; position: relative; z-index: 2; }
+.vx-hp, .vx-hpe { position: absolute; z-index: 0; pointer-events: none; border-radius: var(--vx-hr); }
+.vx-hpe { box-shadow: 0 0 0 calc(.45cqw * var(--vx-hs)) var(--vx-hedge); }
+.vx-hp { z-index: 1; }
 .vx-hook.h-white .vx-hp { background: #fff; }
 .vx-hook.h-black .vx-hp { background: #000; }
 .vx-hook.h-accent .vx-hp { background: var(--vx-acc); }
