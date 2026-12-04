@@ -1530,7 +1530,7 @@
 .vx-safe .sz-top .sel { border-bottom: .5cqw solid #fff; padding-bottom: .4cqw; }
 .vx-safe .sz-top svg { width: 4.6cqw; height: 4.6cqw; }
 .vx-safe .sz-top .sp { flex: 1; }
-.vx-safe .sz-col { right: 0; border-left: 1px dashed var(--sz-line); flex-direction: column; align-items: center; justify-content: space-around; padding: 1cqw 0; }
+.vx-safe .sz-col { right: 0; border-left: 1px dashed var(--sz-line); flex-direction: column; align-items: center; justify-content: space-around; padding: 1cqw 0 3cqw; }
 .vx-safe .it { display: flex; flex-direction: column; align-items: center; gap: .6cqw; font-size: 2.3cqw; font-weight: 700; line-height: 1.1; text-align: center; }
 .vx-safe svg { fill: currentColor; }
 .vx-safe .it svg { width: 6.4cqw; height: 6.4cqw; }

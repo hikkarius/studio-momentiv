@@ -417,7 +417,7 @@ HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrowe
 SAFE_ZONES: Dict[str, Dict[str, float]] = {
     "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50},
     "reels": {"right": 0.13, "left": 0.04, "col": 0.49},
-    "shorts": {"right": 0.152, "left": 0.04, "col": 0.47},
+    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47},
     "fb": {"right": 0.13, "left": 0.03, "col": 0.54},
 }
 

@@ -10,7 +10,7 @@
   const NETS = {
     tiktok: { top: 0.13, bottom: 0.12, left: 0.03, right: 0.163, col: 0.50 },
     reels: { top: 0.15, bottom: 0.15, left: 0.04, right: 0.13, col: 0.49 },
-    shorts: { top: 0.14, bottom: 0.145, left: 0.04, right: 0.152, col: 0.47 },
+    shorts: { top: 0.15, bottom: 0.145, left: 0.045, right: 0.165, col: 0.47 },
     fb: { top: 0.15, bottom: 0.115, left: 0.03, right: 0.13, col: 0.54 },
   };
   const I = {
@@ -51,7 +51,7 @@
   function build(n) {
     const z = NETS[n], u = UI[n];
     return `<i class="sz-top" style="height:${pct(z.top)}">${u.top}</i>`
-      + `<i class="sz-col" style="top:${pct(z.col)};bottom:${pct(z.bottom)};width:${pct(z.right)}">${u.col}</i>`
+      + `<i class="sz-col" style="top:${pct(z.col)};bottom:0;width:${pct(z.right)}">${u.col}</i>`
       + `<i class="sz-bot" style="height:${pct(z.bottom)};right:${pct(z.right)}"><span class="who">${u.who}</span>`
       + `<span class="cap">${u.cap}</span>${u.chip ? `<span class="cap chip">${u.chip}</span>` : ""}</i>`;
   }
