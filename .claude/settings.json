@@ -1,0 +1,16 @@
+{
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "py=$(command -v python || command -v python3); [ -z \"$py\" ] && exit 0; exec \"$py\" \"$CLAUDE_PROJECT_DIR/.claude/hooks/check_syntax.py\"",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

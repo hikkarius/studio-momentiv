@@ -38,8 +38,10 @@
   `gemini-api-dev` (`.claude/skills/gemini-api-dev`, копія від Google) і шукати актуальну документацію через
   MCP `gemini-docs` (`.mcp.json`). Моделі й параметри змінюються швидше, ніж знання моделі.
   Студія поки на `generate_content`; перехід на Interactions API — лише за окремим рішенням автора.
-- `.antigravity/`, `PROJECT_MEMORY.md`, `.agents/` — старі нотатки з Google Antigravity; можуть відставати
-  від коду. Чеклист рев'ю звідти корисний: `.agents/rules/qa_guardian.md`.
+- `.antigravity/` (разом із колишнім `PROJECT_MEMORY.md`) і `.agents/` — архів нотаток із Google Antigravity;
+  відстають від коду, не оновлювати. Чеклист рев'ю звідти корисний: `.agents/rules/qa_guardian.md`.
+- `.github/workflows/tests.yml` — pytest (без e2e і visual) на кожен PR у main і перед кожним релізом.
+  `.claude/settings.json` — хук: після правки `.py`/`.js` Claude одразу бачить синтаксичну помилку.
 
 ## Команди
 
@@ -51,7 +53,7 @@ Windows (ноутбук автора, `C:\studio_momentiv`):
 
 Хмарна сесія Linux:
 - `uv venv -p 3.12 .venv && uv pip install -p .venv -r requirements-base.txt httpx pytest pytest-cov playwright`
-- `.venv/bin/python -m pytest tests -q -o addopts=""` (≈280 тестів, ~1,5 хв; `tests/e2e` — браузерні,
+- `.venv/bin/python -m pytest tests -q -o addopts=""` (≈690 тестів без e2e, ~3 хв; `tests/e2e` — браузерні,
   Playwright + Chromium з `/opt/pw-browsers/chromium`)
 - запустити й подивитися: скіл `run-studio`.
 
@@ -70,3 +72,16 @@ Windows (ноутбук автора, `C:\studio_momentiv`):
 - Тести ізолюють БД і папки (`tests/conftest.py`); нові тести не мають писати в справжні `web_output/` чи лог.
 - Після змін бекенду на ноутбуці потрібен перезапуск студії і Ctrl+F5 у браузері.
 - Папка `tools/` належить інсталятору і в `.gitignore`; скрипти для розробки кладемо в `scripts/`.
+
+## Як ми працюємо
+
+- Одна задача — одна коротка гілка `claude/<тема>` від свіжого `main`. Push і PR — лише зі слова автора.
+  Після злиття PR гілку видаляємо (локально й на GitHub).
+- «Працює» пишемо лише після перевірки: зміна UI — відкрити студію (скіл `run-studio`) або прогнати
+  відповідний тест у `tests/e2e`; зміна рендера — відрендерити кліп і подивитися кадри (скіл `watch-video`).
+  Що не перевірено — так і кажемо.
+- Прев'ю і рендер рахують одне й те саме двічі (Python і JS, напр. `streamer.plan()` і `streamPlan()`):
+  міняєш одне — міняй і тестуй обидва.
+- Справжні відео й дані автора (`web_uploads/`, `web_output/`, `studio_data.db`, `.transcript_cache/`,
+  `backups/`) не змінювати й не видаляти; для експериментів — копії або ізольована база.
+- Тимчасові заміри й патчі — у `_bench*/` (в `.gitignore`), не в корені й не в `backups/`.
