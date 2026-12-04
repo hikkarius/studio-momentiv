@@ -469,12 +469,13 @@ const Vertical = (() => {
     const z = window.VxSafe && window.VxSafe.zone();
     if (!z) return 80;
     const ph = $("vxPhone").getBoundingClientRect(), cap = $("vxCap");
-    let half = 3;  // an empty or hidden line: about one line of text
+    let half = 3;  // an empty or hidden line: about one line of text; the letter edge (stroke) adds ~0.5% below the measured text
     if (ph.height && !cap.hidden && cap.textContent.trim()) {
       const r = document.createRange(); r.selectNodeContents(cap);
       const h = r.getBoundingClientRect().height;
       if (h) half = (h / 2 / ph.height) * 100;
     }
+    half += 0.5;
     return Math.max(80, Math.min(90, Math.floor((1 - z.bottom) * 100 - half)));
   }
   /** The height slider's limit follows the zone; never below the value it holds now (a clip already lower is left where it is). */
