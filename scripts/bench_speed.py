@@ -27,7 +27,7 @@ def codec(path: str) -> str:
     return out.stdout.strip()
 
 
-FX_ALL = {"hdr": {"on": True, "sharp": 50}, "vig": {"on": True, "power": 45, "size": 60}, "grain": {"on": True, "power": 25}}
+FX_ALL = {"hdr": {"on": True, "sharp": 50}, "vig": {"on": True, "strength": 100}, "grain": {"on": True, "power": 25}}
 
 
 def bench(video: str, start: float, length: float, gpu: bool, fx: bool = False, style: str = "hl") -> None:

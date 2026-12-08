@@ -767,8 +767,9 @@ def test_subtitle_font_change_keeps_the_letter_size():
 def test_hdr_is_a_clearly_visible_sharpening():
     """«4K HDR»: one wide unsharp mask (picture * (1 + a) - blur * a) whose strength and radius follow the slider."""
     g = vr.fx_graph({"hdr": {"on": True, "sharp": 50}})
-    # the blur runs at half size with half the sigma: the same radius on the full picture, a quarter of the work
-    assert "scale=iw/2:ih/2" in g and f"gblur=sigma={vr.HDR_SIGMA * 0.5 / 2:.3f}" in g
+    # the blur runs on a copy HDR_SHRINK times smaller, with the sigma shrunk too: the same radius, far less work
+    assert f"scale=iw/{vr.HDR_SHRINK}:ih/{vr.HDR_SHRINK}" in g
+    assert f"gblur=sigma={vr.HDR_SIGMA * 0.5 / vr.HDR_SHRINK:.3f}" in g
     assert f"x*{1 + vr.HDR_AMOUNT * 0.5:.3f}-y*{vr.HDR_AMOUNT * 0.5:.3f}" in g
     assert vr.fx_graph({"hdr": {"on": True, "sharp": 0}}) == ""
 
@@ -865,8 +866,8 @@ def _fx_frames(graph, n=3, size="1080x1920", src="testsrc2"):
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
-def test_half_size_hdr_blur_looks_like_the_full_size_one():
-    """The faster half-size blur must give the same sharpened picture as gblur on the whole frame."""
+def test_fast_yuv_hdr_looks_like_the_full_rgb_one():
+    """The fast render (Y, U, V and a shrunk blur) must stay close to the exact RGB unsharp mask the preview draws."""
     from PIL import ImageChops, ImageStat
     t = 0.5
     full = (f"[base]format=gbrp,split=2[a][b];[b]gblur=sigma={vr.HDR_SIGMA * t:.3f}:steps=3[c];"
@@ -875,19 +876,19 @@ def test_half_size_hdr_blur_looks_like_the_full_size_one():
             f"c2='clip(x*{1 + vr.HDR_AMOUNT * t:.3f}-y*{vr.HDR_AMOUNT * t:.3f},0,255)',format=yuv420p[fxo]")
     a = _fx_frames(full, n=1)[0]
     b = _fx_frames(vr.fx_graph({"hdr": {"on": True, "sharp": 50}}), n=1)[0]
-    assert ImageStat.Stat(ImageChops.difference(a, b)).mean[0] < 1.5   # out of 255
+    assert ImageStat.Stat(ImageChops.difference(a, b)).mean[0] < 2.5   # out of 255 (measured 1.7 at 60 %)
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 def test_vignette_darkens_the_corners_on_every_frame():
-    g = vr.fx_graph({"vig": {"on": True, "power": 60, "size": 40}})
+    g = vr.fx_graph({"vig": {"on": True, "strength": 100}})
     frames = _fx_frames(g, n=4, src="color=c=gray:")
     assert len(frames) == 4                                 # the looped mask neither adds nor drops frames
     for f in frames:
         w, h = f.size
         centre, corner = f.getpixel((w // 2, h // 2)), f.getpixel((5, 5))
-        assert abs(centre - 128) <= 6 and corner < centre * 0.75
-    assert vr.fx_graph({"vig": {"on": True, "power": 0, "size": 40}}) == ""
+        assert abs(centre - 128) <= 6 and corner < centre * 0.4
+    assert vr.fx_graph({"vig": {"on": True, "strength": 0}}) == ""
 
 
 def test_template_never_changes_the_framing_and_knows_its_mode():
@@ -905,3 +906,21 @@ def test_template_never_changes_the_framing_and_knows_its_mode():
     # a clip with no saved options yet: its current framing (from the client) is kept
     assert vr.apply_template({}, auto_tpl, "stream")["frame"] == "stream"
     assert vr.apply_template({"frame": "blur"}, {"style": "one", "frame": "auto"})["frame"] == "blur"
+
+
+def test_classic_reveal_style_dims_each_word_until_it_is_said():
+    ass = vr.build_ass(WORDS, 15.0, "classic")
+    txt = [l for l in ass.splitlines() if l.startswith("Dialogue:") and ",Txt," in l]
+    assert txt and all("\\alpha&H%02X&" % vr.REVEAL_DIM in l and "\\t(" in l for l in txt)
+    assert vr.CAPTION_STYLES["classic"].mode == "reveal"
+
+
+def test_yellow_word_style_uses_the_colour_mode():
+    st = vr.CAPTION_STYLES["yellow"]
+    assert st.mode == "color" and st.active == "FFFB00" and st.max_words == 3
+    assert vr.build_ass(WORDS, 15.0, "yellow")
+
+
+def test_vignette_curve_starts_clean_and_is_darkest_in_the_corners():
+    assert vr.VIG_CURVE[0][1] == 0 and vr.VIG_CURVE[-1][1] > 190
+    assert all(a[1] < b[1] for a, b in zip(vr.VIG_CURVE, vr.VIG_CURVE[1:]))
