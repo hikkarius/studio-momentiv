@@ -1,0 +1,37 @@
+name: Tests
+
+# Backend and unit tests on every pull request to main, and before every release
+# (release.yml calls this workflow and publishes nothing if a test fails).
+# Browser (tests/e2e) and screenshot (tests/visual) tests stay a manual run on the laptop.
+on:
+  pull_request:
+    branches: [main]
+  workflow_call:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install Python and dependencies
+        run: |
+          uv venv -p 3.12 .venv
+          uv pip install -p .venv -r requirements-base.txt httpx pytest pytest-cov
+
+      - name: Run tests
+        run: .venv/bin/python -m pytest tests -q -o addopts="" --ignore=tests/e2e --ignore=tests/visual -p no:cacheprovider
