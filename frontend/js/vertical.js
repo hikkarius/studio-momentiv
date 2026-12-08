@@ -1538,7 +1538,8 @@ const Vertical = (() => {
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
-    const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…" : "Шукаю обличчя…";
+    const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…"
+      : (o.frame === "blur" || o.frame === "center") ? "Готую кадр…" : "Шукаю обличчя…";
     $("vxBusy").textContent = busyText;
     // a long 4K clip can take half a minute: show that the studio is working, not stuck
     const t0 = Date.now();
