@@ -1833,9 +1833,12 @@ def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float
     for j, p in enumerate(ps):
         rng = (f"start={starts[j]:.3f}" if j else "") + (":" if j and j < len(ps) - 1 else "") + \
               (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
-        tvar, a, b = tv(starts[j], p)
-        out.append(f"[{tag}i{j}]trim={rng},setpts=PTS-STARTPTS,"
-                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg, layout.one) + f"[{tag}o{j}]")
+        # trim keeps each frame's own time, so the crop follows the real time of every frame; the part's clock is
+        # reset only after it (resetting before made the crop run up to a frame late: the new shot showed the old crop)
+        tvar, a, b = tv(0.0, p)
+        out.append(f"[{tag}i{j}]trim={rng},"
+                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg, layout.one)
+                   + f",setpts=PTS-STARTPTS[{tag}o{j}]")
     return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
 
 
