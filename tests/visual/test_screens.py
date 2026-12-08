@@ -17,7 +17,8 @@ def test_settings_modal(vpage, studio, project, snap):
     vpage.locator(".history-item-left", has_text="Тестовий подкаст").wait_for()
     vpage.evaluate("Settings.open()")
     vpage.locator("[role=tab][data-tab=clips][aria-selected=true]").wait_for()
-    snap("settings-clips")
+    # only the window: the home page thumbnail under the backdrop would otherwise get its mask painted over the modal
+    snap("settings-clips", scope="#settingsScreen")
 
 
 def test_editor_step1_with_clip_strip(vpage, studio, project, snap):
