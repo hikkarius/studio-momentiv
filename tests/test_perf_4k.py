@@ -66,6 +66,9 @@ def test_faces_and_cuts_in_one_decode_that_stops_at_the_clip_end(tmp_path, monke
 def _fresh_gpu_memory(monkeypatch):
     monkeypatch.setattr(hwdec, "_gpu_good", set())
     monkeypatch.setattr(hwdec, "_gpu_bad", set())
+    monkeypatch.setattr(hwdec, "_cuda_scale_good", set())
+    monkeypatch.setattr(hwdec, "_cuda_scale_bad", set())
+    monkeypatch.setattr(hwdec, "HWDEC", {"on": False})
 
 
 def test_av1_decoders(monkeypatch):
@@ -185,3 +188,22 @@ def test_small_sources_need_no_copy(monkeypatch):
     assert not preview_proxy.needed("x.mp4")
     monkeypatch.setattr(preview_proxy, "_size", lambda s: (3840, 2160))
     assert preview_proxy.needed("x.mp4")
+
+
+def test_hwdec_scale_filter_follows_where_the_frames_are():
+    cpu = hwdec.scale(["-c:v", "libdav1d"], 640, 360, "bgr24")
+    assert cpu == "scale=640:360,format=bgr24"
+    gpu = hwdec.scale(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", "-c:v", "av1"], 640, 360, "gray")
+    assert gpu == "scale_cuda=640:360:interp_algo=bicubic,hwdownload,format=nv12,format=gray"
+
+
+def test_cuda_scale_try_comes_first_and_is_dropped_after_a_failure(monkeypatch):
+    monkeypatch.setattr(hwdec, "HWDEC", {"on": True})
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "av1")
+    monkeypatch.setattr(hwdec, "_cuda_scale_works", lambda s, c: c not in hwdec._cuda_scale_bad)
+    monkeypatch.setattr(hwdec, "_gpu_decodes", lambda s, c: True)
+    monkeypatch.setattr(hwdec, "_cuda_scale_bad", set())
+    assert "-hwaccel_output_format" in hwdec.decode_tries("x.mp4", gpu_scale=True)[0]
+    assert all("-hwaccel_output_format" not in t for t in hwdec.decode_tries("x.mp4"))
+    hwdec.cuda_scale_failed("x.mp4")
+    assert all("-hwaccel_output_format" not in t for t in hwdec.decode_tries("x.mp4", gpu_scale=True))

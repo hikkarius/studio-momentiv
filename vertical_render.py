@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import music as music_mod
-from hwdec import run_decoding
+from hwdec import run_decoding, scale as hw_scale
 
 log = logging.getLogger("shorts_core")
 
@@ -994,12 +994,19 @@ def detect_faces(source: str, start: float, end: float, sample_fps: float = 4.0,
     pair_fps = sample_fps * 2
     # One decode for both jobs (a 4K source costs most in decoding): small frames for the faces go to the pipe,
     # the scene score of every frame is printed for the camera cuts. -t before -i: the decoder stops at the clip's end.
-    graph = (f"[0:v]split[fa][ca];[fa]fps={pair_fps},scale={sw}:{sh},format=bgr24[faces];"
-             f"[ca]scale=192:-2,{_SCENE_PRINT}[cuts]")
-    proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
-                                    "-i", source, "-an", "-filter_complex", graph,
-                                    "-map", "[faces]", "-f", "rawvideo", "-", "-map", "[cuts]", "-f", "null", "-"],
-                        timeout=max(300, int(dur * 10)), source=source)
+    # With the frames kept on the GPU, one small copy is scaled there first and both branches work from it.
+    h192 = max(2, int(round(src_h * 192 / src_w / 2)) * 2)
+    def build(hw):
+        if "-hwaccel_output_format" in hw:
+            graph = (f"[0:v]split[fa][ca];[fa]fps={pair_fps},{hw_scale(hw, sw, sh, 'bgr24')}[faces];"
+                     f"[ca]{hw_scale(hw, 192, h192, 'yuv420p')},{_SCENE_PRINT}[cuts]")
+        else:
+            graph = (f"[0:v]split[fa][ca];[fa]fps={pair_fps},scale={sw}:{sh},format=bgr24[faces];"
+                     f"[ca]scale=192:-2,{_SCENE_PRINT}[cuts]")
+        return ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
+                "-i", source, "-an", "-filter_complex", graph,
+                "-map", "[faces]", "-f", "rawvideo", "-", "-map", "[cuts]", "-f", "null", "-"]
+    proc = run_decoding(build, timeout=max(300, int(dur * 10)), source=source, gpu_scale=True)
     if proc.returncode != 0:
         tail = proc.stderr.decode("utf-8", "replace").strip().splitlines()[-3:]
         raise RuntimeError("ffmpeg не зміг прочитати кадри: " + " ".join(tail)[-300:])
@@ -1070,9 +1077,16 @@ def detect_cuts(source: str, start: float, end: float, threshold: float = CUT_TH
     -t goes before -i: as an output option with select letting almost no frame through it never ended, and ffmpeg
     decoded the rest of a 2-hour 4K video until the timeout."""
     dur = max(0.5, end - start)
+    try:
+        src_w, src_h = probe_size(source)
+    except Exception:
+        src_w, src_h = 16, 9
+    h192 = max(2, int(round(src_h * 192 / src_w / 2)) * 2)
     proc = run_decoding(lambda hw: ["ffmpeg", "-hide_banner", "-nostats", *hw, "-ss", f"{start:.3f}", "-t", f"{dur:.3f}",
-                                    "-i", source, "-an", "-vf", f"scale=192:-2,{_SCENE_PRINT}",
-                                    "-f", "null", "-"], timeout=max(300, int(dur * 10)), source=source)
+                                    "-i", source, "-an",
+                                    "-vf", (hw_scale(hw, 192, h192, "yuv420p") if "-hwaccel_output_format" in hw
+                                            else "scale=192:-2") + f",{_SCENE_PRINT}",
+                                    "-f", "null", "-"], timeout=max(300, int(dur * 10)), source=source, gpu_scale=True)
     return _cut_times(proc.stderr.decode("utf-8", "replace"), dur, threshold)
 
 
