@@ -10,6 +10,8 @@
 
 ## Карта коду
 
+Коротка карта «екран → файли», вкладки `vx/`, місця даних: `docs/ARCHITECTURE.md` (міняєш структуру — оновлюй її в тому самому PR).
+
 - `run_studio.py` — точка входу, http://127.0.0.1:8000. На Windows — власне вікно (pywebview + WebView2,
   профіль у `%LOCALAPPDATA%\StudioMomentiv\webview`, лог `studio_window.log`); `--browser` — по-старому,
   `--port N` — для перевірок; `STUDIO_REMOTE_DEBUG_PORT` дає CDP для Playwright. `repurpose_agent.py` — CLI.
