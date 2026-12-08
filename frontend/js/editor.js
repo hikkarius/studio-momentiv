@@ -2097,10 +2097,10 @@ const Editor = (() => {
     const VX_SUBS = {
       style: [["style", "Стиль", "look"], ["style", "Текст", "text"], ["style", "Позиція", "pos"], ["text", "Слова"]],
       hook: [["hook", "Стиль", "look"], ["hook", "Текст", "text"], ["hook", "Позиція", "pos"]],
-      fx: [["fx", "Ефекти"], ["music", "Музика"]],
+      fx: [["fx", "Вигляд", "look"], ["fx", "Колір", "color"], ["fx", "Плашка", "plate"], ["music", "Музика"]],
     };
     const VX_PARENT = { text: "style", music: "fx" };
-    const VX_GROUP0 = { style: "look", hook: "text" };  // what a pane opens on
+    const VX_GROUP0 = { style: "look", hook: "text", fx: "look" };  // what a pane opens on
     const vxTab = (t, g) => {
       const top = VX_PARENT[t] || t, subs = VX_SUBS[top] || [];
       const pane = document.querySelector(`#edVx .vx-pane[data-t="${t}"]`);

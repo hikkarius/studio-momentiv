@@ -14,11 +14,13 @@ def test_fx_tab_controls_and_live_phone(page, studio, project):
     assert "scaleX(-1)" in page.evaluate("document.getElementById('vxCanvas').style.transform")
     page.check("#fxVigOn")
     assert page.locator("#vxVig").is_visible()
+    page.click("#vxSubs button[data-t='fx'][data-g='plate']")  # Ефекти: Вигляд / Колір / Плашка
     page.check("#fxPlateOn")
     page.fill("#fxPlateText", "Одна пісня в США")
     plate = page.locator("#vxPlate")
     assert plate.is_visible() and "одна пісня" in plate.inner_text().lower()
     page.click("#fxPlateWhen button[data-v='part']")
     assert page.locator("#fxPlateRange").is_visible()
+    page.click("#vxSubs button[data-t='fx'][data-g='look']")
     page.uncheck("#fxMirror")
     assert page.evaluate("document.getElementById('vxCanvas').style.transform") == ""
