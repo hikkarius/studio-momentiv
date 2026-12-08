@@ -138,6 +138,11 @@ def studio(tmp_path_factory):
     saved["dl"] = (app_config.studio.download_dir, app_config.studio.download_ask_daily)
     app_config.studio.download_dir = str(root / "downloads")
     app_config.studio.download_ask_daily = False
+    # Saving settings in a test reloads them from the file, where the folder is empty: then the studio uses
+    # its default folder, so that one must be a temp folder too (it was the real «Завантаження» once)
+    from backend import downloads
+    saved["defdir"] = downloads.default_dir
+    downloads.default_dir = lambda: root / "downloads"
     # The real user_settings.json (loaded at import) must neither leak in nor be written by these tests
     import config_loader
     saved["us"] = (config_loader.USER_SETTINGS_PATH, app_config.studio.find_stories)
@@ -171,6 +176,7 @@ def studio(tmp_path_factory):
         os.environ["GEMINI_API_KEY"] = saved["key"]
     subtitles_generator.load_transcript_cache = saved["sltc"]
     streamer.detect_webcam = saved["detect"]
+    downloads.default_dir = saved["defdir"]
 
 
 def drop_stream_file():

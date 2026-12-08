@@ -91,6 +91,10 @@ def isolate_test_database(tmp_path, monkeypatch):
     # «Довгі історії» are on by default: the analysis tests never ask Gemini for them (tests of stories patch this)
     monkeypatch.setattr(job_runner, "find_stories", lambda **kw: [])
 
+    # The studio's default download folder is the real «Завантаження»: never from tests
+    from backend import downloads
+    monkeypatch.setattr(downloads, "default_dir", lambda: isolated_root / "Downloads" / downloads.FOLDER_NAME)
+
     db.init_db()
     yield test_db
     config_loader._assign_in_place(config_loader.app_config, saved_cfg)
