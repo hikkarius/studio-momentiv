@@ -767,7 +767,8 @@ def test_subtitle_font_change_keeps_the_letter_size():
 def test_hdr_is_a_clearly_visible_sharpening():
     """«4K HDR»: one wide unsharp mask (picture * (1 + a) - blur * a) whose strength and radius follow the slider."""
     g = vr.fx_graph({"hdr": {"on": True, "sharp": 50}})
-    assert f"gblur=sigma={vr.HDR_SIGMA * 0.5:.3f}" in g
+    # the blur runs at half size with half the sigma: the same radius on the full picture, a quarter of the work
+    assert "scale=iw/2:ih/2" in g and f"gblur=sigma={vr.HDR_SIGMA * 0.5 / 2:.3f}" in g
     assert f"x*{1 + vr.HDR_AMOUNT * 0.5:.3f}-y*{vr.HDR_AMOUNT * 0.5:.3f}" in g
     assert vr.fx_graph({"hdr": {"on": True, "sharp": 0}}) == ""
 
@@ -841,3 +842,49 @@ def test_trimming_a_clip_reuses_one_padded_face_scan(tmp_path, monkeypatch):
         assert all(0 < t < e - s for t in faces["cuts"])                    # cuts move with the clip's start
     assert len(scans) == 2
     assert len(list(server._vertical_dir(pid).glob("faces4_*.json"))) == 1
+
+
+
+def _fx_frames(graph, n=3, size="1080x1920", src="testsrc2"):
+    """Runs an fx graph in ffmpeg on n frames; returns the grey frames as PIL images."""
+    from PIL import Image
+    import io
+    fc = "[0:v]format=yuv420p[base];" + graph
+    out = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", (src if src.endswith(":") else src + "=") + f"size={size}:rate=30:duration={n / 30:.4f}",
+                          "-filter_complex", fc, "-map", "[fxo]", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                         capture_output=True, timeout=120)
+    assert out.returncode == 0, out.stderr.decode(errors="replace")
+    data, frames = out.stdout, []
+    while data:
+        img = Image.open(io.BytesIO(data))
+        img.load()
+        frames.append(img.convert("L"))
+        end = data.find(b"IEND") + 8
+        data = data[end:]
+    return frames
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_half_size_hdr_blur_looks_like_the_full_size_one():
+    """The faster half-size blur must give the same sharpened picture as gblur on the whole frame."""
+    from PIL import ImageChops, ImageStat
+    t = 0.5
+    full = (f"[base]format=gbrp,split=2[a][b];[b]gblur=sigma={vr.HDR_SIGMA * t:.3f}:steps=3[c];"
+            f"[a][c]lut2=c0='clip(x*{1 + vr.HDR_AMOUNT * t:.3f}-y*{vr.HDR_AMOUNT * t:.3f},0,255)':"
+            f"c1='clip(x*{1 + vr.HDR_AMOUNT * t:.3f}-y*{vr.HDR_AMOUNT * t:.3f},0,255)':"
+            f"c2='clip(x*{1 + vr.HDR_AMOUNT * t:.3f}-y*{vr.HDR_AMOUNT * t:.3f},0,255)',format=yuv420p[fxo]")
+    a = _fx_frames(full, n=1)[0]
+    b = _fx_frames(vr.fx_graph({"hdr": {"on": True, "sharp": 50}}), n=1)[0]
+    assert ImageStat.Stat(ImageChops.difference(a, b)).mean[0] < 1.5   # out of 255
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_vignette_darkens_the_corners_on_every_frame():
+    g = vr.fx_graph({"vig": {"on": True, "power": 60, "size": 40}})
+    frames = _fx_frames(g, n=4, src="color=c=gray:")
+    assert len(frames) == 4                                 # the looped mask neither adds nor drops frames
+    for f in frames:
+        w, h = f.size
+        centre, corner = f.getpixel((w // 2, h // 2)), f.getpixel((5, 5))
+        assert abs(centre - 128) <= 6 and corner < centre * 0.75
+    assert vr.fx_graph({"vig": {"on": True, "power": 0, "size": 40}}) == ""
