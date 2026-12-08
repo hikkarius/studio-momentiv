@@ -2,6 +2,7 @@
 from backend import db
 
 from .conftest import PROJECT_ID
+from .test_ui import wait_for
 
 
 def _open_step2(page, studio):
@@ -30,12 +31,13 @@ def test_done_moves_to_next_clip_in_work(page, studio, project):
     page.keyboard.press("u")  # U → Виконано
     page.wait_for_function(f"Editor.state().clipIndex !== {first}")
     nxt = _cur(page)
-    assert _status(first) == "done" and _status(nxt) == "keep"
+    # the clip changes on screen at once; the saved status follows a moment later
+    assert wait_for(page, lambda: _status(first) == "done") and _status(nxt) == "keep"
     page.keyboard.press("n")  # N → Не беру
     page.wait_for_function(f"Editor.state().clipIndex !== {nxt}")
     last = _cur(page)
-    assert _status(nxt) == "drop" and _status(last) == "keep"
+    assert wait_for(page, lambda: _status(nxt) == "drop") and _status(last) == "keep"
     page.keyboard.press("u")  # nothing left in work: the screen explains it, no crash
     page.wait_for_function("!document.getElementById('vxEmpty').hidden")
-    assert _status(last) == "done"
+    assert wait_for(page, lambda: _status(last) == "done")
     assert not page.errors

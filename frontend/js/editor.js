@@ -2091,8 +2091,16 @@ const Editor = (() => {
     $("vxCopyPost").addEventListener("click", () => copy(postText()));
     $("vxCopyShorts").addEventListener("click", () => copy(shortsTitle()));
     // «Вертикальні кліпи»: one settings tab at a time (remembered), «Ще ▾» downloads, previous / next kept clip
+    // 5 tabs (Кадр · Субтитри · Заголовок · Ефекти · Допис); «Слова» lives inside Субтитри, «Музика» inside Ефекти.
+    // Every pane keeps its own state: a sub-tab only chooses which pane is shown.
+    const VX_SUBS = { style: [["style", "Вигляд"], ["text", "Слова"]], fx: [["fx", "Ефекти"], ["music", "Музика"]] };
+    const VX_PARENT = { text: "style", music: "fx" };
     const vxTab = (t) => {
-      document.querySelectorAll("#vxTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === t)));
+      const top = VX_PARENT[t] || t, subs = VX_SUBS[top] || [];
+      document.querySelectorAll("#vxTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === top)));
+      const bar = $("vxSubs");
+      bar.hidden = !subs.length;
+      bar.innerHTML = subs.map(([id, name]) => `<button type="button" role="tab" data-t="${id}" aria-selected="${id === t}"${id === "text" && $("vxTabText").classList.contains("dot") ? ' class="dot"' : ""}>${name}</button>`).join("");
       document.querySelectorAll("#edVx .vx-pane").forEach((p) => { p.hidden = p.dataset.t !== t; });
       if (t === "hook" && typeof Vertical !== "undefined") Vertical.onHookPane();
       if (t === "post") renderPostHook();
@@ -2105,6 +2113,7 @@ const Editor = (() => {
     try { savedTab = localStorage.getItem("studio-vx-tab") || "style"; } catch (_) {}
     vxTab(document.querySelector(`#vxTabs button[data-t="${savedTab}"]`) ? savedTab : "style");
     $("vxTabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t); });
+    $("vxSubs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t); });
     const closeVxMore = () => { $("vxMorePop").hidden = true; $("vxMoreBtn").setAttribute("aria-expanded", "false"); };
     $("vxMoreBtn").addEventListener("click", (e) => { e.stopPropagation(); const on = $("vxMorePop").hidden; $("vxMorePop").hidden = !on; $("vxMoreBtn").setAttribute("aria-expanded", String(on)); });
     $("vxMorePop").addEventListener("click", (e) => { if (e.target.closest("button")) closeVxMore(); });

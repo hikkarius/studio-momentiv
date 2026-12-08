@@ -1396,6 +1396,8 @@ const Vertical = (() => {
     W.innerHTML = html;
     const tab = document.getElementById("vxTabText");
     if (tab) tab.classList.toggle("dot", Object.keys(edits).length > 0);
+    const sub = document.querySelector('#vxSubs button[data-t="text"]');
+    if (sub) sub.classList.toggle("dot", Object.keys(edits).length > 0);
   }
 
   function fmtLine(t) { t = Math.max(0, t || 0); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; }

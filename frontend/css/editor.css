@@ -1580,3 +1580,12 @@
 .vx-stage > .vx-dlbar { padding: 4px 0 10px; margin-bottom: -10px; bottom: -8px; }
 #edVx .vx-dlbar .vx-big { padding-top: 10px; padding-bottom: 10px; }
 @media (max-width: 900px) { .vx-screen > .vx-safebar { left: 50%; top: 4px; transform: translateX(-50%); flex-direction: row; width: auto; opacity: .92; } .vx-screen > .vx-safebar span { display: none; } }
+
+/* sub-tabs inside a tab (Субтитри: Вигляд / Слова, Ефекти: Ефекти / Музика) */
+#vxTabs button[hidden] { display: none !important; }
+.vx-subs { display: flex; gap: 2px; padding: 3px; margin-bottom: 14px; background: var(--ed-panel2); border-radius: var(--r-md); border: 1px solid var(--ed-line2); }
+.vx-subs[hidden] { display: none; }
+.vx-subs button { position: relative; flex: 1; border: 0; background: none; padding: 8px 6px; border-radius: var(--r-sm); font: inherit; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); cursor: pointer; }
+.vx-subs button:hover { color: var(--ed-fg); }
+.vx-subs button[aria-selected="true"] { background: var(--ed-panel); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--ed-line); }
+.vx-subs button.dot::after { content: ""; position: absolute; right: 8px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-accent); }

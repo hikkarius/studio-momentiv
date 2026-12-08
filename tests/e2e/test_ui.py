@@ -550,8 +550,11 @@ def test_editor_fits_phone_and_dark_theme(browser, studio, project):
 # ─── Vertical 9:16 export ────────────────────────────────────────────────────
 
 def vx_tab(page, t):
-    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри, Заголовок, Текст, Допис."""
-    page.click(f"#vxTabs button[data-t='{t}']")
+    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Допис."""
+    top = {"text": "style", "music": "fx"}.get(t, t)
+    page.click(f"#vxTabs button[data-t='{top}']")
+    if top != t:
+        page.click(f"#vxSubs button[data-t='{t}']")
 
 
 def vx_more(page, item):
