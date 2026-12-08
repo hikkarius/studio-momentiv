@@ -118,11 +118,13 @@ def _junk(uploads: Path, output: Path, projects: List[Dict[str, Any]], with_tran
             if entry.is_dir() and entry.name not in project_ids:
                 junk.append(entry)
             elif entry.is_dir():
-                for sub in ("slices", "vertical", "top"):
-                    d = entry / sub
+                # "" = the project folder itself: preview copies and zips are written there, and a copy
+                # cut short when the studio closed leaves its tmp_ file behind (often over 1 GB)
+                for sub in ("", "slices", "vertical", "top"):
+                    d = entry / sub if sub else entry
                     if d.is_dir():
                         junk.extend(f for f in d.iterdir()
-                                    if f.name.startswith("tmp_") and now - _mtime(f) > _TEMP_GRACE_SEC)
+                                    if f.is_file() and f.name.startswith("tmp_") and now - _mtime(f) > _TEMP_GRACE_SEC)
 
     if _RENDER_TMP.is_dir():
         junk.extend(f for f in _RENDER_TMP.iterdir() if now - _mtime(f) > _TEMP_GRACE_SEC)
