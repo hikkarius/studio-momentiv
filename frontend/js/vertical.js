@@ -1719,7 +1719,7 @@ const Vertical = (() => {
   /** One small canvas per tile, painted by the phone's own crop logic from a second, hidden copy of the video (the player is not moved). */
   async function buildTiles(key, dur) {
     const box = $("vxTiles"), c = ctx.clip(), main = ctx.video();
-    const n = Math.max(12, Math.min(24, Math.round(($("vxStrip").getBoundingClientRect().width || 640) / 31.5)));  // 56 px tall tiles, 9:16
+    const n = Math.max(12, Math.min(24, Math.round(($("vxStrip").getBoundingClientRect().width || 640) / 22.5)));  // 40 px tall tiles, 9:16
     if (box.children.length !== n) { box.innerHTML = ""; for (let i = 0; i < n; i++) { const cv = document.createElement("canvas"); cv.width = 54; cv.height = 96; box.appendChild(cv); } }
     let tv = st.thumbV;
     if (!tv) { tv = st.thumbV = document.createElement("video"); tv.muted = true; tv.preload = "auto"; tv.playsInline = true; }
