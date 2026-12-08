@@ -52,6 +52,8 @@ const Zoom = (() => {
     }, true);
     document.addEventListener("wheel", (e) => {
       if (!e.ctrlKey) return;
+      // over the editor track, its map and the phone preview Ctrl+wheel zooms that thing, not the whole app
+      if (e.target.closest && e.target.closest("#edTrack, #edMap, #vxPhone")) return;
       e.preventDefault();
       const now = Date.now();
       if (now - wheelAt < 120) return;

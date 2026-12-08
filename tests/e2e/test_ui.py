@@ -387,6 +387,23 @@ def test_playhead_stays_inside_the_clip(page, studio, project):
     page.wait_for_function(f"Math.abs(Editor.state().time - {new_end}) < 0.3")
 
 
+def test_text_loads_when_an_edge_is_dragged_past_it(page, studio, project):
+    """Dragging a yellow edge far beyond the loaded text brings in the words there, with no switching of videos."""
+    open_editor(page, studio)
+    page.wait_for_function("document.querySelectorAll('#edTrack .w').length > 0")
+    before = page.evaluate("Editor.state().lastWord")
+    assert before < 85  # clip 30-50 s: text is loaded to about 80 s
+    handle = page.locator("#edTrack .hd[data-h='end']").bounding_box()
+    track = page.locator("#edTrack").bounding_box()
+    hy = handle["y"] + handle["height"] / 2
+    page.mouse.move(handle["x"] + handle["width"] / 2, hy)
+    page.mouse.down()
+    page.mouse.move(track["x"] + track["width"] - 2, hy, steps=8)  # the track scrolls on while the pointer waits at its edge
+    page.wait_for_function("Editor.state().end > 72", timeout=20000)
+    page.wait_for_function(f"Editor.state().lastWord > {before} + 5", timeout=10000)
+    page.mouse.up()
+
+
 def test_drag_handle(page, studio, project):
     open_editor(page, studio)
 
