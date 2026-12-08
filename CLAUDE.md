@@ -27,7 +27,10 @@
   `subtitles_generator.py` (SRT).
 - `config.yaml` — значення за замовчуванням; `user_settings.json` (екран «Налаштування») поверх нього;
   ключ у `.env` (`GEMINI_API_KEY`). `config_loader.py`, `config_schema.py`.
-- `frontend/` — vanilla JS без збірки: `app.js` (головна), `editor.js` (монтажний стіл), `vertical.js`,
+- `frontend/` — vanilla JS без збірки: `app.js` (головна), `editor.js` (монтажний стіл), `vertical.js` (крок 2:
+  спільне ядро — стан, збереження, прев'ю, субтитри й заголовок), частини вкладок у `frontend/js/vx/*.js`
+  (`VxParts.<назва>(K)`, підключаються в `index.html` перед `vertical.js`). Кожна вкладка міняє лише свої ключі
+  налаштувань: список `TAB_KEYS` у `vertical.js`, перевірки `tests/test_vertical_tabs.py` і `tests/e2e/test_tab_isolation.py`.
   `queue.js`, `settings.js`, `welcome.js` (перший запуск, ключ), `theme.js` (ключ localStorage `studio-theme`).
   Стилі: `frontend/css/tokens.css` — єдина дизайн-система (кольори обох тем, шкала шрифтів `--fs-*`, заокруглення
   `--r-*`); інші CSS беруть значення лише звідти. `scripts/design_shots.py` — знімки екранів до/після, `scripts/css_stats.py` — підрахунок.

@@ -46,6 +46,18 @@ const Vertical = (() => {
     ["archivo", "Archivo Black", "lat"],
   ];
   const FONT_SCRIPTS = [["cyr", "Кирилиця"], ["lat", "Латиниця"]];
+  // Which settings belong to which tab. A tab changes only its own keys: «Субтитри» never touches the title's,
+  // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
+  // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
+  const TAB_KEYS = {
+    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look"],
+    style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
+    hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
+      "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
+    fx: ["fx"],
+    music: ["music"],
+    stage: ["safe"],  // «Безпечна зона» above the phone
+  };
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, zipJob: null, capKey: "",
     half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
@@ -2119,5 +2131,5 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, state, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
+  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
 })();
