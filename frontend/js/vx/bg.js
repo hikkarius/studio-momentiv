@@ -1,0 +1,104 @@
+/* vx/bg.js — «Весь кадр»: the background behind the picture
+ * Part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() and passes the kit K
+ * (shared state and helpers). It changes only what belongs to its tab. */
+window.VxParts = window.VxParts || {};
+VxParts.bg = (K) => {
+  const ctx = K.ctx;
+  const { st, $, save } = K;
+  const { renderFit } = K;  // built before this part
+  // this tab's own state: bgImg, blurCv
+  // ─── «Весь кадр»: the background behind the picture ─────────────────────────
+  const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
+  const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
+  const bgOf = () => (st.opts && st.opts.bg) || { mode: "blur", dim: 0 };
+  /** The picture of an «image» background, loaded once (null while it loads or when it is missing). */
+  function bgPicture(name) {
+    const key = `${ctx.pid()}/${name}`;
+    if (!st.bgImg || st.bgImg.key !== key) {
+      const img = new Image();
+      st.bgImg = { key, img, ok: false };
+      img.onload = () => { st.bgImg.ok = true; };
+      img.src = `/api/projects/${ctx.pid()}/vertical-bg/${name}`;
+    }
+    return st.bgImg.ok ? st.bgImg.img : null;
+  }
+  function drawBg(g, v, W, H, vw, vh) {
+    const bg = bgOf();
+    const pic = bg.mode === "image" && bg.image ? bgPicture(bg.image) : null;
+    if (bg.mode === "color" || bg.mode === "gradient") {
+      if (bg.mode === "gradient") {
+        const gr = g.createLinearGradient(0, 0, 0, H);
+        gr.addColorStop(0, `#${bg.c1}`); gr.addColorStop(1, `#${bg.c2 || bg.c1}`);
+        g.fillStyle = gr;
+      } else g.fillStyle = `#${bg.c1}`;
+      g.fillRect(0, 0, W, H);
+    } else if (pic) {
+      const s = Math.max(W / pic.width, H / pic.height);
+      g.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s);
+    } else {
+      // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
+      const s = Math.max(W / vw, H / vh);
+      const sm = st.blurCv || (st.blurCv = document.createElement("canvas"));
+      const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+      if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
+      const sg = sm.getContext("2d");
+      sg.drawImage(v, (sw - vw * s / 24) / 2, (sh - vh * s / 24) / 2, vw * s / 24, vh * s / 24);
+      g.imageSmoothingEnabled = true;
+      g.drawImage(sm, 0, 0, W, H);
+      g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);
+    }
+    if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
+  }
+  function renderBg() {
+    const o = st.opts, box = $("vxBg");
+    const on = !!o && o.frame === "blur";
+    if (box.hidden === on) box.hidden = !on;
+    if (!on) return;
+    renderFit();
+    const bg = bgOf();
+    const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
+    pressed("vxBgMode", bg.mode);
+    pressed("vxBgDim", bg.dim || 0);
+    const sw = $("vxBgSw");
+    sw.hidden = !["color", "gradient"].includes(bg.mode);
+    sw.innerHTML = bg.mode === "color"
+      ? BG_SOLID.map((c) => `<button type="button" data-c1="${c}" aria-pressed="${bg.c1 === c}" style="background:#${c}" title="#${c}"></button>`).join("")
+      : bg.mode === "gradient"
+        ? BG_GRAD.map(([a, b, n]) => `<button type="button" class="grad" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}"></button>`).join("")
+        : "";
+    $("vxBgImg").hidden = bg.mode !== "image";
+    const has = bg.mode === "image" && !!bg.image;
+    const thumb = $("vxBgThumb");
+    thumb.hidden = !has;
+    const src = has ? `/api/projects/${ctx.pid()}/vertical-bg/${bg.image}` : "";
+    if (has && thumb.getAttribute("src") !== src) thumb.src = src;
+    $("vxBgUp").textContent = has ? "Змінити картинку" : "＋ Завантажити картинку";
+    $("vxBgDel").hidden = !has;
+    $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "Обери картинку: JPG, PNG або WEBP до 12 МБ." : "";
+  }
+  /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
+  function setBg(patch) {
+    const bg = { ...bgOf(), ...patch };
+    if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0]; }
+    if (patch.mode === "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
+    if (bg.mode === "blur" && !bg.dim) delete st.opts.bg; else st.opts.bg = bg;
+    renderBg();
+    save();
+  }
+  async function uploadBg(file) {
+    if (!file) return;
+    const fd = new FormData();
+    fd.append("file", file);
+    try {
+      const r = await fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.detail || r.statusText);
+      setBg({ mode: "image", image: j.name });
+    } catch (e) {
+      ctx.toast("Не вдалося завантажити картинку: " + e.message, true);
+    }
+  }
+
+
+  return { bgOf, drawBg, renderBg, setBg, uploadBg };
+};

@@ -1577,7 +1577,7 @@
 .vx-frameacts { flex-wrap: nowrap; padding: 4px 8px; gap: 6px; }
 .vx-frameacts .ed-btn.sm { padding: 6px 9px; white-space: nowrap; }
 #vxHalvesReset, #vxHelpBtn { padding: 7px 10px; }
-.vx-stage > .vx-dlbar { padding: 4px 0 10px; margin-bottom: -10px; bottom: -8px; }
+.vx-stage > .vx-dlbar { padding: 4px 0 8px; margin-bottom: -8px; bottom: -8px; }  /* = the stage's bottom padding, or the stage scrolls by 2 px */
 #edVx .vx-dlbar .vx-big { padding-top: 10px; padding-bottom: 10px; }
 @media (max-width: 900px) { .vx-screen > .vx-safebar { left: 50%; top: 4px; transform: translateX(-50%); flex-direction: row; width: auto; opacity: .92; } .vx-screen > .vx-safebar span { display: none; } }
 
