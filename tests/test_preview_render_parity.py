@@ -1,0 +1,160 @@
+"""
+Preview = render for «Стрім: вебка + гра».
+
+The phone preview draws the stream layout with streamPlan() from frontend/js/vertical_geometry.js; the render
+uses streamer.plan() in Python. They are twins written twice, and every difference shows up as «у прев'ю одне,
+у кліпі інше». This test runs the real JS file in Node on hundreds of inputs (all layouts, odd webcam boxes,
+zooms, windows moved off the phone, out-of-range values) and checks that both give the same plan.
+
+Fonts are not loaded in Node, so both sides get the same fake text width for the nickname
+(the nickname's real size is checked by the render tests).
+"""
+import json
+import random
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+
+import streamer
+
+ROOT = Path(__file__).resolve().parent.parent
+RUNNER = Path(__file__).with_name("js_geometry_runner.js")
+NODE = shutil.which("node")
+
+needs_node = pytest.mark.skipif(NODE is None, reason="Node.js is not installed (needed to run the preview's JS)")
+
+
+def _fake_nick_size(text, style):
+    """Same fake measurement as js_geometry_runner.js: 20 px per letter."""
+    font, size, upper, px, py, icon = streamer.NICK_STYLES.get(style) or streamer.NICK_STYLES["twitch"]
+    shown = text.upper() if upper else text
+    return streamer._jsround(20 * len(shown) + 2 * px + icon), streamer._jsround(size * 1.25) + 2 * py
+
+
+@pytest.mark.parametrize("style", list(streamer.NICK_STYLES))
+def test_nick_height_rounds_like_the_preview(style):
+    """Math.round in the preview sends halves up (42 px × 1.25 = 52.5 → 53); the render once said 52."""
+    _font, size, _up, _px, py, _icon = streamer.NICK_STYLES[style]
+    assert streamer.nick_size("Nick", style)[1] == int(size * 1.25 + 0.5) + 2 * py
+
+
+def _cases(n=400, seed=7):
+    rnd = random.Random(seed)
+    sizes = [(1920, 1080), (2560, 1440), (3840, 2160), (1280, 720), (1440, 1080), (1080, 1920)]
+    cases = []
+    for i in range(n):
+        W, H = sizes[i % len(sizes)]
+        cam = None
+        if i % 9:  # one in nine has no webcam found: the plan falls back to «гра»
+            w, h = rnd.uniform(0.12, 0.45), rnd.uniform(0.12, 0.45)
+            x = rnd.choice([0.0, 1 - w, rnd.uniform(0, 1 - w)])
+            y = rnd.choice([0.0, 1 - h, rnd.uniform(0, 1 - h)])
+            cam = [round(x, 4), round(y, 4), round(w, 4), round(h, 4)]
+        face = None
+        if cam and rnd.random() < 0.6:
+            face = [round(cam[0] + cam[2] * rnd.uniform(-0.2, 1.2), 4), round(cam[1] + cam[3] * rnd.uniform(-0.2, 1.2), 4)]
+        look = {"layout": ["top", "full", "pip"][i % 3]}
+        r = rnd.random
+        if r() < 0.7:
+            look["share"] = round(rnd.uniform(0.1, 0.7), 4)
+        if r() < 0.5:
+            look["cam_zoom"] = round(rnd.uniform(0.8, 3.2), 4)
+        if r() < 0.5:
+            look["game_zoom"] = round(rnd.uniform(1, 3), 4)
+        if r() < 0.3:
+            look["cam_fx"], look["cam_fy"] = round(r(), 4), round(r(), 4)
+        if r() < 0.5:
+            look["game_x"], look["game_y"] = round(r(), 4), round(r(), 4)
+        if r() < 0.6:
+            look["pip_x"], look["pip_y"], look["pip_w"] = round(r(), 4), round(r(), 4), round(rnd.uniform(0.2, 1.1), 4)
+        if r() < 0.4:
+            look["game_w"] = round(rnd.uniform(0.15, 4.2), 4)
+            look["game_cx"], look["game_cy"] = round(rnd.uniform(-1.2, 2.2), 4), round(rnd.uniform(-1.2, 2.2), 4)
+        if r() < 0.4:
+            look["full_win"] = {"cam_w": round(rnd.uniform(0.2, 1.1), 4), "cam_x": round(r(), 4), "cam_y": round(r(), 4),
+                                "game_w": round(rnd.uniform(0.2, 4), 4), "game_cy": round(rnd.uniform(-1, 2), 4)}
+        look["round"] = r() < 0.5
+        look["divider"] = r() < 0.5
+        look["frame"] = rnd.choice(["none", "white", "cam", "gold", "nonsense"])
+        if r() < 0.5:
+            look["nick"] = rnd.choice(["streamer", "Артур", "a"])
+            look["nick_style"] = rnd.choice(list(streamer.NICK_STYLES) + ["unknown"])
+            if r() < 0.4:
+                look["nick_x"], look["nick_y"] = round(r(), 4), round(r(), 4)
+        cases.append([cam, face, W, H, look])
+    return cases
+
+
+def _run_js(cases):
+    r = subprocess.run([NODE, str(RUNNER)], input=json.dumps(cases), capture_output=True, text=True,
+                       encoding="utf-8", timeout=60, cwd=ROOT)
+    assert r.returncode == 0, r.stderr
+    return json.loads(r.stdout)
+
+
+def _close(a, b, tol):
+    if a is None or b is None:
+        return a is None and b is None
+    return len(a) == len(b) and all(abs(x - y) <= tol for x, y in zip(a, b))
+
+
+def _diffs(py, js):
+    """Human-readable differences between the render's plan and the preview's plan."""
+    out = []
+    for k in ("layout", "bg", "pos", "hook_pos", "divider_color"):
+        if py[k] != js[k]:
+            out.append(f"{k}: render {py[k]!r} ≠ preview {js[k]!r}")
+    if not _close(py["divider"], js["divider"], 0):
+        out.append(f"divider: render {py['divider']} ≠ preview {js['divider']}")
+    if not _close(py["blur"], js["blur"], 2e-5):
+        out.append(f"blur: render {py['blur']} ≠ preview {js['blur']}")
+    if len(py["parts"]) != len(js["parts"]):
+        return out + [f"parts: render {len(py['parts'])} ≠ preview {len(js['parts'])}"]
+    for a, b in zip(py["parts"], js["parts"]):
+        role = a["role"]
+        for k in ("role", "border", "radius", "color"):
+            if a[k] != b[k]:
+                out.append(f"{role}.{k}: render {a[k]!r} ≠ preview {b[k]!r}")
+        if not _close(a["dst"], b["dst"], 0):
+            out.append(f"{role}.dst (px on the phone): render {a['dst']} ≠ preview {b['dst']}")
+        if not _close(a["src"], b["src"], 2e-5):
+            out.append(f"{role}.src (piece of the video): render {a['src']} ≠ preview {b['src']}")
+        if not _close(a.get("win"), b.get("win"), 0.11):
+            out.append(f"{role}.win: render {a.get('win')} ≠ preview {b.get('win')}")
+    na, nb = py["nick"], js["nick"]
+    if (na is None) != (nb is None) or (na and any(na[k] != nb[k] for k in ("text", "style", "w", "h", "x", "y"))):
+        out.append(f"nick: render {na} ≠ preview {nb}")
+    return out
+
+
+@needs_node
+def test_stream_preview_plan_equals_render_plan(monkeypatch):
+    monkeypatch.setattr(streamer, "nick_size", _fake_nick_size)
+    cases = _cases()
+    js_plans = _run_js(cases)
+    failures = []
+    for case, js in zip(cases, js_plans):
+        cam, face, W, H, look = case
+        d = _diffs(streamer.plan(cam, face, W, H, look), js)
+        if d:
+            failures.append(f"cam={cam} face={face} {W}x{H} look={look}\n    " + "\n    ".join(d))
+    assert not failures, f"{len(failures)} of {len(cases)} cases differ; first ones:\n" + "\n".join(failures[:5])
+
+
+@needs_node
+def test_clean_look_is_the_same_in_preview_and_render():
+    """The look the preview draws with is the look the server stores and renders with."""
+    cases = _cases(150, seed=11)
+    js_plans = _run_js(cases)
+    keys = list(streamer.LOOK_DEFAULT)
+    failures = []
+    for case, js in zip(cases, js_plans):
+        py_look = streamer.clean_look(case[4])
+        for k in keys:
+            a, b = py_look[k], js["look"].get(k)
+            same = (abs(a - b) <= 1e-9) if isinstance(a, float) and isinstance(b, (int, float)) else a == b
+            if not same:
+                failures.append(f"{k}: render {a!r} ≠ preview {b!r} (look={case[4]})")
+    assert not failures, f"{len(failures)} differences; first ones:\n" + "\n".join(failures[:8])

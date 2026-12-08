@@ -573,7 +573,12 @@ const Vertical = (() => {
     const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
     const streamPos = ssp ? ssp.pos : null;
-    $("vxPos").value = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    // the slider's own range must not move the text: a clip saved lower than its max (safe zone, a template) or
+    // higher than its min is shown where the render puts it (a range input clamps the value it is given)
+    const capPos = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
+    $("vxPos").min = Math.min(30, Math.floor(capPos));
+    $("vxPos").value = capPos;
     $("vxSize").value = Math.round((o.size || 1) * 100);
     $("vxSizeV").textContent = `${Math.round((o.size || 1) * 100)}%`;
     syncColors();
@@ -607,7 +612,7 @@ const Vertical = (() => {
       b.disabled = !can;
       b.title = can ? "" : "У цього шрифту є лише одна товщина";
     });
-    paintPhoneLook(o, $("vxPos").value, hookPos);
+    paintPhoneLook(o, capPos, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
     st.capKey = "";
     renderFx();
