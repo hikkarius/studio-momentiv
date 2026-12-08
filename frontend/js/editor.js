@@ -1251,7 +1251,9 @@ const Editor = (() => {
       const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
       const back = () => { const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (st.mode !== "vx" && i >= 0) select(i); };
-      if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num} → «${shelfName(shelfOf(c))}»` : msg, back);
+      const shelf = shelfName(shelfOf(c));
+      const where = msg.includes(shelf) ? "" : ` → «${shelf}»`;  // «✓ В роботі · №6», not «… → «В роботі»» twice
+      if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
       else toast(msg);
     } catch (e) {
       c.review_status = prev;

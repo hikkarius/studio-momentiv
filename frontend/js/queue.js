@@ -464,8 +464,10 @@ const Queue = (() => {
     if (/^Відео скачано/.test(String(msg || ""))) return "Розпізнаю мову";
     if (/^Завантаження відео/.test(String(msg || ""))) return "Скачую відео";
     const m = String(msg || "").replace(/\s*\([^)]*\)/g, "").replace(/:?\s*\d+(?:[.,]\d+)?\s*%\s*$/, "").trim();
-    if (/^Транскрипці/i.test(m)) return "Розпізнаю мову";
-    return m || "Обробляю…";
+    if (/^(Транскри|Витяг аудіо|Розпізнавання мови)/i.test(m)) return "Розпізнаю мову";
+    if (/^(Перевіряю, чи це запис стріму|Стрім:)/.test(m)) return "Дивлюся, чи це запис стріму";
+    if (/^ШІ-пошук/.test(m)) return "Шукаю вірусні моменти";
+    return m ? m.replace(/\.\.\.$/, "…") : "Обробляю…";
   }
 
   /** Steps under the progress bar: download → speech recognition → search for moments. */
@@ -473,8 +475,9 @@ const Queue = (() => {
     if (it.status === "downloading") return /^Відео скачано/.test(it.message || "") ? 1 : 0;
     return (it.progress || 0) < 0.6 ? 1 : 2;
   }
-  function steps(cur) {
-    const done = ["Скачано", "Розпізнано", "Знайдено"], now = ["Скачування", "Розпізнавання", "Пошук"];
+  function steps(cur, fromFile) {
+    // a file from the computer is not downloaded: its first step is just «Файл є»
+    const done = [fromFile ? "Файл є" : "Скачано", "Розпізнано", "Знайдено"], now = ["Скачування", "Розпізнавання", "Пошук"];
     return now.map((t, k) =>
       `<span class="${k < cur ? "ok" : k === cur ? "now" : ""}">${k < cur ? `✓ ${done[k]}` : k === cur ? `● ${t}` : `○ ${t}`}</span>`).join("");
   }
@@ -545,7 +548,7 @@ const Queue = (() => {
             <div class="q-over">
               <b>${stopping ? "Скасовую…" : `${escapeHtml(stageText(it.message))}${pct ? ` · ${pct}%` : ""}`}</b>
               <div class="q-bar${it.status === "downloading" && !pct ? " busy" : ""}"><i style="width:${pct}%"></i></div>
-              ${stopping ? "" : `<div class="q-steps">${steps(stepOf(it))}</div>`}
+              ${stopping ? "" : `<div class="q-steps">${steps(stepOf(it), !it.source_url)}</div>`}
             </div>`;
       const menu = it.status === "limit" && pIndex > 0 ? `
           <button type="button" class="vc-dots" aria-haspopup="true" aria-expanded="false" title="Дії" aria-label="Дії">⋯</button>

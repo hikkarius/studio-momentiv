@@ -533,6 +533,10 @@
 .vx-strip:focus-visible { outline: 2px solid var(--focus-color, var(--ed-accent)); outline-offset: 3px; }
 .vx-stage .vx-note { width: min(100%, 640px); flex: none; }
 .vx-dlbar { width: min(100%, 640px); display: flex; gap: 8px; flex: none; }
+/* a short laptop screen (1080p at 150 %: 1280×720): the stage scrolls, but «Скачати» stays at its bottom edge */
+.vx-stage { overflow-y: auto; }
+.vx-stage > .vx-dlbar { position: sticky; bottom: -16px; z-index: 3; margin-bottom: -16px; padding: 8px 0 16px; background: var(--ed-panel); }
+@media (max-height: 780px) { .vx-screen { min-height: 160px; } }
 #edVx .vx-big { flex: 1; min-width: 0; border: 0; border-radius: 12px; padding: 13px 16px; background: var(--ed-accent-grad); color: var(--ed-accent-ink);
   font-weight: 800; font-size: var(--fs-lg); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vx-big:hover { filter: brightness(1.05); }
