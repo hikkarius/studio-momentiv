@@ -1,0 +1,66 @@
+# Карта коду
+
+Коротка карта: де що лежить. Читай перед пошуком по репозиторію, а не замість нього.
+**Правило:** PR, що додає, видаляє, перейменовує чи розбиває файл або міняє, хто за що відповідає, оновлює цю карту в тому самому PR.
+
+## Екрани → файли
+
+| Екран | Фронтенд (`frontend/`) | Бекенд |
+|---|---|---|
+| Головна: «Додай відео», картки, пошук | `js/home.js`, `js/app.js` (спільні функції, проєкт, результати) | `backend/server.py` (`/api/projects`, `/api/analyze`) |
+| Папки на головній | `js/folders.js` | `backend/db.py`, маршрути папок у `server.py` |
+| Черга | `js/queue.js` | `backend/queue_routes.py`, `queue_runner.py` (по одному за раз) |
+| Крок 1, «Монтажний стіл» | `js/editor.js`, `css/editor.css` | `server.py` (`/api/projects/{id}/clips/...`), `clip_refiner.py`, `pauses.py`, `profanity.py` |
+| Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
+| Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
+| Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
+| Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |
+
+Стилі: `css/tokens.css` (єдине джерело кольорів, шрифтів `--fs-*`, радіусів `--r-*`), далі `style.css`, `editor.css`.
+Усе підключається в `frontend/index.html`; збірки немає, порядок `<script>` важливий.
+
+## Крок 2: вкладки в `frontend/js/vx/`
+
+Кожен файл — `VxParts.<назва>(K)`, підключений в `index.html` перед `vertical.js`. Вкладка міняє лише свої ключі налаштувань
+(`TAB_KEYS` у `vertical.js`; перевірки `tests/test_vertical_tabs.py`, `tests/e2e/test_tab_isolation.py`).
+
+`fit.js` і `bg.js` («Весь кадр»: рух/зум і тло), `focus.js` («Кого показувати»), `halves.js` (split-екран), `seconds.js` («Кадр по секундах»),
+`stream.js` («Стрім: вебка + гра»), `fx.js` («Ефекти»: дзеркало, 4K HDR, віньєтка, колір, зерно, плашка), `fonts.js` (вибір шрифту),
+`ideas.js` (три ідеї заголовка від AI), `music.js`, `tpl.js` («Шаблони»).
+
+Подвійники (прев'ю на JS ↔ рендер на Python): `streamPlan()` в `vertical_geometry.js` ↔ `streamer.plan()`; стиль, розмір, HDR,
+заголовок у прев'ю ↔ `vertical_render.py` (тест `tests/test_preview_render_parity.py`, e2e `test_preview_render_golden.py`). Міняєш одне — міняй і друге.
+
+## Конвеєр аналізу
+
+`backend/job_runner.py` (одне відео): `utils.py` (ffmpeg, YouTube, дедуплікація) → `transcription.py` (Whisper, кеш `.transcript_cache/`)
+→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) → `clip_refiner.py` → клипи 16:9.
+Допоміжне: `state.py` (Whisper/Gemini клієнти), `hwdec.py` (декодування на GPU), `core.py` (фасад), `constants.py`, `languages.py`,
+`subtitles_generator.py` (SRT), `backend/preview_proxy.py` («легка копія» 720p для перегляду).
+Точки входу: `run_studio.py` (вікно/браузер), `repurpose_agent.py` (CLI). Роути зібрані в `backend/server.py`; решта `*_routes.py`
+підключаються до нього, а `backend/lazy_server.py` дає їм доступ до `server` без циклічного імпорту.
+
+## Де лежать дані
+
+| Що | Де |
+|---|---|
+| Налаштування: типові / користувача / ключ | `config.yaml` / `user_settings.json` / `.env` (`GEMINI_API_KEY`); читає `config_loader.py`, схема `config_schema.py` |
+| База (проєкти, кліпи, папки, налаштування кліпів) | `studio_data.db` (SQLite, WAL), код `backend/db.py` |
+| Завантажені відео, музика користувача | `web_uploads/`, `web_uploads/music/` |
+| Результати: 16:9 кліпи, `vertical/` (чиститься при прибиранні диска), рамка вебки `stream.json` | `web_output/<id>/` |
+| Кеш транскрипції | `.transcript_cache/` |
+| Щоденні копії бази | `backups/daily/` |
+| Вбудована музика, моделі (YuNet, Light-ASD), шрифти | `assets/music`, `assets/models`, `frontend/fonts` |
+
+Нові файли даних додавай у `$Keep` в `installer/update.ps1`.
+
+## Тести
+
+- `tests/test_*.py` — швидкі pytest (CI: `.github/workflows/tests.yml`, без e2e і visual).
+- `tests/e2e/` — браузерні (Playwright + Chromium), по екранах: `test_home`, `test_folders_ui`, `test_step2_*`, `test_autoframe_ui`, `test_manual_framing_ui`, `test_music_ui`, `test_safe_zone_ui`, `test_focus`, `test_font_picker`…
+- `tests/visual/` — знімки екранів проти еталонів `baselines/win32`, лише Windows, окремий запуск.
+- `tests/conftest.py` ізолює базу і папки; `scripts/` — розробницькі скрипти (замір, знімки, збірка інсталятора).
+
+## Інсталятор і релізи
+
+`installer/install.ps1`, `update.ps1` + `.bat` у корені; `version.json` + `.github/workflows/release.yml` (скіл `release-for-friends`).
