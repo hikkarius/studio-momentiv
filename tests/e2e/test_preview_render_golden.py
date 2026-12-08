@@ -1,0 +1,189 @@
+"""
+tests/e2e/test_preview_render_golden.py — «золотий кадр»: what the phone preview shows is what the clip gets.
+
+For a few looks (subtitle styles, a two-line title, a safe zone, a bigger title) the test screenshots the phone
+preview at one moment, renders the real 9:16 clip, takes the frame at the same moment and compares where the text is:
+every block of text (title lines, subtitle lines) must sit at the same height, with the same height and width,
+within a small tolerance. The video is a plain grey picture, so only the text differs from the background.
+
+This catches «у прев'ю одне, у кліпі інше» bugs: letter size, line step, line wrap, plates, glow, how low the text sits.
+GOLDEN_SAVE=1 keeps every preview/clip pair in tests/visual/_failures to look at them.
+Colours and font smoothing are not compared (browser and libass draw letters a little differently).
+"""
+import io
+import json
+import os
+import subprocess
+from pathlib import Path
+
+import pytest
+
+from backend import db
+from tests.e2e.conftest import VIDEO_SEC
+
+Image = pytest.importorskip("PIL.Image")
+
+PID = "e2e_golden"
+TITLE = "Золотий кадр"
+CLIP_START, CLIP_END = 10.0, 28.0
+AT = 2.2  # seconds into the clip: a word is on screen (one word every 0.5 s, each 0.4 s long)
+GREY = 0x80
+
+# (name, vertical options). Each look covers something that once looked different in the clip.
+LOOKS = [
+    ("one-default", {"style": "one", "frame": "blur"}),
+    ("hl-big-three-lines", {"style": "hl", "frame": "blur", "size": 1.5}),         # line step (the `font:` shorthand)
+    ("kar-big", {"style": "kar", "frame": "blur", "size": 1.5}),
+    ("gold-big", {"style": "gold", "frame": "blur", "size": 1.5}),
+    ("min-big", {"style": "min", "frame": "blur", "size": 1.6}),
+    ("pod-three-lines", {"style": "pod", "frame": "blur"}),                         # line step 1.2 vs 1.56
+    ("neon-glow", {"style": "neon", "frame": "blur"}),                              # glow size
+    ("box-big", {"style": "box", "frame": "blur", "size": 1.4}),                    # wrap: plate padding narrowed the line
+    ("box-two-plates-reels", {"style": "box", "frame": "blur", "size": 1.4, "safe": "reels", "pos": 86}),  # one plate per line
+    ("one-plate-preset", {"style": "one", "frame": "blur", "preset": "blk"}),
+    ("hl-low-85", {"style": "hl", "frame": "blur", "pos": 85}),                     # the slider (max 80) moved the text up
+    ("pop-title-two-lines", {"style": "pop", "frame": "blur", "hook": True, "hook_full": True,
+                             "hook_text": "Він сказав те, що всі приховують від нас", "hook_size": 1.3}),
+    ("title-plate-tiktok-low", {"style": "hl", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Це змінило все",
+                                "hook_preset": "blk", "hook_size": 2.0, "safe": "tiktok", "pos": 88}),
+    ("title-duo-big", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Два кольори заголовка тут",
+                       "hook_style": "duo", "hook_size": 2.5}),
+]
+if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
+    LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])
+
+# Tolerances, as shares of the phone's height / width
+EDGE_Y = 0.012
+EDGE_X = 0.025
+
+
+@pytest.fixture(scope="module")
+def golden(studio):
+    """A ready project on a plain grey video with one clip «В роботі»."""
+    video = Path(studio["video"]).with_name("grey.mp4")
+    if not video.exists():
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x{GREY:02x}{GREY:02x}{GREY:02x}:size=1280x720:rate=25",
+                        "-f", "lavfi", "-i", "sine=frequency=300", "-t", str(VIDEO_SEC),
+                        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", str(video)],
+                       check=True, timeout=120)
+    if db.get_project(PID):
+        db.delete_project(PID)
+    db.create_project(PID, TITLE, str(video), VIDEO_SEC)
+    db.save_candidate_clips(PID, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Кадр", "reason": "", "caption": "",
+                                   "hashtags": []}])
+    db.update_project_status(PID, "ready")
+    idx = db.get_candidate_clips(PID)[0]["clip_index"]
+    db.update_clip_fields(PID, idx, review_status="keep")
+    yield idx
+    db.delete_project(PID)
+
+
+def _preview_shot(page, studio, idx, safe=None):
+    # the safe zone is remembered by the browser and applies to every clip opened (safe_zone.js)
+    js = f"localStorage.setItem('studio-vx-safe', '{safe}')" if safe else "localStorage.removeItem('studio-vx-safe')"
+    page.add_init_script(js)
+    page.goto(studio["url"] + "/")
+    page.locator(".history-item-left", has_text=TITLE).click()
+    page.locator("#editor").wait_for(state="visible")
+    page.wait_for_function("Editor.state().words > 0")
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    page.wait_for_function("Vertical.state().words > 0")
+    page.keyboard.press("f")  # the big preview: more pixels to compare
+    page.wait_for_function("document.querySelector('.vx-screen').classList.contains('fs')")
+    # only the picture and the text: no guides, buttons or safe-zone shading (they are not in the clip)
+    page.add_style_tag(content="#vxSafe,#vxSafeNote,#vxGuides,#vxFsBtn,#vxBigPlay,#vxBusy,#vxTSel,#vxPart,#vxMusicBadge"
+                               ",.vx-sel,#vxFitBox{display:none!important} #vxPhone{outline:none!important;box-shadow:none!important;border-radius:0!important}")
+    page.evaluate(f"""async () => {{
+        const v = document.getElementById('edVideo');
+        v.pause();
+        v.currentTime = {CLIP_START + AT};
+        await new Promise((r) => v.addEventListener('seeked', r, {{ once: true }}));
+    }}""")
+    page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0", timeout=8000)
+    page.wait_for_timeout(400)  # fonts and the canvas settle
+    return Image.open(io.BytesIO(page.locator("#vxPhone").screenshot())).convert("RGB")
+
+
+def _render_frame(page, studio, idx, size):
+    base = f"{studio['url']}/api/projects/{PID}/clips/{idx}/vertical?subs=true"
+    r = page.request.post(base, timeout=180000)
+    assert r.ok, r.text()
+    data = page.request.get(base, timeout=180000).body()
+    png = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(AT), "-i", "pipe:0", "-frames:v", "1", "-f", "image2pipe",
+                          "-vcodec", "png", "pipe:1"], input=data, capture_output=True, timeout=120).stdout
+    if not png:  # some ffmpeg builds cannot seek in a pipe: go through a file
+        tmp = Path(studio["video"]).with_name(f"golden_{idx}.mp4")
+        tmp.write_bytes(data)
+        png = subprocess.run(["ffmpeg", "-loglevel", "error", "-ss", str(AT), "-i", str(tmp), "-frames:v", "1", "-f", "image2pipe",
+                              "-vcodec", "png", "pipe:1"], capture_output=True, timeout=120).stdout
+    img = Image.open(io.BytesIO(png)).convert("RGB")
+    assert img.size == (1080, 1920)
+    return img.resize(size, Image.LANCZOS)
+
+
+def _text_mask(img):
+    """Pixels clearly unlike the grey background: letters, their outline, plates."""
+    w, h = img.size
+    px = img.load()
+    return [[max(abs(c - GREY) for c in px[x, y]) > 60 for x in range(w)] for y in range(h)]
+
+
+def text_blocks(img):
+    """Blocks of text as (top, bottom, left, right), shares of the picture, top to bottom."""
+    w, h = img.size
+    mask = _text_mask(img)
+    edge = max(2, int(w * 0.01))  # the phone's 1 px border line is no text
+    rows = [sum(r[edge:w - edge]) for r in mask]
+    min_row = max(2, int(w * 0.004))
+    gap = max(2, int(h * 0.006))
+    blocks, start, last = [], None, None
+    for y, n in enumerate(rows):
+        if n >= min_row:
+            if start is None:
+                start = y
+            elif y - last > gap:
+                blocks.append((start, last))
+                start = y
+            last = y
+    if start is not None:
+        blocks.append((start, last))
+    out = []
+    for a, b in blocks:
+        if b - a < h * 0.008:
+            continue  # a stray line of pixels, not text
+        xs = [x for x in range(edge, w - edge) if any(mask[y][x] for y in range(a, b + 1))]
+        if not xs:
+            continue
+        out.append((a / h, b / h, xs[0] / w, xs[-1] / w))
+    return out
+
+
+def _describe(blocks):
+    return "; ".join(f"y {t:.3f}–{b:.3f}, x {l:.3f}–{r:.3f}" for t, b, l, r in blocks) or "немає тексту"
+
+
+@pytest.mark.parametrize("name,opts", LOOKS, ids=[n for n, _ in LOOKS])
+def test_preview_frame_matches_rendered_frame(page, studio, golden, name, opts):
+    idx = golden
+    r = page.request.patch(f"{studio['url']}/api/projects/{PID}/clips/{idx}", data={"vertical_opts": opts})
+    assert r.ok, r.text()
+    preview = _preview_shot(page, studio, idx, opts.get("safe"))
+    page.wait_for_timeout(800)  # the page may save the clip once more after opening: render what it holds
+    rendered = _render_frame(page, studio, idx, preview.size)
+    pb, rb = text_blocks(preview), text_blocks(rendered)
+    debug = Path(__file__).resolve().parent.parent / "visual" / "_failures"
+    msg = f"{name}: preview [{_describe(pb)}] vs clip [{_describe(rb)}]"
+    ok = len(pb) == len(rb) and len(pb) > 0 and all(
+        abs(p[0] - q[0]) <= EDGE_Y and abs(p[1] - q[1]) <= EDGE_Y and abs(p[2] - q[2]) <= EDGE_X and abs(p[3] - q[3]) <= EDGE_X
+        for p, q in zip(pb, rb))
+    if not ok or os.environ.get("GOLDEN_SAVE"):  # GOLDEN_SAVE=1 keeps every pair, to look at them
+        debug.mkdir(exist_ok=True)
+        side = Image.new("RGB", (preview.width * 2 + 10, preview.height), "white")
+        side.paste(preview, (0, 0))
+        side.paste(rendered, (preview.width + 10, 0))
+        side.save(debug / f"golden-{name}.png")
+    assert ok, msg
+    if opts.get("hook"):
+        assert len(pb) >= 2, f"{name}: the title and the subtitles should both be there: {msg}"
+    assert not page.errors
