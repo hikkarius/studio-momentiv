@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import music as music_mod
+from utils import clean_metadata_args
 from hwdec import run_decoding, scale as hw_scale
 
 log = logging.getLogger("shorts_core")
@@ -2110,7 +2111,7 @@ def render_vertical(
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
                 "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
                 "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
                 os.replace(tmp_out, out)
