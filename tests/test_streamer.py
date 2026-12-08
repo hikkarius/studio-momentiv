@@ -554,3 +554,27 @@ def test_detect_webcam_takes_detector_tuples_with_landmarks(monkeypatch):
     assert len(seen) == 4  # one confident face per frame, the weak one dropped
     cx, cy, fw, fh, k = seen[0]
     assert (cx, cy) == pytest.approx(((20 + 30) / W, (250 + 35) / H))
+
+
+def test_clip_own_webcam_frame_replaces_the_videos_only_for_that_clip():
+    """An edit of «Рамки на кадрі» is kept in the clip (opts.stream_cam); other clips keep the video's frame."""
+    from backend import server
+    vr = __import__("vertical_render")
+    info = {"cam": [0.0, 0.5, 0.3, 0.3], "face": [0.1, 0.6], "w": 1920, "h": 1080}
+    assert vr.normalize_opts({})["stream_cam"] is None
+    assert vr.normalize_opts({"stream_cam": [0.5, 0.5, 0.2, 0.2]})["stream_cam"] == [0.5, 0.5, 0.2, 0.2]
+    assert vr.normalize_opts({"stream_cam": False})["stream_cam"] is False
+    assert vr.normalize_opts({"stream_cam": "x"})["stream_cam"] is None
+    assert server._clip_stream_info(info, {"stream_cam": None}) is info  # follows the video
+    own = server._clip_stream_info(info, {"stream_cam": [0.5, 0.5, 0.2, 0.2]})
+    assert own["cam"] == [0.5, 0.5, 0.2, 0.2] and own["face"] is None and info["cam"] == [0.0, 0.5, 0.3, 0.3]
+    assert server._clip_stream_info(info, {"stream_cam": False})["cam"] is None
+
+
+def test_template_never_touches_stream_frames():
+    """A template carries no webcam frame or stream look, and applying it leaves a clip's own ones."""
+    vr = __import__("vertical_render")
+    tpl = vr.template_of({"frame": "stream", "stream_look": {"layout": "pip"}, "stream_cam": [0.1, 0.1, 0.2, 0.2]})
+    assert "stream_look" not in tpl and "stream_cam" not in tpl
+    merged = vr.apply_template({"frame": "stream", "stream_look": {"layout": "full"}, "stream_cam": [0.3, 0.3, 0.2, 0.2]}, tpl)
+    assert merged["stream_look"]["layout"] == "full" and merged["stream_cam"] == [0.3, 0.3, 0.2, 0.2]

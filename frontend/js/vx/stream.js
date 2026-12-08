@@ -4,9 +4,21 @@
 window.VxParts = window.VxParts || {};
 VxParts.stream = (K) => {
   const ctx = K.ctx;
-  const { st, cleanLook, streamPlan, OW, NICK_STYLES, $, escapeText, OH, handlePoints, LOOK_DEFAULT, uhGo, uh, uhNote, SIZE_KEYS, r4, save, loadPlan } = K;
+  const { st, cleanLook, streamPlan, OW, NICK_STYLES, $, escapeText, OH, handlePoints, LOOK_DEFAULT, uhGo, uh, uhNote, SIZE_KEYS, r4, save, loadPlan, flush } = K;
   // this tab's own state: lookSeq, drag
   const streamOn = () => st.opts && st.opts.frame === "stream" && st.plan && st.plan.layout.kind === "stream" && st.stream;
+  /** The webcam frame in effect: this clip's own (opts.stream_cam; false = none) → the video's. */
+  const camOf = () => {
+    const own = st.opts && st.opts.stream_cam;
+    if (own === false) return null;
+    return own || (st.stream && st.stream.cam) || null;
+  };
+  /** The face point of that frame (the video's one counts only while it is inside the frame). */
+  const faceOf = () => {
+    const cam = camOf(), f = st.stream && st.stream.face;
+    if (!cam || !f) return null;
+    return f[0] >= cam[0] && f[0] <= cam[0] + cam[2] && f[1] >= cam[1] && f[1] <= cam[1] + cam[3] ? f : null;
+  };
   /** The look in effect: being dragged → this clip's own → the video's. */
   const look = () => cleanLook(st.live || (st.opts && st.opts.stream_look) || (st.stream && st.stream.look));
   /** The stream plan for the preview (memoised: draw() asks every frame). */
@@ -14,8 +26,8 @@ VxParts.stream = (K) => {
     if (!streamOn()) return null;
     const src = st.plan.src || { w: st.stream.w, h: st.stream.h };
     const lk = look();
-    const key = JSON.stringify([st.stream.cam, st.stream.face, src.w, src.h, lk]);
-    if (!st.spMemo || st.spMemo.key !== key) st.spMemo = { key, sp: streamPlan(st.stream.cam, st.stream.face, src.w, src.h, lk) };
+    const key = JSON.stringify([camOf(), faceOf(), src.w, src.h, lk]);
+    if (!st.spMemo || st.spMemo.key !== key) st.spMemo = { key, sp: streamPlan(camOf(), faceOf(), src.w, src.h, lk) };
     return st.spMemo.sp;
   }
 
@@ -123,19 +135,20 @@ VxParts.stream = (K) => {
     const s = st.stream;
     let html = "";
     if (on && !s) html = "Шукаю вебку на стрімі…";
-    else if (s && s.cam) html = s.auto === false ? "<b>✓ Рамку вебки виставлено вручну.</b> Одна на всі кліпи цього відео."
-      : "<b>✓ Вебку знайдено.</b> Перевір рамку на кадрі; одна на всі кліпи цього відео.";
-    else if (s) html = s.auto === false ? "<b class=\"no\">Вебку вимкнено:</b> на телефоні лише гра."
+    else if (s && camOf()) html = st.opts.stream_cam ? "<b>✓ Своя рамка вебки в цьому кліпі.</b> Інші кліпи її не бачать."
+      : s.auto === false ? "<b>✓ Рамку вебки виставлено вручну.</b> Дія з кадру стосується лише цього кліпу."
+      : "<b>✓ Вебку знайдено.</b> Перевір рамку на кадрі; зміни стосуються лише цього кліпу.";
+    else if (s) html = (s.auto === false || (st.opts && st.opts.stream_cam === false)) ? "<b class=\"no\">Вебку вимкнено:</b> на телефоні лише гра."
       : `<b class="no">Вебку не знайдено.</b> ${escapeText(s.note || "")} Натисни «Рамка вебки» і познач її на кадрі.`;
     $("vxCamSt").innerHTML = html;
-    $("vxCamOff").disabled = !(s && s.cam);
+    $("vxCamOff").disabled = !camOf();
     renderLook();
     placeBoxes();
   }
 
   /** Sliders and styling controls show the look in effect (the clip's own or the video's). */
   function renderLook() {
-    const lk = look(), hasCam = !!(st.stream && st.stream.cam), pip = lk.layout === "pip";
+    const lk = look(), hasCam = !!camOf(), pip = lk.layout === "pip";
     $("vxLay").hidden = !hasCam;
     document.querySelectorAll("#vxLay button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.layout)));
     $("vxRoundRow").hidden = !hasCam || !pip;
@@ -147,7 +160,9 @@ VxParts.stream = (K) => {
     document.querySelectorAll("#vxNickStyle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.nick_style)));
     $("vxCamDiv").checked = lk.divider;
     if (document.activeElement !== $("vxNick")) $("vxNick").value = lk.nick;
-    $("vxLookOwn").checked = !!st.opts.stream_look;
+    const own = isOwn();
+    $("vxLookWho").textContent = own ? "Цей кліп має свій вигляд рамок" : "Вигляд рамок спільний із відео";
+    $("vxLookDrop").hidden = !own;
     renderSel();
   }
 
@@ -211,33 +226,66 @@ VxParts.stream = (K) => {
     }
   }
 
-  /** Keeps the change: in this clip (own look) or in the video (every clip without its own). */
+  const isOwn = () => !!(st.opts && st.opts.stream_look);
+  /** The first edit of a clip gives it its own look and webcam frame (a copy of the video's); later edits change that copy. */
+  function ensureOwn() {
+    if (isOwn()) return;
+    st.opts.stream_look = cleanLook(st.stream && st.stream.look);
+    if (st.opts.stream_cam == null && st.stream) st.opts.stream_cam = st.stream.cam ? [...st.stream.cam] : false;
+  }
+
+  /** Keeps the change in THIS clip only; «Застосувати до всіх кліпів» shares it with the video. */
   async function commitLook(patch, { keepHistory = false } = {}) {
     const lk = cleanLook({ ...look(), ...patch });
     if (!keepHistory) uhNote();
     SIZE_KEYS.forEach((k) => { if (typeof lk[k] === "number") lk[k] = r4(lk[k]); });
     st.live = null;
-    if (st.opts.stream_look) {
-      st.opts.stream_look = lk;
-      save();
-      afterLook();
+    ensureOwn();
+    st.opts.stream_look = lk;
+    save();
+    afterLook();
+  }
+
+  /** The clip goes back to the video's look and webcam frame. */
+  function dropOwn() {
+    uhNote();
+    st.opts.stream_look = null;
+    st.opts.stream_cam = null;
+    st.live = null;
+    save();
+    afterLook();
+    flush().then(() => loadPlan(true));
+  }
+
+  /** This clip's look and webcam frame become the video's; clips with their own look are asked first. */
+  async function applyToAll() {
+    const lk = look(), cam = camOf();
+    const pid = ctx.pid();
+    const others = ctx.clips().filter((c) => c.clip_index !== ctx.clip().clip_index && c.vertical_opts && (c.vertical_opts.stream_look || c.vertical_opts.stream_cam != null));
+    if (others.length && typeof askConfirm === "function" &&
+        !(await askConfirm(`${others.length} ${others.length === 1 ? "кліп має" : "кліпів мають"} свій вигляд рамок. Вони теж стануть такими, як цей.`, { ok: "Застосувати до всіх", title: "Замінити їхній вигляд?" }))) return;
+    try {
+      st.stream = await ctx.api(`/api/projects/${pid}/stream`, {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cam, look: lk }),
+      });
+      st.streamPid = pid;
+      for (const c of others) {
+        const o = { ...c.vertical_opts, stream_look: null, stream_cam: null };
+        await ctx.patch({ vertical_opts: o }, true, c);
+      }
+    } catch (e) {
+      ctx.toast("Не вдалося застосувати до всіх кліпів: " + e.message, true);
       return;
     }
-    if (st.stream) st.stream = { ...st.stream, look: lk }; // show it right away; the server answer replaces it
-    if (!keepHistory) uhNote();
+    uhNote();
+    st.opts.stream_look = null;
+    st.opts.stream_cam = null;
+    st.live = null;
+    save();
     afterLook();
-    const seq = (st.lookSeq = (st.lookSeq || 0) + 1);
-    try {
-      const got = await ctx.api(`/api/projects/${ctx.pid()}/stream`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep_cam: true, look: lk }),
-      });
-      if (seq !== st.lookSeq) return; // a newer change is on its way: its answer wins
-      st.stream = got;
-      st.streamPid = ctx.pid();
-    } catch (e) {
-      if (seq === st.lookSeq) ctx.toast("Не вдалося зберегти вигляд стріму: " + e.message, true);
-    }
-    afterLook();
+    await flush();
+    await loadPlan(true);
+    ctx.toast("Рамки застосовано до всіх кліпів цього відео");
   }
   function afterLook() {
     renderLook();
@@ -248,18 +296,12 @@ VxParts.stream = (K) => {
     placeBoxes();
   }
 
-  function setOwnLook(on) {
-    st.opts.stream_look = on ? look() : null;
-    save();
-    renderStream();
-  }
-
   /** Puts the webcam frame and the game area over the 16:9 picture (percentages of the frame). */
   function placeBoxes() {
     if ($("vxFed").hidden) return;
     const s = st.stream, cb = $("vxCamB"), gb = $("vxGameB");
     const put = (el, r) => { el.style.left = `${r[0] * 100}%`; el.style.top = `${r[1] * 100}%`; el.style.width = `${r[2] * 100}%`; el.style.height = `${r[3] * 100}%`; };
-    const cam = st.drag && st.drag.cam ? st.drag.cam : s && s.cam;
+    const cam = st.drag && st.drag.cam ? st.drag.cam : camOf();
     cb.hidden = !cam;
     if (cam) { put(cb, cam); cb.classList.toggle("low", cam[1] < 0.08); }
     const sp = curSp();
@@ -276,7 +318,21 @@ VxParts.stream = (K) => {
     g.drawImage(v, 0, 0, cv.width, cv.height);
   }
 
+  /** The webcam frame (cam = [x, y, w, h], or null = no webcam) is kept in THIS clip; the video's own one stays. */
   async function saveStream(body) {
+    if ("cam" in body) {
+      uhNote();
+      ensureOwn();
+      st.opts.stream_cam = body.cam ? body.cam.map(r4) : false;
+      st.drag = null;
+      st.spMemo = null;
+      save();
+      afterLook();
+      renderStream();
+      await flush();
+      await loadPlan(true);
+      return;
+    }
     try {
       st.stream = await ctx.api(`/api/projects/${ctx.pid()}/stream`, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
@@ -318,7 +374,7 @@ VxParts.stream = (K) => {
     if (!onCam && !onGame) return;
     e.preventDefault();
     const x0 = (e.clientX - r.left) / r.width, y0 = (e.clientY - r.top) / r.height;
-    const cam0 = st.stream && st.stream.cam ? [...st.stream.cam] : null;
+    const cam0 = camOf() ? [...camOf()] : null;
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
     const g0 = game ? [game.src[0] + game.src[2] / 2, game.src[1] + game.src[3] / 2] : [0.5, 0.5];
@@ -352,5 +408,5 @@ VxParts.stream = (K) => {
   }
 
 
-  return { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, setOwnLook, drawSource, saveStream, redetect, setView, startDrag };
+  return { camOf, faceOf, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag };
 };

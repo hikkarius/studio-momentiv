@@ -50,7 +50,7 @@ const Vertical = (() => {
   // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
   // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
   const TAB_KEYS = {
-    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look"],
+    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look", "stream_cam"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
     hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
@@ -452,7 +452,7 @@ const Vertical = (() => {
     const own = clip.vertical_opts || {};
     const base = { style: "hl", frame: "auto", pos: null, hook: false, edits: {}, size: 1, color: null, text: null,
       hook_text: null, hook_style: "white", hook_size: 1, hook_full: false,
-      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, focus: [], fx: null };
+      round: false, stroke: null, hook_round: false, hook_stroke: null, hook_pos: null, stream_look: null, stream_cam: null, focus: [], fx: null };
     const o = Object.keys(own).length ? { ...base, ...own, edits: { ...(own.edits || {}) } } : { ...base, ...readTemplate(), edits: {} };
     if (!Object.keys(own).length && streamVideos().includes(ctx.pid())) o.frame = "stream";
     // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
@@ -957,7 +957,7 @@ const Vertical = (() => {
       lane.hidden = !segs.length || !!st.sec;
       lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
     }
-    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look]);
+    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look, st.opts.stream_cam]);
     if (key === st.tilesKey) return;
     st.tilesKey = key;
     clearTimeout(st.tilesTimer);
@@ -1005,7 +1005,7 @@ const Vertical = (() => {
   // video's shared stream look. Each change is noticed by comparing with the last state (see uhNote), so a tab needs no code of its own.
   const uh = { undo: [], redo: [], last: null, t: 0, timer: null };
   const clone = (x) => JSON.parse(JSON.stringify(x));
-  const uhSnap = () => ({ o: clone(st.opts), c: clone(secCuts()), l: !st.opts.stream_look && st.stream && st.stream.look ? cleanLook(st.stream.look) : null });
+  const uhSnap = () => ({ o: clone(st.opts), c: clone(secCuts()), l: null });
   function uhReset() {
     clearTimeout(uh.timer); uh.timer = null;
     uh.undo = []; uh.redo = []; uh.t = 0;
@@ -1045,7 +1045,6 @@ const Vertical = (() => {
     st.opts = s.o;
     st.secCuts = s.c;
     st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
-    if (!st.opts.stream_look && s.l && st.stream && JSON.stringify(cleanLook(st.stream.look)) !== JSON.stringify(s.l)) commitLook(s.l, { keepHistory: true });
     if (wasFrame !== st.opts.frame) { setStreamUse(st.opts.frame === "stream"); if (st.opts.frame !== "stream") st.view = "phone"; }
     uh.last = JSON.stringify(uhSnap());
     uh.t = 0;
@@ -1147,7 +1146,7 @@ const Vertical = (() => {
   const { OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS } = window.VerticalGeometry;
 
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
-  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, setOwnLook, drawSource, saveStream, redetect, setView, startDrag;
+  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag;
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
@@ -1255,7 +1254,7 @@ const Vertical = (() => {
     renderSel();
     const ph = $("vxPhone");
     try { ph.setPointerCapture(e.pointerId); } catch (_) {}
-    const sp = curSp(), lk = look(), cam = st.stream.cam;
+    const sp = curSp(), lk = look(), cam = camOf();
     const p = hit.part;
     const start = { dst: p ? [...p.dst] : null, src: p ? [...p.src] : null, nick: sp.nick ? [sp.nick.x, sp.nick.y, sp.nick.w, sp.nick.h] : null,
       zoom: p ? (p.role === "cam" ? lk.cam_zoom : lk.game_zoom) : 1 };
@@ -1761,8 +1760,8 @@ const Vertical = (() => {
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
-    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, setOwnLook, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
-    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, setOwnLook, drawSource, saveStream, redetect, setView, startDrag });
+    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
+    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag });
     ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip } = VxParts.seconds(K));
     Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip });
     wireSideResize();
@@ -1831,7 +1830,8 @@ const Vertical = (() => {
     $("vxSelReset").addEventListener("click", (e) => { e.stopPropagation(); resetSel(); });
     $("vxSelReset").addEventListener("pointerdown", (e) => e.stopPropagation());
     $("vxNick").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
-    $("vxLookOwn").addEventListener("change", (e) => setOwnLook(e.target.checked));
+    $("vxLookAll").addEventListener("click", applyToAll);
+    $("vxLookDrop").addEventListener("click", dropOwn);
     $("vxUndo").addEventListener("click", () => undoLook(true));
     $("vxRedo").addEventListener("click", () => undoLook(false));
     document.addEventListener("keydown", (e) => {
@@ -1871,7 +1871,7 @@ const Vertical = (() => {
     $("vxCamFind").addEventListener("click", redetect);
     $("vxCamOff").addEventListener("click", () => saveStream({ cam: null }));
     $("vxCamMark").addEventListener("click", () => {
-      if (st.stream && !st.stream.cam) saveStream({ cam: [0.02, 0.66, 0.26, 0.3] });
+      if (st.stream && !camOf()) saveStream({ cam: [0.02, 0.66, 0.26, 0.3] });
       setView("frame");
     });
     $("vxFed").addEventListener("pointerdown", startDrag);
@@ -2118,14 +2118,14 @@ const Vertical = (() => {
   /** Read-only snapshot for UI tests. */
   function state() {
     return { opts: st.opts, layout: st.plan && st.plan.layout.kind, words: st.words.length, cap: $("vxCap").textContent,
-      stream: curSp(), server: st.plan && st.plan.layout.stream, cam: st.stream && st.stream.cam, view: st.view,
+      stream: curSp(), server: st.plan && st.plan.layout.stream, cam: camOf(), view: st.view,
       look: st.opts && st.opts.frame === "stream" ? look() : null,
       sec: { open: !!st.sec, segs: st.opts ? secCurSegs().map((x) => [x.t0, x.t1, x.who]) : [], marks: st.opts ? st.opts.focus : [] },
       strip: { tiles: $("vxTiles").children.length, done: !!st.tilesKey && st.tilesDone === st.tilesKey, lane: [...$("vxLane").children].map((e) => e.textContent), laneHidden: $("vxLane").hidden } };
   }
 
   /** The preview's plan for a look (tests compare it with streamer.plan). */
-  function twin(lk) { return st.stream ? streamPlan(st.stream.cam, st.stream.face, st.plan.src.w, st.plan.src.h, lk) : null; }
+  function twin(lk) { return st.stream ? streamPlan(camOf(), faceOf(), st.plan.src.w, st.plan.src.h, lk) : null; }
 
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }

@@ -1142,7 +1142,9 @@
                       <button type="button" data-v="tape"><span class="vx-nkp"><span class="nk-tape">NICK</span></span><b>Стрічка</b></button>
                     </div>
                     <div class="vx-lookfoot">
-                      <label class="vx-check"><input type="checkbox" id="vxLookOwn"> Лише для цього кліпу</label>
+                      <span class="vx-lookwho" id="vxLookWho"></span>
+                      <button type="button" class="ed-btn sm" id="vxLookAll" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Застосувати до всіх кліпів</button>
+                      <button type="button" class="ed-btn sm" id="vxLookDrop" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
                       <span class="vx-hist">
                         <button type="button" class="ed-btn sm" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
                         <button type="button" class="ed-btn sm" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
