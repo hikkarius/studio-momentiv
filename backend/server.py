@@ -1028,13 +1028,17 @@ def _levels(project_id: str, proj: Dict[str, Any], lo: float, hi: float) -> List
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/levels")
-def get_clip_levels(project_id: str, clip_index: int, pad: float = 10.0):
+def get_clip_levels(project_id: str, clip_index: int, pad: float = 10.0, lo: float | None = None, hi: float | None = None):
     """Audio loudness around a clip (clip ± pad) for the waveform on the word track."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     pad = max(0.0, min(float(pad), 30.0))
     dur = float(proj.get("duration") or 0.0) or float(clip["end_sec"]) + pad
-    lo = round(max(0.0, float(clip["start_sec"]) - pad), 2)
-    hi = round(min(dur, float(clip["end_sec"]) + pad), 2)
+    if lo is None or hi is None:
+        lo = round(max(0.0, float(clip["start_sec"]) - pad), 2)
+        hi = round(min(dur, float(clip["end_sec"]) + pad), 2)
+    else:
+        lo = round(max(0.0, float(lo)), 2)
+        hi = round(min(dur, float(hi), lo + 600.0), 2)
     levels = _levels(project_id, proj, lo, hi)
     return {"start": lo, "rate": pauses.LEVEL_RATE, "db": levels,
             "threshold": round(pauses.silence_threshold(levels), 1) if levels else None}
@@ -1237,7 +1241,7 @@ def save_title_choice(project_id: str, clip_index: int, payload: TitleChoiceRequ
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/words")
-def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0):
+def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0, lo: float | None = None, hi: float | None = None):
     """Word-level transcript around a clip (clip ± pad seconds) for click-to-trim in the editor."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     pad = max(0.0, min(float(pad), 30.0))
@@ -1245,13 +1249,16 @@ def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0):
     if not cached:
         return {"words": [], "available": False}
     _, words, _ = cached
-    lo, hi = clip["start_sec"] - pad, clip["end_sec"] + pad
+    if lo is None or hi is None:  # the editor asks for an explicit window while a bound is dragged past the loaded text
+        lo, hi = clip["start_sec"] - pad, clip["end_sec"] + pad
+    else:
+        lo, hi = max(0.0, float(lo)), min(float(hi), float(lo) + 600.0)
     out = [
         {"start": round(float(w["start"]), 2), "end": round(float(w["end"]), 2), "word": str(w.get("word", "")).strip()}
         for w in words
         if lo <= float(w.get("start", -1)) <= hi
     ]
-    return {"words": out, "available": True}
+    return {"words": out, "available": True, "lo": lo, "hi": hi}
 
 
 @app.get("/api/projects/{project_id}/export-zip")

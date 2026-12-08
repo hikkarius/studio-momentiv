@@ -767,16 +767,47 @@ const Editor = (() => {
     const c = clip();
     const key = `${c.clip_index}`;
     st.wordsFor = key;
+    st.textRange = null;
     $("edWords").textContent = "Завантаження тексту…";
     let words = [];
+    const lo = Math.max(0, c.start_sec - TEXT_PAD), hi = c.end_sec + TEXT_PAD;
     try {
-      const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}/words?pad=10`);
+      const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}/words?lo=${lo}&hi=${hi}`);
       words = data.words || [];
+      st.textRange = { lo, hi };
     } catch (_) { /* no transcript: the editor still works with the edges */ }
     if (st.wordsFor !== key) return;
     st.words = words;
     renderWords();
     renderTrack();
+  }
+
+  /** Text and sound wave are loaded a bit beyond the clip; when a dragged edge gets near the end of what is loaded, load further (no switching videos needed). */
+  const TEXT_PAD = 30;
+  function ensureText() {
+    const c = clip(), R = st.textRange;
+    if (!c || !R || st.textBusy) return;
+    const dur = st.project.duration || Infinity;
+    const nearLo = R.lo > 0 && c.start_sec - R.lo < TEXT_PAD / 3, nearHi = R.hi < dur && R.hi - c.end_sec < TEXT_PAD / 3;
+    if (!nearLo && !nearHi) return;
+    const lo = Math.max(0, c.start_sec - TEXT_PAD), hi = c.end_sec + TEXT_PAD;
+    const key = st.wordsFor;
+    st.textBusy = true;
+    Promise.all([
+      api(`/api/projects/${pid()}/clips/${c.clip_index}/words?lo=${lo}&hi=${hi}`).catch(() => null),
+      api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?lo=${lo}&hi=${hi}`).catch(() => null),
+    ]).then(([w, l]) => {
+      st.textBusy = false;
+      if (clip() !== c || st.wordsFor !== key) return;
+      if (w && w.words) { st.words = w.words; st.textRange = { lo, hi }; renderWords(); renderTrack(); }
+      if (l && l.db && l.db.length) {
+        const sorted = [...l.db].sort((a, b) => a - b);
+        const q = (f) => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))];
+        st.levels = { key: `${c.clip_index}:${c.start_sec}:${c.end_sec}`, start: l.start, rate: l.rate, db: l.db, floor: q(0.1) - 3, top: q(0.97) };
+        drawWave();
+      }
+      ensureText(); // the edge may have moved on while loading
+    });
   }
 
   /** Play from the playhead to the clip end, then jump back to the start. At the very end: start over. */
@@ -870,6 +901,7 @@ const Editor = (() => {
     if (!st.drag) { const t = video().currentTime; if (t < start || t > end) seek(t); }
     renderDetails();
     renderTrack();
+    ensureText();
     if (!save) return true;
     renderOverview();
     renderList();
@@ -2146,7 +2178,7 @@ const Editor = (() => {
   /** Read-only snapshot for UI tests and debugging. */
   function state() {
     const c = clip();
-    return { cur: st.cur, clipIndex: c?.clip_index, num: c?.num, start: c?.start_sec, end: c?.end_sec, words: st.words.length, time: video().currentTime, paused: video().paused };
+    return { cur: st.cur, clipIndex: c?.clip_index, num: c?.num, start: c?.start_sec, end: c?.end_sec, words: st.words.length, lastWord: st.words.length ? st.words[st.words.length - 1].end : 0, time: video().currentTime, paused: video().paused };
   }
 
   return { init, open, close, state, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
