@@ -2139,10 +2139,24 @@ TEMPLATE_FIELDS = ("style", "frame", "pos", "hook", "size", "color", "text", "ho
                    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "fx")
 
 
+def frame_group(frame: Any) -> str:
+    """The framing family a template belongs to: «auto» (Авто), «blur» (Весь кадр) or «stream» (Стрім)."""
+    return "stream" if frame == "stream" else "blur" if frame in ("blur", "center") else "auto"
+
+
+def template_mode(saved: Optional[Dict[str, Any]]) -> str:
+    """Framing family of a SAVED template. Templates saved before «mode» existed: by their frame; none = saved on a stream."""
+    saved = saved or {}
+    if saved.get("mode") in ("auto", "blur", "stream"):
+        return saved["mode"]
+    return frame_group(saved["frame"]) if "frame" in saved else "stream"
+
+
 def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Only the template part of clip options, cleaned."""
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
+    tpl["mode"] = frame_group(clean["frame"])  # a template is offered only for clips in the same framing family
     tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
@@ -2150,16 +2164,19 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return tpl
 
 
-def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any]) -> Dict[str, Any]:
-    """Clip options with the template's look put over them (word edits and the title text kept)."""
+def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any], frame: Optional[str] = None) -> Dict[str, Any]:
+    """Clip options with the template's look put over them (word edits and the title text kept).
+    The framing is never changed by a template; `frame` is the clip's current one when the clip has no saved options yet."""
     merged = dict(normalize_opts(opts))
+    if frame in FRAME_MODES and not (opts or {}).get("frame"):
+        merged["frame"] = frame
     look = template_of(template)
+    look.pop("mode", None)
     if not isinstance((template or {}).get("fx"), dict):
         look.pop("fx", None)  # a template saved before «Унікалізація» keeps the clip's own effects
     else:
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
-    if (template or {}).get("frame") in (None, "stream"):
-        look.pop("frame", None)  # a template without a frame keeps the clip's own
+    look.pop("frame", None)  # the framing (Авто / Весь кадр / Стрім) always stays the clip's own
     for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)

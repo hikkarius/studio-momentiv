@@ -888,3 +888,20 @@ def test_vignette_darkens_the_corners_on_every_frame():
         centre, corner = f.getpixel((w // 2, h // 2)), f.getpixel((5, 5))
         assert abs(centre - 128) <= 6 and corner < centre * 0.75
     assert vr.fx_graph({"vig": {"on": True, "power": 0, "size": 40}}) == ""
+
+
+def test_template_never_changes_the_framing_and_knows_its_mode():
+    auto_tpl = vr.template_of({"style": "one", "frame": "auto"})
+    assert auto_tpl["mode"] == "auto"
+    assert vr.template_mode(auto_tpl) == "auto"
+    assert vr.template_mode(vr.template_of({"frame": "center"})) == "blur"
+    assert vr.template_mode(vr.template_of({"frame": "stream"})) == "stream"
+    # templates saved before «mode»: by their frame; no frame at all = saved on a stream
+    assert vr.template_mode({"frame": "blur"}) == "blur"
+    assert vr.template_mode({"style": "hl"}) == "stream"
+    # an «Авто» template put on a stream clip keeps «Стрім»
+    out = vr.apply_template({"frame": "stream", "style": "hl"}, auto_tpl)
+    assert out["frame"] == "stream" and out["style"] == "one"
+    # a clip with no saved options yet: its current framing (from the client) is kept
+    assert vr.apply_template({}, auto_tpl, "stream")["frame"] == "stream"
+    assert vr.apply_template({"frame": "blur"}, {"style": "one", "frame": "auto"})["frame"] == "blur"
