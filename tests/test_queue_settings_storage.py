@@ -290,6 +290,22 @@ def test_storage_scan_and_cleanup(monkeypatch, tmp_path):
     assert r["storage"]["totals"]["clips"] == 0
 
 
+def test_preview_copy_left_by_a_closed_studio_is_junk():
+    _project("proj_prev")
+    out = server.OUTPUT_DIR / "proj_prev"
+    out.mkdir(parents=True, exist_ok=True)
+    dead = out / "tmp_ab12cd_preview.mp4"   # the studio closed while making the preview copy
+    dead.write_bytes(b"x" * 900)
+    _old(dead, days=1)
+    live = out / "tmp_ef34ab_preview.mp4"   # being made right now
+    live.write_bytes(b"x" * 50)
+    keep = out / "preview.mp4"
+    keep.write_bytes(b"x" * 70)
+    assert client.get("/api/storage").json()["totals"]["junk"] == 900
+    assert client.post("/api/storage/cleanup", json={"junk": True}).json()["freed_bytes"] == 900
+    assert not dead.exists() and live.exists() and keep.exists()
+
+
 def test_storage_cleanup_single_project_and_validation():
     _project("proj_one")
     _project("proj_two")
