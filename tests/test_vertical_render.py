@@ -786,3 +786,32 @@ def test_safe_zone_lets_subtitles_sit_lower_but_only_with_a_zone():
     y = lambda s: int(s.split("\\pos(")[1].split(",")[1].split(")")[0])
     ass_y = lambda a: [y(l) for l in a.splitlines() if l.startswith("Dialogue") and "Txt" in l][0]
     assert ass_y(low) == int(vr.OUT_H * 0.89) and ass_y(plain) == int(vr.OUT_H * 0.85)
+
+
+def test_trimming_a_clip_reuses_one_padded_face_scan(tmp_path, monkeypatch):
+    """Dragging an edge back and forth must not decode the source again every time (9 s per scan on a 4K file)."""
+    pid, idx, _ = _project_with_clip(tmp_path)   # clip 10..15 s of a 60 s video
+    scans = []
+
+    def fake_detect(source, start, end, **k):
+        scans.append((round(start, 2), round(end, 2)))
+        n = int(round((end - start) * 4))
+        return {"w": 1920, "h": 1080, "cuts": [round(end - start - 1, 3)],
+                "samples": [[round(i * 0.25, 3), [[0.5, 0.4, 0.1, 0.2, 0.9, -1]]] for i in range(n + 1)]}
+
+    monkeypatch.setattr(vr, "detect_faces", fake_detect)
+    proj = db.get_project(pid)
+    clip = lambda: db.get_candidate_clips(pid)[0]
+
+    first = server._clip_faces(pid, proj, clip())
+    assert scans == [(10.0, 15.0)] and first["samples"][-1][0] == 5.0      # the first look: just the clip
+    client.put(f"/api/projects/{pid}/clips/{idx}/trim", json={"start_sec": 11.0, "end_sec": 16.0})
+    server._clip_faces(pid, proj, clip())
+    assert scans[-1] == (6.0, 21.0)                                         # a trim: padded around the clip
+    for s, e in [(12.0, 17.5), (7.0, 12.0), (11.0, 16.0)]:                  # more drags inside the pad: no scan
+        client.put(f"/api/projects/{pid}/clips/{idx}/trim", json={"start_sec": s, "end_sec": e})
+        faces = server._clip_faces(pid, proj, clip())
+        assert faces["samples"][0][0] == 0.0 and abs(faces["samples"][-1][0] - (e - s)) < 0.01
+        assert all(0 < t < e - s for t in faces["cuts"])                    # cuts move with the clip's start
+    assert len(scans) == 2
+    assert len(list(server._vertical_dir(pid).glob("faces4_*.json"))) == 1

@@ -1388,50 +1388,79 @@ def get_vertical_bg(project_id: str, name: str):
     return FileResponse(path, headers={"Cache-Control": "private, max-age=86400"})
 
 
+FACES_TRIM_PAD = 5.0  # after a trim the new scan reaches this far past the clip, so the next drags reuse it
+
+
+def _slice_faces(faces: Dict[str, Any], offset: float, dur: float) -> Dict[str, Any]:
+    """Face samples of a wider scan → the clip's own part; times stay relative to the clip's start."""
+    lo, hi = offset - 0.01, offset + dur + 0.01
+    samples = [[round(t - offset, 3), fs] for t, fs in faces.get("samples", []) if lo <= t <= hi]
+    cuts = [round(t - offset, 3) for t in faces.get("cuts", []) if offset + 0.1 < t < offset + dur - 0.1]
+    return {**faces, "samples": samples, "cuts": cuts}
+
+
 def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> Dict[str, Any]:
-    """Face samples for the clip's current bounds (cached on disk, ~3-5 s on first call)."""
+    """Face samples for the clip's current bounds (cached on disk, ~3-10 s on first call).
+    A file faces4_<clip>_<from>_<to>.json may cover more than the clip: after a trim the scan is padded,
+    so dragging an edge back and forth reuses it instead of decoding the source again each time."""
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     vdir = _vertical_dir(project_id)
+    idx, start, end = clip["clip_index"], float(clip["start_sec"]), float(clip["end_sec"])
     # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once.
     # Who talks comes from Light-ASD (lips + sound) when it can run; a file made without it is made again.
-    path = vdir / f"faces4_{clip['clip_index']}_{clip['start_sec']:.2f}_{clip['end_sec']:.2f}.json"
     asd = active_speaker.available()
 
-    def cached() -> Optional[Dict[str, Any]]:
-        try:
-            faces = json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            return None
-        return faces if not asd or faces.get("speaker") in ("light-asd", "mouth") else None
+    def covering() -> Optional[Dict[str, Any]]:
+        for f in vdir.glob(f"faces4_{idx}_*.json"):
+            try:
+                s0, e0 = (float(v) for v in f.stem.split("_")[2:4])
+            except ValueError:
+                continue
+            if s0 > start + 0.01 or e0 < end - 0.01:
+                continue
+            try:
+                faces = json.loads(f.read_text(encoding="utf-8"))
+            except Exception:
+                continue
+            if asd and faces.get("speaker") not in ("light-asd", "mouth"):
+                continue
+            return faces if abs(s0 - start) < 0.01 and abs(e0 - end) < 0.01 else _slice_faces(faces, start - s0, end - start)
+        return None
 
-    if path.exists() and (faces := cached()) is not None:
+    if (faces := covering()) is not None:
         return faces
-    lock = _get_slice_path_lock(str(path))
+    lock = _get_slice_path_lock(str(vdir / f"faces4_{idx}"))
     with lock:
-        if path.exists() and (faces := cached()) is not None:
+        if (faces := covering()) is not None:
             return faces
+        olds = [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{idx}_*.json")]
+        # the first look scans just the clip; once it was trimmed, scan a little around it
+        pad = FACES_TRIM_PAD if any(p.name.startswith("faces4_") for p in olds) else 0.0
+        s0 = max(0.0, start - pad)
+        e0 = min(float(proj.get("duration") or end + pad), end + pad) if pad else end
+        e0 = max(e0, end)
         try:
-            faces = vertical_render.detect_faces(source_path, clip["start_sec"], clip["end_sec"])
+            faces = vertical_render.detect_faces(source_path, s0, e0)
         except ImportError:
             raise HTTPException(status_code=500, detail="Не встановлено OpenCV. Виконай: pip install opencv-python")
         except Exception as e:
-            log.warning(f"Face detection failed for clip {clip['clip_index']}: {e}")
+            log.warning(f"Face detection failed for clip {idx}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
         if asd:
             try:
-                faces = active_speaker.score_faces(source_path, clip["start_sec"], clip["end_sec"], faces)
+                faces = active_speaker.score_faces(source_path, s0, e0, faces)
             except Exception as e:  # the mouth movement still tells who talks, only less surely
-                log.warning(f"Light-ASD failed for clip {clip['clip_index']}: {e}")
+                log.warning(f"Light-ASD failed for clip {idx}: {e}")
                 faces["speaker"] = "mouth"
-        for old in [p for v in ("faces", "faces2", "faces3", "faces4") for p in vdir.glob(f"{v}_{clip['clip_index']}_*.json")]:
+        for old in olds:
             try:
                 old.unlink()
             except OSError:
                 pass
-        path.write_text(json.dumps(faces), encoding="utf-8")
-        return faces
+        (vdir / f"faces4_{idx}_{s0:.2f}_{e0:.2f}.json").write_text(json.dumps(faces), encoding="utf-8")
+        return faces if (s0, e0) == (start, end) else _slice_faces(faces, start - s0, end - start)
 
 
 def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
