@@ -85,6 +85,17 @@ def test_reviewed_video_shows_progress(page, studio, project):
     assert "Розібрано" in page.locator(".video-card", has_text="Тестовий подкаст").locator(".vc-badge").inner_text()
 
 
+def test_reserve_does_not_keep_video_in_work(page, studio, project):
+    """Clips left only in «Запас» are optional: the video counts as sorted, like «✓ закінчено» in settings."""
+    for idx in (1, 2, 3):
+        db.update_clip_fields(PROJECT_ID, idx, review_status="drop")
+    db.update_clip_fields(PROJECT_ID, 4, reserve=True)
+    page.goto(studio["url"] + "/")
+    card = page.locator(".video-card", has_text="Тестовий подкаст")
+    card.wait_for()
+    assert "Розібрано" in card.locator(".vc-badge").inner_text()
+
+
 def test_search_and_sort_with_many_videos(page, studio, extra_projects):
     page.goto(studio["url"] + "/")
     page.locator(".video-card", has_text="Стендап 7").wait_for()

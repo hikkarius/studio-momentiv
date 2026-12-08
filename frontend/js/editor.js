@@ -1241,8 +1241,12 @@ const Editor = (() => {
     c.review_status = status;
     if (status) c.reserve = 0; // a reviewed clip leaves «Запас» (the server does the same)
     renderList(); renderOverview(); renderDetails();
-    const left = c === clip() && st.mode !== "vx" && !matches(c);
-    if (left) { const rest = stripClips(); if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]); }
+    // step 1: the clip left the open shelf; step 2: it is no longer «В роботі». Either way the next clip of the strip opens
+    const left = c === clip() && (st.mode === "vx" ? status !== "keep" && prev === "keep" : !matches(c));
+    if (left) {
+      const rest = stripClips().filter((i) => st.mode !== "vx" || st.clips[i].review_status === "keep");
+      if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
+    }
     try {
       const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status }),
@@ -1250,7 +1254,7 @@ const Editor = (() => {
       const freed = data.freed_bytes || 0;
       const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
-      const back = () => { const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (st.mode !== "vx" && i >= 0) select(i); };
+      const back = () => { const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || prev === "keep")) select(i); };
       const shelf = shelfName(shelfOf(c));
       const where = msg.includes(shelf) ? "" : ` → «${shelf}»`;  // «✓ В роботі · №6», not «… → «В роботі»» twice
       if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
