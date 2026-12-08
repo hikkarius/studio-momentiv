@@ -346,3 +346,12 @@ def test_nvenc_hint_when_a_card_is_there_but_the_encoder_fails(monkeypatch):
     monkeypatch.setattr(utils.subprocess, "run", fake_run)
     caps = utils.probe_gpu_capabilities()
     assert not caps.has_nvenc and "драйвер" in caps.nvenc_hint
+
+
+def test_clean_metadata_args_has_real_creation_time_and_drops_source_tags():
+    from utils import clean_metadata_args
+    a = clean_metadata_args()
+    assert "-map_metadata" in a and a[a.index("-map_metadata") + 1] == "-1"
+    assert "+bitexact" in a
+    ct = [x for x in a if x.startswith("creation_time=")]
+    assert len(ct) == 1 and ct[0].endswith("Z")
