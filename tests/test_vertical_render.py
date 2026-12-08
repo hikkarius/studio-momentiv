@@ -765,9 +765,35 @@ def test_subtitle_font_change_keeps_the_letter_size():
 
 
 def test_hdr_is_a_clearly_visible_sharpening():
+    """«4K HDR»: one wide unsharp mask (picture * (1 + a) - blur * a) whose strength and radius follow the slider."""
     g = vr.fx_graph({"hdr": {"on": True, "sharp": 50}})
-    assert "unsharp=lx=7:ly=7:la=2.500" in g and "unsharp=lx=13:ly=13:la=2.000" in g
+    assert f"gblur=sigma={vr.HDR_SIGMA * 0.5:.3f}" in g
+    assert f"x*{1 + vr.HDR_AMOUNT * 0.5:.3f}-y*{vr.HDR_AMOUNT * 0.5:.3f}" in g
     assert vr.fx_graph({"hdr": {"on": True, "sharp": 0}}) == ""
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_hdr_really_sharpens_a_picture():
+    """The graph runs in ffmpeg and makes a soft edge steeper (more contrast between neighbouring pixels)."""
+    from PIL import Image
+    import io
+
+    def frame(graph):
+        fc = "[0:v]null[base]" + (";" + graph if graph else ";[base]null[fxo]")
+        out = subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=1,gblur=sigma=2",
+                              "-filter_complex", fc, "-map", "[fxo]", "-frames:v", "1", "-f", "image2pipe", "-vcodec", "png", "pipe:1"],
+                             capture_output=True, timeout=60)
+        assert out.returncode == 0, out.stderr.decode(errors="replace")
+        return Image.open(io.BytesIO(out.stdout)).convert("L")
+
+    def edges(img):
+        w, h = img.size
+        px = img.load()
+        return sum(abs(px[x, y] - px[x + 1, y]) for y in range(0, h, 2) for x in range(w - 1))
+
+    plain = edges(frame(""))
+    sharp = edges(frame(vr.fx_graph({"hdr": {"on": True, "sharp": 100}})))
+    assert sharp > plain * 1.3
 
 
 def test_encoders_cap_the_bitrate():
@@ -786,3 +812,32 @@ def test_safe_zone_lets_subtitles_sit_lower_but_only_with_a_zone():
     y = lambda s: int(s.split("\\pos(")[1].split(",")[1].split(")")[0])
     ass_y = lambda a: [y(l) for l in a.splitlines() if l.startswith("Dialogue") and "Txt" in l][0]
     assert ass_y(low) == int(vr.OUT_H * 0.89) and ass_y(plain) == int(vr.OUT_H * 0.85)
+
+
+def test_trimming_a_clip_reuses_one_padded_face_scan(tmp_path, monkeypatch):
+    """Dragging an edge back and forth must not decode the source again every time (9 s per scan on a 4K file)."""
+    pid, idx, _ = _project_with_clip(tmp_path)   # clip 10..15 s of a 60 s video
+    scans = []
+
+    def fake_detect(source, start, end, **k):
+        scans.append((round(start, 2), round(end, 2)))
+        n = int(round((end - start) * 4))
+        return {"w": 1920, "h": 1080, "cuts": [round(end - start - 1, 3)],
+                "samples": [[round(i * 0.25, 3), [[0.5, 0.4, 0.1, 0.2, 0.9, -1]]] for i in range(n + 1)]}
+
+    monkeypatch.setattr(vr, "detect_faces", fake_detect)
+    proj = db.get_project(pid)
+    clip = lambda: db.get_candidate_clips(pid)[0]
+
+    first = server._clip_faces(pid, proj, clip())
+    assert scans == [(10.0, 15.0)] and first["samples"][-1][0] == 5.0      # the first look: just the clip
+    client.put(f"/api/projects/{pid}/clips/{idx}/trim", json={"start_sec": 11.0, "end_sec": 16.0})
+    server._clip_faces(pid, proj, clip())
+    assert scans[-1] == (6.0, 21.0)                                         # a trim: padded around the clip
+    for s, e in [(12.0, 17.5), (7.0, 12.0), (11.0, 16.0)]:                  # more drags inside the pad: no scan
+        client.put(f"/api/projects/{pid}/clips/{idx}/trim", json={"start_sec": s, "end_sec": e})
+        faces = server._clip_faces(pid, proj, clip())
+        assert faces["samples"][0][0] == 0.0 and abs(faces["samples"][-1][0] - (e - s)) < 0.01
+        assert all(0 < t < e - s for t in faces["cuts"])                    # cuts move with the clip's start
+    assert len(scans) == 2
+    assert len(list(server._vertical_dir(pid).glob("faces4_*.json"))) == 1

@@ -271,7 +271,10 @@
 .vx-s-kar .w.past, .vx-s-kar .w.on { color: var(--vx-acc); }
 .vx-s-one .vx-cap { --lh: 1.55; --sp: .24em; font: 900 calc(6.94cqw * var(--vx-s)) "VX Unbounded", sans-serif; text-transform: uppercase; color: var(--vx-txt); -webkit-text-stroke: calc(1.5cqw * var(--vx-s)) #000; paint-order: stroke fill; text-shadow: 0 .45cqw 0 #000; }
 .vx-s-one .w.on.k { color: var(--vx-acc); }
-.vx-s-box .vx-cap { --lh: 1.53; font: 700 calc(4.35cqw * var(--vx-s)) "VX Rubik", sans-serif; color: var(--vx-txt); }
+.vx-s-box .vx-cap { --lh: 1.53; font: 700 calc(4.35cqw * var(--vx-s)) "VX Rubik", sans-serif; color: var(--vx-txt);
+  /* the render wraps the text at 83.3% and puts the plate around it: the plate's padding must not narrow the line */
+  left: calc(var(--vx-capm, 8.33%) - .34em); right: calc(var(--vx-capm, 8.33%) - .34em);
+  display: block; }  /* not flex: the span stays inline, so each line gets its own plate, as in the clip */
 .vx-s-box .vx-cap .boxed { background: rgba(0, 0, 0, .72); padding: .19em .34em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .vx-s-gold .vx-cap { --lh: 1.2; --sp: .3em; font: 400 calc(7.38cqw * var(--vx-s)) "VX Russo", sans-serif; text-transform: uppercase; color: var(--vx-txt); -webkit-text-stroke: calc(.9cqw * var(--vx-s)) #000; paint-order: stroke fill; text-shadow: 0 .4cqw .4cqw rgba(0, 0, 0, .8); }
 .vx-s-gold .w.on { color: var(--vx-acc); }
@@ -281,12 +284,16 @@
 .vx-phone[data-ital="1"] .vx-cap { font-style: italic; }
 .vx-phone[data-under="1"] .vx-cap .w, .vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
-.vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.2; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
+/* --lh 1.562: libass puts the next line one font size lower, and these letters are drawn at size / 1.562 (Montserrat) */
+.vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.562; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; text-transform: uppercase; color: var(--vx-txt); }
 .vx-s-neon .ln, .vx-s-pod .ln, .vx-s-pop .ln { display: block; white-space: nowrap; }
 .vx-s-neon .vx-cap .hot, .vx-s-pod .vx-cap .hot { color: var(--vx-acc); }
 .vx-s-pop .vx-cap { font-size: calc(6.4cqw * var(--vx-s)); -webkit-text-stroke: calc(1.3cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: 0 .4cqw .6cqw rgb(0 0 0 / .5); }
 .vx-s-pop .vx-cap .w.on { color: var(--vx-acc); } .vx-s-pop .vx-cap[data-alt="1"] .w.on { color: #2de6d6; }
-.vx-s-neon .vx-cap { text-shadow: 0 0 .1em color-mix(in srgb, var(--vx-acc) 70%, #000), 0 0 .28em color-mix(in srgb, var(--vx-acc) 55%, #00f), 0 0 .6em color-mix(in srgb, var(--vx-acc) 45%, #00f); }
+/* the clip's glow: two halos (wide, tight) in a deep shade of the accent, as in vertical_render (st.glow);
+   text-shadow has no spread, so the same blur is stacked to get the wide halo's body */
+.vx-s-neon .vx-cap { --g1: color-mix(in srgb, color-mix(in srgb, var(--vx-acc) 45%, #00f) 80%, transparent);
+  text-shadow: 0 0 .1em var(--g1), 0 0 .2em var(--g1), 0 0 .3em var(--g1), 0 0 .45em var(--g1), 0 0 .45em var(--g1), 0 0 .6em var(--g1), 0 0 .6em var(--g1), 0 0 .8em var(--g1), 0 0 .8em var(--g1); }
 .vx-s-pod .vx-cap { font-size: calc(5.9cqw * var(--vx-s)); -webkit-text-stroke: calc(1.1cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: .4cqw .6cqw .8cqw rgb(0 0 0 / .6); }
 
 /* «Беру / Не беру» → after a choice the pair turns into the clip's status with a «Змінити» button. */
@@ -299,6 +306,8 @@
 .vx-hook span { border-radius: var(--vx-hr); box-shadow: 0 0 0 calc(.45cqw * var(--vx-hs)) var(--vx-hedge); }
 .vx-hook.h-outline span { box-shadow: none; -webkit-text-stroke-color: var(--vx-hstroke); }
 .vx-s-hl .vx-cap, .vx-s-kar .vx-cap, .vx-s-one .vx-cap, .vx-s-gold .vx-cap, .vx-s-min .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { -webkit-text-stroke-color: var(--vx-stroke); }
+/* the `font:` shorthand of each style resets line-height to normal: put each style's own line step (the clip's) back */
+.vx-phone .vx-cap { line-height: var(--lh, 1.56); }
 .vx-s-hl .w.on { -webkit-text-stroke: 0; }
 @media (max-width: 760px) { .ed-mode { width: 100%; margin: 0; box-shadow: none; } .ed-mode button { flex: 1 1 0; min-width: 0; padding: 9px 6px; font-size: var(--fs-md); } }
 

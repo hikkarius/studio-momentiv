@@ -19,6 +19,7 @@ In every layout the webcam inside the game picture is blurred, so the face is no
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import subprocess
@@ -86,6 +87,12 @@ def save_info(path: str, info: Dict[str, Any]) -> None:
 
 def _even(v: float) -> int:
     return max(2, int(round(v)) // 2 * 2)
+
+
+def _jsround(v: float) -> int:
+    """JavaScript's Math.round (halves go up). Python's round() sends halves to the even number, so
+    52.5 became 52 here and 53 in the preview: the twin streamPlan() in vertical_geometry.js uses Math.round."""
+    return math.floor(v + 0.5)
 
 
 def _clamp(v: float, lo: float, hi: float) -> float:
@@ -389,7 +396,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         parts.append(part("cam", _fit(OUT_W / ch, cb, f, lk["cam_zoom"]), (0, 0, OUT_W, ch)))
         gh = OUT_H - ch
         parts.append(part("game", _fit(OUT_W / gh, frame, game_focus, lk["game_zoom"], 0.5), (0, ch, OUT_W, gh)))
-        pos = round(100 * ch / OUT_H, 1)
+        pos = _jsround(1000 * ch / OUT_H) / 10
         if lk["divider"]:
             divider = [0, ch - 3, OUT_W, 6]
         nick_at = NICK_TOP  # top-left of the webcam: the subtitles sit on the seam
@@ -415,7 +422,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         parts.append({**part("game", game["src"], game["dst"]), "win": game["win"]})
         parts.append(part("cam", _fit(cb[2] / cb[3], cb, f, lk["cam_zoom"]), (px, py, pw, ph)))
         gd = game["dst"]
-        pos = round(min(85.0, 100 * (max(py + ph, gd[1] + gd[3]) + 150) / OUT_H), 1)  # under both
+        pos = _jsround(10 * min(85.0, 100 * (max(py + ph, gd[1] + gd[3]) + 150) / OUT_H)) / 10  # under both
         if lk["divider"]:
             divider = [px, py + ph - 3, pw, 6]
         nick_at = (px + NICK_TOP[0], py + NICK_TOP[1])
@@ -431,7 +438,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         parts.append(part("cam", _fit(cb[2] / cb[3], cb, f, lk["cam_zoom"]), (px, py, ow, oh), b,
                           PIP_RADIUS if lk["round"] else 0))
         if py < OUT_H * 0.3:
-            hook_pos = round(min(80.0, 100 * (py + oh + 40) / OUT_H), 1)  # the title goes under the window
+            hook_pos = _jsround(10 * min(80.0, 100 * (py + oh + 40) / OUT_H)) / 10  # the title goes under the window
         # under the window, or above it when the window is at the bottom
         nh = nick_size(lk["nick"] or "x", lk["nick_style"])[1]
         nick_at = (px + 8, py + oh + 14) if py + oh + 14 + nh < OUT_H - 40 else (px + 8, max(0, py - 14 - nh))
@@ -489,7 +496,7 @@ def nick_size(text: str, style: str) -> Tuple[int, int]:
     font, size, _, px, py, icon = NICK_STYLES.get(style) or NICK_STYLES["twitch"]
     style = style if style in NICK_STYLES else "twitch"
     tw = vertical_render.text_width(font, False, _nick_text(text, style), size / FONT_EM[font])
-    return int(round(tw + 2 * px + icon)), int(round(size * 1.25) + 2 * py)
+    return _jsround(tw + 2 * px + icon), _jsround(size * 1.25) + 2 * py
 
 
 def _ass_color(rgb: str) -> str:

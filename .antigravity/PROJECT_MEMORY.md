@@ -1,7 +1,7 @@
 # 🧠 PROJECT MEMORY — AI Video Moments Analyzer Studio
 
 > Детальні нотатки (архітектура, стан, ADR) — у директорії `.antigravity/`:
-> [`ARCHITECTURE.md`](.antigravity/ARCHITECTURE.md), [`STATE.md`](.antigravity/STATE.md), [`DECISIONS.md`](.antigravity/DECISIONS.md).
+> [`ARCHITECTURE.md`](ARCHITECTURE.md), [`STATE.md`](STATE.md), [`DECISIONS.md`](DECISIONS.md).
 > Частина описів там може відставати від коду — джерело правди: код і `README.md`.
 
 ## Стислий огляд

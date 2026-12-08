@@ -573,7 +573,12 @@ const Vertical = (() => {
     const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
     const streamPos = ssp ? ssp.pos : null;
-    $("vxPos").value = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    // the slider's own range must not move the text: a clip saved lower than its max (safe zone, a template) or
+    // higher than its min is shown where the render puts it (a range input clamps the value it is given)
+    const capPos = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
+    $("vxPos").min = Math.min(30, Math.floor(capPos));
+    $("vxPos").value = capPos;
     $("vxSize").value = Math.round((o.size || 1) * 100);
     $("vxSizeV").textContent = `${Math.round((o.size || 1) * 100)}%`;
     syncColors();
@@ -607,7 +612,7 @@ const Vertical = (() => {
       b.disabled = !can;
       b.title = can ? "" : "У цього шрифту є лише одна товщина";
     });
-    paintPhoneLook(o, $("vxPos").value, hookPos);
+    paintPhoneLook(o, capPos, hookPos);
     $("vxDlSubs").disabled = o.style === "none";
     st.capKey = "";
     renderFx();
@@ -765,12 +770,15 @@ const Vertical = (() => {
     cv.style.transform = f.mirror && !streamLayout ? "scaleX(-1)" : "";
     const bits = [];
     if (h.on) {
-      // same maths as vertical_render.fx_graph: sharpen (SVG convolution) + contrast/brightness that grow towards 100 %
-      const t = v("sharp"), q = t * t, a = t * 0.75 * 2;
-      const km = $("fxSharpKernel");
-      if (km) km.setAttribute("kernelMatrix", `0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0`);
+      // same maths as vertical_render.fx_graph (HDR_AMOUNT, HDR_SIGMA); the radius follows the preview's width
+      const t = v("sharp"), a = 2.1 * t;
+      const blur = $("fxSharpBlur"), mix = $("fxSharpMix");
+      if (blur && mix) {
+        blur.setAttribute("stdDeviation", (12.34 * t * (cv.clientWidth || 360)) / 1080);
+        mix.setAttribute("k2", 1 + a);
+        mix.setAttribute("k3", -a);
+      }
       if (t > 0) bits.push("url(#fxSharp)");
-      bits.push(`contrast(${(1 + 0.18 * q).toFixed(3)})`, `brightness(${(1 + 0.03 * q).toFixed(3)})`);
     }
     if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.powers[f.color.preset] / 100));
     cv.style.filter = bits.join(" ");
@@ -1530,7 +1538,16 @@ const Vertical = (() => {
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
-    $("vxBusy").textContent = stream && !st.stream ? "Шукаю вебку на стрімі… (до 10 с)" : "Шукаю обличчя…";
+    const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…" : "Шукаю обличчя…";
+    $("vxBusy").textContent = busyText;
+    // a long 4K clip can take half a minute: show that the studio is working, not stuck
+    const t0 = Date.now();
+    clearInterval(st.busyTick);
+    st.busyTick = setInterval(() => {
+      if (st.planKey !== key || $("vxBusy").hidden) { clearInterval(st.busyTick); return; }
+      const sec = Math.round((Date.now() - t0) / 1000);
+      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до хвилини, решта студії працює" : ""}`;
+    }, 1000);
     try {
       const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}`;
       const plan = await ctx.api(url);
@@ -1542,10 +1559,12 @@ const Vertical = (() => {
       st.plan = plan;
       st.words = mergeWords(plan.words || []);
       $("vxBusy").hidden = true;
+      clearInterval(st.busyTick);
     } catch (e) {
       if (st.planKey !== key) return;
       st.plan = null;
       st.words = [];
+      clearInterval(st.busyTick);
       $("vxBusy").textContent = e.message === "Not Found"
         ? "Студію запущено зі старою версією. Закрий вікно студії, запусти її знову й онови сторінку (Ctrl+F5)."
         : "Попередній вигляд недоступний: " + e.message;

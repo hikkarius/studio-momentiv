@@ -58,3 +58,11 @@ tests/visual/_failures/
 
 # Збірка інсталятора (scripts/build_installer.py)
 dist/
+
+# Заміри швидкості й тимчасові файли розробки (не для репозиторію)
+_bench*/
+_release*.patch
+scripts/bench_out*.txt
+old_clips/
+dist/
+gemini_models_check.json

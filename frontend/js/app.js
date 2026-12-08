@@ -1196,3 +1196,12 @@ function escapeHtml(str) {
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#039;");
 }
+
+// The window was reloaded (F5, or the studio window itself after a hang): say that nothing was lost,
+// every change is saved on the spot.
+(function noticeReload() {
+  let nav;
+  try { nav = performance.getEntriesByType("navigation")[0]; } catch (_) { return; }
+  if (!nav || nav.type !== "reload") return;
+  setTimeout(() => showToast("Вікно оновилося. Усі зміни збережено, можна працювати далі.", "info"), 800);
+})();
