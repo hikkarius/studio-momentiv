@@ -25,6 +25,7 @@ VxParts.fit = (K) => {
   function renderFit() {
     const z = fitOf()[2], zr = $("vxFitZoom");
     if (document.activeElement !== zr) zr.value = String(Math.round(z * 100));
+    $("vxFitZoomVal").textContent = `${Math.round(z * 100)}%`;
     $("vxFitReset").disabled = !st.opts.fit;
     $("vxFitBox").dataset.key = "";
   }

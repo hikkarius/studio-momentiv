@@ -194,6 +194,7 @@ def extract_clip_slice(source_path: str, start_sec: float, end_sec: float, outpu
         "-t", f"{dur:.2f}",
         "-c", "copy",
         "-avoid_negative_ts", "make_zero",
+        *clean_metadata_args(),
         "-f", "mp4",
         output_path,
     ]
@@ -223,6 +224,7 @@ def extract_clip_slice(source_path: str, start_sec: float, end_sec: float, outpu
         "-c:a", "aac",
         "-b:a", "192k",
         "-movflags", "+faststart",
+        *clean_metadata_args(),
         "-f", "mp4",
         output_path,
     ]
@@ -244,6 +246,7 @@ def extract_clip_slice(source_path: str, start_sec: float, end_sec: float, outpu
                 "-c:a", "aac",
                 "-b:a", "192k",
                 "-movflags", "+faststart",
+                *clean_metadata_args(),
                 "-f", "mp4",
                 output_path,
             ]
@@ -255,6 +258,16 @@ def extract_clip_slice(source_path: str, start_sec: float, end_sec: float, outpu
             raise
 
     return output_path
+
+
+def clean_metadata_args() -> list:
+    """ffmpeg output options for exported clips: drop tags inherited from the source (e.g. the YouTube
+    "produced by Google Inc." audio handler, language), no "Lavf" encoder tag, real creation_time = export time."""
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return ["-map_metadata", "-1", "-map_chapters", "-1", "-fflags", "+bitexact",
+            "-flags:v", "+bitexact", "-flags:a", "+bitexact", "-metadata", f"creation_time={now}",
+            "-metadata:s:v:0", "language=und", "-metadata:s:a:0", "language=und"]
 
 
 def generate_video_thumbnail(video_path: str, output_image_path: str, at_sec: float = 3.0) -> Optional[str]:

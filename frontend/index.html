@@ -1054,31 +1054,43 @@
                     <span><b>Стрім: вебка + гра</b><small>Вебка окремо, гра окремо.</small></span></button>
                 </div>
                 <div class="vx-row vx-bg" id="vxBg" hidden>
-                  <div class="vx-lbl">Масштаб і положення відео</div>
-                  <div class="vx-range"><span>менше</span><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" aria-label="Масштаб відео в кадрі"><span>більше</span></div>
-                  <button type="button" class="ed-btn sm" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" disabled>↺ Скинути</button>
-                  <p class="vx-hint">Тягни відео на телефоні, щоб посунути; колесо миші — масштаб.</p>
-                  <div class="vx-lbl">Фон зверху й знизу</div>
-                  <div class="vx-seg" id="vxBgMode">
-                    <button type="button" data-v="blur">Розмитий</button>
-                    <button type="button" data-v="color">Колір</button>
-                    <button type="button" data-v="gradient">Градієнт</button>
-                    <button type="button" data-v="image">Своя картинка</button>
+                  <div class="vx-card">
+                    <h4 class="vx-ch">Відео в кадрі</h4>
+                    <div class="vx-zoom">
+                      <div class="vx-range"><span>менше</span><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" aria-label="Масштаб відео в кадрі"><span>більше</span></div>
+                      <output id="vxFitZoomVal">100%</output>
+                      <button type="button" class="ed-btn sm" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button>
+                    </div>
+                    <p class="vx-hint">Тягни відео на телефоні, щоб посунути; колесо миші — масштаб.</p>
                   </div>
-                  <div class="vx-swatches" id="vxBgSw" hidden></div>
-                  <div class="vx-bgimg" id="vxBgImg" hidden>
-                    <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
-                    <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
-                    <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
-                    <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
-                    <span class="vx-hint" id="vxBgName"></span>
+                  <div class="vx-card">
+                    <h4 class="vx-ch">Фон зверху й знизу</h4>
+                    <div class="vx-seg vx-grid2" id="vxBgMode">
+                      <button type="button" data-v="blur">Розмитий</button>
+                      <button type="button" data-v="color">Колір</button>
+                      <button type="button" data-v="gradient">Градієнт</button>
+                      <button type="button" data-v="image">Своя картинка</button>
+                    </div>
+                    <div class="vx-swatches" id="vxBgSw" hidden></div>
+                    <div class="vx-bgimg" id="vxBgImg" hidden>
+                      <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
+                      <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
+                      <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
+                      <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
+                      <span class="vx-hint" id="vxBgName"></span>
+                    </div>
+                    <div class="vx-dimrow"><span class="vx-hint">Затемнення</span>
+                      <div class="vx-seg vx-grid4" id="vxBgDim">
+                        <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
+                        <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
+                      </div>
+                    </div>
+                    <p class="vx-hint">Фон запам'ятовується для цього кліпу.</p>
                   </div>
-                  <div class="vx-lbl">Затемнення фону</div>
-                  <div class="vx-seg" id="vxBgDim">
-                    <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
-                    <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
-                  </div>
-                  <p class="vx-hint">Фон запам'ятовується для цього кліпу.</p>
+                </div>
+                <div class="vx-card vx-autonote" id="vxAutoNote" hidden>
+                  <h4 class="vx-ch">Кадр сам стежить за тим, хто говорить</h4>
+                  <p class="vx-hint">Двоє в кадрі: екран ділиться навпіл. Облич немає: показую весь кадр. Налаштовувати нічого не треба; вручну можна кнопкою «Кадр по секундах» під телефоном.</p>
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати</div>
