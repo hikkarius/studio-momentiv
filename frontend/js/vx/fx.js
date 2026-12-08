@@ -16,11 +16,13 @@ VxParts.fx = (K) => {
     cinema: (k) => `sepia(${(0.15 * k).toFixed(2)}) hue-rotate(${(-12 * k).toFixed(1)}deg) contrast(${(1 + 0.1 * k).toFixed(2)}) saturate(${(1 - 0.05 * k).toFixed(2)})`,
     vivid: (k) => `saturate(${(1 + 0.45 * k).toFixed(2)}) contrast(${(1 + 0.08 * k).toFixed(2)})`,
   };
+  // same points as vertical_render.VIG_CURVE: [distance from the centre (1 = middle of an edge), alpha 0..255 at 100 %]
+  const VIG_CURVE = [[0.56, 0], [0.65, 11.5], [0.75, 27.1], [0.85, 47.2], [0.95, 72.5], [1.05, 99.3], [1.15, 125.9], [1.25, 155.3], [1.35, 186.7], [1.414, 203.3]];
   const PLATE_COLORS = ["6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333"];
   const PLATE_DEF = { on: false, text: null, color: "6A1FD0", size: 55, round: 70, x: 50, y: 72, all: true, from: 0, to: 3, img: null, key: false, keysens: 40 };
   const fxOf = (o) => {
     const f = (o && o.fx) || {};
-    return { mirror: f.mirror !== false, hdr: { on: !!(f.hdr && f.hdr.on), sharp: f.hdr && Number.isFinite(Number(f.hdr.sharp)) ? Number(f.hdr.sharp) : HDR_DEF.sharp }, vig: { on: false, power: 45, size: 60, ...(f.vig || {}) },
+    return { mirror: f.mirror !== false, hdr: { on: !!(f.hdr && f.hdr.on), sharp: f.hdr && Number.isFinite(Number(f.hdr.sharp)) ? Number(f.hdr.sharp) : HDR_DEF.sharp }, vig: { on: !!(f.vig && f.vig.on), strength: f.vig && Number.isFinite(Number(f.vig.strength)) ? Number(f.vig.strength) : 100 },
       color: { on: false, preset: "warm", ...(f.color || {}), powers: { warm: 60, cold: 60, cinema: 60, vivid: 60, ...((f.color && f.color.powers) || {}) } }, grain: { on: false, power: 25, ...(f.grain || {}) },
       plate: f.plate ? { ...PLATE_DEF, ...f.plate } : null };
   };
@@ -42,7 +44,7 @@ VxParts.fx = (K) => {
     $("fxColorPreset").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.color.preset = b.dataset.v; f.color.on = true; }); });
     $("fxColorOn").addEventListener("change", (e) => setFx((f) => { f.color.on = e.target.checked; }));
     $("fxGrainOn").addEventListener("change", (e) => setFx((f) => { f.grain.on = e.target.checked; }));
-    $("fxVigSl").innerHTML = slider("", "Сила", "vig.power") + slider("", "Розмір", "vig.size");
+    $("fxVigSl").innerHTML = slider("", "Сила", "vig.strength");
     $("fxPlateSl").innerHTML = slider("", "Розмір", "plate.size") + slider("", "Заокруглення", "plate.round");
     $("fxKeySl").innerHTML = slider("", "Чутливість", "plate.keysens");
     $("fxPlateColor").innerHTML = PLATE_COLORS.map((c) => `<button type="button" data-v="${c}" style="background:#${c}" title="#${c}"></button>`).join("");
@@ -132,7 +134,7 @@ VxParts.fx = (K) => {
     const set = (k, v) => { const r = document.querySelector(`.vx-fx input[data-k="${k}"]`); if (r && document.activeElement !== r) { r.value = v; r.nextElementSibling.textContent = Math.round(v); } };
     HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
     set("color.power", f.color.powers[f.color.preset]); set("grain.power", f.grain.power);
-    set("vig.power", f.vig.power); set("vig.size", f.vig.size);
+    set("vig.strength", f.vig.strength);
     set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
     $("fxHdrSl").closest(".fx-card").classList.toggle("off", !f.hdr.on);
     $("fxVigSl").closest(".fx-card").classList.toggle("off", !f.vig.on);
@@ -172,7 +174,7 @@ VxParts.fx = (K) => {
     gn.style.opacity = (f.grain.power / 100 * 0.6).toFixed(2);
     const vg = $("vxVig");
     vg.hidden = !f.vig.on;
-    if (f.vig.on) vg.style.background = `radial-gradient(ellipse at center, transparent ${Math.round(25 + f.vig.size * 0.5)}%, rgb(0 0 0 / ${(f.vig.power / 100 * 0.85).toFixed(2)}) 100%)`;
+    if (f.vig.on) vg.style.background = `radial-gradient(ellipse closest-side, ${VIG_CURVE.map(([r, a]) => `rgb(0 0 0 / ${((a / 255) * f.vig.strength / 100).toFixed(4)}) ${(r * 100).toFixed(1)}%`).join(", ")})`;
     const pl = $("vxPlate");
     const show = !!(f.plate && f.plate.on);
     pl.hidden = !show;
