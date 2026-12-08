@@ -21,7 +21,8 @@ const Home = (() => {
     if (BUSY.includes(p.status) && !total) return "busy";
     if (!total) return p.status === "failed" ? "failed" : "empty";
     if (!reviewed) return "new";
-    return reviewed >= total ? "done" : "work";
+    // «Запас» is optional extras: a video is sorted once «Вірусні» are gone (the same rule as «✓ закінчено» in settings)
+    return (p.new_count != null ? p.new_count === 0 : reviewed >= total) ? "done" : "work";
   }
 
   const BADGE = {
@@ -96,7 +97,8 @@ const Home = (() => {
   function card(p) {
     const st = stateOf(p);
     const total = p.clips_count || 0;
-    const pct = total ? Math.round(((p.reviewed_count || 0) / total) * 100) : 0;
+    const main = total - (p.reserve_count || 0); // the bar counts the clips on the main shelves, not «Запас»
+    const pct = main > 0 ? Math.min(100, Math.round(((p.reviewed_count || 0) / main) * 100)) : (total ? 100 : 0);
     const [badge, badgeCls] = BADGE[st];
     const id = encodeURIComponent(p.id);
     const el = document.createElement("div");
