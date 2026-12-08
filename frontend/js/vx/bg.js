@@ -53,6 +53,7 @@ VxParts.bg = (K) => {
     const o = st.opts, box = $("vxBg");
     const on = !!o && o.frame === "blur";
     if (box.hidden === on) box.hidden = !on;
+    $("vxAutoNote").hidden = !(o && o.frame === "auto");
     if (!on) return;
     renderFit();
     const bg = bgOf();
