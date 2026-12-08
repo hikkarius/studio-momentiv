@@ -3,7 +3,7 @@ tests/e2e/test_step2_layout.py — step 2 as drawn in the 2026-11-25 mockups: fi
 Текст, Допис) with no «Тонко», the subtitles and the title dragged right on the phone (the sliders follow),
 «По одному / Усі разом» in the header, the «Шаблони» explainer, and the logo that leads home.
 """
-from .test_ui import clip, keep_first_clip, open_editor, wait_for
+from .test_ui import clip, keep_first_clip, open_editor, vx_group, wait_for
 
 
 def open_step2(page, studio):
@@ -14,24 +14,34 @@ def open_step2(page, studio):
     page.wait_for_function("Vertical.state().words > 0")
 
 
-def test_seven_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
+def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
     # the labels may be hidden when the panel is narrow (icons only), so read textContent and the tooltip
-    names = ["Кадр", "Субтитри", "Заголовок", "Текст", "Допис", "Ефекти", "Музика"]
-    btns = page.locator("#vxTabs button")
+    # «Слова» (Субтитри) and «Музика» (Ефекти) are sub-tabs: their old tab buttons stay hidden for the code that clicks them
+    names = ["Кадр", "Субтитри", "Заголовок", "Ефекти", "Допис"]
+    btns = page.locator("#vxTabs button:not([hidden])")
     assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
     assert btns.evaluate_all("els => els.map(e => e.title)") == names
-    page.click("#vxTabs button[data-t='style']")
     pane = page.locator("#edVx .vx-pane[data-t='style']")
-    for sel in ("#vxStyle", "#vxSize", "#vxPos", "#vxSubColors"):
-        assert pane.locator(sel).is_visible(), sel
+    # Субтитри: Стиль / Текст / Позиція / Слова: every setting sits in exactly one of them
+    for g, sels in (("look", ("#vxStyle", "#vxPreset")), ("text", ("#vxFont", "#vxSize", "#vxSubColors", "#vxDeco")), ("pos", ("#vxPos",))):
+        vx_group(page, "style", g)
+        for sel in sels:
+            assert pane.locator(sel).is_visible(), sel
+        other = {"look": "#vxPos", "text": "#vxStyle", "pos": "#vxSize"}[g]
+        assert not pane.locator(other).is_visible(), other
     page.click("#vxTabs button[data-t='hook']")
     pane = page.locator("#edVx .vx-pane[data-t='hook']")
     for sel in ("#vxHookOn", "#vxHookSize", "#vxHookPos", "#vxHookLh"):
         assert pane.locator(sel).count() == 1, sel
     # the template bar is shared by every tab
-    page.click("#vxTabs button[data-t='text']")
+    page.click("#vxTabs button[data-t='style']")
+    page.click("#vxSubs button[data-t='text']")
+    assert page.locator("#edVx .vx-pane[data-t='text']").is_visible() and page.locator("#vxTabs button[data-t='style']").get_attribute("aria-selected") == "true"
     assert page.locator("#vxTplBtn").is_visible()
+    page.click("#vxTabs button[data-t='fx']")
+    page.click("#vxSubs button[data-t='music']")
+    assert page.locator("#edVx .vx-pane[data-t='music']").is_visible() and page.locator("#vxTabs button[data-t='fx']").get_attribute("aria-selected") == "true"
     assert not page.errors
 
 
@@ -40,6 +50,7 @@ def test_drag_subtitles_and_title_on_the_phone(page, studio, project):
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='hook']")
     page.check("#vxHookOn")
+    vx_group(page, "hook", "pos")
     page.click("#vxHookDur button[data-v='all']")
     page.click("#vxTabs button[data-t='frame']")
     page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")

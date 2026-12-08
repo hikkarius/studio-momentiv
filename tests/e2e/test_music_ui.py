@@ -4,7 +4,8 @@ from .test_step2_layout import open_step2
 
 def test_music_tab_controls_and_save(page, studio, project):
     open_step2(page, studio)
-    page.click("#vxTabs button[data-t='music']")
+    page.click("#vxTabs button[data-t='fx']")
+    page.click("#vxSubs button[data-t='music']")
     assert page.locator("#edVx .vx-pane[data-t='music']").is_visible()
     page.wait_for_selector("#mzTracks .mz-t")
     assert page.locator("#mzTracks .mz-t").count() >= 4

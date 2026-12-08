@@ -550,8 +550,17 @@ def test_editor_fits_phone_and_dark_theme(browser, studio, project):
 # ─── Vertical 9:16 export ────────────────────────────────────────────────────
 
 def vx_tab(page, t):
-    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри, Заголовок, Текст, Допис."""
-    page.click(f"#vxTabs button[data-t='{t}']")
+    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Допис."""
+    top = {"text": "style", "music": "fx"}.get(t, t)
+    page.click(f"#vxTabs button[data-t='{top}']")
+    if top != t:
+        page.click(f"#vxSubs button[data-t='{t}']")
+
+
+def vx_group(page, tab, g):
+    """Subtitles and title tabs split into «Стиль» (look) / «Текст» (text) / «Позиція» (pos): open one of them."""
+    page.click(f"#vxTabs button[data-t='{tab}']")
+    page.click(f"#vxSubs button[data-t='{tab}'][data-g='{g}']")
 
 
 def vx_more(page, item):
@@ -628,6 +637,7 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     page.check("#vxHookOn")
     page.fill("#vxHookText", "МІЙ ЗАГОЛОВОК")
     page.keyboard.press("Enter")
+    vx_group(page, "hook", "look")
     page.click("#vxHookPreset button[data-v='blk']")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-q[data-c='FF4D4D']")
@@ -636,8 +646,9 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-q[data-c='3FA0FF']")
     page.click("#vxHookPreset button[data-v='blk']")
+    vx_group(page, "hook", "pos")
     page.click("#vxHookDur button[data-v='all']")
-    vx_tab(page, "style")  # every subtitle setting is on «Субтитри» now (no «Тонко»)
+    vx_group(page, "style", "text")  # every subtitle setting is on «Субтитри» now (no «Тонко»)
     page.click("#vxSubColors .vx-cf[data-key='color'] .vx-cfh")
     page.click("#vxSubColors .vx-cf[data-key='color'] .vx-q[data-c='FF4D4D']")
     page.locator("#vxSize").fill("130")
@@ -659,7 +670,7 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     assert page.locator("#vxStatus").inner_text().startswith("В роботі")
     # Rounded plates, for captions and for the title
     page.click("#vxRound button[data-v='1']")
-    vx_tab(page, "hook")
+    vx_group(page, "hook", "text")
     page.click("#vxHookRound button[data-v='1']")
     assert wait_for(page, lambda: (lambda o: o.get("round") is True and o.get("hook_round") is True)(clip(idx).get("vertical_opts", {})))
     assert not page.errors
@@ -870,8 +881,8 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     page.click("#edMode button[data-m='table']")
     page.click("#edMode button[data-m='vx']")
     assert page.locator("#vxHookOn").is_visible()
-    # Height of the captions stays a slider on «Стиль»
-    vx_tab(page, "style")
+    # Height of the captions stays a slider on «Позиція»
+    vx_group(page, "style", "pos")
     assert page.locator("#vxPos").is_visible()
     # «Ще ▾» opens and closes
     assert page.locator("#vxZip").is_hidden()

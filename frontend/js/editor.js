@@ -2091,8 +2091,25 @@ const Editor = (() => {
     $("vxCopyPost").addEventListener("click", () => copy(postText()));
     $("vxCopyShorts").addEventListener("click", () => copy(shortsTitle()));
     // «Вертикальні кліпи»: one settings tab at a time (remembered), «Ще ▾» downloads, previous / next kept clip
-    const vxTab = (t) => {
-      document.querySelectorAll("#vxTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === t)));
+    // 5 tabs (Кадр · Субтитри · Заголовок · Ефекти · Допис). Inside a tab: sub-tabs. A sub-tab either shows another
+    // pane («Слова», «Музика») or another group of the same pane (Стиль / Текст / Позиція: elements with data-g).
+    // Every pane keeps its own state: sub-tabs only choose what is shown.
+    const VX_SUBS = {
+      style: [["style", "Стиль", "look"], ["style", "Текст", "text"], ["style", "Позиція", "pos"], ["text", "Слова"]],
+      hook: [["hook", "Стиль", "look"], ["hook", "Текст", "text"], ["hook", "Позиція", "pos"]],
+      fx: [["fx", "Ефекти"], ["music", "Музика"]],
+    };
+    const VX_PARENT = { text: "style", music: "fx" };
+    const VX_GROUP0 = { style: "look", hook: "text" };  // what a pane opens on
+    const vxTab = (t, g) => {
+      const top = VX_PARENT[t] || t, subs = VX_SUBS[top] || [];
+      const pane = document.querySelector(`#edVx .vx-pane[data-t="${t}"]`);
+      if (pane && VX_GROUP0[t]) { if (g) pane.dataset.g = g; else if (!pane.dataset.g) pane.dataset.g = VX_GROUP0[t]; }
+      const cur = pane && pane.dataset.g;
+      document.querySelectorAll("#vxTabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.t === top)));
+      const bar = $("vxSubs");
+      bar.hidden = !subs.length;
+      bar.innerHTML = subs.map(([id, name, grp]) => `<button type="button" role="tab" data-t="${id}"${grp ? ` data-g="${grp}"` : ""} aria-selected="${id === t && (!grp || grp === cur)}"${id === "text" && $("vxTabText").classList.contains("dot") ? ' class="dot"' : ""}>${name}</button>`).join("");
       document.querySelectorAll("#edVx .vx-pane").forEach((p) => { p.hidden = p.dataset.t !== t; });
       if (t === "hook" && typeof Vertical !== "undefined") Vertical.onHookPane();
       if (t === "post") renderPostHook();
@@ -2105,6 +2122,7 @@ const Editor = (() => {
     try { savedTab = localStorage.getItem("studio-vx-tab") || "style"; } catch (_) {}
     vxTab(document.querySelector(`#vxTabs button[data-t="${savedTab}"]`) ? savedTab : "style");
     $("vxTabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t); });
+    $("vxSubs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t, b.dataset.g); });
     const closeVxMore = () => { $("vxMorePop").hidden = true; $("vxMoreBtn").setAttribute("aria-expanded", "false"); };
     $("vxMoreBtn").addEventListener("click", (e) => { e.stopPropagation(); const on = $("vxMorePop").hidden; $("vxMorePop").hidden = !on; $("vxMoreBtn").setAttribute("aria-expanded", String(on)); });
     $("vxMorePop").addEventListener("click", (e) => { if (e.target.closest("button")) closeVxMore(); });
