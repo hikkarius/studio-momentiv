@@ -75,6 +75,25 @@ def test_find_cam_box_skips_ordinary_videos_with_a_big_face():
     assert out["cam"] is None and "звичайне відео" in out["note"]
 
 
+def test_find_cam_box_skips_a_podcast_where_the_room_is_as_calm_as_the_person():
+    """A studio podcast: a framed shot, but around the person nothing changes more than the person does."""
+    frames = _stream_frames()
+    rng = np.random.default_rng(7)
+    calm = np.full_like(frames[0], 90.0) + rng.uniform(0, 4, frames[0].shape).astype(np.float32)
+    podcast = np.stack([np.where(np.abs(f - 90.0) < 1e-3, f, calm) for f in frames])  # the room instead of the game
+    podcast[:, 126:172, 10:87] = frames[:, 126:172, 10:87]                             # the same «webcam» box
+    W, H = 320, 180
+    out = streamer.find_cam_box(_faces_at((10 + 43) / W, (126 + 20) / H, len(frames)), podcast)
+    assert out["cam"] is None and "подкаст" in out["note"]
+
+
+def test_find_cam_box_skips_a_webcam_bigger_than_half_the_frame():
+    frames = _stream_frames(cam=(20, 10, 300, 175))
+    W, H = 320, 180
+    out = streamer.find_cam_box(_faces_at(0.5, 0.5, len(frames), w=0.15, h=0.25), frames)
+    assert out["cam"] is None and "подкаст" in out["note"]
+
+
 def test_clean_cam():
     assert streamer.clean_cam([0.1, 0.2, 0.3, 0.4]) == [0.1, 0.2, 0.3, 0.4]
     assert streamer.clean_cam([0.9, 0.9, 0.5, 0.5]) == [0.9, 0.9, 0.1, 0.1]  # kept inside the frame
