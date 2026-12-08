@@ -62,6 +62,10 @@ FONT_EM = {"Rubik Black": 0.653, "Unbounded Black": 0.646, "Montserrat Black": 0
 
 Box = Tuple[float, float, float, float]  # x, y, w, h
 
+# How much more the picture around a webcam changes than the webcam itself (std over the sampled frames)
+CAM_CALM_RATIO = 1.6
+NOT_A_STREAM = "Схоже на подкаст чи інтерв'ю, а не на стрім із вебкою."
+
 
 def save_info(path: str, info: Dict[str, Any]) -> None:
     """Writes stream.json whole or not at all: a reader never sees half a file (fast clicks send several saves)."""
@@ -220,6 +224,18 @@ def find_cam_box(faces: Sequence[Tuple[float, float, float, float, int]], frames
     y0, y1 = _clamp(y0, 0, H), _clamp(y1, 0, H)
     if x1 - x0 < pw * 1.2 or y1 - y0 < ph * 1.2:
         out["note"] = "Не вдалося знайти межі вебки."
+        return out
+    # A podcast or interview is no stream: the «webcam» would be half the frame, or the person sits in a room
+    # as calm as everything around them. A stream's webcam is a small calm box over a busy game.
+    # (Measured on real videos: streams ≈2.0, podcasts 0.75–1.5.)
+    inside = np.zeros((H, W), dtype=bool)
+    inside[int(y0):int(y1), int(x0):int(x1)] = True
+    if inside.mean() > 0.5:
+        out["note"] = NOT_A_STREAM
+        return out
+    calm_in, busy_out = float(std[inside].mean()), float(std[~inside].mean())
+    if busy_out < CAM_CALM_RATIO * calm_in:
+        out["note"] = NOT_A_STREAM
         return out
     out["cam"] = [round(x0 / W, 4), round(y0 / H, 4), round((x1 - x0) / W, 4), round((y1 - y0) / H, 4)]
     out["face"] = [round(fx, 4), round(fy, 4)]
