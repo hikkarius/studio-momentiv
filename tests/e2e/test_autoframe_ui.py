@@ -6,7 +6,7 @@ tests/test_autoframe.py checks the planner).
 import vertical_render as vr
 from backend import db
 from tests.e2e.conftest import PROJECT_ID
-from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
+from tests.e2e.test_ui import keep_first_clip, open_editor, vx_group, vx_tab
 from tests.test_autoframe import QUIET, TALK, two_shot
 
 
@@ -416,7 +416,7 @@ def test_title_random_look_has_its_own_button(page, studio, project):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
-    vx_tab(page, "hook")
+    vx_group(page, "hook", "look")
     page.check("#vxHookOn")
     style_before = page.evaluate("Vertical.state().opts.style")
     font_before = page.evaluate("Vertical.state().opts.font")
@@ -440,7 +440,7 @@ def test_colour_picker_free_colour_and_my_colours(page, studio, project):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
-    vx_tab(page, "style")
+    vx_group(page, "style", "text")
     page.click("#vxSubColors .vx-cf[data-key='text'] .vx-cfh")
     page.fill("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "#12AB34")
     page.dispatch_event("#vxSubColors .vx-cf[data-key='text'] .vx-hex", "change")
@@ -474,6 +474,7 @@ def test_title_presets_after_ready_made_title(page, studio, project):
     page.check("#vxHookOn")
     page.fill("#vxHookText", "ЩО Я ЗАМІЖНЯ ТАКЕ ВЖЕ ДОВГО ТАК")
     page.keyboard.press("Enter")
+    vx_group(page, "hook", "look")
     for v in ("yellow", "duo", "bold"):
         page.click(f"#vxHookReady button[data-v='{v}']")
         assert page.evaluate("document.querySelector('#vxHook').innerText.length") > 5
@@ -489,12 +490,14 @@ def test_reset_style_to_default(page, studio, project):
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
-    vx_tab(page, "style")
+    vx_group(page, "style", "look")
     page.click("#vxStyle button[data-v='kar']")
+    vx_group(page, "style", "text")
     page.click("#vxDeco button[data-k='ital']")
     page.click("#vxDeco button[data-k='bold']")
     page.click("#vxCaps button[data-v='low']")
     assert page.evaluate("Vertical.state().opts.ital") is True and page.evaluate("Vertical.state().opts.light") is True
+    vx_group(page, "style", "look")
     page.click("#vxSubReset")
     o = page.evaluate("Vertical.state().opts")
     assert o["style"] == "kar"  # the style itself stays

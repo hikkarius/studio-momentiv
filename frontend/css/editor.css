@@ -1589,3 +1589,10 @@
 .vx-subs button:hover { color: var(--ed-fg); }
 .vx-subs button[aria-selected="true"] { background: var(--ed-panel); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--ed-line); }
 .vx-subs button.dot::after { content: ""; position: absolute; right: 8px; top: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--ed-accent); }
+/* groups of one pane (Стиль / Текст / Позиція): only the chosen group's elements show */
+.vx-pane[data-g="look"] [data-g]:not([data-g="look"]),
+.vx-pane[data-g="text"] [data-g]:not([data-g="text"]),
+.vx-pane[data-g="pos"] [data-g]:not([data-g="pos"]) { display: none !important; }
+/* the tab and its sub-tab already say what this is: no second heading */
+.vx-pane[data-t="style"] > h3, .vx-pane[data-t="style"] > .vx-lead, .vx-pane[data-t="hook"] > h3, .vx-pane[data-t="hook"] > .vx-lead,
+.vx-pane[data-t="text"] > h3, .vx-pane[data-t="fx"] > h3, .vx-pane[data-t="music"] > h3 { display: none; }

@@ -4,6 +4,7 @@ import pytest
 from backend import db
 
 from .conftest import CLIPS
+from .test_ui import vx_group
 
 PID = "2026-12-01_1200_font_picker_a1b2"
 
@@ -33,7 +34,7 @@ def test_font_picker_changes_subtitles_and_title(page, studio, project):
     page.locator("#editor").wait_for(state="visible")
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
-    page.click("#vxTabs button[data-t='style']")
+    vx_group(page, "style", "text")
     page.click("#vxFont .vx-fsel")
     pop = page.locator("#vxFont .vx-fpop")
     assert pop.is_visible()
@@ -54,7 +55,7 @@ def test_font_picker_changes_subtitles_and_title(page, studio, project):
     page.click("#vxHookFont .vx-flist button[data-v='rubik']")
     assert page.evaluate("Vertical.state().opts.hook_font") == "rubik"
     # back to the style's own font
-    page.click("#vxTabs button[data-t='style']")
+    vx_group(page, "style", "text")
     page.click("#vxFont .vx-fsel")
     page.click("#vxFont .vx-flist button.plain")
     assert page.evaluate("Vertical.state().opts.font") is None
@@ -68,7 +69,7 @@ def test_undo_redo_works_on_every_tab(page, studio, project):
     page.locator("#editor").wait_for(state="visible")
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
-    page.click("#vxTabs button[data-t='style']")
+    vx_group(page, "style", "text")
     before = page.evaluate("Vertical.state().opts.font")
     page.click("#vxFont .vx-fsel")
     page.click("#vxFont [data-s='lat']")
