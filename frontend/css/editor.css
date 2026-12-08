@@ -1632,7 +1632,6 @@
 /* the checkbox title must never overflow its card */
 .fx-card .vx-check { min-width: 0; overflow-wrap: anywhere; }
 .vx-zoom .vx-range > span { display: none; }
-.vx-bg, .vx-autonote { max-width: 600px; }
 /* inline «label … slider» rows and toggle rows: sentence case, never clipped on a narrow panel */
 .vx-pane .vx-row:has(> .vx-range) > .vx-lbl { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ed-fg); }
 .vx-tg { flex-wrap: wrap; }
