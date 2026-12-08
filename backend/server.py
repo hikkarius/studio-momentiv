@@ -648,6 +648,55 @@ def get_project_thumbnail(project_id: str):
     raise HTTPException(status_code=404, detail="Прев'ю недоступне.")
 
 
+class FolderRequest(BaseModel):
+    name: str = ""
+    project_ids: List[str] = []
+
+
+class ProjectFolderRequest(BaseModel):
+    folder_id: str = ""
+
+
+@app.get("/api/folders")
+def list_folders_endpoint():
+    return {"folders": db.list_folders()}
+
+
+@app.post("/api/folders")
+def create_folder_endpoint(req: FolderRequest):
+    ids = [_validate_project_id(p) for p in req.project_ids]
+    try:
+        return db.create_folder(req.name, ids)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+
+
+@app.patch("/api/folders/{folder_id}")
+def rename_folder_endpoint(folder_id: str, req: FolderRequest):
+    try:
+        res = db.rename_folder(folder_id, req.name)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    if not res:
+        raise HTTPException(status_code=404, detail="Папку не знайдено.")
+    return res
+
+
+@app.delete("/api/folders/{folder_id}")
+def delete_folder_endpoint(folder_id: str):
+    if not db.delete_folder(folder_id):
+        raise HTTPException(status_code=404, detail="Папку не знайдено.")
+    return {"status": "deleted", "folder_id": folder_id}
+
+
+@app.put("/api/projects/{project_id}/folder")
+def set_project_folder_endpoint(project_id: str, req: ProjectFolderRequest):
+    _validate_project_id(project_id)
+    if not db.set_project_folder(project_id, req.folder_id):
+        raise HTTPException(status_code=404, detail="Відео або папку не знайдено.")
+    return {"project_id": project_id, "folder_id": req.folder_id}
+
+
 @app.delete("/api/projects/{project_id}")
 def delete_project_endpoint(project_id: str):
     """Deletes a project and cleanly purges all its physical files from disk and database."""
