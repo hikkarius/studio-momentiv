@@ -1085,7 +1085,7 @@
 .fx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
 .fx-sls { display: flex; flex-direction: column; gap: 4px; }
 .fx-sls.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
-.fx-sl { display: grid; grid-template-columns: 104px minmax(0, 1fr) 34px; align-items: center; gap: 8px; font-size: var(--fs-sm); }
+.fx-sl { display: grid; grid-template-columns: minmax(56px, 84px) minmax(0, 1fr) 34px; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .fx-sl input[type="range"] { accent-color: var(--accent); width: 100%; }
 .fx-sl output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 .fx-card.off .fx-sls, .fx-card.off .fx-plate, .fx-card.off .vx-seg { opacity: .45; pointer-events: none; }
@@ -1093,7 +1093,9 @@
 .fx-plate input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; width: 100%; }
 .fx-when input { width: 64px; font: inherit; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 5px 6px; }
 .fx-keyrow { display: flex; flex-direction: column; gap: 6px; }
-@media (max-width: 760px) { .fx-grid, .fx-sls.two { grid-template-columns: minmax(0, 1fr); } }
+/* the panel (not the window) decides: one column by default, two only when the panel is wide */
+.fx-grid, .fx-sls.two { grid-template-columns: minmax(0, 1fr); }
+@container vxpane (min-width: 560px) { .fx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fx-sls.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* live look on the phone: the vignette, and the plate (text or picture) that can be dragged */
 .vx-vig { position: absolute; inset: 0; pointer-events: none; }
 .vx-grain { position: absolute; inset: -10%; pointer-events: none; mix-blend-mode: overlay; animation: vx-grain .6s steps(4) infinite;
@@ -1620,3 +1622,28 @@
 .vx-pane .vx-row:has(> .vx-range) { display: grid; grid-template-columns: minmax(96px, 34%) 1fr; align-items: center; gap: 4px 12px; }
 .vx-pane .vx-row:has(> .vx-range) > .vx-lbl { margin: 0; }
 .vx-pane .vx-row:has(> .vx-range) .vx-range > span { display: none; }
+
+/* ── Панель кроку 2 вузька: усе читається на будь-якій ширині (2026-12-08) ── */
+.vx-pane { container: vxpane / inline-size; }
+.vx-card { background: var(--ed-panel2); border: 1px solid var(--ed-line2); border-radius: var(--r-md); padding: 12px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.vx-card[hidden] { display: none; }
+.vx-ch { margin: 0; font-size: var(--fs-xs); letter-spacing: .07em; text-transform: uppercase; color: var(--ed-muted); font-weight: 800; }
+.vx-autonote .vx-ch { text-transform: none; letter-spacing: 0; font-size: var(--fs-md); color: var(--ed-fg); }
+.vx-bg { display: flex; flex-direction: column; gap: 12px; }
+.vx-zoom { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; }
+.vx-zoom output { min-width: 3.4em; text-align: right; color: var(--ed-muted); font-variant-numeric: tabular-nums; font-size: var(--fs-sm); }
+.vx-zoom .ed-btn { padding: 4px 10px; min-width: 34px; }
+.vx-seg.vx-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.vx-seg.vx-grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.vx-seg.vx-grid2 button, .vx-seg.vx-grid4 button { padding: 8px 6px; min-width: 0; font-size: var(--fs-md); }
+.vx-seg.vx-grid4 button { padding: 6px 0; }
+.vx-dimrow { display: flex; align-items: center; gap: 10px; }
+.vx-dimrow > .vx-hint { flex: none; }
+.vx-dimrow > .vx-seg { flex: 1; min-width: 0; }
+/* the checkbox title must never overflow its card */
+.fx-card .vx-check { min-width: 0; overflow-wrap: anywhere; }
+.vx-zoom .vx-range > span { display: none; }
+/* inline «label … slider» rows and toggle rows: sentence case, never clipped on a narrow panel */
+.vx-pane .vx-row:has(> .vx-range) > .vx-lbl { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ed-fg); }
+.vx-tg { flex-wrap: wrap; }
+.vx-tg button { min-width: 0; flex: 1 1 auto; }
