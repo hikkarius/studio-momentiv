@@ -98,7 +98,7 @@ def test_templates_gallery(page, studio, project):
     page.click("#vxTplBtn")
     page.locator("#vxTplModal").wait_for(state="visible")
     assert page.evaluate("!!document.querySelector('#vxTplScreen #vxPhone')")
-    assert "ще жодного" in page.locator("#vxTplCount").inner_text()
+    assert "0 для «Авто»" in page.locator("#vxTplCount").inner_text()
     page.keyboard.press("Escape")
     assert page.locator("#vxTplModal").is_hidden()
     assert page.evaluate("!!document.querySelector('.vx-screen #vxPhone')")

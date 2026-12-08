@@ -3098,13 +3098,25 @@ const Vertical = (() => {
   const hookPaneOpen = () => { const p = document.querySelector('#edVx .vx-pane[data-t="hook"]'); return p && !p.hidden; };
 
   // ─── Named templates («Подкаст», «Стрім») ───────────────────────────────────
-  // a template without «frame» (saved on a stream) matches whatever frame the clip has
-  const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => (!t || k !== "frame" || "frame" in t) && (k !== "fx" || !t || t.fx))
+  // a template never carries the framing (Авто / Весь кадр / Стрім): it is offered only for clips in the same family
+  const frameGroup = (f) => (f === "stream" ? "stream" : f === "blur" || f === "center" ? "blur" : "auto");
+  const tplMode = (t) => { const o = (t && t.opts) || {}; return ["auto", "blur", "stream"].includes(o.mode) ? o.mode : "frame" in o ? frameGroup(o.frame) : "stream"; };
+  /** Framing family of a clip: its saved one, else the video's stream choice (same fallback as optsFor). */
+  const clipMode = (c) => {
+    const own = c.vertical_opts || {};
+    if (own.frame) return frameGroup(own.frame);
+    if (Object.keys(own).length) return "auto";
+    if (streamVideos().includes(ctx.pid())) return "stream";
+    return ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing()) ? frameGroup(ctx.framing()) : "auto";
+  };
+  const curMode = () => frameGroup(st.opts && st.opts.frame);
+  const tplFor = (mode) => st.templates.filter((t) => tplMode(t) === mode);
+  const tplLook = (o, t) => JSON.stringify(TEMPLATE_FIELDS.filter((k) => k !== "frame" && (k !== "fx" || !t || t.fx))
     .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
   const NORM = (o) => ({ preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, caps: null, ital: false, under: false, light: false, preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
-  const tplMatch = (o) => (st.templates.find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
-  const tplOptions = (sel, empty) => (empty ? `<option value="">${empty}</option>` : "") +
-    st.templates.map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
+  const tplMatch = (o) => (tplFor(frameGroup(o && o.frame)).find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
+  const tplOptions = (sel, empty, mode) => (empty ? `<option value="">${empty}</option>` : "") +
+    (mode ? tplFor(mode) : st.templates).map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
 
   async function loadTemplates() {
     try { st.templates = (await ctx.api("/api/vertical-templates")).templates || []; } catch (_) { st.templates = []; }
@@ -3115,15 +3127,23 @@ const Vertical = (() => {
     const cur = tplMatch(st.opts);
     $("vxTplCur").textContent = cur;
     const keepSel = $("vxLTpl").value;
-    $("vxLTpl").innerHTML = tplOptions(keepSel || (st.templates[0] || {}).name, st.templates.length ? "" : "— ще немає шаблонів —");
-    $("vxLApply").disabled = !st.templates.length;
+    const mine = tplFor(curMode());
+    $("vxLTpl").innerHTML = tplOptions(keepSel || (mine[0] || {}).name, mine.length ? "" : "— немає шаблонів для цього режиму —", curMode());
+    $("vxLApply").disabled = !mine.length;
   }
   /** Puts a template on clips (the server keeps each clip's word edits and title text) and refreshes them here. */
   async function applyTemplate(name, indexes) {
     tplPreviewEnd();
     await flush();
+    const tpl = st.templates.find((t) => t.name === name);
+    // only clips in the template's own framing family; the framing itself is never changed
+    let mine = indexes.length ? ctx.clips().filter((c) => indexes.includes(c.clip_index)) : kept();
+    if (tpl) mine = mine.filter((c) => (ctx.clip() && c.clip_index === ctx.clip().clip_index ? curMode() : clipMode(c)) === tplMode(tpl));
+    if (!mine.length) throw new Error("Цей шаблон для іншого режиму кадру («Авто», «Весь кадр» чи «Стрім»).");
+    const frames = {};
+    mine.forEach((c) => { frames[c.clip_index] = ctx.clip() && c.clip_index === ctx.clip().clip_index && st.opts ? st.opts.frame : (c.vertical_opts || {}).frame || (clipMode(c) === "stream" ? "stream" : clipMode(c) === "blur" ? "blur" : "auto"); });
     const r = await ctx.api(`/api/projects/${ctx.pid()}/apply-template`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, clips: indexes }),
+      method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name, clips: mine.map((c) => c.clip_index), frames }),
     });
     const byIdx = new Map(r.clips.filter(Boolean).map((c) => [c.clip_index, c]));
     ctx.clips().forEach((c) => { const u = byIdx.get(c.clip_index); if (u) c.vertical_opts = u.vertical_opts; });
@@ -3175,7 +3195,7 @@ const Vertical = (() => {
     const n = escapeText(t.name), o = t.opts || {}, on = t.name === cur;
     const font = FONTS.find((f) => f[0] === o.font);
     const sid = STYLES.some((s) => s.id === o.style) ? o.style : "hl";
-    const chips = [o.style ? styleOf(sid).name : "", o.frame ? (o.frame === "auto" ? "Авто" : o.frame === "stream" ? "Стрім" : "Весь кадр") : "", font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
+    const chips = [o.style ? styleOf(sid).name : "", { auto: "Авто", blur: "Весь кадр", stream: "Стрім" }[tplMode(t)], font ? font[1] : "", (o.fx || {}).mirror === false ? "" : "дзеркало"].filter(Boolean);
     return `<div class="vx-tcard${on ? " on" : ""}"><button type="button" class="vx-tpick" data-use="${n}" aria-pressed="${on}" title="Застосувати до цього кліпу">` +
       `${tplPrev(t)}<b>${n}${on ? " ✓" : ""}</b>` +
       `<span class="vx-tchips">${chips.map((c) => `<span class="vx-tchip">${escapeText(c)}</span>`).join("")}</span></button>` +
@@ -3184,8 +3204,10 @@ const Vertical = (() => {
   function renderTplMine() {
     tplPreviewEnd();
     const cur = st.opts ? tplMatch(st.opts) : "";
-    $("vxTmMine").innerHTML = st.templates.map((t) => tplCard(t, cur)).join("");
-    $("vxTplCount").textContent = st.templates.length ? `${st.templates.length} збережено` : "ще жодного";
+    const mode = curMode(), mine = tplFor(mode), other = st.templates.length - mine.length;
+    const modeName = { auto: "Авто", blur: "Весь кадр", stream: "Стрім" }[mode];
+    $("vxTmMine").innerHTML = mine.length ? mine.map((t) => tplCard(t, cur)).join("") : `<p class="vx-lead">Для режиму «${modeName}» шаблонів ще немає. Налаштуй кліп і збережи вигляд.</p>`;
+    $("vxTplCount").textContent = `${mine.length} для «${modeName}»` + (other ? ` · ще ${other} для інших режимів` : "");
     tplPvName();
     const all = $("vxTmAll");
     all.disabled = !cur;
@@ -3299,7 +3321,7 @@ const Vertical = (() => {
         `<span role="cell"><button type="button" class="vx-lname" data-open="${c.clip_index}">№${c.num} ${escapeText(c.title || "")}<small>з ${fmt(c.start_sec)}</small></button></span>` +
         `<span role="cell" class="vx-lmuted">${fmt(c.end_sec - c.start_sec)}</span>` +
         `<span role="cell" class="vx-lhook">${hook ? escapeText(hook) : `<button type="button" data-hook="${c.clip_index}">${ideas ? "обрати з 3" : "обрати заголовок"}</button>`}</span>` +
-        `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —")}</select></span>` +
+        `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —", clipMode(c))}</select></span>` +
         `<span role="cell" class="vx-lstate">${state}</span></div>`;
     }).join("");
   }

@@ -2016,11 +2016,12 @@ def vertical_status(project_id: str):
     """For the «Усі разом» list: each clip «В роботі», is its 9:16 (with subtitles) ready, which template it matches."""
     proj, clips = _kept_clips(project_id)
     templates = db.list_vertical_templates()
-    shapes = [(t["name"], vertical_render.template_of(t["opts"])) for t in templates]
+    shapes = [(t["name"], {**{k: v for k, v in vertical_render.template_of(t["opts"]).items() if k != "frame"}, "mode": vertical_render.template_mode(t["opts"])})
+              for t in templates]
     out = []
     for c in clips:
         ready = all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, c))
-        look = vertical_render.template_of(c.get("vertical_opts"))
+        look = {k: v for k, v in vertical_render.template_of(c.get("vertical_opts")).items() if k != "frame"}
         out.append({"clip_index": c["clip_index"], "ready": ready,
                     "template": next((n for n, shape in shapes if shape == {k: look.get(k) for k in shape}), None)})
     job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
@@ -2056,6 +2057,7 @@ def start_vertical_batch(project_id: str, payload: VerticalBatchRequest):
 class ApplyTemplateRequest(BaseModel):
     name: str = Field(min_length=1, max_length=40)
     clips: List[int] = Field(default_factory=list, max_length=200)  # empty = every clip «В роботі»
+    frames: Dict[str, str] = Field(default_factory=dict, max_length=200)  # clip index -> its framing now (clips with no saved options yet)
 
 
 @app.post("/api/projects/{project_id}/apply-template")
@@ -2068,7 +2070,8 @@ def apply_vertical_template(project_id: str, payload: ApplyTemplateRequest):
     if not clips:
         raise HTTPException(status_code=400, detail="Жодного кліпу «В роботі». Познач їх на кроці 1.")
     updated = [db.update_clip_fields(project_id, c["clip_index"],
-                                     vertical_opts=vertical_render.apply_template(c.get("vertical_opts"), tpl["opts"]))
+                                     vertical_opts=vertical_render.apply_template(c.get("vertical_opts"), tpl["opts"],
+                                                                                  payload.frames.get(str(c["clip_index"]))))
                for c in clips]
     return {"clips": updated}
 

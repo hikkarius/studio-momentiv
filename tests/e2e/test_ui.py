@@ -723,6 +723,27 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     assert not page.errors
 
 
+def test_templates_are_offered_only_for_their_framing(page, studio, project):
+    for c in sorted(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])[:1]:
+        db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep")
+    for t in db.list_vertical_templates():
+        db.delete_vertical_template(t["name"])
+    db.save_vertical_template("Лише стрім", {"style": "one", "mode": "stream"})
+    db.save_vertical_template("Для Авто", {"style": "one", "mode": "auto", "frame": "auto"})
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    page.click("#vxTplBtn")
+    page.locator("#vxTplModal").wait_for(state="visible")
+    names = page.locator("#vxTmMine .vx-tcard b").all_inner_texts()
+    assert [n.replace(" ✓", "") for n in names] == ["Для Авто"]
+    assert "ще 1 для інших режимів" in page.locator("#vxTplCount").inner_text()
+    page.click("#vxTmClose")
+    for t in db.list_vertical_templates():
+        db.delete_vertical_template(t["name"])
+    assert not page.errors
+
+
 def test_vertical_zip_of_kept_clips(page, studio, project):
     open_editor(page, studio)
     page.keyboard.press("y")
