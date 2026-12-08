@@ -1911,9 +1911,14 @@ COLOR_PRESETS = {
 }
 
 
+# «4K HDR» at 100 %: one wide-radius unsharp mask on R, G and B (same values in the preview, vertical.js)
+HDR_AMOUNT = 2.1  # result = picture * (1 + amount) - blur * amount
+HDR_SIGMA = 12.34  # blur sigma in pixels of the OUT_W-wide frame
+
+
 def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
     """Filter graph piece from [src] to [dst] for the «Унікалізація» effects ("" when nothing is on).
-    Order: mirror → 4K HDR (sharpen + clarity) → colour look → grain → vignette."""
+    Order: mirror → 4K HDR (wide-radius sharpening) → colour look → grain → vignette."""
     fx = fx or {}
     parts: List[str] = []
     cur = src
@@ -1942,14 +1947,17 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         simple("hflip")
     h = fx.get("hdr") or {}
     if h.get("on"):
-        # CapCut-style «4K HDR»: one «Різкість» slider. Fitted to CapCut stills at 0/25/50/100 %:
-        # fine + broad sharpening (clarity); contrast and a lifted highlight only grow towards the top.
+        # one «Різкість» slider 0..100 drives both the strength and the radius
         t = max(0.0, min(100.0, float(h.get("sharp", 0)))) / 100
         if t > 0:
-            # strength measured against the phone preview (3x3 sharpening of its 360 px picture): a fine and a broad pass
-            simple(f"unsharp=lx=7:ly=7:la={min(5.0, 5 * t):.3f}:cx=7:cy=7:ca=0")
-            simple(f"unsharp=lx=13:ly=13:la={min(5.0, 4 * t):.3f}:cx=13:cy=13:ca=0")
-            simple(f"eq=contrast={1 + 0.18 * t * t:.3f}:brightness={0.03 * t * t:.3f}:gamma={1 - 0.05 * t * t:.3f}")
+            pic, copy, blurred = nxt(), nxt(), nxt()
+            parts.append(f"[{cur}]format=gbrp,split=2[{pic}][{copy}]")
+            parts.append(f"[{copy}]gblur=sigma={HDR_SIGMA * t:.3f}:steps=3[{blurred}]")
+            amount = HDR_AMOUNT * t
+            mix = f"clip(x*{1 + amount:.3f}-y*{amount:.3f},0,255)"
+            out = nxt()
+            parts.append(f"[{pic}][{blurred}]lut2=c0='{mix}':c1='{mix}':c2='{mix}',format=yuv420p[{out}]")
+            cur = out
     c = fx.get("color") or {}
     if c.get("on") and c.get("preset") in COLOR_PRESETS:
         k = max(0.0, min(100.0, float((c.get("powers") or {}).get(c["preset"], 60)))) / 100

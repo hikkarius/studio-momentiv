@@ -770,12 +770,15 @@ const Vertical = (() => {
     cv.style.transform = f.mirror && !streamLayout ? "scaleX(-1)" : "";
     const bits = [];
     if (h.on) {
-      // same maths as vertical_render.fx_graph: sharpen (SVG convolution) + contrast/brightness that grow towards 100 %
-      const t = v("sharp"), q = t * t, a = t * 0.75 * 2;
-      const km = $("fxSharpKernel");
-      if (km) km.setAttribute("kernelMatrix", `0 ${-a} 0 ${-a} ${1 + 4 * a} ${-a} 0 ${-a} 0`);
+      // same maths as vertical_render.fx_graph (HDR_AMOUNT, HDR_SIGMA); the radius follows the preview's width
+      const t = v("sharp"), a = 2.1 * t;
+      const blur = $("fxSharpBlur"), mix = $("fxSharpMix");
+      if (blur && mix) {
+        blur.setAttribute("stdDeviation", (12.34 * t * (cv.clientWidth || 360)) / 1080);
+        mix.setAttribute("k2", 1 + a);
+        mix.setAttribute("k3", -a);
+      }
       if (t > 0) bits.push("url(#fxSharp)");
-      bits.push(`contrast(${(1 + 0.18 * q).toFixed(3)})`, `brightness(${(1 + 0.03 * q).toFixed(3)})`);
     }
     if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.powers[f.color.preset] / 100));
     cv.style.filter = bits.join(" ");
