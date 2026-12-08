@@ -238,6 +238,7 @@
 
     <!-- YOUR VIDEOS: videos being processed (the queue) come first, then the ready ones -->
     <section class="videos-section" id="historyCard" hidden>
+      <nav class="folder-nav" id="folderNav" aria-label="Папки"></nav>
       <div class="videos-head">
         <h2>Твої відео <span class="vh-pill" id="historyCount">0 відео</span><span class="vh-pill q" id="historyQueue" hidden></span></h2>
         <label class="home-search"><span aria-hidden="true">🔍</span><input type="search" id="homeSearch" placeholder="Знайти відео за назвою" aria-label="Знайти відео за назвою"></label>
@@ -252,6 +253,7 @@
         <div class="video-cards" id="historyList"></div>
       </div>
       <p class="home-nothing" id="homeNothing" hidden>Нічого не знайшлося.</p>
+      <div class="folder-empty" id="folderEmpty" hidden><b>Тут поки порожньо</b><span>Перетягни сюди відео з головної<br>або вибери «⋯ → Перемістити в папку»</span></div>
       <span id="historyArrow" hidden></span><div id="historyContent" hidden></div>
     </section>
     <div class="drop-overlay" id="dropOverlay" hidden><div>Відпусти, щоб додати відео</div></div>
@@ -1468,6 +1470,7 @@
   <script src="/js/vertical.js"></script>
   <script src="/js/safe_zone.js"></script>
   <script src="/js/editor.js"></script>
+  <script src="/js/folders.js"></script>
   <script src="/js/home.js"></script>
   <script src="/js/queue.js"></script>
   <script src="/js/settings.js"></script>

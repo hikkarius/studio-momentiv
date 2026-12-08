@@ -149,6 +149,14 @@ def init_db():
         project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
         if "default_framing" not in project_columns:  # auto | blur | stream; '' = the old behaviour
             conn.execute("ALTER TABLE projects ADD COLUMN default_framing TEXT NOT NULL DEFAULT '';")
+        if "folder_id" not in project_columns:  # '' = not in any folder (home page «Без папки»)
+            conn.execute("ALTER TABLE projects ADD COLUMN folder_id TEXT NOT NULL DEFAULT '';")
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS folders (
+            id TEXT PRIMARY KEY,
+            name TEXT NOT NULL,
+            created_at REAL NOT NULL
+        );""")
         if "language" not in queue_columns:
             conn.execute("ALTER TABLE queue_items ADD COLUMN language TEXT NOT NULL DEFAULT '';")
         # status 'limit' = paused until the Gemini free limit resets: resume_at (unix time),
@@ -301,6 +309,69 @@ def get_project(project_id: str) -> Optional[Dict[str, Any]]:
         if not row:
             return None
         return dict(row)
+
+
+# ─── Folders on the home page (one folder per video, no nesting) ─────────────
+
+def list_folders() -> List[Dict[str, Any]]:
+    with get_db() as conn:
+        return [dict(r) for r in conn.execute("SELECT id, name, created_at FROM folders ORDER BY created_at, name").fetchall()]
+
+
+def _clean_folder_name(name: str) -> str:
+    name = re.sub(r"\s+", " ", (name or "").strip())
+    if not name:
+        raise ValueError("Напиши назву папки.")
+    if len(name) > 60:
+        raise ValueError("Назва папки задовга (до 60 символів).")
+    return name
+
+
+def _name_taken(conn, name: str, except_id: str = "") -> bool:
+    for r in conn.execute("SELECT id, name FROM folders").fetchall():
+        if r["id"] != except_id and r["name"].casefold() == name.casefold():
+            return True
+    return False
+
+
+def create_folder(name: str, project_ids: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Creates a folder (names are unique, case-insensitively) and puts the given videos into it."""
+    import uuid
+    name = _clean_folder_name(name)
+    fid = "f_" + uuid.uuid4().hex[:10]
+    with get_db() as conn:
+        if _name_taken(conn, name):
+            raise ValueError(f"Папка «{name}» вже є.")
+        conn.execute("INSERT INTO folders (id, name, created_at) VALUES (?, ?, ?)", (fid, name, time.time()))
+        for pid in project_ids or []:
+            conn.execute("UPDATE projects SET folder_id = ? WHERE id = ?", (fid, pid))
+    return {"id": fid, "name": name}
+
+
+def rename_folder(folder_id: str, name: str) -> Optional[Dict[str, Any]]:
+    name = _clean_folder_name(name)
+    with get_db() as conn:
+        if not conn.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
+            return None
+        if _name_taken(conn, name, folder_id):
+            raise ValueError(f"Папка «{name}» вже є.")
+        conn.execute("UPDATE folders SET name = ? WHERE id = ?", (name, folder_id))
+    return {"id": folder_id, "name": name}
+
+
+def delete_folder(folder_id: str) -> bool:
+    """Removes the folder only: its videos stay and go back to «Без папки»."""
+    with get_db() as conn:
+        conn.execute("UPDATE projects SET folder_id = '' WHERE folder_id = ?", (folder_id,))
+        return conn.execute("DELETE FROM folders WHERE id = ?", (folder_id,)).rowcount > 0
+
+
+def set_project_folder(project_id: str, folder_id: str) -> bool:
+    """Moves a video into a folder ('' = out of any folder). False if the video or the folder is unknown."""
+    with get_db() as conn:
+        if folder_id and not conn.execute("SELECT 1 FROM folders WHERE id = ?", (folder_id,)).fetchone():
+            return False
+        return conn.execute("UPDATE projects SET folder_id = ? WHERE id = ?", (folder_id or "", project_id)).rowcount > 0
 
 
 def update_project_status(project_id: str, status: str):

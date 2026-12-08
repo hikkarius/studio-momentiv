@@ -80,7 +80,7 @@ const Home = (() => {
     if (!list) return;
     const q = ($("homeSearch")?.value || "").trim().toLowerCase();
     const hide = queuedIds();
-    let shown = projects.filter((p) => !hide.has(p.id));
+    let shown = projects.filter((p) => !hide.has(p.id) && Folders.matches(p));
     if (q) shown = shown.filter((p) => (p.title || "").toLowerCase().includes(q));
     shown.sort((a, b) => {
       const d = String(b.created_at || "").localeCompare(String(a.created_at || ""));
@@ -89,6 +89,11 @@ const Home = (() => {
     list.innerHTML = "";
     shown.forEach((p) => list.appendChild(card(p)));
     $("homeNothing").hidden = !(q && !shown.length);
+    // videos in a folder: only that folder's cards; the queue (work in progress) stays on «Усі відео» / «Без папки»
+    const v = Folders.currentView();
+    $("queueList").style.display = v === "ALL" || v === "NONE" ? "" : "none";
+    $("folderEmpty").hidden = !(v !== "ALL" && v !== "NONE" && !q && !shown.length);
+    Folders.renderNav();
     document.querySelectorAll("#homeSort button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === sort)));
     sync();
   }
@@ -101,6 +106,7 @@ const Home = (() => {
     const id = encodeURIComponent(p.id);
     const el = document.createElement("div");
     el.className = `history-item video-card st-${st}`;
+    el.dataset.pid = p.id;
     if (typeof currentProject !== "undefined" && currentProject && currentProject.id === p.id) el.classList.add("active");
     el.innerHTML = `
       <div class="history-item-left"${st === "failed" ? "" : ` role="button" tabindex="0" title="Відкрити"`}>
@@ -123,6 +129,7 @@ const Home = (() => {
       <button type="button" class="vc-dots" aria-haspopup="true" aria-expanded="false" title="Дії з відео" aria-label="Дії з відео">⋯</button>
       <div class="vc-menu" role="menu" hidden>
         ${total ? `<button type="button" role="menuitem" data-act="open">${icon("eye")}Відкрити</button>` : ""}
+        <button type="button" role="menuitem" data-act="move">${icon("folder")}Перемістити в папку<span class="vc-more">${icon("chevr")}</span></button>
         <button type="button" role="menuitem" data-act="again">${icon("refresh")}${total ? "Шукати кліпи заново" : "Знайти кліпи"}</button>
         <button type="button" role="menuitem" data-act="delete" class="danger">${icon("trash")}Видалити</button>
       </div>`;
@@ -142,14 +149,22 @@ const Home = (() => {
       b.disabled = true;
       try { await Queue.addProject(p.id); } catch (err) { showToast(err.message, "error"); b.disabled = false; }
     });
-    el.querySelector(".vc-menu").addEventListener("click", (e) => {
+    const menuEl = el.querySelector(".vc-menu");
+    const mainMenu = menuEl.innerHTML;
+    menuEl.addEventListener("click", (e) => {
       const b = e.target.closest("button[data-act]");
       if (!b) return;
+      if (b.dataset.act === "move") { // the same menu turns into the list of folders (and back)
+        e.stopPropagation();
+        Folders.showMoveMenu(menuEl, p, () => { menuEl.onclick = null; menuEl.innerHTML = mainMenu; menuEl.querySelector("button")?.focus(); });
+        return;
+      }
       closeMenus();
       if (b.dataset.act === "open") openCard(p, st);
       else if (b.dataset.act === "again") again(p);
       else if (b.dataset.act === "delete") deleteProject(p.id, e);
     });
+    Folders.decorateCard(el, p);
     return el;
   }
 
@@ -195,7 +210,9 @@ const Home = (() => {
     const any = projects.length + queueCount > 0;
     // «Твої відео 3 · у черзі 2»: every card in the grid is counted once
     const hide = queuedIds();
-    const own = projects.filter((p) => !hide.has(p.id)).length;
+    const own = projects.filter((p) => !hide.has(p.id) && Folders.matches(p)).length;
+    const h2 = document.querySelector("#historyCard .videos-head h2");
+    if (h2 && h2.firstChild && h2.firstChild.nodeType === 3) h2.firstChild.textContent = `${Folders.viewTitle()} `;
     $("historyCount").textContent = `${own} відео`;
     $("historyQueue").textContent = `${queueCount} у черзі`;
     $("historyQueue").hidden = !queueCount;
@@ -265,6 +282,7 @@ const Home = (() => {
   }
 
   function init() {
+    Folders.init({ projects: () => projects, onChange: render });
     initDrop();
     renderOpts();
     window.addEventListener("resize", fitDropHint);
