@@ -214,10 +214,12 @@ def test_both_with_one_person_in_the_shot_says_so_and_with_two_it_splits(page, s
     from tests.test_autoframe import face
     one_and_a_speck = [[0.25 * i, [face(0.4, 0.5, 0.18), [0.97, 0.4, 0.02, 0.04, 0.9, 0.1]]] for i in range(100)]
     _open_sec(page, studio, monkeypatch, one_and_a_speck)
+    page.wait_for_function("document.querySelector(\"#vxSecTiles button[data-v='both']\").getAttribute('aria-disabled') === 'true'")
     assert page.locator("#vxSecTiles button[data-v='both']").get_attribute("aria-disabled") == "true"  # a speck is not a second person
     page.locator("#vxSecNote").wait_for(state="visible")
     assert "одна людина" in page.locator("#vxSecNote").inner_text()
     assert page.evaluate("Vertical.state().layout") != "split"
+    page.wait_for_function("document.querySelectorAll('#vxSecBx .person').length === 1")
     assert page.evaluate("document.querySelectorAll('#vxSecBx .person').length") == 1  # the speck is not shown as a person
 
     from backend import server
@@ -231,6 +233,7 @@ def test_both_with_one_person_in_the_shot_says_so_and_with_two_it_splits(page, s
     page.click("#vxSecOpen")
     page.locator("#vxSecTiles button[data-v='both']").click()
     page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')")
+    page.wait_for_function("document.querySelectorAll('#vxSecLane .gap').length === 0 && document.getElementById('vxSecBadge').innerText.includes('двоє')")
     assert page.locator("#vxSecLane .gap").count() == 0 and page.locator("#vxSecNote").is_hidden()
     assert "двоє" in page.locator("#vxSecBadge").inner_text()
     assert not page.errors
@@ -337,6 +340,7 @@ def test_frame_moved_by_hand_belongs_to_one_stretch(page, studio, project, monke
     page.locator("#vxSecLane .seg.own").first.click()
     page.click("#vxSecReset")
     page.wait_for_function("(Vertical.state().opts.seg_frames || []).length === 1")
+    page.wait_for_function("document.querySelectorAll('#vxSecLane .seg.own').length === 1")  # the lane is redrawn a frame later
     assert page.locator("#vxSecLane .seg.own").count() == 1
     assert not page.errors
 
