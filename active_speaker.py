@@ -155,11 +155,13 @@ def _read_crops(source, t0: float, dur: float, f0: int, group, times, sw: int, s
     import time
     import numpy as np
     gpu_failed = False
+    cuda_failed = False
     for dec in tries:
         for tr in group:
             tr["crops"] = []
+        from hwdec import scale as hw_scale
         cmd = ["ffmpeg", "-v", "error", *dec, "-ss", f"{t0:.3f}", "-t", f"{dur:.3f}", "-i", source, "-an",
-               "-vf", f"fps={FPS},scale={sw}:{sh},format=gray", "-f", "rawvideo", "-"]
+               "-vf", f"fps={FPS}," + hw_scale(dec, sw, sh, "gray"), "-f", "rawvideo", "-"]
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         fsize = sw * sh
         k = f0
@@ -183,12 +185,17 @@ def _read_crops(source, t0: float, dur: float, f0: int, group, times, sw: int, s
                 proc.kill()
                 proc.wait(timeout=10)
         if k > f0 and proc.returncode == 0:
+            import hwdec
+            if cuda_failed:
+                hwdec.cuda_scale_failed(source)
             if gpu_failed:
-                import hwdec
                 hwdec.gpu_failed(source)
             return
         log.warning(f"Light-ASD: ffmpeg with decoder options {dec or 'default'} failed, trying the next way")
-        gpu_failed = gpu_failed or "-hwaccel" in dec
+        if "-hwaccel_output_format" in dec:
+            cuda_failed = True
+        else:
+            gpu_failed = gpu_failed or "-hwaccel" in dec
     raise RuntimeError("ffmpeg не зміг прочитати кадри для визначення мовця")
 
 
@@ -249,7 +256,7 @@ def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], pe
     src_w, src_h = int(faces["w"]), int(faces["h"])
     try:
         from hwdec import decode_tries
-        tries = decode_tries(source)
+        tries = decode_tries(source, gpu_scale=True)
     except ImportError:
         tries = [[]]
     # Only the stretches with two people are decoded, each just big enough for the faces in it

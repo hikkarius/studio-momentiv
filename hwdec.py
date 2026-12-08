@@ -28,6 +28,8 @@ _codecs: Dict[Tuple[str, float], str] = {}
 _decoders: Optional[set] = None
 _gpu_good: set = set()  # codecs the GPU decoded here
 _gpu_bad: set = set()   # codecs it failed on: the CPU from now on
+_cuda_scale_good: set = set()  # codecs where frames can stay on the GPU and be scaled there (scale_cuda)
+_cuda_scale_bad: set = set()
 
 
 def available_decoders() -> set:
@@ -103,11 +105,53 @@ def gpu_failed(source: Optional[str]) -> None:
     mark_gpu(video_codec(source) if source else "", False)
 
 
-def decode_tries(source: Optional[str]) -> List[List[str]]:
-    """ffmpeg input options (before the source's -i), best first."""
+def _cuda_args(codec: str) -> List[str]:
+    return ["-hwaccel", "cuda", "-hwaccel_output_format", "cuda", *(["-c:v", "av1"] if codec == "av1" else [])]
+
+
+def _cuda_scale_works(source: str, codec: str) -> bool:
+    """Whether frames of this codec can stay on the GPU and be scaled there (a few frames are tried once)."""
+    with _lock:
+        if codec in _cuda_scale_bad or codec in _cuda_scale_good:
+            return codec in _cuda_scale_good
+    try:
+        ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_cuda_args(codec), "-t", "0.3",
+                             "-i", source, "-an", "-vf", "scale_cuda=64:36,hwdownload,format=nv12", "-f", "null", "-"],
+                            capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    with _lock:
+        (_cuda_scale_good if ok else _cuda_scale_bad).add(codec)
+    if not ok:
+        log.warning(f"Scaling on the GPU does not work for {codec or 'this video'} here: the processor scales it")
+    return ok
+
+
+def cuda_scale_failed(source: Optional[str]) -> None:
+    """Call when a run with frames on the GPU failed and the next way worked: no more GPU scaling for this codec."""
+    codec = video_codec(source) if source else ""
+    with _lock:
+        _cuda_scale_good.discard(codec)
+        _cuda_scale_bad.add(codec)
+    log.warning(f"Scaling on the GPU failed for {codec or 'this video'}: the processor scales it from now on")
+
+
+def scale(dec: List[str], w: int, h: int, fmt: str) -> str:
+    """Filter text that scales to exactly w x h (even numbers) and gives pixel format fmt: on the GPU when the
+    decoder options keep frames there (dec has -hwaccel_output_format), else on the CPU."""
+    if "-hwaccel_output_format" in dec:
+        return f"scale_cuda={w}:{h}:interp_algo=bicubic,hwdownload,format=nv12,format={fmt}"
+    return f"scale={w}:{h},format={fmt}"
+
+
+def decode_tries(source: Optional[str], gpu_scale: bool = False) -> List[List[str]]:
+    """ffmpeg input options (before the source's -i), best first. With gpu_scale the first way keeps frames on the
+    GPU (use scale() for the filter, which then must scale to a small size before any other filter)."""
     codec = video_codec(source) if source else ""
     cpu = ["-c:v", "libdav1d"] if codec == "av1" and "libdav1d" in available_decoders() else []
     tries = []
+    if gpu_scale and HWDEC["on"] and source and _cuda_scale_works(source, codec):
+        tries.append(_cuda_args(codec))
     if HWDEC["on"] and _gpu_decodes(source or "", codec):
         tries.append(_gpu_args(codec))
     tries.append(cpu)
@@ -117,17 +161,23 @@ def decode_tries(source: Optional[str]) -> List[List[str]]:
 
 
 def run_decoding(build: Callable[[List[str]], List[str]], timeout: int, source: Optional[str] = None,
-                 **kw) -> subprocess.CompletedProcess:
+                 gpu_scale: bool = False, **kw) -> subprocess.CompletedProcess:
     """Runs the ffmpeg command build(dec_args) (dec_args go right before the source's -i), with the best way to
     decode source first, then the next one if that run fails. Output is captured; kw goes to subprocess.run."""
     proc = None
     gpu_failed_here = False
-    for dec in decode_tries(source):
+    cuda_failed_here = False
+    for dec in decode_tries(source, gpu_scale):
         proc = subprocess.run(build(dec), capture_output=True, timeout=timeout, **kw)
         if proc.returncode == 0:
+            if cuda_failed_here:  # a later way worked: it was keeping frames on the GPU
+                cuda_scale_failed(source)
             if gpu_failed_here:  # the same command worked on the CPU: it was the GPU
                 gpu_failed(source)
             return proc
         log.warning(f"ffmpeg run with decoder options {dec or 'default'} failed, trying the next way")
-        gpu_failed_here = gpu_failed_here or "-hwaccel" in dec
+        if "-hwaccel_output_format" in dec:
+            cuda_failed_here = True
+        else:
+            gpu_failed_here = gpu_failed_here or "-hwaccel" in dec
     return proc

@@ -318,3 +318,19 @@ def test_seg_frames_follow_the_pauses_that_are_cut_out():
     faces = {"w": 1920, "h": 1080, "samples": _one_person(), "cuts": [], "seg_frames": [{"t0": 6.0, "t1": 8.0, "halves": {"one": [0.1, 0, 1]}}]}
     moved = vr.faces_on_cut_timeline(faces, [(1.0, 3.0)])  # 2 s taken out before the stretch
     assert (moved["seg_frames"][0]["t0"], moved["seg_frames"][0]["t1"]) == (4.0, 6.0)
+
+
+def test_whole_frame_clip_does_not_search_for_faces(tmp_path, monkeypatch):
+    """«Весь кадр»: opening the clip only needs the picture size; faces are searched for «Авто» alone."""
+    from tests.test_vertical_render import _project_with_clip, client, server
+    pid, idx, _ = _project_with_clip(tmp_path)
+    monkeypatch.setattr(vr, "probe_size", lambda p: (1920, 1080))
+    calls = []
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: calls.append(1) or {"w": 1920, "h": 1080, "cuts": [],
+                                                                                "samples": two_shot(0, 5, TALK, QUIET)})
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: None)
+    url = f"/api/projects/{pid}/clips/{idx}/vertical-plan"
+    lay = client.get(url, params={"frame": "blur"}).json()["layout"]
+    assert lay["kind"] == "blur" and calls == []
+    client.get(url, params={"frame": "auto"})
+    assert calls == [1]

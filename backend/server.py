@@ -1463,9 +1463,31 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         return faces if (s0, e0) == (start, end) else _slice_faces(faces, start - s0, end - start)
 
 
+FRAMES_WITHOUT_FACES = ("blur", "center")  # «Весь кадр» and the plain centre crop
+_SIZE_CACHE: Dict[str, Any] = {}
+
+
+def _source_size(path: str) -> tuple:
+    """Width and height of the source video (ffprobe once per file version)."""
+    try:
+        key = f"{path}|{os.path.getmtime(path)}"
+    except OSError:
+        key = path
+    if key not in _SIZE_CACHE:
+        try:
+            _SIZE_CACHE[key] = vertical_render.probe_size(path)
+        except Exception:  # unreadable size: the picture is only needed for the crop width, take 16:9
+            return (1920, 1080)
+    return _SIZE_CACHE[key]
+
+
 def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
     """Face samples plus what «Авто» weighs with them: when someone speaks (from the transcript) and the
-    user's «Кого показувати» choices. Clip-relative times."""
+    user's «Кого показувати» choices. Clip-relative times.
+    «Весь кадр» needs no faces: only the picture size, so opening such a clip searches for nothing."""
+    if opts.get("frame") in FRAMES_WITHOUT_FACES:
+        w, h = _source_size(proj["source_path"])
+        return {"w": w, "h": h, "samples": [], "cuts": [], "focus": [], "seg_frames": opts.get("seg_frames") or []}
     faces = dict(_clip_faces(project_id, proj, clip))
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     if cached:
