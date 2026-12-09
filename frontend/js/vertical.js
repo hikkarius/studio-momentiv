@@ -24,6 +24,8 @@ const Vertical = (() => {
     { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 66, cycle: true },
     { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
     { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
+    { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 66 },
+    { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 66 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -64,10 +66,10 @@ const Vertical = (() => {
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
-  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО" };
+  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО", classic: "<i>Це <u>воно</u></i>", yellow: "ЦЕ <i>ВОНО</i>" };
   const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[1];
   // The font a style draws with (when none is picked) and the fonts that have a lighter cut for «Ж» switched off
-  const STYLE_FONT = { hl: "montserrat", kar: "rubik", one: "unbounded", box: "rubik", gold: "russo", min: "oswald", neon: "montserrat", pod: "montserrat", pop: "montserrat" };
+  const STYLE_FONT = { hl: "montserrat", kar: "rubik", one: "unbounded", box: "rubik", gold: "russo", min: "oswald", neon: "montserrat", pod: "montserrat", pop: "montserrat", classic: "arial", yellow: "rubik" };
   const LIGHT_FONTS = ["montserrat", "rubik", "unbounded", "oswald", "playfair", "comfortaa", "caveat", "nunito"];
   const fontIdOf = (o) => (FONTS.some((f) => f[0] === o.font) ? o.font : STYLE_FONT[o.style] || "montserrat");
   const hasLight = (o) => LIGHT_FONTS.includes(fontIdOf(o));
@@ -219,7 +221,7 @@ const Vertical = (() => {
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
   // A colour that the current look never draws is hidden instead of sitting there as a button that does nothing
-  const fieldShown = (key) => (key === "color" ? !["box", "min"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo" : true);
+  const fieldShown = (key) => (key === "color" ? !["box", "min", "classic"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo" : true);
   function syncColors() {
     document.querySelectorAll(".vx-cf").forEach((f) => { f.hidden = !fieldShown(f.dataset.key); });
     document.querySelectorAll(".vx-cf").forEach(paintField);
@@ -299,7 +301,7 @@ const Vertical = (() => {
       });
     }
   }
-  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F" };
+  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F", classic: "FFFFFF", yellow: "FFFB00" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
@@ -1103,14 +1105,23 @@ const Vertical = (() => {
     if (t > end && !paused) { if (st.capKey !== "") { el.innerHTML = ""; st.capKey = ""; } return; }
     let wi = 0;
     ch.forEach((w, i) => { if (t >= w.start - 0.02) wi = i; });
-    const key = `${ci}:${wi}:${s.id}`;
-    if (key === st.capKey) return;
+    // «Classic»: the phrase is built once and the words only get a class, so each one can fade in
+    const reveal = s.mode === "reveal";
+    const said = () => el.querySelectorAll(".w").forEach((e, i) => e.classList.toggle("said", t >= ch[i].start - 0.02));
+    const key = `${ci}:${reveal ? "" : wi}:${s.id}`;
+    if (key === st.capKey) { if (reveal) said(); return; }
     st.capKey = key;
     const co = st.opts.caps;
     const starts = new Set();  // «З великої»: a capital only for the first word of a sentence
     words.forEach((x, n) => { if (!n || /[.!?…]$/.test(words[n - 1].word)) starts.add(x); });
     const up = (x, w) => (co === "up" ? x.toUpperCase() : co === "low" ? x.toLowerCase() : co === "cap" ? (starts.has(w) ? x.charAt(0).toUpperCase() + x.slice(1).toLowerCase() : x.toLowerCase())
-      : ["hl", "one", "gold", "neon", "pod", "pop"].includes(s.id) ? x.toUpperCase() : x);
+      : ["hl", "one", "gold", "neon", "pod", "pop", "yellow"].includes(s.id) ? x.toUpperCase() : x);
+    if (reveal) {
+      el.innerHTML = `<span class="boxed">${ch.map((w) => `<span class="w">${escapeText(up(w.word, w))}</span>`).join(" ")}</span>`;
+      void el.offsetWidth;  // the dim state is applied first, so the first word fades in too
+      said();
+      return;
+    }
     if (s.mode === "none") {
       el.innerHTML = s.id === "box" ? `<span class="boxed">${escapeText(ch.map((w) => up(w.word, w)).join(" "))}</span>` : escapeText(ch.map((w) => up(w.word, w)).join(" "));
       return;
@@ -1773,7 +1784,14 @@ const Vertical = (() => {
     wireFont("vxFont");
     wireFont("vxHookFont");
     wireSpeed();
-    $("vxStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("style", b.dataset.v); });
+    $("vxStyle").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      // «Classic» and «Жовте слово» are whole looks copied from samples: a font, colours or lettering left from
+      // another style would break them. Size and height stay; each of these can be changed again afterwards.
+      if (["classic", "yellow"].includes(b.dataset.v) && st.opts.style !== b.dataset.v) Object.assign(st.opts, { font: null, color: null, text: null, preset: null, plate_bg: null, stroke: null, round: false, caps: null, light: false, ital: false, under: false });
+      setOpt("style", b.dataset.v);
+    });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });
     $("vxFocusPick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFocus(b.dataset.v); });
     $("vxTl").addEventListener("click", (e) => {

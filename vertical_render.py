@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import music as music_mod
+from utils import clean_metadata_args
 from hwdec import run_decoding, scale as hw_scale
 
 log = logging.getLogger("shorts_core")
@@ -40,7 +41,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 11  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 12  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -61,6 +62,7 @@ class CaptionStyle:
     max_chars: int
     mode: str              # "box" (active word on a plate) | "color" (active word recolored) | "fill" (karaoke) | "one" | "none"
                            # | "lines" (two lines, the first in the accent colour; key words of the second one too)
+                           # | "reveal" (the whole phrase on a plate, dim; each word lights up as it is spoken)
     primary: str = "FFFFFF"   # RGB hex
     active: str = "FFE14D"
     key: str = "FFCF33"
@@ -87,9 +89,14 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("pop", "Двоколір", "Montserrat Black", 100, True, 4, 22, "color", active="FF2D6F", active2="2DE6D6", outline=7, shadow=3, split2=True),
         CaptionStyle("neon", "Неон", "Montserrat Black", 125, True, 4, 22, "lines", active="3FA0FF", outline=0, shadow=0, glow=True),
         CaptionStyle("pod", "Подкаст", "Montserrat Black", 100, True, 7, 40, "lines", active="D4FF00", outline=7, shadow=5, balance=False),
+        # «Classic» of Meta Edits: Arial is a Windows font, libass takes it from the system (nothing to bundle)
+        CaptionStyle("classic", "Classic", "Arial", 80, False, 4, 22, "reveal", outline=4, shadow=0, bold=True, back_box="000000FF"),
+        # white capitals, the word being said in yellow; taken from the user's sample video
+        CaptionStyle("yellow", "Жовте слово", "Rubik Black", 122, True, 3, 20, "color", active="FFFB00", outline=5, shadow=2),
     )
 }
 DEFAULT_STYLE = "hl"
+REVEAL_DIM, REVEAL_MS = 0xB5, 200  # «Classic»: transparency of a word not said yet, and how long it takes to light up
 
 # «Aa» look presets, put over any caption style or the title: id -> (plate colour or None, letter colour).
 # A plate preset draws a plate behind the lines; one without a plate is just coloured letters with an edge.
@@ -242,6 +249,7 @@ FONT_CHOICES: Dict[str, Tuple[str, str, str, str]] = {
 # Font files behind the family names used in the .ass (libass picks the same files via fontsdir).
 FONT_FILES: Dict[Tuple[str, bool], str] = {
     ("Rubik", True): "Rubik-Bold.ttf",
+    ("Arial", True): os.path.join(os.environ.get("WINDIR", r"C:\Windows"), "Fonts", "arialbd.ttf"),  # absolute: not in FONTS_DIR
     **{(fam, False): fn for fam, fn, _, _ in FONT_CHOICES.values()},
 }
 
@@ -331,7 +339,10 @@ class _FontMetrics:
 def _metrics(font: str, bold: bool) -> Optional[_FontMetrics]:
     name = FONT_FILES.get((font, bold))
     try:
-        return _FontMetrics(FONTS_DIR / name) if name else None
+        path = FONTS_DIR / name  # an absolute name (system Arial) wins over FONTS_DIR on Windows
+        if name and os.path.isabs(name):
+            path = Path(name)
+        return _FontMetrics(path) if name and path.is_file() else None  # a missing system font: estimated widths
     except Exception as e:  # pragma: no cover - a broken font file must not break rendering
         log.warning("font metrics for %s failed: %s", name, e)
         return None
@@ -597,6 +608,18 @@ def build_ass(
                 for bord, blur, col, alpha in ((0.36, 0.34, _deep(st.active, 0.5), 0x70), (0.14, 0.12, _deep(st.active, 0.6), 0x40)):
                     ev(1, c_start, c_end, "Txt", "{" + pos + f"\\1a&HFF&\\bord{bord * st.size:.1f}\\blur{blur * st.size:.1f}\\shad0"
                        + f"\\3c{_ass_color(col)}\\3a&H{alpha:02X}&" + "}" + joined(texts))
+            ev(2, c_start, c_end, "Txt", "{" + pos + "}" + joined(parts))
+            continue
+        if st.mode == "reveal":
+            if plated_line:
+                em = lh / line_ratio(st.font, st.bold)
+                px, py = 0.44 * em, max(0.12 * em, (1.96 * em - lh) / 2)  # measured on an Edits export
+                plates(0, c_start, c_end, [(b[0] - px, b[1] - py, b[2] + px, b[3] + py) for b in line_boxes],
+                       st.back_box[:6], 0, max(0.1 * em, (lh + 2 * py) * radius_k), stroke, edge_w)
+            parts = []
+            for w, t in zip(ch, texts):
+                t0 = max(0, int(round((w["start"] - c_start) * 1000)))
+                parts.append("{\\alpha" + f"&H{REVEAL_DIM:02X}&" + "\\t(" + f"{t0},{t0 + REVEAL_MS}," + "\\alpha&H00&)}" + t)
             ev(2, c_start, c_end, "Txt", "{" + pos + "}" + joined(parts))
             continue
         if st.mode == "none":
@@ -1928,9 +1951,26 @@ COLOR_PRESETS = {
 }
 
 
-# «4K HDR» at 100 %: one wide-radius unsharp mask on R, G and B (same values in the preview, vertical.js)
+# «4K HDR» at 100 %: one wide-radius unsharp mask (same values in the preview, vertical.js, which does it on R, G, B).
+# The render does it on Y, U, V and blurs a smaller copy: nearly the same picture, several times faster.
 HDR_AMOUNT = 2.1  # result = picture * (1 + amount) - blur * amount
 HDR_SIGMA = 12.34  # blur sigma in pixels of the OUT_W-wide frame
+HDR_SHRINK = 4  # the blur is computed on a copy this many times smaller
+
+# Vignette as CapCut draws it: a black layer whose alpha (0..255, at 100 %) depends on the distance from the centre,
+# r = 1 at the middle of every edge and 1.414 in the corners. Same points in the preview (VIG_CURVE in vertical.js).
+VIG_CURVE = ((0.56, 0), (0.65, 11.5), (0.75, 27.1), (0.85, 47.2), (0.95, 72.5), (1.05, 99.3), (1.15, 125.9),
+             (1.25, 155.3), (1.35, 186.7), (1.414, 203.3))
+
+
+def _vignette_alpha(strength: float) -> str:
+    """geq expression for VIG_CURVE at strength 0..1: straight lines between the points, as a sum of bends."""
+    bends, prev = [], 0.0
+    for (r0, a0), (r1, a1) in zip(VIG_CURVE, VIG_CURVE[1:]):
+        slope = (a1 - a0) / (r1 - r0)
+        bends.append(f"{slope - prev:+.2f}*max(ld(0)-{r0},0)")
+        prev = slope
+    return f"st(0,hypot((X+0.5)/W*2-1,(Y+0.5)/H*2-1));{strength:.3f}*({''.join(bends)})"
 
 
 def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") -> str:
@@ -1959,14 +1999,17 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         t = max(0.0, min(100.0, float(h.get("sharp", 0)))) / 100
         if t > 0:
             pic, copy, blurred = nxt(), nxt(), nxt()
-            parts.append(f"[{cur}]format=gbrp,split=2[{pic}][{copy}]")
-            # the wide blur is smooth anyway: done at half size it looks the same (PSNR 57 dB) and costs a quarter
-            parts.append(f"[{copy}]scale=iw/2:ih/2:flags=area,gblur=sigma={HDR_SIGMA * t / 2:.3f}:steps=3,"
-                         f"scale=iw*2:ih*2:flags=bicubic[{blurred}]")
+            sigma = HDR_SIGMA * t / HDR_SHRINK
+            parts.append(f"[{cur}]format=yuv420p,split=2[{pic}][{copy}]")
+            # the colour planes are half the size of the luma plane, so they get half the sigma
+            parts.append(f"[{copy}]scale=iw/{HDR_SHRINK}:ih/{HDR_SHRINK}:flags=area,"
+                         f"gblur=sigma={sigma:.3f}:steps=3:planes=1,gblur=sigma={sigma / 2:.3f}:steps=3:planes=6,"
+                         f"scale=iw*{HDR_SHRINK}:ih*{HDR_SHRINK}:flags=bilinear[{blurred}]")
             amount = HDR_AMOUNT * t
-            mix = f"clip(x*{1 + amount:.3f}-y*{amount:.3f},0,255)"
+            mix = f"x*{1 + amount:.3f}-y*{amount:.3f}"
             out = nxt()
-            parts.append(f"[{pic}][{blurred}]lut2=c0='{mix}':c1='{mix}':c2='{mix}',format=yuv420p[{out}]")
+            # limits of video-range Y (16..235) and U, V (16..240)
+            parts.append(f"[{pic}][{blurred}]lut2=c0='clip({mix},16,235)':c1='clip({mix},16,240)':c2='clip({mix},16,240)'[{out}]")
             cur = out
     c = fx.get("color") or {}
     if c.get("on") and c.get("preset") in COLOR_PRESETS:
@@ -1979,19 +2022,13 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
         simple(f"noise=alls={max(0.0, min(100.0, float(gr['power']))) * 0.4:.1f}:allf=t")
     g = fx.get("vig") or {}
     if g.get("on"):
-        power = max(0.0, min(100.0, float(g.get("power", 45)))) / 100
-        size = max(0.0, min(100.0, float(g.get("size", 60)))) / 100
-        # bigger «size» = bigger bright centre = a smaller lens angle
-        # the darkening mask is made once (a vignetted white frame), then laid over every frame: the same look as
-        # blending a vignetted copy at «power», but ~6x cheaper than vignette + blend on each 1080x1920 frame
-        if power > 0:
-            m, mb, mm, out = nxt(), nxt(), nxt(), nxt()
-            one = f"color=c={{}}:s={OUT_W}x{OUT_H}:r={OUT_FPS}:d={1 / OUT_FPS:.4f},format=gray"
-            parts.append(one.format("white") + f",vignette=angle={0.25 + (1 - size) * 0.55:.3f}:dither=0,"
-                         f"geq=lum='{power:.3f}*(255-lum(X,Y))'[{m}]")
-            parts.append(one.format("black") + f"[{mb}]")
-            parts.append(f"[{mb}][{m}]alphamerge,loop=loop=-1:size=1,format=yuva420p[{mm}]")
-            parts.append(f"[{cur}][{mm}]overlay=shortest=1:format=auto,format=yuv420p[{out}]")
+        k = max(0.0, min(100.0, float(g.get("strength", 100)))) / 100
+        if k > 0:
+            # the layer is computed for one frame only; overlay repeats it for the whole clip
+            layer, out = nxt(), nxt()
+            parts.append(f"color=c=black:s={OUT_W}x{OUT_H}:r={OUT_FPS}:d={1 / OUT_FPS:.6f},format=yuva420p,"
+                         f"geq=lum=16:cb=128:cr=128:a='{_vignette_alpha(k)}'[{layer}]")
+            parts.append(f"[{cur}][{layer}]overlay=0:0:format=yuv420[{out}]")
             cur = out
     if not parts:
         return ""
@@ -2110,7 +2147,7 @@ def render_vertical(
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
                 "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
                 "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
-                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", str(tmp_out.resolve())]
+                "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
                 os.replace(tmp_out, out)
@@ -2225,7 +2262,8 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
     out: Dict[str, Any] = {
         "mirror": bool(raw.get("mirror", True)),
         "hdr": {"on": bool(h.get("on", False)), **{k: _pct(h.get(k, HDR_DEFAULTS[k]), HDR_DEFAULTS[k]) for k in HDR_KEYS}},
-        "vig": {"on": bool(g.get("on", False)), "power": _pct(g.get("power", 45), 45), "size": _pct(g.get("size", 60), 60)},
+        # «strength» replaced the old «power» + «size»: those meant a different vignette and are dropped
+        "vig": {"on": bool(g.get("on", False)), "strength": _pct(g.get("strength", 100), 100)},
         "color": {"on": bool(co.get("on", False)), "preset": co.get("preset") if co.get("preset") in COLOR_PRESETS else "warm",
                   "powers": {k: _pct((co.get("powers") if isinstance(co.get("powers"), dict) else {}).get(k, 60), 60) for k in COLOR_PRESETS}},
         "grain": {"on": bool(gr.get("on", False)), "power": _pct(gr.get("power", 25), 25)},
