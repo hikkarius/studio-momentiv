@@ -343,8 +343,9 @@ const Editor = (() => {
       sp.className = "ed-w" + (out ? " out" : "");
       sp.textContent = w.word;
       sp.dataset.j = j;
-      sp.title = out ? "Поза кліпом: клік, щоб почати чи закінчити тут" : `Клік: слухати з ${fmt(w.start)}, почати чи закінчити цим словом`;
+      sp.title = out ? "Поза кліпом: клік, щоб почати чи закінчити тут" : `Клік: почати чи закінчити цим словом. Подвійний клік: слухати з ${fmt(w.start)}`;
       sp.addEventListener("click", (ev) => wordClick(j, ev));
+      sp.addEventListener("dblclick", () => wordListen(j));
       W.appendChild(sp);
       W.appendChild(document.createTextNode(" "));
       if (!out && !first) first = sp;
@@ -841,6 +842,14 @@ const Editor = (() => {
     if (st.muteMode) { toggleWordMute(j); return; } // «＋ Слова вручну» works here as on the timeline
     const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : null;
     openWordMenu(j, ev ? ev.clientX : (r ? r.left : 0), r ? r.bottom - 12 : (ev ? ev.clientY : 0));
+  }
+
+  /** Double click on a word of the text: listen from it straight away (no menu). */
+  function wordListen(j) {
+    const w = st.words[j], c = clip();
+    closePop();
+    if (!w || w.start < c.start_sec - 0.05 || w.start >= c.end_sec) return;
+    playClip(Math.max(c.start_sec, w.start - 0.05));
   }
 
   function onTime() {

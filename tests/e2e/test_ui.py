@@ -307,6 +307,11 @@ def test_click_on_word_opens_menu_and_listens_from_there(page, studio, project):
     page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 90 * 0.5 s = 45 s
     page.locator("#edPop [data-p=play]").click()
     page.wait_for_function("Math.abs(Editor.state().time - 45) < 1.0")
+    page.click("#edScreen")  # pause
+    page.wait_for_function("Editor.state().paused")
+    page.locator("#edWords .ed-w", has_text="слово80").first.dblclick()  # 40 s: double click listens at once
+    page.wait_for_function("Math.abs(Editor.state().time - 40) < 1.0 && !Editor.state().paused")
+    assert page.locator("#edPop").count() == 0
     # the clip bounds are NOT changed by listening
     assert clip(2)["start_sec"] == 30.0 and clip(2)["end_sec"] == 50.0
 
