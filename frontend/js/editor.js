@@ -667,8 +667,6 @@ const Editor = (() => {
       h += `<i class="${big ? "big" : ""}${inClip ? " in" : ""}" style="left:${p(t)}%"></i>`;
       if (big) h += `<b class="${inClip ? "in " : ""}${p(t) > 97 ? "r" : ""}" style="left:${p(t)}%">${fmtS(t)}</b>`;
     }
-    const u0 = Math.max(0, p(c.start_sec)), u1 = Math.min(100, p(c.end_sec)); // the clip's own stretch of the line
-    if (u1 > u0) h += `<u style="left:${u0}%;width:${u1 - u0}%"></u>`;
     const el = document.createElement("div");
     el.className = "rl";
     el.setAttribute("aria-hidden", "true");
