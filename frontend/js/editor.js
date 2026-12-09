@@ -515,6 +515,10 @@ const Editor = (() => {
       if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
       h += gapMark(a, b, " ghost", `data-r="${k}"`, "Пауза повернута. Клік: вирізати знову").replace('<div class="cutw"', '<div class="cutw" hidden');
     });
+    if (st.trace && st.trace.clip === c && st.trace.moved) { // where the bounds were before Ctrl+Z / Ctrl+Y
+      const w = st.trace.was, g0 = Math.max(0, p(w[0])), g1 = Math.min(100, p(w[1]));
+      if (g1 > g0) h += `<div class="trace" style="left:${g0}%;width:${g1 - g0}%"><span>було ${fmt(w[0])} – ${fmt(w[1])}</span></div>`;
+    }
     h += `<div class="shade" style="left:0;width:${p(c.start_sec)}%"></div><div class="shade" style="left:${p(c.end_sec)}%;right:0"></div>`;
     h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
     h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
@@ -649,7 +653,7 @@ const Editor = (() => {
     st.drag.raf = requestAnimationFrame(edgeScroll);
   }
 
-  /** Time ruler above the track: a tick every second (or more when zoomed out), labels every 5 s or more. */
+  /** Time ruler in the gap between the phrase cards and the wave: a tick every second (or more when zoomed out), labels every 5 s or more. */
   function renderRuler() {
     const { lo, hi } = st.zoom;
     const span = hi - lo;
@@ -661,7 +665,11 @@ const Editor = (() => {
       h += `<i class="${big ? "big" : ""}" style="left:${p(t)}%"></i>`;
       if (big) h += `<b style="left:${p(t)}%"${p(t) < 3 ? ' class="l"' : p(t) > 97 ? ' class="r"' : ""}>${fmtS(t)}</b>`;
     }
-    $("edRuler").innerHTML = h;
+    const el = document.createElement("div");
+    el.className = "rl";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = h;
+    $("edTrack").prepend(el);
   }
 
   /** Sound wave behind the words: where people talk, laugh and where it is quiet. */
@@ -912,6 +920,30 @@ const Editor = (() => {
     h.redo = [];
     h.base = now;
   }
+  /** After Ctrl+Z / Ctrl+Y: a dashed frame where the bounds were, and a line saying what changed. It fades after a few seconds. */
+  function showTrace(c, was, now, label, back) {
+    const parts = [];
+    if (was[0] !== now[0]) parts.push(`початок ${fmt(was[0])} → ${fmt(now[0])}`);
+    if (was[1] !== now[1]) parts.push(`кінець ${fmt(was[1])} → ${fmt(now[1])}`);
+    if (was[2].length !== now[2].length) parts.push(`паузи ${was[2].length} → ${now[2].length}`);
+    if (was[4].length !== now[4].length) parts.push(`заглушені слова ${was[4].length} → ${now[4].length}`);
+    if (was[3] !== now[3]) parts.push(now[3] ? "паузи вимкнено" : "паузи увімкнено");
+    if (was[5] !== now[5]) parts.push(now[5] ? "заглушення вимкнено" : "заглушення увімкнено");
+    st.trace = { clip: c, was, label, back, text: parts.join(" · "), wasLen: was[1] - was[0], moved: was[0] !== now[0] || was[1] !== now[1] };
+    clearTimeout(st.traceTimer);
+    st.traceTimer = setTimeout(() => { st.trace = null; renderTraceChip(); if (clip()) { renderTrack(); } }, 4500);
+    renderTraceChip();
+  }
+  function renderTraceChip() {
+    const el = $("edChg"), t = st.trace;
+    if (!t || t.clip !== clip()) { el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    el.textContent = "";
+    const a = document.createElement("b");
+    a.textContent = `${t.back ? "↶ Скасовано" : "↷ Повернуто"}: ${t.label}`;
+    el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
+  }
+
   async function historyGo(back) {
     const c = clip();
     if (!c) return;
@@ -924,10 +956,10 @@ const Editor = (() => {
     h.base = snap;
     c.start_sec = s0; c.end_sec = e0; c.duration = e0 - s0;
     c.cuts = cuts; c.cuts_off = co; c.mutes = mutes; c.mutes_off = mo;
+    showTrace(c, was, [s0, e0, cuts, co, mutes, mo], label, back);
     seek(clamp(video().currentTime));
     renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
     ensureText();
-    toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${label}`);
     // saves go one after another, so quick repeated Ctrl+Z reach the server in order
     st.histSave = (st.histSave || Promise.resolve()).then(async () => {
       try {
@@ -1532,6 +1564,8 @@ const Editor = (() => {
     const fl = fillersOf(c);
     const rm = removedOf(c);
     $("edLen").textContent = cuts.length ? `${durLabel(len(c))} → ${fmt1(len(c) - rm)} с` : durLabel(len(c));
+    if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
+    renderTraceChip();
     const btn = $("edPauses");
     btn.classList.toggle("on", cuts.length > 0);
     btn.innerHTML = cuts.length ? `${icon("check")}Паузи прибрано · −${fmt1(rm)} с` : `${icon("scissors")}Прибрати паузи`;

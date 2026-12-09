@@ -131,8 +131,20 @@
 .ed-pausebar .ed-tg.off i { background: var(--ed-line); }
 .ed-pausebar .ed-tg.off i::after { right: auto; left: 2px; }
 .ed-track.dragging { cursor: ew-resize; }
-/* Time ruler: not shown in design B, the phrase cards carry the time */
-.ed-ruler { display: none; }
+/* Time ruler in the gap between the phrase cards and the wave */
+.ed-track .rl { position: absolute; left: 0; right: 0; top: 68px; height: 22px; z-index: 1; pointer-events: none; overflow: hidden; }
+.ed-track .rl i { position: absolute; bottom: 0; width: 1px; height: 5px; background: var(--ed-faint); opacity: .7; }
+.ed-track .rl i.big { height: 12px; background: var(--ed-muted); opacity: 1; }
+.ed-track .rl b { position: absolute; top: 1px; transform: translateX(4px); font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-muted); white-space: nowrap; }
+.ed-track .rl b.r { transform: translateX(calc(-100% - 4px)); }
+/* What Ctrl+Z / Ctrl+Y changed: where the bounds were, and a line next to the length */
+.ed-track .trace { position: absolute; top: calc(var(--wt) - 2px); height: 34px; box-sizing: border-box; z-index: 4; pointer-events: none; border: 1.5px dashed var(--ed-faint); border-radius: var(--r-sm); }
+.ed-track .trace span { position: absolute; left: 4px; top: 36px; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-faint); white-space: nowrap; }
+.ed-lenrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ed-len s { margin-left: 8px; font-weight: 500; opacity: .6; }
+.ed-chg { font: 500 var(--fs-sm) var(--ed-sans); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 3px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ed-chg b { color: var(--ed-accent-text); font-weight: 600; }
+.ed-chg[hidden] { display: none; }
 /* Scrollbar under the wave: the dark-gold part is the clip, the outlined frame is what the track shows */
 .ed-map { position: relative; height: 14px; margin-top: 0; touch-action: none; user-select: none; cursor: pointer; }
 .ed-map::before { content: ""; position: absolute; left: 0; right: 0; top: 5px; height: 4px; border-radius: var(--r-pill); background: var(--ed-sunk); }

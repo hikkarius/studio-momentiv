@@ -342,7 +342,11 @@ def test_ctrl_z_and_ctrl_y_undo_bounds(page, studio, project):
     page.locator("#edPop [data-p=end]").click()
     assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
 
+    assert page.locator("#edTrack .rl b").count() > 0  # the time ruler is drawn
+    assert page.locator("#edChg").is_hidden()
     page.keyboard.press("Control+z")  # the end goes back
+    assert "кінець" in page.locator("#edChg").inner_text()  # a line says what changed
+    assert page.locator("#edTrack .trace").count() == 1  # and a dashed frame shows the old bounds
     assert wait_for(page, lambda: clip(2)["end_sec"] == 50.0 and abs(clip(2)["start_sec"] - 34.88) < 0.3)
     page.keyboard.press("Control+z")  # then the start
     assert wait_for(page, lambda: clip(2)["start_sec"] == 30.0)
