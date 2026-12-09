@@ -17,6 +17,7 @@ KINDS = ("swear", "risky", "own")
 PAD_BEFORE = 0.04  # Whisper times are rough: a little room on both sides so no syllable leaks out
 PAD_AFTER = 0.08
 MIN_LEN = 0.12
+KEEP_EDGE = 0.25  # a muted word keeps its first and last quarter audible: the rest of the word is guessed from context
 
 # Words are matched whole, in a flattened alphabet (see _norm): і ї ы → и, є э ё → е, ґ → г, no apostrophes.
 _SWEAR = [
@@ -91,6 +92,17 @@ def mask_word(word: Any) -> str:
     return lead + masked + tail
 
 
+def core_span(a: float, b: float) -> Tuple[float, float]:
+    """The middle of a word [a, b]: its start and end stay audible (the listener guesses the word), the core is silenced.
+    A short word still gets at least MIN_LEN of silence, centred."""
+    d = b - a
+    ca, cb = a + d * KEEP_EDGE, b - d * KEEP_EDGE
+    if cb - ca < MIN_LEN:
+        mid = (a + b) / 2
+        ca, cb = mid - MIN_LEN / 2, mid + MIN_LEN / 2
+    return ca, cb
+
+
 def find_flagged(words: Sequence[Dict[str, Any]], start: float, end: float, include_risky: bool = True) -> List[Mute]:
     """Muted spans for every flagged word inside [start, end] (absolute seconds), merged and padded."""
     out: List[Mute] = []
@@ -104,7 +116,8 @@ def find_flagged(words: Sequence[Dict[str, Any]], start: float, end: float, incl
         kind = classify(w.get("word"))
         if kind is None or (kind == "risky" and not include_risky):
             continue
-        out.append((a - PAD_BEFORE, b + PAD_AFTER, kind))
+        ca, cb = core_span(a, b)
+        out.append((ca, cb, kind))
     return normalize_mutes(out, start, end)
 
 

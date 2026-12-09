@@ -1184,6 +1184,9 @@
 .ed-track .muw { position: absolute; top: var(--wt); height: 30px; z-index: 2; pointer-events: none; background: rgb(var(--danger-rgb) / .38); border-left: 1px solid var(--danger); border-right: 1px solid var(--danger); }
 .ed-track .muw.risky { background: rgb(var(--warn-rgb, 230 170 40) / .4); border-color: var(--warn); }
 .ed-track .muw.own { background: rgb(var(--accent-rgb) / .35); border-color: var(--ed-accent); }
+.ed-track .mh { position: absolute; top: var(--wt); height: 30px; width: 8px; z-index: 5; cursor: ew-resize; }
+.ed-track .mh::after { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 4px; border-radius: 2px; background: var(--ed-accent); }
+.ed-track .mh:hover::after { background: var(--white); }
 .ed-track .muw.off { opacity: .35; }
 .ed-mutebar { margin-top: 6px; }
 .ed-mutebar .ed-act .i { width: 14px; height: 14px; }
