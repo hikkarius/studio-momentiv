@@ -11,7 +11,7 @@
 const Editor = (() => {
   const $ = (id) => document.getElementById(id);
   const st = {
-    project: null, clips: [], cur: -1, filter: "new", anchor: 0, tab: "text", sort: "score", mode: "table",
+    project: null, clips: [], cur: -1, filter: "new", vxFilter: "keep", anchor: 0, tab: "text", sort: "score", mode: "table",
     words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
     zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, mdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
@@ -81,6 +81,8 @@ const Editor = (() => {
   /** «Запас»: weaker clips the AI found; they wait there so «Вірусні» shows only the best ones. */
   const shelfOf = (c) => c.review_status || (c.reserve ? "reserve" : "new");
   const TIER = { top: '<span class="ed-tier top" title="Серед найкращих кліпів цього відео">🔥 Топ</span>', good: '<span class="ed-tier good" title="Краще за половину кліпів цього відео">Добре</span>' };
+  /** The open shelf: step 2 has its own (it starts on «В роботі»). */
+  const shelfNow = () => (st.mode === "vx" ? st.vxFilter : st.filter);
   const matches = (c) => shelfOf(c) === st.filter;
   const kb = (n) => (n < 1024 * 1024 ? `${Math.max(1, Math.round(n / 1024))} КБ` : n < 1024 ** 3 ? `${Math.round(n / 1024 ** 2)} МБ` : `${(n / 1024 ** 3).toFixed(1).replace(".", ",")} ГБ`);
   const visible = () => ordered().filter((i) => matches(st.clips[i]));
@@ -89,12 +91,13 @@ const Editor = (() => {
   /** On step 2 the strip lists the kept clips (all of them while nothing is kept yet). */
   function stripClips() {
     if (st.mode !== "vx") return visible();
+    if (st.vxFilter !== "keep") return byTime().filter((i) => shelfOf(st.clips[i]) === st.vxFilter);
     const kept = byTime().filter((i) => st.clips[i].review_status === "keep");
     return kept.length ? kept : byTime().filter((i) => st.clips[i].review_status !== "drop");
   }
 
   /** Step 2 while no clip is «В роботі»: an explanation instead of the phone. */
-  const vxEmpty = () => st.mode === "vx" && !!st.project && !st.clips.some((c) => c.review_status === "keep");
+  const vxEmpty = () => st.mode === "vx" && !!st.project && st.vxFilter === "keep" && !st.clips.some((c) => c.review_status === "keep");
 
   function renderList() {
     const L = $("edList");
@@ -105,7 +108,7 @@ const Editor = (() => {
       const c = st.clips[i];
       const r = c.review_status || "";
       const li = document.createElement("li");
-      li.className = "ed-row" + (r === "drop" ? " dropped" : "");
+      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "");
       li.tabIndex = 0;
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
@@ -124,19 +127,19 @@ const Editor = (() => {
     if (!vis.length) {
       const empty = { new: "Вірусних кліпів не лишилось: усі розібрано.", keep: "У роботі поки нічого. Познач кліп «В роботі» в меню статусу.",
         done: "Виконаних ще немає.", drop: "Відкинутих кліпів немає.", reserve: "У запасі порожньо: усі кліпи на полиці «Вірусні»." };
-      L.innerHTML = `<li class="ed-empty">${st.mode === "vx" ? "Тут поки порожньо." : empty[st.filter]}</li>`;
+      L.innerHTML = `<li class="ed-empty">${st.mode === "vx" && st.vxFilter === "keep" ? "Тут поки порожньо." : empty[shelfNow()]}</li>`;
     }
     const anyKept = st.clips.some((c) => c.review_status === "keep");
     $("edVx").classList.toggle("is-empty", vxEmpty());
     $("vxEmpty").hidden = !vxEmpty();
     $("editor").classList.toggle("vx-none", !anyKept);
-    $("edStripTitle").textContent = st.mode === "vx" && anyKept ? "Кліпи в роботі" : "Кліпи";
+    $("edStripTitle").textContent = "Кліпи";
     const note = document.querySelector("#editor .ed-vx-note");
-    note.textContent = anyKept ? "Тут лише кліпи «В роботі». Щоб додати ще, повернись на крок 1." : "Клік по кліпу відкриє його на кроці 1.";
+    note.textContent = anyKept ? "" : "Клік по кліпу відкриє його на кроці 1.";
 
     SHELVES.forEach((f) => {
       $(`edCnt_${f}`).textContent = st.clips.filter((c) => shelfOf(c) === f).length;
-      document.querySelector(`#edShelves [data-f="${f}"]`).setAttribute("aria-pressed", String(st.filter === f));
+      document.querySelector(`#edShelves [data-f="${f}"]`).setAttribute("aria-pressed", String(shelfNow() === f));
     });
     const cur = clip();
     $("edShelfNote").textContent = cur && !matches(cur) && st.mode !== "vx" ? `№${cur.num} тепер на полиці «${shelfName(shelfOf(cur))}»` : "";
@@ -208,7 +211,7 @@ const Editor = (() => {
     $("edPromote").hidden = !(c.reserve && !c.review_status);
     $("vxNo").textContent = `№${c.num} · ${durLabel(len(c))}${inParts(c) ? " · 2 частини" : ""}`;
     $("vxClipNo").textContent = c.title || "";
-    ["edStatus", "vxStatus"].forEach((id) => {
+    ["edStatus", "vxStatus", "edStatusT"].forEach((id) => {
       const b = $(id);
       b.dataset.s = c.review_status || "";
       b.querySelector(".ed-sdot").dataset.s = c.review_status || "";
@@ -914,6 +917,9 @@ const Editor = (() => {
   // ─── Ctrl+Z / Ctrl+Y on step 1: bounds, pauses and muted words of a clip, one history per clip ───
   const hist = {};
   const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0]);
+  /** Status changes (Нове / В роботі / Виконано / Не беру) live in the same Ctrl+Z line: the newest action, of either kind, is undone first. */
+  const sLog = [], sRedo = [];
+  let tick = 0;
   const histOf = (c) => (hist[`${pid()}:${c.clip_index}`] ||= { undo: [], redo: [], base: snapOf(c) });
   /** Call right after a change to the clip's bounds, cuts or mutes (the first call of a clip also sets its starting point). */
   function commit(c, label) {
@@ -922,6 +928,8 @@ const Editor = (() => {
     h.undo.push([h.base, label]);
     if (h.undo.length > 100) h.undo.shift();
     h.redo = [];
+    h.tick = ++tick;
+    sRedo.length = 0;
     h.base = now;
   }
   /** After Ctrl+Z / Ctrl+Y: a dashed frame where the bounds were, and a line saying what changed. It fades after a few seconds. */
@@ -948,9 +956,29 @@ const Editor = (() => {
     el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
   }
 
+  /** Ctrl+Z / Ctrl+Y for a status change: the clip gets its old status back and opens again. */
+  async function statusGo(back) {
+    const e = (back ? sLog : sRedo).pop();
+    if (!e) return false;
+    (back ? sRedo : sLog).push(e);
+    e.tick = ++tick;
+    const to = back ? e.prev : e.next;
+    await mark(to, e.c, { undo: false, log: false });
+    toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
+    const i = st.clips.indexOf(e.c);
+    if (i >= 0 && st.mode !== "vx") select(i);
+    return true;
+  }
+  /** Is the newest action a status change (and not a bounds / pauses / mutes edit)? */
+  const statusIsNewest = (list) => {
+    const top = list[list.length - 1];
+    return !!top && top.tick > (clip() ? histOf(clip()).tick || 0 : 0);
+  };
+
   async function historyGo(back) {
     const c = clip();
     if (!c) return;
+    if (back ? statusIsNewest(sLog) : sRedo.length && statusIsNewest(sRedo)) { statusGo(back); return; }
     const h = histOf(c), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
     if (!from.length) { toast(back ? "Нема що скасовувати" : "Нема що повертати"); return; }
     clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
@@ -1386,7 +1414,7 @@ const Editor = (() => {
    * Sets the clip status. A clip that leaves the open shelf makes way: the next clip of that shelf opens. «Виконано» and «Не беру» delete the clip's
    * rendered files on the server; its bounds, text and style stay, so «Скачати» makes them again.
    */
-  async function mark(status, c = clip(), { undo = true } = {}) {
+  async function mark(status, c = clip(), { undo = true, log = undo } = {}) {
     closeStatusMenu();
     if (!c) return;
     const prev = c.review_status || "";
@@ -1398,9 +1426,9 @@ const Editor = (() => {
     if (status) c.reserve = 0; // a reviewed clip leaves «Запас» (the server does the same)
     renderList(); renderOverview(); renderDetails();
     // step 1: the clip left the open shelf; step 2: it is no longer «В роботі». Either way the next clip of the strip opens
-    const left = c === clip() && (st.mode === "vx" ? status !== "keep" && prev === "keep" : !matches(c));
+    const left = c === clip() && (st.mode === "vx" ? shelfOf(c) !== st.vxFilter : !matches(c));
     if (left) {
-      const rest = stripClips().filter((i) => st.mode !== "vx" || st.clips[i].review_status === "keep");
+      const rest = stripClips().filter((i) => st.mode !== "vx" || st.vxFilter !== "keep" || st.clips[i].review_status === "keep");
       if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
     }
     try {
@@ -1408,9 +1436,11 @@ const Editor = (() => {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status }),
       });
       const freed = data.freed_bytes || 0;
+      const entry = { c, prev, next: status, tick: ++tick };
+      if (log) { sLog.push(entry); sRedo.length = 0; }
       const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
-      const back = () => { const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || prev === "keep")) select(i); };
+      const back = () => { const k = sLog.indexOf(entry); if (k >= 0) sLog.splice(k, 1); const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
       const shelf = shelfName(shelfOf(c));
       const where = msg.includes(shelf) ? "" : ` → «${shelf}»`;  // «✓ В роботі · №6», not «… → «В роботі»» twice
       if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
@@ -1436,26 +1466,54 @@ const Editor = (() => {
   }
 
   // ─── Status menu (one drop-down shared by step 1 and step 2) ──────────────
-  function openStatusMenu(btn) {
+  /**
+   * The state menu of a clip. From a button (anchor = the button) it belongs to the open clip; from the right mouse button
+   * (`at` = the pointer) it belongs to the clip under the pointer, which need not be open.
+   */
+  function openStatusMenu(btn, target = clip(), at = null) {
     const m = $("edStatusMenu");
-    const c = clip();
+    const c = target;
     if (!c) return;
+    closeStatusMenu();
+    st.menuClip = c;
     m.querySelectorAll("[data-s]").forEach((b) => { if (b.tagName === "BUTTON") b.setAttribute("aria-checked", String(b.dataset.s === (c.review_status || ""))); });
+    const s = c.review_status || "";
+    $("edPromote").hidden = !(c.reserve && !s);
+    $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
+    $("edMenuOpen").hidden = c === clip();
     m.hidden = false;
-    const r = btn.getBoundingClientRect();
     const h = m.offsetHeight, w = m.offsetWidth;
-    const top = r.top - h - 8 > 8 ? r.top - h - 8 : Math.min(window.innerHeight - h - 8, r.bottom + 8);
+    let top, left;
+    if (at) {
+      top = at.y + h + 8 > window.innerHeight ? at.y - h : at.y; // near the bottom edge (the strip) the menu opens upwards
+      left = Math.min(at.x, window.innerWidth - w - 8);
+    } else {
+      const b = btn.getBoundingClientRect();
+      top = b.top - h - 8 > 8 ? b.top - h - 8 : Math.min(window.innerHeight - h - 8, b.bottom + 8);
+      left = b.right - w;
+    }
     m.style.top = `${Math.max(8, top)}px`;
-    m.style.left = `${Math.max(8, Math.min(window.innerWidth - w - 8, r.right - w))}px`;
-    btn.setAttribute("aria-expanded", "true");
+    m.style.left = `${Math.max(8, left)}px`;
+    if (btn) btn.setAttribute("aria-expanded", "true");
     st.menuBtn = btn;
-    (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus();
+    if (at) renderList(); // marks the card under the pointer
+    (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus({ preventScroll: true });
+  }
+  /** Right mouse button on a clip card, the video or the title row: the state menu instead of the browser's own. */
+  function ctxMenu(e, target) {
+    if (!target) return;
+    e.preventDefault();
+    e.stopPropagation();
+    openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
   function closeStatusMenu() {
     const m = $("edStatusMenu");
     if (!m || m.hidden) return;
     const back = m.contains(document.activeElement) ? st.menuBtn : null; // Esc or a pick: the keyboard returns to «Статус ▾»
     m.hidden = true;
+    const marked = st.menuClip;
+    st.menuClip = null;
+    if (marked && $("edList").querySelector(".ctx")) renderList();
     if (st.menuBtn) { st.menuBtn.setAttribute("aria-expanded", "false"); st.menuBtn = null; }
     if (back && back.isConnected) back.focus({ preventScroll: true });
   }
@@ -2113,15 +2171,23 @@ const Editor = (() => {
     let savedSpeed = 1;
     try { savedSpeed = Number(localStorage.getItem("studio-speed")) || 1; } catch (_) { /* no storage */ }
     setSpeed(savedSpeed, false);
-    ["edStatus", "vxStatus"].forEach((id) => $(id).addEventListener("click", (e) => {
+    ["edStatus", "vxStatus", "edStatusT"].forEach((id) => $(id).addEventListener("click", (e) => {
       e.stopPropagation();
       if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget); }
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
-      if (e.target.closest("#edPromote")) { promote(); return; }
+      const target = st.menuClip || clip();
+      if (e.target.closest("#edPromote")) { promote(target); return; }
+      if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
+      if (e.target.closest("#edMenuOpen")) { const i = st.clips.indexOf(target); closeStatusMenu(); if (i >= 0) select(i); return; }
       const b = e.target.closest("button[data-s]");
-      if (b) mark(b.dataset.s);
+      if (b) mark(b.dataset.s, target);
     });
+    // right mouse button: a card of the strip, the video, the title row, the phone of step 2
+    $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
+    $("edScreen").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
+    document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
+    $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const items = [...$("edStatusMenu").querySelectorAll("button:not([hidden])")];
       const i = items.indexOf(document.activeElement);
@@ -2129,6 +2195,7 @@ const Editor = (() => {
       else if (e.key === "Tab") closeStatusMenu();
     });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
+    document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
     POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));
     $("edOptsLive").addEventListener("click", (e) => {
@@ -2207,8 +2274,8 @@ const Editor = (() => {
       select(best);
     });
     document.querySelectorAll("#edShelves button").forEach((b) => b.addEventListener("click", () => {
-      st.filter = b.dataset.f;
-      const vis = visible();
+      if (st.mode === "vx") st.vxFilter = b.dataset.f; else st.filter = b.dataset.f;
+      const vis = stripClips();
       st.anchor = 0;
       renderList();
       renderOverview();

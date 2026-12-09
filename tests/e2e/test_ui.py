@@ -877,8 +877,9 @@ def test_step_two_strip_lists_kept_clips(page, studio, project):
     assert wait_for(page, lambda: clip(2)["review_status"] == "keep")
     page.click("#edMode button[data-m='vx']")
     assert page.locator("#edList .ed-row").count() == 1
-    assert page.locator("#edStripTitle").inner_text().lower() == "кліпи в роботі"
-    assert page.locator("#edShelves").is_hidden()
+    # step 2: the shelves a clip can come back from (В роботі · Виконані · Не беру), «Вірусні» and «Запас» stay on step 1
+    assert page.locator("#edShelves [data-f='keep'][aria-pressed='true']").is_visible()
+    assert page.locator("#edShelves [data-f='new']").is_hidden() and page.locator("#edShelves [data-f='reserve']").is_hidden()
     page.click("#edMode button[data-m='table']")
     assert page.locator("#edList .ed-row").count() == 3  # the «Вірусні» shelf
     assert not page.errors
@@ -928,7 +929,7 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     # The header speaks about step 2
-    assert page.locator(".ed-stat-vx").is_visible() and not page.locator("#edShelves").is_visible()
+    assert page.locator(".ed-stat-vx").is_visible() and page.locator("#edShelves [data-f='new']").is_hidden()
     # One tab at a time, remembered
     vx_tab(page, "hook")
     assert page.locator("#vxHookOn").is_visible() and not page.locator("#vxStyle").is_visible()
