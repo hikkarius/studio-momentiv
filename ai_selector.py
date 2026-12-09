@@ -1012,13 +1012,38 @@ def find_stories(
 
 # ─── Second pass: comparative re-ranking ────────────────────────────────────
 
+RERANK_TEXT_CHARS = 700
+RERANK_FULL_RULE = (
+    "Вище став кліп, що тримає ЦІЛУ думку: починається з питання, підводки або короткої чіпкої фрази, "
+    "далі суть і завершення (висновок, панчлайн, реакція). Нижче — кліп, що починається посеред відповіді, "
+    "з довгого розгону або обривається до розв'язки.\n"
+)
+
+
+def taste_block(taste: Optional[dict]) -> str:
+    """The author's past choices as examples for the re-ranking pass ('' without them)."""
+    if not taste or not (taste.get("taken") or taste.get("dropped")):
+        return ""
+    cut = lambda t: str(t).strip()[:300]  # noqa: E731
+    out = ["Смак автора (з інших його відео): такі кліпи він ВЗЯВ:"]
+    out += [f"+ «{cut(t)}»" for t in (taste.get("taken") or [])[:8]]
+    out.append("А такі НЕ ВЗЯВ:")
+    out += [f"− «{cut(t)}»" for t in (taste.get("dropped") or [])[:8]]
+    out.append("Оцінюй так, як оцінив би цей автор.\n")
+    return "\n".join(out) + "\n"
+
+
 def rerank_clips(
     clips: list[dict],
     filter_mode: str = FilterMode.VIRAL_HOOKS,
     detected_lang: str = "uk",
     client=None,
+    taste: Optional[dict] = None,
+    models: Optional[list[str]] = None,
 ) -> list[dict]:
     """
+    models: asked first, in order (e.g. stronger ones for gemini.rerank_full_text), then the usual candidates.
+    taste: {"taken": [clip texts], "dropped": [clip texts]} — the author's own past choices, shown as examples.
     Second Gemini pass: shows the model all final clips side by side and asks for a comparative
     0–100 score, so the ranking reflects how clips compare to each other instead of each being
     judged alone. The final score blends this with the rubric score. Any failure keeps the
@@ -1033,18 +1058,26 @@ def rerank_clips(
         lines = []
         for i, c in enumerate(clips, 1):
             dur = int(float(c["end"]) - float(c["start"]))
-            lines.append(
-                f"{i}. [{dur} с] {c.get('title', '')} | Початок: «{str(c.get('hook_text', ''))[:160]}» | {str(c.get('reason', ''))[:200]}"
-            )
+            full = str(c.get("full_text") or "").strip()
+            if full:  # gemini.rerank_full_text: the model reads the whole clip, not only its opening
+                lines.append(f"{i}. [{dur} с] {c.get('title', '')} | Текст: «{full[:RERANK_TEXT_CHARS]}»")
+            else:
+                lines.append(
+                    f"{i}. [{dur} с] {c.get('title', '')} | Початок: «{str(c.get('hook_text', ''))[:160]}» | {str(c.get('reason', ''))[:200]}"
+                )
         prompt = (
             "Ти — продюсер Shorts/Reels. Нижче всі кліпи, вирізані з одного відео "
             f"(мова: {language_name(detected_lang)}). Критерій: {filter_hint}\n\n" + "\n".join(lines) + "\n\n"
             "Порівняй кліпи МІЖ СОБОЮ і дай кожному оцінку від 0 до 100, наскільки він набере перегляди. "
             "Використовуй усю шкалу: найкращий близько 95, найслабший близько 30, не став однакові оцінки без причини.\n"
+            + (RERANK_FULL_RULE if any(c.get("full_text") for c in clips) else "")
+            + taste_block(taste) +
             'Поверни ВИКЛЮЧНО JSON масив: [{"n": 1, "score": 87}, ...] для всіх кліпів.'
         )
         last_err = ""
-        for model_name in available_models():
+        gone = _exhausted_today()
+        order = [m for m in (models or []) if m not in gone] + available_models()
+        for model_name in dict.fromkeys(order):
             try:
                 response = _generate(client, model_name, prompt, _RERANK_SCHEMA, temperature=0.2)
                 data = json.loads(_strip_fences((response.text or "").strip()))

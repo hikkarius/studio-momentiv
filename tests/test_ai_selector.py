@@ -320,3 +320,41 @@ def test_gemini_timeout_is_long_enough():
     import state
 
     assert state.GEMINI_TIMEOUT_MS >= 90_000
+
+
+def test_rerank_reads_the_whole_clip_text_when_given():
+    from ai_selector import rerank_clips
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = _resp('[{"n": 1, "score": 40}, {"n": 2, "score": 90}]')
+    clips = [{"start": 0, "end": 20, "title": "A", "score": 70, "hook_text": "раз", "full_text": "А ти знаєш, чому так? Бо так."},
+             {"start": 30, "end": 50, "title": "B", "score": 70, "hook_text": "два", "full_text": "Ну і от, далі було."}]
+    out = rerank_clips(clips, client=mock_client)
+    prompt = mock_client.models.generate_content.call_args.kwargs["contents"]
+    assert "А ти знаєш, чому так? Бо так." in prompt and "ЦІЛУ думку" in prompt
+    assert out[1]["score"] > out[0]["score"]
+
+
+def test_clip_text_takes_only_words_inside_the_clip():
+    from clip_refiner import clip_text
+    words = [{"start": 0.0, "end": 0.4, "word": "до"}, {"start": 1.0, "end": 1.4, "word": "в"},
+             {"start": 1.5, "end": 1.9, "word": "кліпі"}, {"start": 3.0, "end": 3.4, "word": "після"}]
+    assert clip_text({"start": 1.0, "end": 2.5}, words) == "в кліпі"
+
+
+def test_rerank_shows_the_authors_taste_examples():
+    from ai_selector import rerank_clips
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = _resp('[{"n": 1, "score": 40}, {"n": 2, "score": 90}]')
+    clips = [{"start": 0, "end": 20, "title": "A", "score": 70}, {"start": 30, "end": 50, "title": "B", "score": 70}]
+    rerank_clips(clips, client=mock_client, taste={"taken": ["Хто насправді має гроші?"], "dropped": ["Дякуємо всім"]})
+    prompt = mock_client.models.generate_content.call_args.kwargs["contents"]
+    assert "ВЗЯВ" in prompt and "Хто насправді має гроші?" in prompt and "Дякуємо всім" in prompt
+
+
+def test_rerank_asks_the_given_stronger_models_first():
+    from ai_selector import rerank_clips
+    mock_client = MagicMock()
+    mock_client.models.generate_content.return_value = _resp('[{"n": 1, "score": 40}, {"n": 2, "score": 90}]')
+    clips = [{"start": 0, "end": 20, "title": "A", "score": 70}, {"start": 30, "end": 50, "title": "B", "score": 70}]
+    rerank_clips(clips, client=mock_client, models=["gemini-strong-test"])
+    assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-strong-test"

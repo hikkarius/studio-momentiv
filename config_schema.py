@@ -51,6 +51,10 @@ class GeminiConfig(BaseModel):
     # asked once only when every candidate answers «overloaded» (503); another family, so a busy Lite does not stop the search
     fallback_models: List[str] = Field(default_factory=lambda: ["gemini-3.6-flash"])
     rerank: bool = True
+    # the re-ranking pass reads each clip's whole text and prefers whole thoughts (not only the opening)
+    rerank_full_text: bool = False
+    # with rerank_full_text the re-ranking call goes to these stronger models first (busy → next → usual ones)
+    rerank_models: List[str] = Field(default_factory=lambda: ["gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash"])
     parallel_windows: int = Field(default=3, ge=1, le=8)
     thinking_level: str = Field(default="minimal", pattern=r"^(|minimal|low|medium|high)$")
     max_rpm_per_model: int = Field(default=12, ge=0, le=1000)

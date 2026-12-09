@@ -28,7 +28,7 @@ from core import (
 from ai_selector import (
     GeminiIncompleteError, GeminiQuotaError, GeminiUnavailableError, find_stories, rerank_clips,
 )
-from clip_refiner import refine_clips, story_split
+from clip_refiner import clip_text, refine_clips, story_split
 from languages import language_label
 
 log = logging.getLogger("shorts_core")
@@ -293,7 +293,14 @@ def find_clips_for(
 
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
-        valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang)
+        full = bool(getattr(app_config.gemini, "rerank_full_text", False))
+        if full:
+            progress(0.92, "Другий прохід: сильніша модель читає всі кліпи (1–3 хв)...")
+            valid_clips = [{**c, "full_text": clip_text(c, words)} for c in valid_clips]
+        valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang,
+                                   models=list(getattr(app_config.gemini, "rerank_models", []) or []) if full else None)
+        for c in valid_clips:
+            c.pop("full_text", None)
     if hints:
         valid_clips = _apply_signals(valid_clips, hints)
     if stories:
