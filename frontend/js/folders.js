@@ -28,8 +28,11 @@ const Folders = (() => {
   function currentView() {
     if (!loaded) return view === "NONE" || view === "ALL" || !view ? view || "ALL" : "ALL";
     if (view && view !== "ALL" && view !== "NONE" && !byId(view)) view = null; // the folder is gone
-    if (view === "NONE" && !list.length) view = null;
-    return view || (list.length ? "NONE" : "ALL");
+    if (view === "NONE" && (!list.length || !hasUnfiled())) return "ALL"; // «Без папки» is hidden while empty
+    return view || (list.length && hasUnfiled() ? "NONE" : "ALL");
+  }
+  function hasUnfiled() {
+    return getProjects().some((p) => !folderOf(p));
   }
   function setView(v) {
     view = v;
@@ -80,7 +83,7 @@ const Folders = (() => {
     const row = (key, label, count) =>
       `<button type="button" class="fn-item${v === key ? " on" : ""}" data-v="${escapeHtml(key)}">${key === "ALL" || key === "NONE" ? "" : icon("folder")}<span class="fn-name">${escapeHtml(label)}</span><em>${count}</em></button>`;
     let html = row("ALL", "Усі відео", all.length);
-    if (list.length) html += row("NONE", "Без папки", unfiled);
+    if (list.length && unfiled) html += row("NONE", "Без папки", unfiled); // hidden while empty
     html += `<hr>`;
     if (!list.length) html += `<p class="fn-hint-empty">Папок ще немає. Перетягни відео сюди або натисни «+ Нова папка»</p><hr>`;
     html += list.map((f) => `<div class="fn-row" data-f="${escapeHtml(f.id)}">${row(f.id, f.name, countIn(f.id))}<button type="button" class="fn-dots" aria-haspopup="true" aria-label="Дії з папкою «${escapeHtml(f.name)}»" title="Дії з папкою">${icon("more")}</button></div>`).join("");

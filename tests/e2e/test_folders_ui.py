@@ -148,3 +148,15 @@ def test_moving_between_folders_asks_and_delete_keeps_videos(page, studio, three
     assert db.get_project("fe_a") is not None and db.get_project("fe_a")["folder_id"] == ""
     assert b in [f["id"] for f in db.list_folders()] and a not in [f["id"] for f in db.list_folders()]
     assert not page.errors
+
+
+def test_unfiled_item_hidden_while_empty(page, studio, three):
+    """«Без папки» shows only while some video has no folder; it comes back when one appears."""
+    db.create_folder("Усі в папці", list(VIDS))
+    _open(page, studio)
+    assert page.locator(".fn-item", has_text="Без папки").count() == 0
+    assert page.locator(".fn-item.on", has_text="Усі відео").count() == 1      # fell back
+    db.set_project_folder("fe_a", "")
+    _open(page, studio)
+    assert page.locator(".fn-item", has_text="Без папки").count() == 1
+    assert not page.errors
