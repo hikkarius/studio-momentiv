@@ -17,7 +17,7 @@ KINDS = ("swear", "risky", "own")
 PAD_BEFORE = 0.04  # Whisper times are rough: a little room on both sides so no syllable leaks out
 PAD_AFTER = 0.08
 MIN_LEN = 0.12
-KEEP_EDGE = 0.25  # a muted word keeps its first and last quarter audible: the rest of the word is guessed from context
+KEEP_EDGE = 0.13  # a muted word keeps only a hint of its start and end (13% each): the middle goes, the word is still guessable
 
 # Words are matched whole, in a flattened alphabet (see _norm): і ї ы → и, є э ё → е, ґ → г, no apostrophes.
 _SWEAR = [
