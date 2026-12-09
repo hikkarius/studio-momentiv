@@ -59,3 +59,20 @@ def test_step2_shelves_and_back_to_work(page, studio, project):
     page.click("#edShelves [data-f='keep']")
     assert page.locator("#edList .ed-row").count() == 3
     assert not page.errors
+
+
+def test_ctrl_z_undoes_status_change(page, studio, project):
+    open_editor(page, studio)
+    first = page.evaluate("Editor.state().clipIndex")
+    page.keyboard.press("u")  # Виконано: the next clip opens
+    assert wait_for(page, lambda: _status(first) == "done")
+    page.wait_for_function(f"Editor.state().clipIndex !== {first}")
+    page.keyboard.press("Control+z")  # back to «Нове», and that clip is open again
+    assert wait_for(page, lambda: _status(first) == "")
+    page.wait_for_function(f"Editor.state().clipIndex === {first}")
+    page.keyboard.press("Control+y")  # again «Виконано»
+    assert wait_for(page, lambda: _status(first) == "done")
+    page.keyboard.press("Control+z")
+    page.keyboard.press("Control+z")  # nothing more to undo: no crash
+    assert wait_for(page, lambda: _status(first) == "")
+    assert not page.errors

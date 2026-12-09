@@ -917,6 +917,9 @@ const Editor = (() => {
   // ─── Ctrl+Z / Ctrl+Y on step 1: bounds, pauses and muted words of a clip, one history per clip ───
   const hist = {};
   const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0]);
+  /** Status changes (Нове / В роботі / Виконано / Не беру) live in the same Ctrl+Z line: the newest action, of either kind, is undone first. */
+  const sLog = [], sRedo = [];
+  let tick = 0;
   const histOf = (c) => (hist[`${pid()}:${c.clip_index}`] ||= { undo: [], redo: [], base: snapOf(c) });
   /** Call right after a change to the clip's bounds, cuts or mutes (the first call of a clip also sets its starting point). */
   function commit(c, label) {
@@ -925,6 +928,8 @@ const Editor = (() => {
     h.undo.push([h.base, label]);
     if (h.undo.length > 100) h.undo.shift();
     h.redo = [];
+    h.tick = ++tick;
+    sRedo.length = 0;
     h.base = now;
   }
   /** After Ctrl+Z / Ctrl+Y: a dashed frame where the bounds were, and a line saying what changed. It fades after a few seconds. */
@@ -951,9 +956,29 @@ const Editor = (() => {
     el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
   }
 
+  /** Ctrl+Z / Ctrl+Y for a status change: the clip gets its old status back and opens again. */
+  async function statusGo(back) {
+    const e = (back ? sLog : sRedo).pop();
+    if (!e) return false;
+    (back ? sRedo : sLog).push(e);
+    e.tick = ++tick;
+    const to = back ? e.prev : e.next;
+    await mark(to, e.c, { undo: false, log: false });
+    toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
+    const i = st.clips.indexOf(e.c);
+    if (i >= 0 && st.mode !== "vx") select(i);
+    return true;
+  }
+  /** Is the newest action a status change (and not a bounds / pauses / mutes edit)? */
+  const statusIsNewest = (list) => {
+    const top = list[list.length - 1];
+    return !!top && top.tick > (clip() ? histOf(clip()).tick || 0 : 0);
+  };
+
   async function historyGo(back) {
     const c = clip();
     if (!c) return;
+    if (back ? statusIsNewest(sLog) : sRedo.length && statusIsNewest(sRedo)) { statusGo(back); return; }
     const h = histOf(c), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
     if (!from.length) { toast(back ? "Нема що скасовувати" : "Нема що повертати"); return; }
     clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
@@ -1389,7 +1414,7 @@ const Editor = (() => {
    * Sets the clip status. A clip that leaves the open shelf makes way: the next clip of that shelf opens. «Виконано» and «Не беру» delete the clip's
    * rendered files on the server; its bounds, text and style stay, so «Скачати» makes them again.
    */
-  async function mark(status, c = clip(), { undo = true } = {}) {
+  async function mark(status, c = clip(), { undo = true, log = undo } = {}) {
     closeStatusMenu();
     if (!c) return;
     const prev = c.review_status || "";
@@ -1411,9 +1436,11 @@ const Editor = (() => {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status }),
       });
       const freed = data.freed_bytes || 0;
+      const entry = { c, prev, next: status, tick: ++tick };
+      if (log) { sLog.push(entry); sRedo.length = 0; }
       const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
-      const back = () => { const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
+      const back = () => { const k = sLog.indexOf(entry); if (k >= 0) sLog.splice(k, 1); const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
       const shelf = shelfName(shelfOf(c));
       const where = msg.includes(shelf) ? "" : ` → «${shelf}»`;  // «✓ В роботі · №6», not «… → «В роботі»» twice
       if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
