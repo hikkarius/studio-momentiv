@@ -366,6 +366,11 @@ def main(argv=None) -> None:
     register_cuda_dll_dirs()
     if not has_console():
         hide_child_consoles()
+    import child_guard  # ffmpeg dies with the studio; leftovers of an older run are ended now
+    child_guard.install()
+    left = child_guard.kill_leftovers(PROJECT_ROOT)
+    if left:
+        print(f"[*] Завершено {left} осиротілих ffmpeg від попереднього запуску.")
 
     print_banner()
     if use_window(args):

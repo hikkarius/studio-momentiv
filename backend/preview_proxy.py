@@ -98,6 +98,11 @@ def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
     """Makes the copy (a 3 s trial first picks the way that works here). Returns its path or None."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    for stale in out_path.parent.glob(f"tmp_*_{out_path.name}"):  # halves left by a run that was cut short
+        try:
+            stale.unlink()
+        except OSError:  # still open: someone is writing it
+            pass
     tmp = out_path.with_name(f"tmp_{uuid.uuid4().hex[:6]}_{out_path.name}")
     try:
         from utils import get_video_duration
