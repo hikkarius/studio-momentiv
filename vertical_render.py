@@ -157,7 +157,7 @@ def clip_words(
 ) -> List[Dict[str, Any]]:
     """
     Words inside [start, end], times relative to the clip start, with the user's edits applied.
-    edits: {"<absolute start, 2 decimals>": {"w": "new text" ("" deletes), "k": true/false}}.
+    edits: {"<absolute start, 2 decimals>": {"w": "new text" ("" deletes), "k": true/false, "s": true = starred out}}.
     Each result: {"start", "end", "word", "key", "id"} where id is the edits key.
     """
     edits = edits or {}
@@ -183,6 +183,7 @@ def clip_words(
         auto_key = bool(_NUM_RE.search(text)) or (_norm(text) in title_words) or len(_norm(text)) >= 10
         key = bool(e.get("k")) if isinstance(e, dict) and "k" in e else auto_key
         out.append({
+            **({"star": True} if isinstance(e, dict) and e.get("s") and text else {}),
             "id": wid,
             "start": round(max(0.0, ws - start), 3),
             "end": round(min(end, we) - start, 3),
@@ -2404,6 +2405,8 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                 e["w"] = str(v["w"])[:60]
             if "k" in v:
                 e["k"] = bool(v["k"])
+            if v.get("s"):
+                e["s"] = True  # «Це мат» only in the captions: starred out, the sound stays
             if "orig" in v and e.get("w") == "":
                 e["orig"] = str(v["orig"])[:60]  # shown struck-through in the editor so it can be restored
             if e:

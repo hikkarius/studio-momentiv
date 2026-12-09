@@ -246,8 +246,16 @@
 .vx-words button.edited { border-color: var(--ed-accent); }
 .vx-words button.gone { text-decoration: line-through; color: var(--ed-faint); }
 .vx-words button.sel { outline: 2px solid var(--ed-accent); }
-.vx-wedit { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px; border: 1px solid var(--ed-line); border-radius: 11px; }
-.vx-wedit input[type="text"] { font: inherit; font-size: 15px; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 8px; padding: 7px 10px; flex: 1 1 180px; min-width: 0; }
+.vx-wwrap { position: relative; }
+.vx-wedit { display: flex; flex-direction: column; align-items: stretch; gap: 8px; padding: 12px; width: min(320px, 100%); box-sizing: border-box; background: var(--ed-panel); border: 1px solid var(--ed-accent); border-radius: 12px; box-shadow: 0 10px 30px rgb(0 0 0 / .45); position: absolute; z-index: 20; left: 0; top: 0; }
+.vx-wedit[hidden] { display: none; }
+.vx-wrow, .vx-wseg { display: flex; flex-wrap: wrap; gap: 6px; }
+.vx-wseg .ed-btn { flex: 1 1 0; }
+.vx-wseg .ed-btn.on { background: var(--ed-accent-soft); border-color: var(--ed-accent); color: var(--ed-accent-text); }
+.vx-wswear { padding-top: 8px; border-top: 1px solid var(--ed-line2); display: flex; flex-direction: column; gap: 6px; }
+.vx-words button.swear { background: rgb(var(--danger-rgb) / .22); border-color: var(--danger); }
+.vx-pane .vx-words button.swear { background: rgb(var(--danger-rgb) / .22); border-color: var(--danger); }
+.vx-wedit input[type="text"] { font: inherit; font-size: 15px; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 8px; padding: 7px 10px; flex: 0 0 auto; min-width: 0; }
 .vx-prog { height: 6px; border-radius: 3px; background: var(--ed-sunk); overflow: hidden; }
 .vx-prog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .3s; }
 

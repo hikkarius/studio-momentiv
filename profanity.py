@@ -180,5 +180,5 @@ def mask_caption_words(words: Sequence[Dict[str, Any]], mutes: Sequence[Mute], s
         a, b = float(w.get("start", 0)) + start, float(w.get("end", 0)) + start
         mid = (a + b) / 2
         hit = any(ma <= mid <= mb or (a < mb and b > ma and min(b, mb) - max(a, ma) >= 0.5 * (b - a)) for ma, mb, *_ in mutes)
-        out.append({**w, "word": mask_word(w.get("word"))} if hit else w)
+        out.append({**w, "raw": w.get("word"), "word": mask_word(w.get("word")), "muted": True} if hit else w)
     return out

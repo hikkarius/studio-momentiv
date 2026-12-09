@@ -673,14 +673,20 @@ const Vertical = (() => {
     st.words.forEach((w, i) => {
       const e = edits[w.id] || {};
       const gone = e.w === "";
-      const cls = [w.key && !gone ? "key" : "", e.w !== undefined || e.k !== undefined ? "edited" : "", gone ? "gone" : "", st.selWord === w.id ? "sel" : ""].join(" ");
+      const swear = !gone && (w.muted || w.star);
+      const cls = [w.key && !gone ? "key" : "", swear ? "swear" : "", e.w !== undefined || e.k !== undefined ? "edited" : "", gone ? "gone" : "", st.selWord === w.id ? "sel" : ""].join(" ");
       if (t0 === null) t0 = w.start;
-      line += `<button type="button" class="${cls}" data-i="${i}">${escapeText(gone ? w.orig : w.word)}</button>`;
+      const tip = swear ? ` title="${w.muted ? "Мат: заглушено у звуці, у субтитрах зірочки" : "Мат: у субтитрах зірочки, звук лишається"}"` : "";
+      line += `<button type="button" class="${cls}" data-i="${i}"${tip}>${escapeText(gone ? w.orig : w.word)}</button>`;
       n++;
       if (/[.!?…]$/.test(w.orig || w.word) || n >= 8) flushLine();
     });
     flushLine();
     W.innerHTML = html;
+    const nm = st.words.filter((w) => w.muted).length, ns = st.words.filter((w) => w.star && !w.muted).length;
+    const sn = $("vxSwearNote");
+    sn.hidden = !(nm || ns);
+    sn.textContent = [nm ? `Заглушено слів: ${nm} (звук і субтитри)` : "", ns ? `Лише в субтитрах: ${ns}` : ""].filter(Boolean).join(". ") + ". У субтитрах вони зірочками.";
     const tab = document.getElementById("vxTabText");
     if (tab) tab.classList.toggle("dot", Object.keys(edits).length > 0);
     const sub = document.querySelector('#vxSubs button[data-t="text"]');
@@ -693,7 +699,7 @@ const Vertical = (() => {
   /** Words from the plan exclude deleted ones; keep them visible (struck through) so they can be restored. */
   function mergeWords(planWords) {
     const edits = st.opts.edits || {};
-    const list = planWords.map((w) => ({ ...w, orig: w.word }));
+    const list = planWords.map((w) => ({ ...w, orig: w.raw !== undefined ? w.raw : w.word }));
     for (const [id, e] of Object.entries(edits)) {
       if (e.w === "" && !list.some((w) => w.id === id)) {
         const t = parseFloat(id) - ctx.clip().start_sec;
@@ -707,37 +713,88 @@ const Vertical = (() => {
     const w = st.words[i];
     st.selWord = w.id;
     const e = (st.opts.edits || {})[w.id] || {};
-    $("vxWinput").value = e.w === "" ? w.orig : w.word;
+    $("vxWinput").value = e.w === "" ? w.orig : (w.raw !== undefined ? w.raw : w.word);
     $("vxWkey").checked = e.k !== undefined ? e.k : w.key;
+    st.wMode = w.muted ? "both" : w.star ? "subs" : null;
+    renderWordMode();
     $("vxWedit").hidden = false;
     renderWordChips();
-    $("vxWinput").focus();
+    placeWordEdit();
+    $("vxWinput").focus({ preventScroll: true });
     $("vxWinput").select();
     const c = ctx.clip();
     ctx.seek(c.start_sec + w.start);
   }
 
+  function renderWordMode() {
+    for (const b of document.querySelectorAll("#vxWedit .vx-wseg button")) b.classList.toggle("on", b.dataset.m === st.wMode);
+  }
+
+  /** The menu sits at the chosen word (below it, or above when there is no room), so the text never jumps. */
+  function placeWordEdit() {
+    const pop = $("vxWedit"), chip = $("vxWords").querySelector(`button[data-i="${st.words.findIndex((x) => x.id === st.selWord)}"]`);
+    if (!chip || pop.hidden) return;
+    const wrap = pop.parentElement.getBoundingClientRect(), r = chip.getBoundingClientRect();
+    const ph = pop.offsetHeight, pw = pop.offsetWidth;
+    let top = r.bottom - wrap.top + 8;
+    const roomBelow = window.innerHeight - r.bottom, roomAbove = r.top;
+    if (roomBelow < ph + 16 && roomAbove > roomBelow) top = r.top - wrap.top - ph - 8;
+    pop.style.top = `${Math.max(0, top)}px`;
+    pop.style.left = `${Math.max(0, Math.min(r.left - wrap.left - 10, wrap.width - pw))}px`;
+    const pr = pop.getBoundingClientRect();
+    if (pr.bottom > window.innerHeight || pr.top < 0) pop.scrollIntoView({ block: "nearest" });
+  }
+
   function closeWordEdit() { st.selWord = null; $("vxWedit").hidden = true; renderWordChips(); }
 
-  function applyWordEdit(kind) {
+  /** «Це мат»: «both» = silence the middle of the word in the sound (a mute of the clip) and star it in the captions;
+   *  «subs» = only star it in the captions; null = a normal word. Returns true when the clip's mutes changed. */
+  async function setSwearMode(w, mode, edits) {
+    const c = ctx.clip();
+    const a = c.start_sec + w.start, b = c.start_sec + w.end, mid = (a + b) / 2;
+    const cur = (c.mutes || []).map((m) => [...m]);
+    const hit = (m) => mid >= m[0] && mid <= m[1];
+    let next = cur;
+    if (mode === "both") {
+      if (!cur.some(hit) || c.mutes_off) {
+        const d = b - a;
+        let x = a + d * 0.25, y = b - d * 0.25;
+        if (y - x < 0.12) { x = mid - 0.06; y = mid + 0.06; }
+        next = [...cur.filter((m) => !hit(m)), [Math.max(c.start_sec, x), Math.min(c.end_sec, y), "swear"]].sort((p, q) => p[0] - q[0]);
+      }
+    } else {
+      next = cur.filter((m) => !hit(m));
+    }
+    const e = { ...(edits[w.id] || {}) };
+    if (mode === "subs") e.s = true; else delete e.s;
+    if (Object.keys(e).length) edits[w.id] = e; else delete edits[w.id];
+    const changed = JSON.stringify(next) !== JSON.stringify(cur) || (mode === "both" && c.mutes_off);
+    if (changed) await ctx.patch({ mutes: next, mutes_off: false }, true, c);
+    return changed;
+  }
+
+  async function applyWordEdit(kind) {
     const w = st.words.find((x) => x.id === st.selWord);
     if (!w) return;
     const edits = { ...(st.opts.edits || {}) };
-    if (kind === "reset") delete edits[w.id];
-    else if (kind === "del") edits[w.id] = { w: "", orig: w.orig };
+    let mode = st.wMode;
+    if (kind === "reset") { delete edits[w.id]; mode = null; }
+    else if (kind === "del") { edits[w.id] = { w: "", orig: w.orig }; mode = null; }
     else {
       const text = $("vxWinput").value.trim();
-      if (!text) { applyWordEdit("del"); return; }
+      if (!text) { await applyWordEdit("del"); return; }
       edits[w.id] = { w: text, k: $("vxWkey").checked };
     }
+    const wasSwear = !!(w.muted || w.star);
+    if (wasSwear || mode) await setSwearMode(w, mode, edits);
     st.opts.edits = edits;
-    // reflect locally right away
     const e = edits[w.id];
     w.word = !e ? w.orig : e.w === "" ? "" : e.w;
     if (e && e.k !== undefined) w.key = e.k;
     st.capKey = "";
     closeWordEdit();
     save();
+    if (wasSwear || mode) { await flush(); loadPlan(true); }
   }
 
   // ─── Font picker (Субтитри and Заголовок): frontend/js/vx/fonts.js ───
@@ -2028,6 +2085,10 @@ const Vertical = (() => {
     wireStrip();
     wireSec();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
+    for (const b of document.querySelectorAll("#vxWedit .vx-wseg button")) {
+      b.addEventListener("click", () => { st.wMode = st.wMode === b.dataset.m ? null : b.dataset.m; renderWordMode(); });
+    }
+    window.addEventListener("resize", placeWordEdit);
     $("vxWsave").addEventListener("click", () => applyWordEdit("save"));
     $("vxWdel").addEventListener("click", () => applyWordEdit("del"));
     $("vxWreset").addEventListener("click", () => applyWordEdit("reset"));
