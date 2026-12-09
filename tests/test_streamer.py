@@ -207,7 +207,7 @@ def test_with_scenes_builds_each_picture():
     chat, moved = out["scenes"]
     assert _inside(chat["src"]) and chat["src"][2] == pytest.approx(1080 * 1080 / 1920 / 1920, abs=1e-3)
     assert moved["plan"]["layout"] == "pip" and moved["plan"]["blur"][0] < 0.7 < moved["plan"]["blur"][0] + 0.3
-    assert "[0:v]split=3" in streamer.video_filter(out, 1920, 1080)
+    assert "[0:v]fps=30,split=3" in streamer.video_filter(out, 1920, 1080)
 
 
 def test_clean_look_ranges():
@@ -578,3 +578,9 @@ def test_template_never_touches_stream_frames():
     assert "stream_look" not in tpl and "stream_cam" not in tpl
     merged = vr.apply_template({"frame": "stream", "stream_look": {"layout": "full"}, "stream_cam": [0.3, 0.3, 0.2, 0.2]}, tpl)
     assert merged["stream_look"]["layout"] == "full" and merged["stream_cam"] == [0.3, 0.3, 0.2, 0.2]
+
+
+def test_pip_graph_has_no_full_frame_blur():
+    fc = streamer.video_filter(streamer.plan(CAM, FACE, 1920, 1080, {"layout": "pip"}), 1920, 1080)
+    assert fc.startswith("[0:v]fps=30,")
+    assert "boxblur" not in fc  # the game crop does not contain the webcam, so nothing to blur
