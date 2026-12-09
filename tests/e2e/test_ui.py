@@ -429,7 +429,7 @@ def test_text_loads_when_an_edge_is_dragged_past_it(page, studio, project):
     open_editor(page, studio)
     page.wait_for_function("document.querySelectorAll('#edTrack .w').length > 0")
     before = page.evaluate("Editor.state().lastWord")
-    assert before < 85  # clip 30-50 s: text is loaded to about 80 s
+    assert before < 100  # clip 30-50 s: text is loaded to about 95 s
     handle = page.locator("#edTrack .hd[data-h='end']").bounding_box()
     track = page.locator("#edTrack").bounding_box()
     hy = handle["y"] + handle["height"] / 2
@@ -474,7 +474,7 @@ def test_track_navigation(page, studio, project):
     assert first_label() != before and abs(span() - w0) < 0.02
     # Ctrl + wheel zooms
     page.keyboard.down("Control"); page.mouse.wheel(0, 200); page.keyboard.up("Control")
-    assert span() > w0 + 0.05
+    assert span() > w0 + 0.02
     # dragging the frame on the map moves the track
     before = first_label()
     win = page.locator("#edMap .win").bounding_box()

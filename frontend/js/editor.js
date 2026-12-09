@@ -430,7 +430,8 @@ const Editor = (() => {
 
   // ─── Trim track ────────────────────────────────────────────────────────────
   /** The track never goes further than this from the clip: no endless grey (dragging a yellow edge moves it along). */
-  const ROOM = 10;
+  const ROOM = 40;        // how far the track can be zoomed out around the clip (s on each side)
+  const VIEW_PAD = 10;    // the room the track shows when a clip opens
   function computeZoom() {
     const c = clip();
     return { lo: Math.max(0, c.start_sec - ROOM), hi: Math.min(st.project.duration || c.end_sec + ROOM, c.end_sec + ROOM) };
@@ -438,7 +439,7 @@ const Editor = (() => {
   /** What the track shows when a clip opens (and on ⤢): the clip with a little room, so the scrollbar shows there is more. */
   function defaultView() {
     const c = clip(), R = computeZoom();
-    const pad = Math.min(ROOM, Math.max(4, len(c) * 0.25));
+    const pad = Math.min(VIEW_PAD, Math.max(4, len(c) * 0.25));
     return { lo: Math.max(R.lo, c.start_sec - pad), hi: Math.min(R.hi, c.end_sec + pad) };
   }
 
@@ -714,7 +715,7 @@ const Editor = (() => {
     const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}`;
     if (st.levels && st.levels.key === key) return;
     try {
-      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?pad=30`);
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?lo=${Math.max(0, c.start_sec - TEXT_PAD)}&hi=${c.end_sec + TEXT_PAD}`);
       if (clip() !== c || !d.db || !d.db.length) return;
       const sorted = [...d.db].sort((a, b) => a - b);
       const q = (f) => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))];
@@ -795,7 +796,7 @@ const Editor = (() => {
   }
 
   /** Text and sound wave are loaded a bit beyond the clip; when a dragged edge gets near the end of what is loaded, load further (no switching videos needed). */
-  const TEXT_PAD = 30;
+  const TEXT_PAD = 45;
   function ensureText() {
     const c = clip(), R = st.textRange;
     if (!c || !R || st.textBusy) return;
