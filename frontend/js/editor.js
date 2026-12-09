@@ -656,16 +656,19 @@ const Editor = (() => {
 
   /** Time ruler in the gap between the phrase cards and the wave: a tick every second (or more when zoomed out), labels every 5 s or more. */
   function renderRuler() {
+    const c = clip();
     const { lo, hi } = st.zoom;
     const span = hi - lo;
     const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [2, 10] : [10, 60];
     const p = (t) => ((t - lo) / span) * 100;
     let h = "";
     for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
-      const big = t % major === 0;
-      h += `<i class="${big ? "big" : ""}" style="left:${p(t)}%"></i>`;
-      if (big) h += `<b style="left:${p(t)}%"${p(t) < 3 ? ' class="l"' : p(t) > 97 ? ' class="r"' : ""}>${fmtS(t)}</b>`;
+      const big = t % major === 0, inClip = t >= c.start_sec && t <= c.end_sec;
+      h += `<i class="${big ? "big" : ""}${inClip ? " in" : ""}" style="left:${p(t)}%"></i>`;
+      if (big) h += `<b class="${inClip ? "in " : ""}${p(t) > 97 ? "r" : ""}" style="left:${p(t)}%">${fmtS(t)}</b>`;
     }
+    const u0 = Math.max(0, p(c.start_sec)), u1 = Math.min(100, p(c.end_sec)); // the clip's own stretch of the line
+    if (u1 > u0) h += `<u style="left:${u0}%;width:${u1 - u0}%"></u>`;
     const el = document.createElement("div");
     el.className = "rl";
     el.setAttribute("aria-hidden", "true");
