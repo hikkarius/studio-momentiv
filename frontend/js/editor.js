@@ -745,6 +745,7 @@ const Editor = (() => {
     st.stopAt = null;
     st.words = [];
     closePop();
+    histOf(clip()); // the starting point of this clip for Ctrl+Z
     renderList();
     renderOverview();
     renderDetails();
@@ -898,6 +899,52 @@ const Editor = (() => {
   }
 
   // ─── Editing bounds ────────────────────────────────────────────────────────
+  // ─── Ctrl+Z / Ctrl+Y on step 1: bounds, pauses and muted words of a clip, one history per clip ───
+  const hist = {};
+  const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0]);
+  const histOf = (c) => (hist[`${pid()}:${c.clip_index}`] ||= { undo: [], redo: [], base: snapOf(c) });
+  /** Call right after a change to the clip's bounds, cuts or mutes (the first call of a clip also sets its starting point). */
+  function commit(c, label) {
+    const h = histOf(c), now = snapOf(c);
+    if (now === h.base) return;
+    h.undo.push([h.base, label]);
+    if (h.undo.length > 100) h.undo.shift();
+    h.redo = [];
+    h.base = now;
+  }
+  async function historyGo(back) {
+    const c = clip();
+    if (!c) return;
+    const h = histOf(c), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
+    if (!from.length) { toast(back ? "Нема що скасовувати" : "Нема що повертати"); return; }
+    clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
+    const [snap, label] = from.pop();
+    to.push([h.base, label]);
+    const was = JSON.parse(h.base), [s0, e0, cuts, co, mutes, mo] = JSON.parse(snap);
+    h.base = snap;
+    c.start_sec = s0; c.end_sec = e0; c.duration = e0 - s0;
+    c.cuts = cuts; c.cuts_off = co; c.mutes = mutes; c.mutes_off = mo;
+    seek(clamp(video().currentTime));
+    renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
+    ensureText();
+    toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${label}`);
+    // saves go one after another, so quick repeated Ctrl+Z reach the server in order
+    st.histSave = (st.histSave || Promise.resolve()).then(async () => {
+      try {
+        if (was[0] !== s0 || was[1] !== e0) {
+          await api(`/api/projects/${pid()}/clips/${c.clip_index}/trim`, {
+            method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ start_sec: s0, end_sec: e0 }),
+          });
+        }
+        await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cuts, cuts_off: !!co, mutes, mutes_off: !!mo }),
+        });
+        if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+      } catch (e) { toast("Не вдалося зберегти: " + e.message, true); }
+    });
+  }
+
   function setBounds(start, end, { save = true } = {}) {
     const c = clip();
     const dur = st.project.duration || end;
@@ -912,6 +959,7 @@ const Editor = (() => {
     renderTrack();
     ensureText();
     if (!save) return true;
+    commit(c, "межі кліпу");
     renderOverview();
     renderList();
     renderWords();
@@ -1589,6 +1637,7 @@ const Editor = (() => {
     const prev = c.mutes, prevOff = c.mutes_off;
     c.mutes = mutes;
     c.mutes_off = 0; // editing the marks switches them back on
+    commit(c, "заглушення слів");
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -1608,6 +1657,7 @@ const Editor = (() => {
   async function setMutesOff(c, off) {
     const prev = c.mutes_off;
     c.mutes_off = off ? 1 : 0;
+    commit(c, "перемикач заглушення");
     if (off) st.muteMode = false;
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
@@ -1709,6 +1759,7 @@ const Editor = (() => {
     const prevOff = c.cuts_off;
     c.cuts = cuts;
     c.cuts_off = 0; // editing the cuts switches them back on
+    commit(c, "паузи");
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -1729,6 +1780,7 @@ const Editor = (() => {
   async function setCutsOff(c, off) {
     const prev = c.cuts_off;
     c.cuts_off = off ? 1 : 0;
+    commit(c, "перемикач пауз");
     if (off) st.cutMode = false;
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
@@ -1757,6 +1809,7 @@ const Editor = (() => {
       });
       c.cuts = d.cuts;
       c.cuts_off = 0;
+      commit(c, "автопаузи");
       st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -1868,6 +1921,13 @@ const Editor = (() => {
   function onKey(e) {
     if ($("editor").hidden) return;
     if (e.key === "Escape") { closePop(); closeStatusMenu(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
+      const t = e.target;
+      if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
+      e.preventDefault();
+      historyGo(!(e.code === "KeyY" || e.shiftKey));
+      return;
+    }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.closest && e.target.closest(".theme-menu")) return; // the theme drop-down handles its own keys
     const k = e.key;

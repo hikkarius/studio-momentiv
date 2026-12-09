@@ -333,6 +333,26 @@ def test_text_word_menu_sets_start_and_end(page, studio, project):
     assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
 
 
+def test_ctrl_z_and_ctrl_y_undo_bounds(page, studio, project):
+    open_editor(page, studio)
+    page.locator("#edWords .ed-w", has_text="слово70").first.click()  # 35 s
+    page.locator("#edPop [data-p=start]").click()
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 45 s
+    page.locator("#edPop [data-p=end]").click()
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
+
+    page.keyboard.press("Control+z")  # the end goes back
+    assert wait_for(page, lambda: clip(2)["end_sec"] == 50.0 and abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.keyboard.press("Control+z")  # then the start
+    assert wait_for(page, lambda: clip(2)["start_sec"] == 30.0)
+    page.keyboard.press("Control+z")  # nothing left: no change, no error
+    page.keyboard.press("Control+y")
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3 and clip(2)["end_sec"] == 50.0)
+    page.keyboard.press("Control+Shift+z")
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
+
+
 def test_bracket_keys_set_bounds_at_playhead(page, studio, project):
     open_editor(page, studio)
     page.evaluate("document.getElementById('edVideo').currentTime = 33.0")
