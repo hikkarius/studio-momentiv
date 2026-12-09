@@ -132,8 +132,8 @@
 .ed-pausebar .ed-tg.off i::after { right: auto; left: 2px; }
 .ed-track.dragging { cursor: ew-resize; }
 /* Time ruler in the gap between the phrase cards and the wave */
-.ed-track .rl { position: absolute; left: 0; right: 0; top: 68px; height: 22px; z-index: 1; pointer-events: none; overflow: hidden; border-bottom: 1px solid var(--ed-line); }
-.ed-track .rl i { position: absolute; bottom: 0; width: 1px; height: 6px; background: var(--ed-faint); opacity: .8; }
+.ed-track .rl { position: absolute; left: 0; right: 0; top: 68px; height: 20px; z-index: 2; pointer-events: none; overflow: hidden; border-bottom: 1px solid var(--ed-muted); }
+.ed-track .rl i { position: absolute; bottom: 0; width: 1px; height: 7px; background: var(--ed-muted); opacity: .85; }
 .ed-track .rl i.big { height: 13px; width: 1.5px; background: var(--ed-muted); opacity: 1; }
 .ed-track .rl i.in { background: var(--ed-accent-text); opacity: .75; }
 .ed-track .rl i.in.big { opacity: 1; }
