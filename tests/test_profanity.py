@@ -60,7 +60,8 @@ def test_mask_word_keeps_punctuation():
 def test_find_flagged_pads_and_filters_by_kind():
     found = profanity.find_flagged(WORDS, 10.0, 30.0)
     assert [(k) for _, _, k in found] == ["swear", "risky"]
-    assert found[0][0] < 11.0 and found[0][1] > 11.4  # padded on both sides
+    word = next(w for w in WORDS if profanity.classify(w["word"]) == "swear")
+    assert word["start"] < found[0][0] and found[0][1] < word["end"]  # only the middle: start and end stay audible
     only_swear = profanity.find_flagged(WORDS, 10.0, 30.0, include_risky=False)
     assert [k for _, _, k in only_swear] == ["swear"]
 
@@ -113,6 +114,17 @@ def test_srt_has_starred_words(tmp_path, monkeypatch):
     client.post(f"/api/projects/{pid}/clips/1/mutes/detect", json={})
     srt = client.get(f"/api/projects/{pid}/clips/1/export-srt").text
     assert "с**а" in srt and "сука" not in srt and "н*******и" in srt
+
+
+def test_srt_stars_subtitles_only_words(tmp_path, monkeypatch):
+    """«Це мат · лише субтитри»: no mute (the sound stays), but SRT, like the vertical captions, shows «с**а»."""
+    pid = _project(tmp_path)
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    monkeypatch.setattr("subtitles_generator.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    r = client.patch(f"/api/projects/{pid}/clips/1", json={"vertical_opts": {"edits": {"11.00": {"s": True}}}})
+    assert r.status_code == 200 and r.json()["clip"]["mutes"] == []
+    srt = client.get(f"/api/projects/{pid}/clips/1/export-srt").text
+    assert "с**а" in srt and "сука" not in srt and "наркотики" in srt
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
@@ -209,3 +221,10 @@ def test_vertical_render_mutes_the_sound(tmp_path, cuts):
     assert max(levels[int(0.5 * R):int(2.8 * R)]) > -40
     assert max(levels[int(3.2 * R):int(3.8 * R)]) < -60
     assert max(levels[int(4.2 * R):int(5.0 * R)]) > -40
+
+
+def test_core_span_keeps_the_edges_audible():
+    a, b = profanity.core_span(10.0, 11.0)
+    assert (a, b) == (10.25, 10.75)
+    a, b = profanity.core_span(10.0, 10.2)  # short word: still a minimum of silence, centred
+    assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.1) < 1e-9

@@ -13,7 +13,7 @@ const Editor = (() => {
   const st = {
     project: null, clips: [], cur: -1, filter: "new", anchor: 0, tab: "text", sort: "score", mode: "table",
     words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
-    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
+    zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, mdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
 
@@ -506,7 +506,9 @@ const Editor = (() => {
       const mid = (p(a) + p(b)) / 2, wpx = Math.max(20, ((p(b) - p(a)) / 100) * W - 2);
       const what = kind === "swear" ? "Мат" : kind === "risky" ? "Небезпечне слово" : "Заглушено вручну";
       h += `<div class="mu ${esc(kind || "own")}${moff ? " off" : ""}" data-k="${k}" style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${moff ? "Заглушення вимкнено. Клік: увімкнути" : what + ". Клік: повернути звук"}">${icon("volume-x")}</div>`
-        + `<div class="muw ${esc(kind || "own")}${moff ? " off" : ""}" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`;
+        + `<div class="muw ${esc(kind || "own")}${moff ? " off" : ""}" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`
+        + `<div class="mh" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: де починається тиша"></div>`
+        + `<div class="mh" data-k="${k}" data-s="1" style="left:calc(${p(b)}% - 4px)" title="Тягни: де закінчується тиша"></div>`;
     });
     st.restored.forEach(([a, b], k) => {
       if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
@@ -978,6 +980,15 @@ const Editor = (() => {
       $("edTrack").classList.add("dragging");
       return;
     }
+    const mhEl = e.target.closest(".mh");
+    if (mhEl) {
+      const c = clip();
+      video().pause();
+      st.mdrag = { k: Number(mhEl.dataset.k), side: Number(mhEl.dataset.s), orig: savedMutes(c).map((x) => [...x]) };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
     const muEl = e.target.closest(".mu");
     if (muEl) {
       const c = clip();
@@ -1038,6 +1049,7 @@ const Editor = (() => {
   }
   function onTrackMove(e) {
     if (st.cdrag) { moveCutEdge(e.clientX); return; }
+    if (st.mdrag) { moveMuteEdge(e.clientX); return; }
     if (st.newcut) { moveNewCut(e.clientX); return; }
     if (st.scrub) {
       if (!st.scrub.moved && Math.abs(e.clientX - st.scrub.x) < 5) return;
@@ -1082,6 +1094,20 @@ const Editor = (() => {
     renderTrack();
     seek(d.side === 0 ? cur[0] : cur[1]);
   }
+  /** Dragging an edge of a muted span: how much of the word goes silent. Cannot cross neighbours or the clip's ends. */
+  function moveMuteEdge(x) {
+    const c = clip(), d = st.mdrag;
+    if (!c || !d) return;
+    const t = trackTime({ clientX: x });
+    const ms = d.orig.map((y) => [...y]);
+    const cur = ms[d.k];
+    if (d.side === 0) cur[0] = Math.max(d.k ? ms[d.k - 1][1] + 0.01 : c.start_sec, Math.min(t, cur[1] - 0.05));
+    else cur[1] = Math.min(d.k < ms.length - 1 ? ms[d.k + 1][0] - 0.01 : c.end_sec, Math.max(t, cur[0] + 0.05));
+    c.mutes = ms;
+    d.now = ms;
+    renderTrack();
+    seek(d.side === 0 ? cur[0] : cur[1]);
+  }
   function moveNewCut(x) {
     const c = clip();
     if (!c || !st.newcut) return;
@@ -1097,6 +1123,13 @@ const Editor = (() => {
   }
   function onTrackUp(e) {
     $("edTrack").classList.remove("scrubbing", "dragging");
+    if (st.mdrag) {
+      const c = clip(), d = st.mdrag;
+      st.mdrag = null;
+      if (c && d.now) { c.mutes = d.orig; saveMutes(c, d.now, ""); }
+      else if (c) { c.mutes = d.orig; }
+      return;
+    }
     if (st.cdrag) {
       const c = clip(), d = st.cdrag;
       st.cdrag = null;
@@ -1600,13 +1633,20 @@ const Editor = (() => {
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
 
+  /** The middle of a word (same rule as profanity.core_span): its start and end stay audible, the core is silenced. */
+  function wordCore(w) {
+    const d = w.end - w.start;
+    let a = w.start + d * 0.25, b = w.end - d * 0.25;
+    if (b - a < 0.12) { const m = (w.start + w.end) / 2; a = m - 0.06; b = m + 0.06; }
+    return [a, b];
+  }
   /** Click on a word in «＋ Слова вручну»: mutes it, or gives its sound back when it was already muted. */
   function toggleWordMute(j) {
     const c = clip(), w = st.words[j];
     if (!c || !w || w.start < c.start_sec - 0.05 || w.end > c.end_sec + 0.05) return;
     const mid = (w.start + w.end) / 2, cur = savedMutes(c);
     if (cur.some(([a, b]) => mid >= a && mid <= b)) saveMutes(c, cur.filter(([a, b]) => !(mid >= a && mid <= b)), "");
-    else saveMutes(c, [...cur, [Math.max(c.start_sec, w.start - 0.04), Math.min(c.end_sec, w.end + 0.08), "own"]].sort((x, y) => x[0] - y[0]), "");
+    else saveMutes(c, [...cur, [Math.max(c.start_sec, wordCore(w)[0]), Math.min(c.end_sec, wordCore(w)[1]), "own"]].sort((x, y) => x[0] - y[0]), "");
   }
 
   // ─── «Ризик бану» in the post tab: the AI's score with short reasons ───

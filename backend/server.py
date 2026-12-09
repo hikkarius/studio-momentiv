@@ -1297,7 +1297,7 @@ def export_selected_zip(project_id: str, clips: str = ""):
                 zf.write(slice_path, arcname=slice_name)
                 srt = subtitles_generator.generate_srt_for_clip(
                     video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
-                    cuts=_clip_cuts(c), mutes=_clip_mutes(c),
+                    cuts=_clip_cuts(c), mutes=_clip_mutes(c), star_ids=_star_ids(c),
                 )
                 zf.writestr(slice_name[:-4] + ".srt", srt)
                 s_m, s_s = divmod(int(c["start_sec"]), 60)
@@ -1351,6 +1351,7 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
         target_words_per_cue=3,
         cuts=_clip_cuts(target_clip),
         mutes=_clip_mutes(target_clip),
+        star_ids=_star_ids(target_clip),
     )
 
     return FileResponse(
@@ -1554,12 +1555,28 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     return faces
 
 
+def _star_ids(clip: Dict[str, Any]) -> List[str]:
+    """Words the user marked «Це мат · лише субтитри» (starred out in captions and SRT, sound kept)."""
+    edits = vertical_render.normalize_opts(clip.get("vertical_opts") or {}).get("edits") or {}
+    return [k for k, e in edits.items() if e.get("s")]
+
+
 def _clip_caption_words(proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     if not cached:
         return []
     _, words, _ = cached
-    return vertical_render.clip_words(words, clip["start_sec"], clip["end_sec"], opts.get("edits"), clip.get("title", ""))
+    words = vertical_render.clip_words(words, clip["start_sec"], clip["end_sec"], opts.get("edits"), clip.get("title", ""))
+    # Swear words are starred out in the captions («с**а»): the ones muted in the sound and the ones marked «лише субтитри».
+    # `raw` keeps the real text for the word editor; `muted` tells the sound is silenced too.
+    mutes = _clip_mutes(clip)
+    start = float(clip["start_sec"])
+    out = []
+    for w in (profanity.mask_caption_words(words, mutes, start) if mutes else words):
+        if w.get("star") and not w.get("muted"):
+            w = {**w, "raw": w["word"], "word": profanity.mask_word(w["word"])}
+        out.append(w)
+    return out
 
 
 def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]:
@@ -1654,8 +1671,6 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     ass = None
     if subs:
         words = _clip_caption_words(proj, clip, opts)
-        if mutes_now:  # muted words are starred out in the captions: «с**а»
-            words = profanity.mask_caption_words(words, mutes_now, float(clip["start_sec"]))
         if cuts_rel:
             words = pauses.remap_words(words, cuts_rel)
         pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))

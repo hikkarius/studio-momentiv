@@ -1317,15 +1317,28 @@
               <section class="vx-pane" data-t="text" hidden>
                 <h3>Текст субтитрів</h3>
                 <p class="vx-lead">Клік по слову: відео стрибне туди, а слово можна виправити.</p>
-                <div class="vx-words" id="vxWords"></div>
-                <div class="vx-wedit" id="vxWedit" hidden>
-                  <input type="text" id="vxWinput" maxlength="60" aria-label="Слово">
-                  <label class="vx-check"><input type="checkbox" id="vxWkey"> Виділити кольором</label>
-                  <button type="button" class="ed-btn sm primary" id="vxWsave">Зберегти</button>
-                  <button type="button" class="ed-btn sm" id="vxWdel">Прибрати слово</button>
-                  <button type="button" class="ed-btn sm ghost" id="vxWreset">Як було</button>
+                <div class="vx-wwrap">
+                  <div class="vx-words" id="vxWords"></div>
+                  <div class="vx-wedit" id="vxWedit" hidden>
+                    <input type="text" id="vxWinput" maxlength="60" aria-label="Слово">
+                    <label class="vx-check"><input type="checkbox" id="vxWkey"> Виділити кольором</label>
+                    <div class="vx-wswear">
+                      <b>Це мат</b>
+                      <div class="vx-wseg" role="group" aria-label="Це мат">
+                        <button type="button" class="ed-btn sm" id="vxWmBoth" data-m="both">Звук + субтитри</button>
+                        <button type="button" class="ed-btn sm" id="vxWmSubs" data-m="subs">Лише субтитри</button>
+                      </div>
+                      <div class="ed-small" id="vxWmHint">У субтитрах буде зірочками. «Звук + субтитри» ще й заглушує середину слова у відео.</div>
+                    </div>
+                    <div class="vx-wrow">
+                      <button type="button" class="ed-btn sm primary" id="vxWsave">Зберегти</button>
+                      <button type="button" class="ed-btn sm" id="vxWdel">Прибрати слово</button>
+                      <button type="button" class="ed-btn sm ghost" id="vxWreset">Як було</button>
+                    </div>
+                  </div>
                 </div>
-                <div class="ed-small">Обведене: ти вже виправив. Кольорове: ключове слово. Закреслене: прибране з субтитрів. Виправлення йдуть і у відео, і в SRT.</div>
+                <div class="ed-small" id="vxSwearNote" hidden></div>
+                <div class="ed-small">Обведене: ти вже виправив. Кольорове: ключове слово. Червоне: мат, у субтитрах зірочками. Закреслене: прибране з субтитрів. Виправлення йдуть і у відео, і в SRT.</div>
               </section>
               <section class="vx-pane vx-post" data-t="post" hidden>
                 <h3>Допис</h3>
