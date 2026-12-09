@@ -783,6 +783,7 @@
             <span class="ed-no" id="edNo"></span>
             <h2 class="ed-htitle" id="edClipTitle" contenteditable="plaintext-only" spellcheck="false" title="Клік, щоб змінити заголовок"></h2>
             <span class="ed-pen" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span>
+            <button class="ed-sbtn sm" id="edStatusT" type="button" aria-haspopup="menu" aria-expanded="false" title="Стан кліпа. Права кнопка миші по відео чи картці теж відкриває це меню"><i class="ed-sdot"></i><span class="ed-sbtn-l">Нове</span><small aria-hidden="true">▾</small></button>
             <span class="ed-hscore" id="edScore"></span>
           </div>
           <div class="ed-why" id="edWhy"></div>
@@ -1482,6 +1483,8 @@
       <button type="button" role="menuitemradio" data-s="keep"><i class="ed-sdot" data-s="keep"></i><span><b>В роботі</b><small>беру, буду монтувати</small></span><kbd>Y</kbd></button>
       <button type="button" role="menuitemradio" data-s="done"><i class="ed-sdot" data-s="done"></i><span><b>Виконано</b><small>опублікував, файли прибрати</small></span><kbd>U</kbd></button>
       <button type="button" role="menuitemradio" data-s="drop"><i class="ed-sdot" data-s="drop"></i><span><b>Не беру</b><small>сховати, файли прибрати</small></span><kbd>N</kbd></button>
+      <button type="button" role="menuitem" id="edMenuBack" hidden><i class="ed-sdot" data-s="keep"></i><span><b>↩ Повернути в роботу</b></span></button>
+      <button type="button" role="menuitem" id="edMenuOpen" hidden><i class="ed-sdot" data-s=""></i><span><b>Відкрити кліп</b></span></button>
       <button type="button" role="menuitem" id="edPromote" hidden><i class="ed-sdot" data-s=""></i><span><b>⬆ Перенести у «Вірусні»</b><small>із запасу в головну полицю</small></span></button>
     </div>
   </section>
