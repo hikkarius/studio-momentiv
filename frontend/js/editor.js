@@ -657,7 +657,7 @@ const Editor = (() => {
   function renderRuler() {
     const { lo, hi } = st.zoom;
     const span = hi - lo;
-    const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [5, 30] : [10, 60];
+    const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [2, 10] : [10, 60];
     const p = (t) => ((t - lo) / span) * 100;
     let h = "";
     for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
