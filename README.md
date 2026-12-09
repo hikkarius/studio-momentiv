@@ -201,4 +201,4 @@ Initializing Faster-Whisper (CTranslate2): model='small' device=cuda compute_typ
 - CLI без веб-інтерфейсу: `.venv\Scripts\python.exe repurpose_agent.py "відео.mp4" -c 10 -f viral` (`-f`: `viral` / `advice` / `story`).
 - Архітектурні нотатки: [`.antigravity/`](.antigravity/ARCHITECTURE.md).
 
-Ліцензія: MIT ([LICENSE](LICENSE)).
+Ліцензія: усі права збережено, див. [LICENSE](LICENSE).
