@@ -1,21 +1,36 @@
-MIT License
+Studio Momentiv ("Студія моментів")
+Copyright (c) 2026 Artur (GitHub: hikkarius). All rights reserved.
 
-Copyright (c) 2026 AI Shorts Automator Contributors
+This software and its source code, documentation, design, texts and other
+original materials in this repository (the "Software") are the exclusive
+property of the copyright holder named above (the "Author"). No licence is
+granted except as stated here.
 
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
+Permission is granted, free of charge, to use the Software for personal,
+non-commercial purposes, as distributed by the Author. Without the Author's
+prior written permission you may not copy, modify, merge, publish, distribute,
+sublicense, sell, offer as a service, or use the Software or any part of it for
+commercial purposes.
 
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
+Third-party components bundled with or installed by the Software (libraries,
+models, fonts, tools) remain under their own licences; see
+THIRD_PARTY_NOTICES.md. Nothing here changes those licences.
+
+Any feedback, ideas, testing, suggestions or code that anyone contributes to
+the Software are covered by CONTRIBUTING.md.
 
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
 IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
 FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY ARISING FROM, OUT
+OF OR IN CONNECTION WITH THE SOFTWARE OR ITS USE.
+
+--------------------------------------------------------------------------
+Коротко українською
+
+Усі права на «Студію моментів» належать її розробнику Artur (GitHub:
+hikkarius). Користуватися програмою для особистих, некомерційних цілей можна.
+Копіювати, змінювати, поширювати, продавати або використовувати у комерційних
+цілях без письмового дозволу автора не можна. Сторонні бібліотеки, моделі й
+шрифти лишаються під власними ліцензіями (див. THIRD_PARTY_NOTICES.md).
+Програма надається «як є», без гарантій.
