@@ -302,22 +302,59 @@ def test_click_on_video_plays_and_pauses(page, studio, project):
     assert 30.0 <= t <= 50.0  # stayed inside the clip
 
 
-def test_click_on_word_jumps_player_there(page, studio, project):
+def test_click_on_word_opens_menu_and_listens_from_there(page, studio, project):
     open_editor(page, studio)
-    word = page.locator("#edWords .ed-w", has_text="слово90").first  # 90 * 0.5 s = 45 s
-    word.click()
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 90 * 0.5 s = 45 s
+    page.locator("#edPop [data-p=play]").click()
     page.wait_for_function("Math.abs(Editor.state().time - 45) < 1.0")
-    # the clip bounds are NOT changed by a word click
-    assert clip(2)["start_sec"] == 30.0 and clip(2)["end_sec"] == 50.0
-
-    # a grey word after the clip does not jump past the clip end
     page.click("#edScreen")  # pause
     page.wait_for_function("Editor.state().paused")
-    before = page.evaluate("Editor.state().time")
+    page.locator("#edWords .ed-w", has_text="слово80").first.dblclick()  # 40 s: double click listens at once
+    page.wait_for_function("Math.abs(Editor.state().time - 40) < 1.0 && !Editor.state().paused")
+    assert page.locator("#edPop").count() == 0
+    # the clip bounds are NOT changed by listening
+    assert clip(2)["start_sec"] == 30.0 and clip(2)["end_sec"] == 50.0
+
+    # a grey word after the clip: the menu offers only start/end, no listening
+    page.click("#edScreen")  # pause
+    page.wait_for_function("Editor.state().paused")
     page.locator("#edWords .ed-w.out", has_text="слово110").first.click()  # 55 s, outside 30–50
-    page.wait_for_timeout(300)
-    assert abs(page.evaluate("Editor.state().time") - before) < 0.5
-    assert page.evaluate("Editor.state().paused") is True
+    assert page.locator("#edPop [data-p=play]").count() == 0
+    assert page.locator("#edPop [data-p=end]").count() == 1
+
+
+def test_text_word_menu_sets_start_and_end(page, studio, project):
+    open_editor(page, studio)
+    page.locator("#edWords .ed-w", has_text="слово70").first.click()  # 35 s
+    page.locator("#edPop [data-p=start]").click()
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 45 s
+    page.locator("#edPop [data-p=end]").click()
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
+
+
+def test_ctrl_z_and_ctrl_y_undo_bounds(page, studio, project):
+    open_editor(page, studio)
+    page.locator("#edWords .ed-w", has_text="слово70").first.click()  # 35 s
+    page.locator("#edPop [data-p=start]").click()
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 45 s
+    page.locator("#edPop [data-p=end]").click()
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
+
+    assert page.locator("#edTrack .rl b").count() > 0  # the time ruler is drawn
+    assert page.locator("#edChg").is_hidden()
+    page.keyboard.press("Control+z")  # the end goes back
+    assert "кінець" in page.locator("#edChg").inner_text()  # a line says what changed
+    assert page.locator("#edTrack .trace").count() == 1  # and a dashed frame shows the old bounds
+    assert wait_for(page, lambda: clip(2)["end_sec"] == 50.0 and abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.keyboard.press("Control+z")  # then the start
+    assert wait_for(page, lambda: clip(2)["start_sec"] == 30.0)
+    page.keyboard.press("Control+z")  # nothing left: no change, no error
+    page.keyboard.press("Control+y")
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3 and clip(2)["end_sec"] == 50.0)
+    page.keyboard.press("Control+Shift+z")
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
 
 
 def test_bracket_keys_set_bounds_at_playhead(page, studio, project):
@@ -392,7 +429,7 @@ def test_text_loads_when_an_edge_is_dragged_past_it(page, studio, project):
     open_editor(page, studio)
     page.wait_for_function("document.querySelectorAll('#edTrack .w').length > 0")
     before = page.evaluate("Editor.state().lastWord")
-    assert before < 85  # clip 30-50 s: text is loaded to about 80 s
+    assert before < 100  # clip 30-50 s: text is loaded to about 95 s
     handle = page.locator("#edTrack .hd[data-h='end']").bounding_box()
     track = page.locator("#edTrack").bounding_box()
     hy = handle["y"] + handle["height"] / 2
@@ -437,7 +474,7 @@ def test_track_navigation(page, studio, project):
     assert first_label() != before and abs(span() - w0) < 0.02
     # Ctrl + wheel zooms
     page.keyboard.down("Control"); page.mouse.wheel(0, 200); page.keyboard.up("Control")
-    assert span() > w0 + 0.05
+    assert span() > w0 + 0.02
     # dragging the frame on the map moves the track
     before = first_label()
     win = page.locator("#edMap .win").bounding_box()

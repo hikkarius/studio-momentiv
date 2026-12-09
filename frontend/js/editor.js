@@ -343,8 +343,9 @@ const Editor = (() => {
       sp.className = "ed-w" + (out ? " out" : "");
       sp.textContent = w.word;
       sp.dataset.j = j;
-      sp.title = out ? "Поза кліпом" : `Слухати з ${fmt(w.start)}`;
-      sp.addEventListener("click", () => wordClick(j));
+      sp.title = out ? "Поза кліпом: клік, щоб почати чи закінчити тут" : `Клік: почати чи закінчити цим словом. Подвійний клік: слухати з ${fmt(w.start)}`;
+      sp.addEventListener("click", (ev) => wordClick(j, ev));
+      sp.addEventListener("dblclick", () => wordListen(j));
       W.appendChild(sp);
       W.appendChild(document.createTextNode(" "));
       if (!out && !first) first = sp;
@@ -429,7 +430,8 @@ const Editor = (() => {
 
   // ─── Trim track ────────────────────────────────────────────────────────────
   /** The track never goes further than this from the clip: no endless grey (dragging a yellow edge moves it along). */
-  const ROOM = 10;
+  const ROOM = 40;        // how far the track can be zoomed out around the clip (s on each side)
+  const VIEW_PAD = 10;    // the room the track shows when a clip opens
   function computeZoom() {
     const c = clip();
     return { lo: Math.max(0, c.start_sec - ROOM), hi: Math.min(st.project.duration || c.end_sec + ROOM, c.end_sec + ROOM) };
@@ -437,7 +439,7 @@ const Editor = (() => {
   /** What the track shows when a clip opens (and on ⤢): the clip with a little room, so the scrollbar shows there is more. */
   function defaultView() {
     const c = clip(), R = computeZoom();
-    const pad = Math.min(ROOM, Math.max(4, len(c) * 0.25));
+    const pad = Math.min(VIEW_PAD, Math.max(4, len(c) * 0.25));
     return { lo: Math.max(R.lo, c.start_sec - pad), hi: Math.min(R.hi, c.end_sec + pad) };
   }
 
@@ -514,6 +516,10 @@ const Editor = (() => {
       if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
       h += gapMark(a, b, " ghost", `data-r="${k}"`, "Пауза повернута. Клік: вирізати знову").replace('<div class="cutw"', '<div class="cutw" hidden');
     });
+    if (st.trace && st.trace.clip === c && st.trace.moved) { // where the bounds were before Ctrl+Z / Ctrl+Y
+      const w = st.trace.was, g0 = Math.max(0, p(w[0])), g1 = Math.min(100, p(w[1]));
+      if (g1 > g0) h += `<div class="trace" style="left:${g0}%;width:${g1 - g0}%"><span>було ${fmt(w[0])} – ${fmt(w[1])}</span></div>`;
+    }
     h += `<div class="shade" style="left:0;width:${p(c.start_sec)}%"></div><div class="shade" style="left:${p(c.end_sec)}%;right:0"></div>`;
     h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
     h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
@@ -648,19 +654,26 @@ const Editor = (() => {
     st.drag.raf = requestAnimationFrame(edgeScroll);
   }
 
-  /** Time ruler above the track: a tick every second (or more when zoomed out), labels every 5 s or more. */
+  /** Time ruler in the gap between the phrase cards and the wave: a tick every second (or more when zoomed out), labels every 5 s or more. */
   function renderRuler() {
+    const c = clip();
     const { lo, hi } = st.zoom;
     const span = hi - lo;
-    const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [5, 30] : [10, 60];
+    const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [2, 10] : [10, 60];
     const p = (t) => ((t - lo) / span) * 100;
     let h = "";
     for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
-      const big = t % major === 0;
-      h += `<i class="${big ? "big" : ""}" style="left:${p(t)}%"></i>`;
-      if (big) h += `<b style="left:${p(t)}%"${p(t) < 3 ? ' class="l"' : p(t) > 97 ? ' class="r"' : ""}>${fmtS(t)}</b>`;
+      const big = t % major === 0, inClip = t >= c.start_sec && t <= c.end_sec;
+      h += `<i class="${big ? "big" : ""}${inClip ? " in" : ""}" style="left:${p(t)}%"></i>`;
+      if (big) h += `<b class="${inClip ? "in " : ""}${p(t) > 97 ? "r" : ""}" style="left:${p(t)}%">${fmtS(t)}</b>`;
     }
-    $("edRuler").innerHTML = h;
+    const u0 = Math.max(0, p(c.start_sec)), u1 = Math.min(100, p(c.end_sec)); // the clip's own stretch of the line
+    if (u1 > u0) h += `<u style="left:${u0}%;width:${u1 - u0}%"></u>`;
+    const el = document.createElement("div");
+    el.className = "rl";
+    el.setAttribute("aria-hidden", "true");
+    el.innerHTML = h;
+    $("edTrack").prepend(el);
   }
 
   /** Sound wave behind the words: where people talk, laugh and where it is quiet. */
@@ -705,7 +718,7 @@ const Editor = (() => {
     const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}`;
     if (st.levels && st.levels.key === key) return;
     try {
-      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?pad=30`);
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?lo=${Math.max(0, c.start_sec - TEXT_PAD)}&hi=${c.end_sec + TEXT_PAD}`);
       if (clip() !== c || !d.db || !d.db.length) return;
       const sorted = [...d.db].sort((a, b) => a - b);
       const q = (f) => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))];
@@ -744,6 +757,7 @@ const Editor = (() => {
     st.stopAt = null;
     st.words = [];
     closePop();
+    histOf(clip()); // the starting point of this clip for Ctrl+Z
     renderList();
     renderOverview();
     renderDetails();
@@ -785,7 +799,7 @@ const Editor = (() => {
   }
 
   /** Text and sound wave are loaded a bit beyond the clip; when a dragged edge gets near the end of what is loaded, load further (no switching videos needed). */
-  const TEXT_PAD = 30;
+  const TEXT_PAD = 45;
   function ensureText() {
     const c = clip(), R = st.textRange;
     if (!c || !R || st.textBusy) return;
@@ -834,14 +848,20 @@ const Editor = (() => {
 
   function togglePlay() { if (!video().paused) video().pause(); else playClip(); }
 
-  function wordClick(j) {
+  /** Click on a word of «Текст кліпу»: the same menu as on the timeline (start here / end here / listen from here). */
+  function wordClick(j, ev) {
     const w = st.words[j];
-    const c = clip();
     if (!w) return;
-    if (w.start < c.start_sec - 0.05 || w.start >= c.end_sec) {
-      toast("Це слово поза кліпом. Щоб його додати, потягни жовту дужку під відео.");
-      return;
-    }
+    if (st.muteMode) { toggleWordMute(j); return; } // «＋ Слова вручну» works here as on the timeline
+    const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : null;
+    openWordMenu(j, ev ? ev.clientX : (r ? r.left : 0), r ? r.bottom - 12 : (ev ? ev.clientY : 0));
+  }
+
+  /** Double click on a word of the text: listen from it straight away (no menu). */
+  function wordListen(j) {
+    const w = st.words[j], c = clip();
+    closePop();
+    if (!w || w.start < c.start_sec - 0.05 || w.start >= c.end_sec) return;
     playClip(Math.max(c.start_sec, w.start - 0.05));
   }
 
@@ -891,6 +911,76 @@ const Editor = (() => {
   }
 
   // ─── Editing bounds ────────────────────────────────────────────────────────
+  // ─── Ctrl+Z / Ctrl+Y on step 1: bounds, pauses and muted words of a clip, one history per clip ───
+  const hist = {};
+  const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0]);
+  const histOf = (c) => (hist[`${pid()}:${c.clip_index}`] ||= { undo: [], redo: [], base: snapOf(c) });
+  /** Call right after a change to the clip's bounds, cuts or mutes (the first call of a clip also sets its starting point). */
+  function commit(c, label) {
+    const h = histOf(c), now = snapOf(c);
+    if (now === h.base) return;
+    h.undo.push([h.base, label]);
+    if (h.undo.length > 100) h.undo.shift();
+    h.redo = [];
+    h.base = now;
+  }
+  /** After Ctrl+Z / Ctrl+Y: a dashed frame where the bounds were, and a line saying what changed. It fades after a few seconds. */
+  function showTrace(c, was, now, label, back) {
+    const parts = [];
+    if (was[0] !== now[0]) parts.push(`початок ${fmt(was[0])} → ${fmt(now[0])}`);
+    if (was[1] !== now[1]) parts.push(`кінець ${fmt(was[1])} → ${fmt(now[1])}`);
+    if (was[2].length !== now[2].length) parts.push(`паузи ${was[2].length} → ${now[2].length}`);
+    if (was[4].length !== now[4].length) parts.push(`заглушені слова ${was[4].length} → ${now[4].length}`);
+    if (was[3] !== now[3]) parts.push(now[3] ? "паузи вимкнено" : "паузи увімкнено");
+    if (was[5] !== now[5]) parts.push(now[5] ? "заглушення вимкнено" : "заглушення увімкнено");
+    st.trace = { clip: c, was, label, back, text: parts.join(" · "), wasLen: was[1] - was[0], moved: was[0] !== now[0] || was[1] !== now[1] };
+    clearTimeout(st.traceTimer);
+    st.traceTimer = setTimeout(() => { st.trace = null; renderTraceChip(); if (clip()) { renderTrack(); } }, 4500);
+    renderTraceChip();
+  }
+  function renderTraceChip() {
+    const el = $("edChg"), t = st.trace;
+    if (!t || t.clip !== clip()) { el.hidden = true; el.textContent = ""; return; }
+    el.hidden = false;
+    el.textContent = "";
+    const a = document.createElement("b");
+    a.textContent = `${t.back ? "↶ Скасовано" : "↷ Повернуто"}: ${t.label}`;
+    el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
+  }
+
+  async function historyGo(back) {
+    const c = clip();
+    if (!c) return;
+    const h = histOf(c), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
+    if (!from.length) { toast(back ? "Нема що скасовувати" : "Нема що повертати"); return; }
+    clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
+    const [snap, label] = from.pop();
+    to.push([h.base, label]);
+    const was = JSON.parse(h.base), [s0, e0, cuts, co, mutes, mo] = JSON.parse(snap);
+    h.base = snap;
+    c.start_sec = s0; c.end_sec = e0; c.duration = e0 - s0;
+    c.cuts = cuts; c.cuts_off = co; c.mutes = mutes; c.mutes_off = mo;
+    showTrace(c, was, [s0, e0, cuts, co, mutes, mo], label, back);
+    seek(clamp(video().currentTime));
+    renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
+    ensureText();
+    // saves go one after another, so quick repeated Ctrl+Z reach the server in order
+    st.histSave = (st.histSave || Promise.resolve()).then(async () => {
+      try {
+        if (was[0] !== s0 || was[1] !== e0) {
+          await api(`/api/projects/${pid()}/clips/${c.clip_index}/trim`, {
+            method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ start_sec: s0, end_sec: e0 }),
+          });
+        }
+        await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+          method: "PATCH", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ cuts, cuts_off: !!co, mutes, mutes_off: !!mo }),
+        });
+        if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+      } catch (e) { toast("Не вдалося зберегти: " + e.message, true); }
+    });
+  }
+
   function setBounds(start, end, { save = true } = {}) {
     const c = clip();
     const dur = st.project.duration || end;
@@ -905,6 +995,7 @@ const Editor = (() => {
     renderTrack();
     ensureText();
     if (!save) return true;
+    commit(c, "межі кліпу");
     renderOverview();
     renderList();
     renderWords();
@@ -1477,6 +1568,8 @@ const Editor = (() => {
     const fl = fillersOf(c);
     const rm = removedOf(c);
     $("edLen").textContent = cuts.length ? `${durLabel(len(c))} → ${fmt1(len(c) - rm)} с` : durLabel(len(c));
+    if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
+    renderTraceChip();
     const btn = $("edPauses");
     btn.classList.toggle("on", cuts.length > 0);
     btn.innerHTML = cuts.length ? `${icon("check")}Паузи прибрано · −${fmt1(rm)} с` : `${icon("scissors")}Прибрати паузи`;
@@ -1582,6 +1675,7 @@ const Editor = (() => {
     const prev = c.mutes, prevOff = c.mutes_off;
     c.mutes = mutes;
     c.mutes_off = 0; // editing the marks switches them back on
+    commit(c, "заглушення слів");
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -1601,6 +1695,7 @@ const Editor = (() => {
   async function setMutesOff(c, off) {
     const prev = c.mutes_off;
     c.mutes_off = off ? 1 : 0;
+    commit(c, "перемикач заглушення");
     if (off) st.muteMode = false;
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
@@ -1702,6 +1797,7 @@ const Editor = (() => {
     const prevOff = c.cuts_off;
     c.cuts = cuts;
     c.cuts_off = 0; // editing the cuts switches them back on
+    commit(c, "паузи");
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -1722,6 +1818,7 @@ const Editor = (() => {
   async function setCutsOff(c, off) {
     const prev = c.cuts_off;
     c.cuts_off = off ? 1 : 0;
+    commit(c, "перемикач пауз");
     if (off) st.cutMode = false;
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
@@ -1750,6 +1847,7 @@ const Editor = (() => {
       });
       c.cuts = d.cuts;
       c.cuts_off = 0;
+      commit(c, "автопаузи");
       st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -1861,6 +1959,13 @@ const Editor = (() => {
   function onKey(e) {
     if ($("editor").hidden) return;
     if (e.key === "Escape") { closePop(); closeStatusMenu(); return; }
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
+      const t = e.target;
+      if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
+      e.preventDefault();
+      historyGo(!(e.code === "KeyY" || e.shiftKey));
+      return;
+    }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
     if (e.target.closest && e.target.closest(".theme-menu")) return; // the theme drop-down handles its own keys
     const k = e.key;
