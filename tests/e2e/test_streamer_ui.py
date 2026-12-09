@@ -67,7 +67,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.mouse.move(h["x"] + 60, h["y"] - 30, steps=4)
     page.mouse.up()
     page.wait_for_function(f"Vertical.state().cam && Vertical.state().cam[2] > {CAM[2] + 0.02}")
-    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('вручну')")
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('Своя рамка')")
     # the game area moves left-right
     g = page.locator("#vxGameB").bounding_box()
     page.mouse.move(g["x"] + g["width"] / 2, g["y"] + g["height"] / 2)
@@ -88,6 +88,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     assert page.locator("#vxStream").is_hidden() and page.locator("#vxPhone").is_visible()
     page.wait_for_function("fetch('/api/projects/%s/stream?detect=false').then((r) => r.json()).then((s) => s.use === false)" % PROJECT_ID)
     # opening the video again does not switch it back, and the window is not shown twice
+    page.wait_for_timeout(700)  # the clip's own settings are saved a moment after the click
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_timeout(800)
@@ -140,7 +141,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
     page.wait_for_timeout(300)
     look = lambda: page.evaluate("Vertical.state().look")  # noqa: E731
-    saved = lambda: json.loads(server._stream_path(PROJECT_ID).read_text(encoding="utf-8"))["look"]  # noqa: E731
+    saved = lambda: page.evaluate("Vertical.state().opts.stream_look")  # noqa: E731  (an edit belongs to this clip)
 
     box = page.locator("#vxCanvas").bounding_box()
     k = box["height"] / 1920
@@ -260,15 +261,19 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     assert s["round"] is True and s["frame"] == "gold" and s["nick"] == "lebiga" and s["layout"] == "pip"
     assert s["nick_style"] == "tape" and abs(s["nick_y"] * 1920 + nk["h"] / 2 - to_y) < 30
 
-    # one clip on its own: the video's look stays
-    page.check("#vxLookOwn")
-    page.click("#vxLay button[data-v='full']")
-    page.wait_for_function("Vertical.state().stream.layout === 'full'")
+    # an edit belongs to this clip only: the video's look stays; «Застосувати до всіх кліпів» shares it
+    video = lambda: json.loads(server._stream_path(PROJECT_ID).read_text(encoding="utf-8"))["look"]  # noqa: E731
+    assert video()["layout"] != "pip" and saved()["layout"] == "pip"
+    assert page.locator("#vxLookDrop").is_visible()
+    page.click("#vxLookAll")
+    page.wait_for_function("Vertical.state().opts.stream_look === null && Vertical.state().stream.layout === 'pip'")
+    assert video()["layout"] == "pip" and video()["nick"] == "lebiga"
+    page.click("#vxLay button[data-v='full']")  # a new edit is this clip's own again
+    page.wait_for_function("Vertical.state().opts.stream_look && Vertical.state().stream.layout === 'full'")
     page.wait_for_timeout(700)
-    assert saved()["layout"] == "pip"
-    assert page.evaluate("Vertical.state().opts.stream_look.layout") == "full"
-    page.uncheck("#vxLookOwn")
-    page.wait_for_function("Vertical.state().stream.layout === 'pip'")
+    assert video()["layout"] == "pip"
+    page.click("#vxLookDrop")
+    page.wait_for_function("Vertical.state().opts.stream_look === null && Vertical.state().stream.layout === 'pip'")
 
     # «↺ Як було»: sizes back, styling kept
     page.click("#vxLookReset")
@@ -309,7 +314,7 @@ def test_webcam_and_whole_game_are_windows(page, studio, project, monkeypatch):
     page.wait_for_function(f"Vertical.state().stream.parts[0].dst[1] > {g[1] + 200}")
     assert page.evaluate("Vertical.state().stream.parts[1].dst") == c
     page.wait_for_timeout(300)
-    fw = json.loads(server._stream_path(PROJECT_ID).read_text(encoding="utf-8"))["look"]["full_win"]
+    fw = page.evaluate("Vertical.state().opts.stream_look.full_win")
     assert fw["game_cy"] > 0.5 and fw["cam_w"] == 1.0
 
     # the webcam: select, pull its bottom-right corner in → a smaller window

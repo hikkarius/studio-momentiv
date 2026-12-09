@@ -1760,8 +1760,21 @@ def _stream_look(info: Dict[str, Any]) -> Dict[str, Any]:
     return streamer.clean_look(info.get("look") or {}, base)
 
 
+def _clip_stream_info(info: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, Any]:
+    """The video's webcam frame, unless this clip has its own (opts «stream_cam»; False = no webcam in this clip)."""
+    own = opts.get("stream_cam")
+    if own is None:
+        return info
+    cam = own or None
+    face = info.get("face")
+    if cam and face and not (cam[0] <= face[0] <= cam[0] + cam[2] and cam[1] <= face[1] <= cam[1] + cam[3]):
+        face = None  # the face found in the video's frame is not in this one: centre on the frame
+    return {**info, "cam": cam, "face": face if cam else None}
+
+
 def _stream_layout(info: Dict[str, Any], opts: Dict[str, Any], faces: Optional[Dict[str, Any]] = None) -> "vertical_render.Layout":
     look = opts.get("stream_look") or _stream_look(info)
+    info = _clip_stream_info(info, opts)
     w, h = int(info["w"]), int(info["h"])
     sp = streamer.plan(info.get("cam"), info.get("face"), w, h, look)
     if faces and info.get("cam"):

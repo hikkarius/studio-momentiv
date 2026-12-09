@@ -2170,7 +2170,7 @@ DEFAULT_OPTS: Dict[str, Any] = {"style": DEFAULT_STYLE, "frame": "auto", "pos": 
                                 "size": 1.0, "color": None, "text": None,
                                 "hook_text": None, "hook_style": "white", "hook_size": 1.0, "hook_full": False,
                                 "round": False, "stroke": None, "hook_round": False, "hook_stroke": None, "hook_pos": None,
-                                "stream_look": None, "focus": [], "fx": None}
+                                "stream_look": None, "stream_cam": None, "focus": [], "fx": None}
 # The look a named template carries («Подкаст», «Стрім»). Per-clip things (word edits, the title text) stay with the clip.
 TEMPLATE_FIELDS = ("style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
                    "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "fx")
@@ -2306,6 +2306,11 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     if isinstance(raw.get("stream_look"), dict):  # «Стрім»: this clip's own look instead of the video's
         import streamer
         o["stream_look"] = streamer.clean_look(raw["stream_look"])
+    if raw.get("stream_cam") is False:  # «Стрім»: this clip has no webcam frame (the video's one is not used)
+        o["stream_cam"] = False
+    elif isinstance(raw.get("stream_cam"), (list, tuple)):  # …or its own webcam frame instead of the video's
+        import streamer
+        o["stream_cam"] = streamer.clean_cam(raw["stream_cam"])
 
     def num(key: str, lo: float, hi: float) -> float:
         try:
