@@ -136,25 +136,53 @@ def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
                 pass
 
 
+def on_battery() -> bool:
+    """True when the laptop runs on battery. False on other systems or when the status is unknown."""
+    if sys.platform != "win32":
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class _Status(ctypes.Structure):
+            _fields_ = [("ACLineStatus", ctypes.c_ubyte), ("BatteryFlag", ctypes.c_ubyte),
+                        ("BatteryLifePercent", ctypes.c_ubyte), ("SystemStatusFlag", ctypes.c_ubyte),
+                        ("BatteryLifeTime", wintypes.DWORD), ("BatteryFullLifeTime", wintypes.DWORD)]
+
+        st = _Status()
+        if not ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(st)):
+            return False
+        return st.ACLineStatus == 0  # 1 = plugged in, 255 = unknown
+    except Exception:
+        return False
+
+
+def _process(source: str, out: str) -> None:
+    try:
+        if on_battery():  # not a failure: a later request() after plugging in tries again
+            log.info("Preview copy postponed: the laptop is on battery")
+            return
+        from state import app_state
+        gpu = app_state.get_gpu_capabilities().has_nvenc
+        if os.path.exists(source) and not ready(Path(out).parent):
+            import time
+            t = time.time()
+            if make(source, Path(out), gpu=gpu):
+                log.info(f"Preview copy ready in {time.time() - t:.0f} s: {out}")
+            else:
+                with _lock:
+                    _failed.add(out)
+    except Exception as e:  # never let the worker die
+        log.warning(f"Preview copy error: {e}")
+    finally:
+        with _lock:
+            _pending.discard(out)
+
+
 def _loop() -> None:
     while True:
         source, out = _q.get()
-        try:
-            from state import app_state
-            gpu = app_state.get_gpu_capabilities().has_nvenc
-            if os.path.exists(source) and not ready(Path(out).parent):
-                import time
-                t = time.time()
-                if make(source, Path(out), gpu=gpu):
-                    log.info(f"Preview copy ready in {time.time() - t:.0f} s: {out}")
-                else:
-                    with _lock:
-                        _failed.add(out)
-        except Exception as e:  # never let the worker die
-            log.warning(f"Preview copy error: {e}")
-        finally:
-            with _lock:
-                _pending.discard(out)
+        _process(source, out)
 
 
 def request(source: str, project_dir: Path) -> None:
