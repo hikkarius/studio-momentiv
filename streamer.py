@@ -666,6 +666,35 @@ def _px(fr: Sequence[float], src_w: int, src_h: int) -> Tuple[int, int, int, int
     return x, y, w, h
 
 
+def _overlap(crop: Sequence[int], blur: Sequence[int], min_px: int = 8) -> Optional[Tuple[int, int, int, int]]:
+    """Where the webcam blur box lies inside a game crop, in the crop's own pixels (None if less than min_px either way)."""
+    cx, cy, cw, ch = crop
+    bx, by, bw, bh = blur
+    x0, y0 = max(cx, bx), max(cy, by)
+    x1, y1 = min(cx + cw, bx + bw), min(cy + ch, by + bh)
+    if x1 - x0 < min_px or y1 - y0 < min_px:
+        return None
+    return x0 - cx, y0 - cy, x1 - x0, y1 - y0
+
+
+def _bg_chain(inp: str, blur_px: Optional[Sequence[int]], src_w: int, src_h: int, out: str) -> str:
+    """The blurred, darkened background built on a small copy (like vertical_render.blurred_fill), the webcam hidden there."""
+    from vertical_render import BLUR_DOWN
+    w, h = OUT_W // BLUR_DOWN, OUT_H // BLUR_DOWN
+    parts = [f"{inp}scale={w}:{h}:force_original_aspect_ratio=increase"]
+    k = max(w / src_w, h / src_h)
+    small = min(blur_px[2], blur_px[3]) * k if blur_px else 0
+    if blur_px and small >= 8:
+        rad = max(1, min(4, int(small) // 4 - 1))
+        fx, fy, fw, fh = (blur_px[0] / src_w, blur_px[1] / src_h, blur_px[2] / src_w, blur_px[3] / src_h)
+        parts[0] += ",split=2[bga][bgb]"
+        parts.append(f"[bgb]crop=iw*{fw:.5f}:ih*{fh:.5f}:iw*{fx:.5f}:ih*{fy:.5f},boxblur={rad}:2[bgl]")
+        parts.append(f"[bga][bgl]overlay=main_w*{fx:.5f}:main_h*{fy:.5f}")
+    tail = f"crop={w}:{h},boxblur={25 // BLUR_DOWN}:2,eq=brightness=-0.12,scale={OUT_W}:{OUT_H}:flags=bicubic,setsar=1{out}"
+    parts[-1] += ("," if not parts[-1].endswith("]") else "") + tail
+    return ";".join(parts)
+
+
 def _round_mask(r: int) -> str:
     """geq alpha: transparent outside a rounded rectangle with corner radius r."""
     return (f"geq=r='r(X,Y)':g='g(X,Y)':b='b(X,Y)':a='if(gt(abs(X-W/2),W/2-{r})*gt(abs(Y-H/2),H/2-{r}),"
@@ -678,7 +707,7 @@ def video_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> s
     if not found:
         return _one_filter(sp, src_w, src_h, fps)
     n = len(found) + 1
-    chains = [f"[0:v]split={n}" + "".join(f"[sv{i}]" for i in range(n))]
+    chains = [f"[0:v]fps={fps},split={n}" + "".join(f"[sv{i}]" for i in range(n))]
     chains.append(_tagged(_one_filter(sp, src_w, src_h, fps), "m", "[sv0]"))
     cur = "[mbase]"
     for i, sc in enumerate(found, 1):
@@ -704,19 +733,14 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
     games = [p for p in parts if p["role"] == "game"]
     cams = [p for p in parts if p["role"] == "cam"]
     chains: List[str] = []
-    n_clean = len(games) + (1 if sp.get("bg") else 0)
-    raw = ["[raw]"] + [f"[rc{i}]" for i in range(len(cams))]
-    chains.append(f"[0:v]split={len(raw)}" + "".join(raw))
-    # the game picture with the webcam blurred out
-    if sp.get("blur"):
-        bx, by, bw, bh = _px(sp["blur"], src_w, src_h)
-        chains.append("[raw]split=2[ra][rb]")
-        chains.append(f"[rb]crop={bw}:{bh}:{bx}:{by},boxblur=20:3[rbl]")
-        chains.append(f"[ra][rbl]overlay={bx}:{by}[clean]")
-    else:
-        chains.append("[raw]null[clean]")
-    clean = [f"[cl{i}]" for i in range(n_clean)]
-    chains.append(f"[clean]split={n_clean}" + "".join(clean) if n_clean > 1 else f"[clean]null{clean[0]}")
+    blur_px = _px(sp["blur"], src_w, src_h) if sp.get("blur") else None
+    n_src = len(games) + len(cams) + (1 if sp.get("bg") else 0)
+    # streams are usually 60 fps: drop to the output rate first, so every later step touches half the frames
+    srcs = [f"[gs{i}]" for i in range(len(games))] + [f"[rc{i}]" for i in range(len(cams))] + (["[bgs]"] if sp.get("bg") else [])
+    chains.append(f"[0:v]fps={fps},split={n_src}" + "".join(srcs))
+    # the webcam is blurred out only inside the game crops that actually contain it (not in a full-size copy of the frame)
+    if sp.get("bg"):
+        chains.append(_bg_chain("[bgs]", blur_px, src_w, src_h, "[bg]"))
     labels: Dict[int, str] = {}
     gi = ci = 0
     for k, p in enumerate(parts):
@@ -725,12 +749,20 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
         r = int(p.get("radius") or 0)
         dw, dh = _even(p["dst"][2] - 2 * b), _even(p["dst"][3] - 2 * b)
         if p["role"] == "game":
-            src = clean[gi]
+            ov = _overlap((x, y, w, h), blur_px) if blur_px else None
+            if ov:
+                ox, oy, ow, oh = ov
+                rad = max(1, min(20, min(ow, oh) // 4 - 1))  # boxblur: chroma radius must stay below a quarter of the box
+                chains.append(f"[gs{gi}]crop={w}:{h}:{x}:{y},split=2[ga{gi}][gb{gi}]")
+                chains.append(f"[gb{gi}]crop={ow}:{oh}:{ox}:{oy},boxblur={rad}:3[gl{gi}]")
+                chains.append(f"[ga{gi}][gl{gi}]overlay={ox}:{oy}[gc{gi}]")
+                base = f"[gc{gi}]scale={dw}:{dh}:flags=lanczos,setsar=1"
+            else:
+                base = f"[gs{gi}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,setsar=1"
             gi += 1
         else:
-            src = f"[rc{ci}]"
+            base = f"[rc{ci}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,setsar=1"
             ci += 1
-        base = f"{src}crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,setsar=1"
         col = p.get("color") or "FFFFFF"
         if r:
             ow, oh = dw + 2 * b, dh + 2 * b
@@ -749,8 +781,6 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
         dx, dy, dw, dh = sp["divider"]
         tail = f",drawbox=x={dx}:y={dy}:w={dw}:h={dh}:color=0x{sp.get('divider_color') or 'FFFFFF'}:t=fill"
     if sp.get("bg"):
-        from vertical_render import blurred_fill
-        chains.append(f"{clean[-1]}{blurred_fill(-0.12)},setsar=1[bg]")
         cur, start = "[bg]", 0
     else:
         first = parts[0]
