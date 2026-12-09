@@ -1789,7 +1789,7 @@ const Editor = (() => {
   /** The middle of a word (same rule as profanity.core_span): its start and end stay audible, the core is silenced. */
   function wordCore(w) {
     const d = w.end - w.start;
-    let a = w.start + d * 0.25, b = w.end - d * 0.25;
+    let a = w.start + d * 0.13, b = w.end - d * 0.13;
     if (b - a < 0.12) { const m = (w.start + w.end) / 2; a = m - 0.06; b = m + 0.06; }
     return [a, b];
   }
