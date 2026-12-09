@@ -79,6 +79,7 @@ def generate_srt_for_clip(
     target_words_per_cue: int = 3,
     cuts: Optional[Sequence[Sequence[float]]] = None,
     mutes: Optional[Sequence[Sequence[Any]]] = None,
+    star_ids: Optional[Sequence[str]] = None,
 ) -> str:
     """
     Generates a full .SRT string for a clip slice [start_sec, end_sec].
@@ -100,6 +101,10 @@ def generate_srt_for_clip(
     if mutes and words:
         import profanity  # muted words are starred out in the text too: «с**а»
         words = profanity.mask_caption_words(words, mutes)
+    if star_ids and words:
+        import profanity  # «Це мат» only in the captions: starred out, the sound stays
+        ids = {str(i) for i in star_ids}
+        words = [{**w, "word": profanity.mask_word(w.get("word"))} if f"{float(w.get('start', 0)):.2f}" in ids else w for w in words]
     if cuts:
         import pauses
         cl = pauses.normalize_cuts(cuts, start_sec, end_sec)
@@ -199,6 +204,7 @@ def write_clip_srt_file(
     target_words_per_cue: int = 3,
     cuts: Optional[Sequence[Sequence[float]]] = None,
     mutes: Optional[Sequence[Sequence[Any]]] = None,
+    star_ids: Optional[Sequence[str]] = None,
 ) -> str:
     """Generates SRT content and writes it directly to disk (UTF-8)."""
     srt_content = generate_srt_for_clip(
@@ -208,6 +214,7 @@ def write_clip_srt_file(
         target_words_per_cue=target_words_per_cue,
         cuts=cuts,
         mutes=mutes,
+        star_ids=star_ids,
     )
     p = Path(output_path)
     p.parent.mkdir(parents=True, exist_ok=True)

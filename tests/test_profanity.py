@@ -116,6 +116,17 @@ def test_srt_has_starred_words(tmp_path, monkeypatch):
     assert "с**а" in srt and "сука" not in srt and "н*******и" in srt
 
 
+def test_srt_stars_subtitles_only_words(tmp_path, monkeypatch):
+    """«Це мат · лише субтитри»: no mute (the sound stays), but SRT, like the vertical captions, shows «с**а»."""
+    pid = _project(tmp_path)
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    monkeypatch.setattr("subtitles_generator.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    r = client.patch(f"/api/projects/{pid}/clips/1", json={"vertical_opts": {"edits": {"11.00": {"s": True}}}})
+    assert r.status_code == 200 and r.json()["clip"]["mutes"] == []
+    srt = client.get(f"/api/projects/{pid}/clips/1/export-srt").text
+    assert "с**а" in srt and "сука" not in srt and "наркотики" in srt
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 def test_muted_second_is_silent_in_the_render(tmp_path):
     src = tmp_path / "v.mp4"

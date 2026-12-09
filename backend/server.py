@@ -1297,7 +1297,7 @@ def export_selected_zip(project_id: str, clips: str = ""):
                 zf.write(slice_path, arcname=slice_name)
                 srt = subtitles_generator.generate_srt_for_clip(
                     video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
-                    cuts=_clip_cuts(c), mutes=_clip_mutes(c),
+                    cuts=_clip_cuts(c), mutes=_clip_mutes(c), star_ids=_star_ids(c),
                 )
                 zf.writestr(slice_name[:-4] + ".srt", srt)
                 s_m, s_s = divmod(int(c["start_sec"]), 60)
@@ -1351,6 +1351,7 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
         target_words_per_cue=3,
         cuts=_clip_cuts(target_clip),
         mutes=_clip_mutes(target_clip),
+        star_ids=_star_ids(target_clip),
     )
 
     return FileResponse(
@@ -1552,6 +1553,12 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     faces["focus"] = opts.get("focus") or []
     faces["seg_frames"] = opts.get("seg_frames") or []
     return faces
+
+
+def _star_ids(clip: Dict[str, Any]) -> List[str]:
+    """Words the user marked «Це мат · лише субтитри» (starred out in captions and SRT, sound kept)."""
+    edits = vertical_render.normalize_opts(clip.get("vertical_opts") or {}).get("edits") or {}
+    return [k for k, e in edits.items() if e.get("s")]
 
 
 def _clip_caption_words(proj: Dict[str, Any], clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
