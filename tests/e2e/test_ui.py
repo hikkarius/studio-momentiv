@@ -302,22 +302,30 @@ def test_click_on_video_plays_and_pauses(page, studio, project):
     assert 30.0 <= t <= 50.0  # stayed inside the clip
 
 
-def test_click_on_word_jumps_player_there(page, studio, project):
+def test_click_on_word_opens_menu_and_listens_from_there(page, studio, project):
     open_editor(page, studio)
-    word = page.locator("#edWords .ed-w", has_text="слово90").first  # 90 * 0.5 s = 45 s
-    word.click()
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 90 * 0.5 s = 45 s
+    page.locator("#edPop [data-p=play]").click()
     page.wait_for_function("Math.abs(Editor.state().time - 45) < 1.0")
-    # the clip bounds are NOT changed by a word click
+    # the clip bounds are NOT changed by listening
     assert clip(2)["start_sec"] == 30.0 and clip(2)["end_sec"] == 50.0
 
-    # a grey word after the clip does not jump past the clip end
+    # a grey word after the clip: the menu offers only start/end, no listening
     page.click("#edScreen")  # pause
     page.wait_for_function("Editor.state().paused")
-    before = page.evaluate("Editor.state().time")
     page.locator("#edWords .ed-w.out", has_text="слово110").first.click()  # 55 s, outside 30–50
-    page.wait_for_timeout(300)
-    assert abs(page.evaluate("Editor.state().time") - before) < 0.5
-    assert page.evaluate("Editor.state().paused") is True
+    assert page.locator("#edPop [data-p=play]").count() == 0
+    assert page.locator("#edPop [data-p=end]").count() == 1
+
+
+def test_text_word_menu_sets_start_and_end(page, studio, project):
+    open_editor(page, studio)
+    page.locator("#edWords .ed-w", has_text="слово70").first.click()  # 35 s
+    page.locator("#edPop [data-p=start]").click()
+    assert wait_for(page, lambda: abs(clip(2)["start_sec"] - 34.88) < 0.3)
+    page.locator("#edWords .ed-w", has_text="слово90").first.click()  # 45 s
+    page.locator("#edPop [data-p=end]").click()
+    assert wait_for(page, lambda: abs(clip(2)["end_sec"] - 45.3) < 0.5)
 
 
 def test_bracket_keys_set_bounds_at_playhead(page, studio, project):

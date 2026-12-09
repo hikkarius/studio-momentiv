@@ -343,8 +343,8 @@ const Editor = (() => {
       sp.className = "ed-w" + (out ? " out" : "");
       sp.textContent = w.word;
       sp.dataset.j = j;
-      sp.title = out ? "Поза кліпом" : `Слухати з ${fmt(w.start)}`;
-      sp.addEventListener("click", () => wordClick(j));
+      sp.title = out ? "Поза кліпом: клік, щоб почати чи закінчити тут" : `Клік: слухати з ${fmt(w.start)}, почати чи закінчити цим словом`;
+      sp.addEventListener("click", (ev) => wordClick(j, ev));
       W.appendChild(sp);
       W.appendChild(document.createTextNode(" "));
       if (!out && !first) first = sp;
@@ -834,15 +834,13 @@ const Editor = (() => {
 
   function togglePlay() { if (!video().paused) video().pause(); else playClip(); }
 
-  function wordClick(j) {
+  /** Click on a word of «Текст кліпу»: the same menu as on the timeline (start here / end here / listen from here). */
+  function wordClick(j, ev) {
     const w = st.words[j];
-    const c = clip();
     if (!w) return;
-    if (w.start < c.start_sec - 0.05 || w.start >= c.end_sec) {
-      toast("Це слово поза кліпом. Щоб його додати, потягни жовту дужку під відео.");
-      return;
-    }
-    playClip(Math.max(c.start_sec, w.start - 0.05));
+    if (st.muteMode) { toggleWordMute(j); return; } // «＋ Слова вручну» works here as on the timeline
+    const r = ev && ev.currentTarget ? ev.currentTarget.getBoundingClientRect() : null;
+    openWordMenu(j, ev ? ev.clientX : (r ? r.left : 0), r ? r.bottom - 12 : (ev ? ev.clientY : 0));
   }
 
   function onTime() {
