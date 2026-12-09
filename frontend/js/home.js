@@ -143,6 +143,12 @@ const Home = (() => {
     // a failed card has its own «Ще раз / Видалити» buttons, so it is not a button itself (no nested controls)
     if (st !== "failed") left.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
     el.querySelector(".vc-dots").addEventListener("click", (e) => { e.stopPropagation(); toggleMenu(el); });
+    // right click = the same menu as «⋯», opened at the cursor
+    el.addEventListener("contextmenu", (e) => {
+      if (e.target.closest("input, textarea, .vc-menu")) return;
+      e.preventDefault();
+      toggleMenu(el, e);
+    });
     el.querySelector(".err-more")?.addEventListener("click", (e) => e.stopPropagation()); // «Детальніше» only opens the text
     el.querySelector(".vc-acts")?.addEventListener("click", async (e) => {
       const b = e.target.closest("button[data-act]");
@@ -187,11 +193,20 @@ const Home = (() => {
   }
 
   // ── «⋯» menus (video cards and queue cards share them) ──────────────────────
-  function toggleMenu(cardEl) {
+  function toggleMenu(cardEl, at) {
     const menu = cardEl.querySelector(".vc-menu");
-    const on = menu.hidden;
+    const on = at ? true : menu.hidden; // right click always (re)opens it at the cursor
     closeMenus();
     menu.hidden = !on;
+    menu.style.left = menu.style.top = menu.style.right = "";
+    if (on && at) { // place at the cursor, kept inside the card's reach and the window
+      const r = cardEl.getBoundingClientRect();
+      const w = menu.offsetWidth || 200, h = menu.offsetHeight || 150;
+      const x = Math.min(at.clientX, window.innerWidth - w - 8), y = Math.min(at.clientY, window.innerHeight - h - 8);
+      menu.style.right = "auto";
+      menu.style.left = Math.max(0, x - r.left) + "px";
+      menu.style.top = Math.max(0, y - r.top) + "px";
+    }
     cardEl.querySelector(".vc-dots").setAttribute("aria-expanded", String(on));
     cardEl.classList.toggle("menu-open", on);
     if (on) menu.querySelector("button")?.focus();
