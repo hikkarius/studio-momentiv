@@ -358,3 +358,10 @@ def test_rerank_asks_the_given_stronger_models_first():
     clips = [{"start": 0, "end": 20, "title": "A", "score": 70}, {"start": 30, "end": 50, "title": "B", "score": 70}]
     rerank_clips(clips, client=mock_client, models=["gemini-strong-test"])
     assert mock_client.models.generate_content.call_args.kwargs["model"] == "gemini-strong-test"
+
+
+def test_spanish_analysis_prompt_asks_for_hook_titles_not_caps_labels():
+    import ai_selector
+    assert ai_selector.is_spanish("es") and ai_selector.is_spanish("es-MX") and not ai_selector.is_spanish("uk")
+    assert "КАПСЛОКОМ" not in ai_selector.SPANISH_TITLE_RULE and "БЕЗ КАПСЛОКА" in ai_selector.SPANISH_TITLE_RULE
+    assert "КАПСЛОКОМ" in ai_selector.DEFAULT_TITLE_RULE

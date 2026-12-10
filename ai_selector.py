@@ -20,6 +20,24 @@ from clip_refiner import rubric_score
 from constants import FILTER_INSTRUCTIONS, FilterMode, resolve_filter_mode
 from languages import language_name
 
+
+DEFAULT_TITLE_RULE = "'title' — короткий чіпкий заголовок КАПСЛОКОМ мовою відео, що розкриває головну тему моменту (до 5 слів)."
+# Spanish (Mexican audience): the title becomes the 9:16 plate, so it is a hook aimed at the viewer, not a flat label.
+SPANISH_TITLE_RULE = (
+    "'title' — гачок-плашка для мексиканської аудиторії (іспанською, плашка сама зробить капс, тому пиши у звичайному регістрі, "
+    "БЕЗ КАПСЛОКА): або особисте провокативне питання до глядача на «tú» («¿Por qué le sigues marcando a tu exjefe?»), "
+    "або драматичний тизер із «...» про третю особу («Lo cachó siendo infiel... ¡¿con una señora?! 👀»). "
+    "Розмовні мексиканські слова, відкрита петля без розв'язки, 4–10 слів, конкретна деталь/цифра/роль людей із кліпу (не розпливчасті абстракції), до 110 знаків, 1–2 тематичні емодзі в кінці. "
+    "Кожне твердження має спиратися на сказане в кліпі: нічого не вигадуй. "
+    "Заборонено плоскі ярлики на кшталт «¿QUIÉN ES JAN?» чи «PREMIO POR SER FIEL»."
+)
+SPANISH_EXAMPLE_TITLE = "¿Y tú también cometes el error que arruina tu negocio?"
+
+
+def is_spanish(lang_code) -> bool:
+    return str(lang_code or "").lower().split("-")[0] == "es"
+
+
 log = logging.getLogger("shorts_core")
 
 # Safe character ceiling for transcript content inside a single Gemini prompt
@@ -556,6 +574,10 @@ def _call_gemini_single_window(
         "(не обривай речення). Кліпи НЕ повинні перетинатися між собою."
     )
 
+    es_style = is_spanish(detected_lang)
+    title_rule = SPANISH_TITLE_RULE if es_style else DEFAULT_TITLE_RULE
+    example_title = SPANISH_EXAMPLE_TITLE if es_style else "ГОЛОВНА ПОМИЛКА"
+
     prompt = f"""\
 Ти — топ-продюсер вертикального контенту (Shorts/Reels/TikTok).
 Ось транскрипція {scope} (мова: {lang}) з таймкодами:
@@ -573,7 +595,7 @@ def _call_gemini_single_window(
 {hook_rule}
 Вимоги до кожного знайденого кліпу:
 1. 'start' і 'end' — точні секунди (числа) з таймкодів транскрипції.
-2. 'title' — короткий чіпкий заголовок КАПСЛОКОМ мовою відео, що розкриває головну тему моменту (до 5 слів).
+2. {title_rule}
 3. 'category' — одне з: "content" (корисний момент), "intro" (вступ/привітання), "outro" (прощання, заклик підписатися), "ad" (реклама, інтеграція, промокод).
 4. Оцінки від 1 до 10 (цілі числа), будь СУВОРИМ і використовуй усю шкалу — середній момент це 5, а не 8:
    'hook' — наскільки перші 3 секунди змушують дивитися далі;
@@ -588,7 +610,7 @@ def _call_gemini_single_window(
 Мова: {lang_rule}
 
 Поверни результат ВИКЛЮЧНО у валідному JSON масиві об'єктів:
-[{{"start": 10.0, "end": 42.5, "title": "ГОЛОВНА ПОМИЛКА", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"]}}]
+[{{"start": 10.0, "end": 42.5, "title": "{example_title}", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"]}}]
 """
     last_err = ""
     error_kinds: list[str] = []

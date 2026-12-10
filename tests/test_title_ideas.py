@@ -131,3 +131,33 @@ def test_prompt_asks_for_bait_not_topics():
     p = title_ideas.build_prompt("він сказав що", "ЄВРЕЇ ТА КЕРІВНИЦТВО", "uk", why="Гостра тема")
     assert "Відкрита петля" in p and "Заборонено" in p and "Чому цей момент обрали: Гостра тема" in p
     assert "\"шок\": смілива" in p
+
+
+def test_spanish_prompt_asks_for_personal_hooks_not_caps_labels():
+    p = title_ideas.build_prompt("texto del clip", "¿QUIÉN ES JAN?", "es")
+    assert "Мексика" in p and "tú" in p and "БЕЗ КАПСЛОКА" in p and "Lo cachó siendo infiel" in p
+    assert f"До {title_ideas.MAX_LEN_ES} знаків" in p
+    assert 'поле "uk"' in p  # the Ukrainian translation for the author stays
+    for kind in ("шок", "питання", "інтрига"):
+        assert f'"{kind}"' in p
+
+
+def test_other_languages_keep_the_old_style():
+    for code in ("uk", "ru"):
+        p = title_ideas.build_prompt("текст", "НАЗВА", code)
+        assert "Мексика" not in p and f"До {title_ideas.MAX_LEN} знаків" in p and "Без лапок, без емодзі" in p
+
+
+def test_spanish_titles_may_be_longer_than_the_default_limit():
+    long_es = "¿" + "a quién le dices te amo más seguido " * 4
+    raw = json.dumps([{"kind": "питання", "text": long_es, "uk": "x"}], ensure_ascii=False)
+    assert len(title_ideas.parse_variants(raw, "es")[0]["text"]) == title_ideas.MAX_LEN_ES
+    assert len(title_ideas.parse_variants(raw, "uk")[0]["text"]) == title_ideas.MAX_LEN
+
+
+def test_suggest_titles_passes_spanish_limit(monkeypatch):
+    monkeypatch.setattr(title_ideas, "CANDIDATE_MODELS", ["m1"])
+    text = "¿" + "x" * 99 + "?"
+    answer = json.dumps([{"kind": "шок", "text": text}, {"kind": "питання", "text": "¿Y tú?"}], ensure_ascii=False)
+    out = title_ideas.suggest_titles("texto", "", "es", client=fake_client(answer))
+    assert out[0]["text"] == text  # 101 chars survive for Spanish
