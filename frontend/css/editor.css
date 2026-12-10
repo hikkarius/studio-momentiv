@@ -1729,3 +1729,18 @@
 .vx-emo-none { grid-column: 1 / -1; color: var(--ed-muted); font-size: var(--fs-sm); padding: 6px; }
 .vx-idea-t .vx-emo { width: 1.1em; height: 1.1em; vertical-align: -.2em; }
 .vx-glue { white-space: nowrap; }
+
+/* Step 2 «Слова»: search in the word list */
+.vx-wsearch { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 8px; border: 1px solid var(--ed-line2); border-radius: 12px; background: var(--ed-panel); }
+.vx-wsearch:focus-within { border-color: var(--ed-accent); }
+.vx-wsearch > .i { width: 16px; height: 16px; opacity: .6; flex: none; }
+.vx-wsearch input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 14px; color: inherit; outline: none; box-shadow: none; padding: 4px 0; }
+.vx-wsearch input:focus-visible { outline: none; box-shadow: none; }
+.vx-wsearch .cnt { font-size: 12px; font-weight: 600; color: var(--ed-accent-text); background: var(--ed-accent-soft); border-radius: 8px; padding: 3px 8px; white-space: nowrap; }
+.vx-wsearch .cnt.none { color: var(--ed-muted); background: var(--ed-panel2); }
+.vx-wsearch .nb { width: 26px; height: 26px; padding: 0; border: 1px solid var(--ed-line2); border-radius: 8px; background: var(--ed-panel2); color: inherit; cursor: pointer; display: grid; place-items: center; font-size: 13px; }
+.vx-wsearch .nb:disabled { opacity: .35; cursor: default; }
+.vx-whint { margin: 4px 2px 0; }
+.vx-words button.hit { background: #ffd84d; color: #241c00; border-color: #b88a00; }
+.vx-pane .vx-words button.hit { background: #ffd84d; }
+.vx-words button.hit.cur { background: #ff9f1a; box-shadow: 0 0 0 2px var(--ed-accent-text, #fff); }

@@ -671,13 +671,15 @@ const Vertical = (() => {
     const W = $("vxWords");
     const edits = st.opts.edits || {};
     if (!st.words.length) { W.innerHTML = `<span class="ed-small">Тексту для цього кліпу не знайдено.</span>`; return; }
+    wsCompute();
+    const wsHit = new Set(wsList), wsCurNow = wsList[wsCur];
     let html = "", line = "", n = 0, t0 = null;
     const flushLine = () => { if (line) html += `<div class="vx-ln"><span class="t">${fmtLine(t0)}</span><div>${line}</div></div>`; line = ""; n = 0; t0 = null; };
     st.words.forEach((w, i) => {
       const e = edits[w.id] || {};
       const gone = e.w === "";
       const swear = !gone && (w.muted || w.star);
-      const cls = [w.key && !gone ? "key" : "", swear ? "swear" : "", e.w !== undefined || e.k !== undefined ? "edited" : "", gone ? "gone" : "", st.selWord === w.id ? "sel" : ""].join(" ");
+      const cls = [w.key && !gone ? "key" : "", swear ? "swear" : "", e.w !== undefined || e.k !== undefined ? "edited" : "", gone ? "gone" : "", st.selWord === w.id ? "sel" : "", wsHit.has(i) ? "hit" : "", i === wsCurNow ? "cur" : ""].join(" ");
       if (t0 === null) t0 = w.start;
       const tip = swear ? ` title="${w.muted ? "Мат: заглушено у звуці, у субтитрах зірочки" : "Мат: у субтитрах зірочки, звук лишається"}"` : "";
       line += `<button type="button" class="${cls}" data-i="${i}"${tip}>${escapeText(gone ? w.orig : w.word)}</button>`;
@@ -690,10 +692,50 @@ const Vertical = (() => {
     const sn = $("vxSwearNote");
     sn.hidden = !(nm || ns);
     sn.textContent = [nm ? `Заглушено слів: ${nm} (звук і субтитри)` : "", ns ? `Лише в субтитрах: ${ns}` : ""].filter(Boolean).join(". ") + ". У субтитрах вони зірочками.";
+    wsUpdateUi();
     const tab = document.getElementById("vxTabText");
     if (tab) tab.classList.toggle("dot", Object.keys(edits).length > 0);
     const sub = document.querySelector('#vxSubs button[data-t="text"]');
     if (sub) sub.classList.toggle("dot", Object.keys(edits).length > 0);
+  }
+
+  // Search in the word list: matches are marked in place, Enter / ↑↓ jump between them (the video follows)
+  let wsList = [], wsCur = 0;
+  function wsCompute() {
+    const q = (($("vxWq") || {}).value || "").trim().toLowerCase();
+    wsList = q ? st.words.map((w, i) => [w, i]).filter(([w]) => w.word && w.word.toLowerCase().includes(q)).map(([, i]) => i) : [];
+    if (wsCur >= wsList.length) wsCur = 0;
+  }
+  function wsUpdateUi() {
+    const q = $("vxWq"); if (!q) return;
+    const has = q.value.trim() !== "", cnt = $("vxWcnt");
+    cnt.hidden = !has;
+    cnt.textContent = wsList.length ? `${wsCur + 1} з ${wsList.length}` : "немає";
+    cnt.classList.toggle("none", has && !wsList.length);
+    $("vxWprev").disabled = $("vxWnext").disabled = wsList.length < 2;
+    $("vxWclr").disabled = !q.value;
+    $("vxWhint").hidden = !has;
+  }
+  /** Go to a match: scroll to it and let the video jump there, without opening the word menu. */
+  function wsGo(step, seek = true) {
+    if (!wsList.length) return;
+    wsCur = (wsCur + step + wsList.length) % wsList.length;
+    renderWordChips();
+    const i = wsList[wsCur], b = $("vxWords").querySelector(`button[data-i="${i}"]`);
+    if (b) b.scrollIntoView({ block: "nearest" });
+    if (seek) ctx.seek(ctx.clip().start_sec + st.words[i].start);
+  }
+  function wireWordSearch() {
+    const q = $("vxWq"); if (!q) return;
+    q.addEventListener("input", () => { wsCur = 0; renderWordChips(); wsGo(0); });
+    q.addEventListener("keydown", (e) => {
+      e.stopPropagation();
+      if (e.key === "Enter") { e.preventDefault(); wsGo(e.shiftKey ? -1 : 1); }
+      else if (e.key === "Escape") { e.preventDefault(); q.value = ""; wsCur = 0; renderWordChips(); }
+    });
+    $("vxWnext").addEventListener("click", () => wsGo(1));
+    $("vxWprev").addEventListener("click", () => wsGo(-1));
+    $("vxWclr").addEventListener("click", () => { q.value = ""; wsCur = 0; renderWordChips(); q.focus(); });
   }
 
   function fmtLine(t) { t = Math.max(0, t || 0); return `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`; }
@@ -2105,6 +2147,7 @@ const Vertical = (() => {
     wireSec();
     wireCrop();
     allFrame.wireAll();
+    wireWordSearch();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
     for (const b of document.querySelectorAll("#vxWedit .vx-wseg button")) {
       b.addEventListener("click", () => { st.wMode = st.wMode === b.dataset.m ? null : b.dataset.m; renderWordMode(); });
