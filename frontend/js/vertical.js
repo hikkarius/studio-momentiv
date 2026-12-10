@@ -460,6 +460,7 @@ const Vertical = (() => {
     // the framing picked in the window «Налаштування для цього відео» (only for clips nobody has touched)
     else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
+    if (!Object.keys(own).length && allFrame) allFrame.fillDefault(o);  // a new clip in «Весь кадр» gets the remembered look
     o.stroke = null; o.hook_stroke = null;  // the edge rows are gone: an old saved edge would show with no way to remove it
     return o;
   }
@@ -585,6 +586,7 @@ const Vertical = (() => {
     renderFont("vxHookFont");
     renderStream();
     renderBg();
+    if (allFrame) allFrame.renderAll();
     const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
     const streamPos = ssp ? ssp.pos : null;
@@ -800,12 +802,15 @@ const Vertical = (() => {
 
   // ─── Font picker (Субтитри and Заголовок): frontend/js/vx/fonts.js ───
   let renderFont, wireFont;
+  // «Однаково для всіх» (frontend/js/vx/allframe.js): one «Весь кадр» look for many clips and for new ones
+  let allFrame = null;
 
   document.addEventListener("vxsafe", (e) => { if (st.opts) setOpt("safe", e.detail.net); syncPosMax(); });
 
   function setOpt(k, v) {
     st.opts[k] = v;
     if (k === "frame") setStreamUse(v === "stream");
+    if (k === "frame" && v === "blur" && allFrame) { allFrame.fillDefault(st.opts); allFrame.adoptImage(); }  // the remembered look, if this clip has none of its own
     if (k === "frame") {
       if (k === "frame" && v !== "stream") st.view = "phone";
       loadPlan(true);
@@ -1701,6 +1706,7 @@ const Vertical = (() => {
     if (!c) return;
     flush();
     st.opts = optsFor(c);
+    if (allFrame) allFrame.adoptImage();
     { const net = window.VxSafe && window.VxSafe.get(); if ((st.opts.safe || null) !== net) { st.opts.safe = net; save(); } }  // the remembered safe zone (or «Вимк») applies to every clip you open
     st.plan = null;
     st.planKey = "";
@@ -1833,6 +1839,8 @@ const Vertical = (() => {
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));
     Object.assign(K, { bgOf, drawBg, renderBg, setBg, uploadBg });
+    Object.assign(K, { optsFor });
+    allFrame = VxParts.allframe(K);
     ({ HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel } = VxParts.halves(K));
     Object.assign(K, { HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel });
     ({ focusAt, renderFocus, setFocus, setFocusList } = VxParts.focus(K));
@@ -2096,6 +2104,7 @@ const Vertical = (() => {
     wireStrip();
     wireSec();
     wireCrop();
+    allFrame.wireAll();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
     for (const b of document.querySelectorAll("#vxWedit .vx-wseg button")) {
       b.addEventListener("click", () => { st.wMode = st.wMode === b.dataset.m ? null : b.dataset.m; renderWordMode(); });
