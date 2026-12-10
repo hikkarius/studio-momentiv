@@ -289,6 +289,33 @@ def resolve_overlaps(
     return accepted
 
 
+# «Склеювати сусідні»: Gemini (or the overlap trimming) often cuts one conversation into pieces that
+# follow each other with no gap; such pieces become one clip while it stays within max_len.
+MERGE_GAP = 2.0
+
+
+def merge_adjacent(clips: list[dict], max_len: float, gap: float = MERGE_GAP) -> list[dict]:
+    """Joins clips that start at most `gap` s after the previous one ends, up to `max_len` together.
+    The joined clip keeps the first clip's opening (hook_text) and the stronger clip's title and score."""
+    out: list[dict] = []
+    for c in sorted(clips, key=lambda c: float(c["start"])):
+        if out:
+            p = out[-1]
+            if float(c["start"]) - float(p["end"]) <= gap and float(c["end"]) - float(p["start"]) <= max_len:
+                best = c if c.get("score", 0) > p.get("score", 0) else p
+                joined = {**best, "start": p["start"], "end": c["end"], "merged": int(p.get("merged", 1)) + 1}
+                for key in ("hook_text", "starts_on_sentence"):
+                    if key in p:
+                        joined[key] = p[key]
+                for key in ("ends_on_sentence",):
+                    if key in c:
+                        joined[key] = c[key]
+                out[-1] = joined
+                continue
+        out.append(dict(c))
+    return out
+
+
 # ─── Pipeline ────────────────────────────────────────────────────────────────
 
 def refine_clips(
@@ -300,9 +327,11 @@ def refine_clips(
     max_len: float,
     max_overlap: float = 2.0,
     segments: list[dict] | None = None,
+    merge: bool = False,
 ) -> list[dict]:
     """
     Full post-processing pipeline. Returns at most `count` clips, sorted by start time.
+    merge: clips that follow each other almost without a gap become one clip (clips.merge_adjacent).
     """
     w = _clean_words(words)
     seg_ends = [float(sg["end"]) for sg in (segments or []) if isinstance(sg, dict) and "end" in sg]
@@ -321,6 +350,8 @@ def refine_clips(
             prepared.append(snapped)
 
     result = resolve_overlaps(prepared, w, min_len, max_len, video_duration, max_overlap, seg_ends)
+    if merge:
+        result = merge_adjacent(result, max_len)
     result.sort(key=lambda c: c.get("score", 0), reverse=True)
     result = result[:count]
     result.sort(key=lambda c: c["start"])

@@ -130,3 +130,28 @@ def test_clip_does_not_end_on_a_conjunction_or_comma():
     out = snap_clip(clip, words, 5, 60, 30.0)
     last = [w for w in words if w["start"] < out["end"]][-1]["word"]
     assert last not in ("і,", "і")
+
+
+def test_merge_adjacent_joins_pieces_of_one_thought():
+    from clip_refiner import merge_adjacent
+    clips = [{"start": 0.0, "end": 20.0, "title": "A", "score": 70, "hook_text": "Питання?"},
+             {"start": 21.0, "end": 40.0, "title": "B", "score": 90, "hook_text": "Відповідь"},
+             {"start": 50.0, "end": 70.0, "title": "C", "score": 60, "hook_text": "Інше"}]
+    out = merge_adjacent(clips, 60)
+    assert [(c["start"], c["end"]) for c in out] == [(0.0, 40.0), (50.0, 70.0)]
+    assert out[0]["hook_text"] == "Питання?" and out[0]["title"] == "B" and out[0]["score"] == 90
+
+
+def test_merge_adjacent_respects_max_len():
+    from clip_refiner import merge_adjacent
+    clips = [{"start": 0.0, "end": 35.0, "score": 70}, {"start": 36.0, "end": 70.0, "score": 70}]
+    assert len(merge_adjacent(clips, 60)) == 2
+
+
+def test_refine_clips_merges_only_when_asked():
+    words = _words(" ".join([SENT] * 4))
+    clips = [{"start": 0.0, "end": 19.9, "title": "A", "score": 80, "category": "content"},
+             {"start": 20.0, "end": 39.9, "title": "B", "score": 70, "category": "content"}]
+    assert len(refine_clips([dict(c) for c in clips], words, 40.0, 5, 15, 60)) == 2
+    merged = refine_clips([dict(c) for c in clips], words, 40.0, 5, 15, 60, merge=True)
+    assert len(merged) == 1 and merged[0]["end"] - merged[0]["start"] > 35

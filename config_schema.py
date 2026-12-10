@@ -29,6 +29,10 @@ class ClipsConfig(BaseModel):
     story_min_len: int = Field(default=60, ge=30, le=600)
     story_max_len: int = Field(default=180, ge=60, le=600)
     max_stories: int = Field(default=3, ge=1, le=10)
+    # «Довші кліпи»: «Авто» asks ~1 clip per 40 s instead of 25 s (Gemini aims at ~30 s instead of ~20 s)
+    longer_auto: bool = False
+    # «Склеювати сусідні»: clips that follow each other within 2 s become one (up to default_max_len)
+    merge_adjacent: bool = False
 
     @model_validator(mode="after")
     def validate_lengths(self) -> ClipsConfig:

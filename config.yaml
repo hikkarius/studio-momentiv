@@ -23,6 +23,8 @@ clips:
   story_min_len: 60     # «Довгі історії»: ціла історія з початком, поворотом і фіналом, від N сек
   story_max_len: 180    # до N сек (Shorts і TikTok беруть до 3 хв)
   max_stories: 3        # скільки історій на відео найбільше
+  longer_auto: false    # «Авто» — 1 кліп на 40 с замість 25 (кліпи ≈30 с замість ≈20)
+  merge_adjacent: false # кліпи, що йдуть впритул (до 2 с між ними), склеювати в один (до default_max_len)
 
 gemini:
   candidate_models:

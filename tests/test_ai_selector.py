@@ -365,3 +365,11 @@ def test_spanish_analysis_prompt_asks_for_hook_titles_not_caps_labels():
     assert ai_selector.is_spanish("es") and ai_selector.is_spanish("es-MX") and not ai_selector.is_spanish("uk")
     assert "КАПСЛОКОМ" not in ai_selector.SPANISH_TITLE_RULE and "БЕЗ КАПСЛОКА" in ai_selector.SPANISH_TITLE_RULE
     assert "КАПСЛОКОМ" in ai_selector.DEFAULT_TITLE_RULE
+
+
+def test_auto_count_is_one_per_40_s_with_longer_clips(monkeypatch):
+    from backend import job_runner
+    monkeypatch.setattr(job_runner.app_config.clips, "longer_auto", False)
+    assert job_runner.auto_clips_count(1200) == 48
+    monkeypatch.setattr(job_runner.app_config.clips, "longer_auto", True)
+    assert job_runner.auto_clips_count(1200) == 30
