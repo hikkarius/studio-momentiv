@@ -179,8 +179,10 @@ def transcribe_only(project_id: str, language: Optional[str] = None,
 
 
 def auto_clips_count(duration: float) -> int:
-    """How many clips to ask for when the user leaves the count on «Авто»: ~1 per 25 s, 5..100."""
-    return max(5, min(100, round((duration or 0) / 25)))
+    """How many clips to ask for when the user leaves the count on «Авто»: ~1 per 25 s, 5..100.
+    With «Довші кліпи» (clips.longer_auto) ~1 per 40 s, so Gemini aims at ~30 s clips instead of ~20 s."""
+    per = 40 if getattr(app_config.clips, "longer_auto", False) else 25
+    return max(5, min(100, round((duration or 0) / per)))
 
 
 def _run_analyze_worker(
@@ -284,6 +286,7 @@ def find_clips_for(
         max_len=max_len,
         max_overlap=app_config.clips.max_overlap_sec,
         segments=segments,
+        merge=bool(getattr(app_config.clips, "merge_adjacent", False)),
     )
     if not valid_clips:
         raise RuntimeError(
