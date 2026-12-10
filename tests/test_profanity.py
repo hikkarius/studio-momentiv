@@ -226,5 +226,5 @@ def test_vertical_render_mutes_the_sound(tmp_path, cuts):
 def test_core_span_keeps_the_edges_audible():
     a, b = profanity.core_span(10.0, 11.0)
     assert (a, b) == (10.13, 10.87)
-    a, b = profanity.core_span(10.0, 10.2)  # short word: still a minimum of silence, centred
-    assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.1) < 1e-9
+    a, b = profanity.core_span(10.0, 10.1)  # short word: still a minimum of silence, centred
+    assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.05) < 1e-9
