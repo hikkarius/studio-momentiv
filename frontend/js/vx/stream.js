@@ -4,6 +4,7 @@
 window.VxParts = window.VxParts || {};
 VxParts.stream = (K) => {
   const ctx = K.ctx;
+  const G = window.VerticalGeometry;
   const { st, cleanLook, streamPlan, OW, NICK_STYLES, $, escapeText, OH, handlePoints, LOOK_DEFAULT, uhGo, uh, uhNote, SIZE_KEYS, r4, save, loadPlan, flush } = K;
   // this tab's own state: lookSeq, drag
   const streamOn = () => st.opts && st.opts.frame === "stream" && st.plan && st.plan.layout.kind === "stream" && st.stream;
@@ -19,15 +20,28 @@ VxParts.stream = (K) => {
     if (!cam || !f) return null;
     return f[0] >= cam[0] && f[0] <= cam[0] + cam[2] && f[1] >= cam[1] && f[1] <= cam[1] + cam[3] ? f : null;
   };
+  /** Both in the trimmed frame («Обрізка джерела»): the stream plan works on that frame. The video's own frame stays whole for editing. */
+  const camC = () => {
+    const cam = camOf(), c = K.cropOf(), s = st.stream;
+    return c && cam && s ? G.cropBox(cam, c, s.w, s.h) : cam;
+  };
+  const faceC = () => {
+    const face = faceOf(), c = K.cropOf(), s = st.stream;
+    return c && face && s && camC() ? G.cropPoint(face, c, s.w, s.h) : (c ? null : face);
+  };
+  /** The look as the plan on the trimmed frame needs it (game_x, game_y move into the trimmed frame). */
+  const lookC = (lk) => { const c = K.cropOf(), s = st.stream; return c && s ? G.cropLook(lk, c, s.w, s.h) : lk; };
+  /** A point of the plan's (trimmed) frame as the whole-frame fraction a look keeps. */
+  const fullPt = (p) => { const c = K.cropOf(), s = st.stream; return c && s ? G.uncropPoint(p, c, s.w, s.h) : p; };
   /** The look in effect: being dragged → this clip's own → the video's. */
   const look = () => cleanLook(st.live || (st.opts && st.opts.stream_look) || (st.stream && st.stream.look));
   /** The stream plan for the preview (memoised: draw() asks every frame). */
   function curSp() {
     if (!streamOn()) return null;
     const src = st.plan.src || { w: st.stream.w, h: st.stream.h };
-    const lk = look();
-    const key = JSON.stringify([camOf(), faceOf(), src.w, src.h, lk]);
-    if (!st.spMemo || st.spMemo.key !== key) st.spMemo = { key, sp: streamPlan(camOf(), faceOf(), src.w, src.h, lk) };
+    const lk = lookC(look());
+    const key = JSON.stringify([camC(), faceC(), src.w, src.h, lk]);
+    if (!st.spMemo || st.spMemo.key !== key) st.spMemo = { key, sp: streamPlan(camC(), faceC(), src.w, src.h, lk) };
     return st.spMemo.sp;
   }
 
@@ -37,7 +51,7 @@ VxParts.stream = (K) => {
     return list ? list.find((sc) => t >= sc.start && t < sc.end) || null : null;
   }
   function scenePlan(sc) {
-    const lk = look(), src = st.plan.src;
+    const lk = lookC(look()), src = st.plan.src;
     const key = JSON.stringify([sc.cam, sc.face, lk]);
     if (!sc.memo || sc.memo.key !== key) sc.memo = { key, sp: streamPlan(sc.cam, sc.face, src.w, src.h, lk) };
     return sc.memo.sp;
@@ -308,7 +322,7 @@ VxParts.stream = (K) => {
     const game = sp && sp.parts.find((p) => p.role === "game");
     const whole = !game || (game.src[2] > 0.99 && game.src[3] > 0.99);
     gb.hidden = whole;
-    if (!whole) put(gb, game.src);
+    if (!whole) put(gb, K.cropOf() ? G.uncropBox(game.src, K.cropOf(), s.w, s.h) : game.src);
   }
 
   function drawSource() {
@@ -378,11 +392,12 @@ VxParts.stream = (K) => {
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
     const g0 = game ? [game.src[0] + game.src[2] / 2, game.src[1] + game.src[3] / 2] : [0.5, 0.5];
+    const g0f = fullPt(g0);  // the drag is over the whole frame, the look keeps whole-frame fractions
     const mode = onCam ? (handle ? handle.dataset.h : "move") : "game";
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const move = (ev) => {
       const dx = (ev.clientX - r.left) / r.width - x0, dy = (ev.clientY - r.top) / r.height - y0;
-      if (mode === "game") { liveLook({ game_x: clamp(g0[0] + dx, 0, 1), game_y: clamp(g0[1] + dy, 0, 1) }); return; }
+      if (mode === "game") { liveLook({ game_x: clamp(g0f[0] + dx, 0, 1), game_y: clamp(g0f[1] + dy, 0, 1) }); return; }
       let [x, y, w, h] = cam0;
       if (mode === "move") { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - h); }
       else {
@@ -408,5 +423,5 @@ VxParts.stream = (K) => {
   }
 
 
-  return { camOf, faceOf, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag };
+  return { camOf, faceOf, camC, faceC, lookC, fullPt, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag };
 };

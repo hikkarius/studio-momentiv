@@ -163,5 +163,46 @@ window.VerticalGeometry = (function () {
     }
     return { layout, bg, parts, blur, pos, hook_pos: hookPos, divider, divider_color: color || "FFFFFF", nick, look: lk };
   }
-  return { OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
+
+  // ─── «Обрізка джерела»: twin of vertical_render.crop_px / crop_box / crop_point ───
+  const two = (v) => Math.floor(v / 2 + 0.5) * 2;
+  /** The crop [x, y, w, h] (fractions) in even pixels of a src_w × src_h frame. */
+  function cropPx(c, sw, sh) {
+    const w = Math.max(2, Math.min(sw, two(c[2] * sw))), h = Math.max(2, Math.min(sh, two(c[3] * sh)));
+    return [Math.max(0, Math.min(sw - w, two(c[0] * sw))), Math.max(0, Math.min(sh - h, two(c[1] * sh))), w, h];
+  }
+  const r4c = (v) => Math.round(v * 10000) / 10000;
+  /** A rectangle of the whole frame as it lies in the trimmed frame; null when most of it is cut off. */
+  function cropBox(box, c, sw, sh) {
+    if (!box) return null;
+    const [x, y, w, h] = cropPx(c, sw, sh), fx = x / sw, fy = y / sh, fw = w / sw, fh = h / sh;
+    const x0 = Math.max(box[0], fx), y0 = Math.max(box[1], fy), x1 = Math.min(box[0] + box[2], fx + fw), y1 = Math.min(box[1] + box[3], fy + fh);
+    if (x1 <= x0 || y1 <= y0 || (x1 - x0) * (y1 - y0) < 0.5 * box[2] * box[3]) return null;
+    return [r4c((x0 - fx) / fw), r4c((y0 - fy) / fh), r4c((x1 - x0) / fw), r4c((y1 - y0) / fh)];
+  }
+  function cropPoint(pt, c, sw, sh) {
+    if (!pt) return null;
+    const [x, y, w, h] = cropPx(c, sw, sh), cx = (pt[0] - x / sw) / (w / sw), cy = (pt[1] - y / sh) / (h / sh);
+    return cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1 ? [r4c(cx), r4c(cy)] : null;
+  }
+  /** The look's game_x / game_y (fractions of the whole frame) as the plan on the trimmed frame needs them: twin of crop_look. */
+  function cropLook(lk, c, sw, sh) {
+    if (!c) return lk;
+    const [x, y, w, h] = cropPx(c, sw, sh), out = { ...lk };
+    if (out.game_x != null) out.game_x = Math.round(Math.max(0, Math.min(1, (out.game_x * sw - x) / w)) * 10000) / 10000;
+    if (out.game_y != null) out.game_y = Math.round(Math.max(0, Math.min(1, (out.game_y * sh - y) / h)) * 10000) / 10000;
+    return out;
+  }
+  /** A point of the trimmed frame as a fraction of the whole frame (what a drag writes into game_x / game_y). */
+  function uncropPoint(p, c, sw, sh) {
+    if (!c) return p;
+    const [x, y, w, h] = cropPx(c, sw, sh);
+    return [(x + p[0] * w) / sw, (y + p[1] * h) / sh];
+  }
+  /** The other way: a box of the trimmed frame as it lies in the whole frame. */
+  function uncropBox(b, c, sw, sh) {
+    const [x, y, w, h] = cropPx(c, sw, sh);
+    return [(x + b[0] * w) / sw, (y + b[1] * h) / sh, (b[2] * w) / sw, (b[3] * h) / sh];
+  }
+  return { cropLook, uncropPoint, cropPx, cropBox, cropPoint, uncropBox, OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
 })();

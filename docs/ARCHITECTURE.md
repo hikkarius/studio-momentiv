@@ -26,9 +26,11 @@
 
 `fit.js` і `bg.js` («Весь кадр»: рух/зум і тло), `focus.js` («Кого показувати»), `halves.js` (split-екран), `seconds.js` («Кадр по секундах»),
 `stream.js` («Стрім: вебка + гра»), `fx.js` («Ефекти»: дзеркало, 4K HDR, віньєтка, колір, зерно, плашка), `fonts.js` (вибір шрифту),
-`ideas.js` (три ідеї заголовка від AI), `music.js`, `tpl.js` («Шаблони»).
+`ideas.js` (три ідеї заголовка від AI), `music.js`, `tpl.js` («Шаблони»),
+`crop.js` («Обрізка джерела»: картка в «Кадр» і вікно з рамкою; `opts.crop` = частки кадру; `pix(video)` віддає прев'ю лише збережену частину).
+Обрізка діє до будь-якого режиму кадрування: рендер ріже першим (`render_vertical(crop=)`), сервер планує на обрізаному кадрі (`crop_faces`, `crop_box`).
 
-Подвійники (прев'ю на JS ↔ рендер на Python): `streamPlan()` в `vertical_geometry.js` ↔ `streamer.plan()`; стиль, розмір, HDR,
+Подвійники (прев'ю на JS ↔ рендер на Python): `streamPlan()` в `vertical_geometry.js` ↔ `streamer.plan()`; `cropPx/cropBox/cropPoint` ↔ `vertical_render.crop_px/crop_box/crop_point` (`tests/test_source_crop.py`, e2e `test_source_crop_golden.py`); стиль, розмір, HDR,
 заголовок у прев'ю ↔ `vertical_render.py` (тест `tests/test_preview_render_parity.py`, e2e `test_preview_render_golden.py`). Міняєш одне — міняй і друге.
 
 ## Конвеєр аналізу
