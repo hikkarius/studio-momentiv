@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from config_loader import CONFIG
-from languages import AUTO, INITIAL_PROMPTS, language_label
+from languages import AUTO, INITIAL_PROMPTS, language_label, vad_parameters
 from utils import extract_audio
 
 log = logging.getLogger("shorts_core")
@@ -201,12 +201,13 @@ def _open_stream(transcribe, source, kwargs: dict, cfg_lang: str, status_cb):
     stream, info = transcribe(source, **kwargs)
     lang = info.language
     log.info(f"Detected language (faster-whisper): {lang} (p={getattr(info, 'language_probability', '?')})")
-    if cfg_lang == AUTO and lang in INITIAL_PROMPTS:
+    if cfg_lang == AUTO:
         kwargs["language"] = lang
-        kwargs["initial_prompt"] = INITIAL_PROMPTS[lang]
-        stream, info = transcribe(source, **kwargs)
-    elif cfg_lang == AUTO:
-        kwargs["language"] = lang
+        kwargs["vad_parameters"] = vad_parameters(lang)
+        if lang in INITIAL_PROMPTS:
+            kwargs["initial_prompt"] = INITIAL_PROMPTS[lang]
+        if lang in INITIAL_PROMPTS or kwargs["vad_parameters"] != vad_parameters(AUTO):
+            stream, info = transcribe(source, **kwargs)
     if status_cb:
         status_cb(f"Мова відео: {language_label(lang)}")
     return stream, info, lang
@@ -451,7 +452,7 @@ def transcribe_media(
             transcribe_kwargs: dict = {
                 "word_timestamps": True,
                 "vad_filter": True,
-                "vad_parameters": dict(min_silence_duration_ms=400, speech_pad_ms=200),
+                "vad_parameters": vad_parameters(cfg_lang),
                 "condition_on_previous_text": False,
                 "temperature": [0.0, 0.2, 0.4],
                 "beam_size": beam_size,

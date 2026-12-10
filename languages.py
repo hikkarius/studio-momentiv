@@ -28,6 +28,18 @@ INITIAL_PROMPTS: dict[str, str] = {
     ),
 }
 
+# Per-language voice-activity-detection settings. Spanish speech (quick, overlapping replies in
+# shows) lost words with the default; a softer VAD scored ~1.6 points lower WER in a bench.
+VAD_PARAMETERS: dict[str, dict] = {
+    "es": {"threshold": 0.3, "min_silence_duration_ms": 1000, "speech_pad_ms": 400},
+}
+DEFAULT_VAD_PARAMETERS: dict = {"min_silence_duration_ms": 400, "speech_pad_ms": 200}
+
+
+def vad_parameters(code: str) -> dict:
+    """VAD settings for faster-whisper for this language (a fresh dict)."""
+    return dict(VAD_PARAMETERS.get((code or "").strip().lower(), DEFAULT_VAD_PARAMETERS))
+
 
 def language_choices() -> list[dict[str, str]]:
     """Options for the menus: Ukrainian first (the default), then auto, then the rest."""
