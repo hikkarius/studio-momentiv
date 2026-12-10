@@ -17,6 +17,8 @@ class WhisperConfig(BaseModel):
     beam_size: int = Field(default=5, ge=1, le=10)
     batch_size: int = Field(default=8, ge=0, le=64)
     idle_unload_min: int = Field(default=10, ge=0, le=1440)
+    fix_with_gemini: bool = True  # Spanish: Gemini fixes misheard words and names after Whisper
+    fix_names: str = ""           # known names, spelled as they must be (e.g. "Lizbeth, Tavo")
 
 
 class ClipsConfig(BaseModel):
