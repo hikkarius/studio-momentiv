@@ -575,7 +575,8 @@ def _call_gemini_single_window(
     )
 
     es_style = is_spanish(detected_lang)
-    title_rule = SPANISH_TITLE_RULE if es_style else DEFAULT_TITLE_RULE
+    import emoji_plate
+    title_rule = SPANISH_TITLE_RULE + " Емодзі лише з набору: " + emoji_plate.allowed_text() + "." if es_style else DEFAULT_TITLE_RULE
     example_title = SPANISH_EXAMPLE_TITLE if es_style else "ГОЛОВНА ПОМИЛКА"
 
     prompt = f"""\

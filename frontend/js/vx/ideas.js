@@ -5,6 +5,7 @@ window.VxParts = window.VxParts || {};
 VxParts.ideas = (K) => {
   const ctx = K.ctx;
   const { st, $, escapeText, setOpt } = K;
+  const html = (t) => (K.emojiHtml || escapeText)(t);
   // this tab's own state: ideasBusy, ideasAsked
   // ─── Title ideas: three hooks from the AI, the author's pick teaches it ──────
   const ideaKey = (c) => `${ctx.pid()}:${c.clip_index}`;
@@ -16,7 +17,7 @@ VxParts.ideas = (K) => {
     $("vxIdeaList").innerHTML = list.map((v, i) => {
       const on = cur.trim() === v.text.trim();
       return `<button type="button" role="radio" class="vx-idea" data-i="${i}" aria-checked="${on}">` +
-        `<span class="vx-idea-t">${escapeText(v.text)}${v.uk ? `<small class="vx-idea-u">${escapeText(v.uk)}</small>` : ""}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
+        `<span class="vx-idea-t">${html(v.text)}${v.uk ? `<small class="vx-idea-u">${escapeText(v.uk)}</small>` : ""}</span><span class="vx-idea-k">${escapeText(v.kind)}</span></button>`;
     }).join("");
     $("vxIdeaMore").textContent = list.length ? "↻ Ще 3 варіанти" : "Запропонувати 3 заголовки";
     $("vxIdeaMore").disabled = st.ideasBusy === ideaKey(c);

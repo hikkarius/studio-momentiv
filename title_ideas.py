@@ -12,6 +12,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
+import emoji_plate
 from ai_selector import _gemini_error_kind, _strip_fences, is_spanish
 from config_loader import CANDIDATE_MODELS, get_gemini_client
 from languages import language_name
@@ -54,6 +55,7 @@ def _spanish_style_lines() -> List[str]:
         "  (хто кому хто) і різкий поворот або оцінка («pobre», «ni idea»). Короткі речення через крапку або «...».",
         "  Розпливчасті абстракції на кшталт «todo parecía claro... hasta que cambió todo» — слабкі: не пиши так.",
         f"- Довжина до {MAX_LEN_ES} знаків (плашка тримає два рядки). 1–2 тематичні емодзі в кінці (📲 📵 👀 😬 🫢 💔 😳 тощо), але не обов'язково в кожному.",
+        "- Емодзі ТІЛЬКИ з цього набору (інші студія не намалює): " + emoji_plate.allowed_text(),
         "- Кожне твердження має спиратися на сказане в кліпі: не вигадуй фактів, імен, звинувачень чи деталей.",
         "- Відповідність видам для іспанської: \"питання\" = особисте питання до глядача (тип А); \"інтрига\" = тизер із «...» (тип Б);",
         "  \"шок\" = різка заява, цитата або «¡¿...?!»-реакція.",
@@ -151,6 +153,8 @@ def parse_variants(raw: str, lang_code: Optional[str] = None) -> List[Dict[str, 
             continue
         kind = str(item.get("kind", "")).strip().lower()
         text = re.sub(r"\s+", " ", str(item.get("text", ""))).strip().strip("\"«»'").strip()
+        if is_spanish(lang_code):
+            text = re.sub(r"\s+", " ", emoji_plate.clean(text)).strip()  # only emoji the title can draw
         if kind in KINDS and text and kind not in by_kind:
             by_kind[kind] = text[:limit].rstrip()
             uk = re.sub(r"\s+", " ", str(item.get("uk", ""))).strip().strip("\"«»'").strip()

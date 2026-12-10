@@ -1263,6 +1263,13 @@
                 </div>
                 <div class="vx-hookset" id="vxHookSet">
                   <textarea data-g="text" id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка"></textarea>
+                  <div data-g="text" class="vx-emo-row">
+                    <button type="button" class="ed-btn sm" id="vxEmoBtn" aria-expanded="false" aria-controls="vxEmoPanel"><img class="vx-emo-i" src="/emoji/1f633.png" alt="" aria-hidden="true">Емодзі</button>
+                    <div class="vx-emo-panel" id="vxEmoPanel" hidden>
+                      <input type="search" id="vxEmoQ" placeholder="Пошук: серце, телефон…" aria-label="Пошук емодзі" autocomplete="off">
+                      <div class="vx-emo-grid" id="vxEmoGrid" role="listbox" aria-label="Емодзі"></div>
+                    </div>
+                  </div>
                   <p data-g="text" class="vx-hint">Shift+Enter у тексті переносить рядок.</p>
                   <div data-g="look" class="vx-row"><div class="vx-lbl">Готові заголовки</div>
                     <div class="vx-ready" id="vxHookReady">
@@ -1530,6 +1537,7 @@
   <script src="/js/vx/seconds.js"></script>
   <script src="/js/vx/fx.js"></script>
   <script src="/js/vx/music.js"></script>
+  <script src="/js/vx/emoji.js"></script>
   <script src="/js/vx/ideas.js"></script>
   <script src="/js/vx/tpl.js"></script>
   <script src="/js/vertical.js"></script>
