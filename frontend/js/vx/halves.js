@@ -52,7 +52,7 @@ VxParts.halves = (K) => {
     renderControls();
   }
   function splitDown(e, boxes) {
-    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = K.pix(ctx.video());
     const k = e.clientY - pr.top < pr.height / 2 ? 0 : 1, key = HALF_KEYS[k];
     const x0 = e.clientX, y0 = e.clientY;
     const start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
@@ -107,7 +107,7 @@ VxParts.halves = (K) => {
     return live ? composeHalf(saved, live) : saved;
   };
   function oneDown(e) {
-    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = ctx.video();
+    const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = K.pix(ctx.video());
     const x0 = e.clientX, y0 = e.clientY;
     const start = st.half.one ? [...st.half.one] : [0, 0, 1];
     const { cw, ch } = oneCrop(v.videoWidth, v.videoHeight, oneOf()[2]);

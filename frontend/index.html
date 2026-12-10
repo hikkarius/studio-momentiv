@@ -1066,6 +1066,15 @@
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
                     <span><b>Стрім: вебка + гра</b><small>Вебка окремо, гра окремо.</small></span></button>
                 </div>
+                <div class="vx-card vx-crop" id="vxCrop">
+                  <h4 class="vx-ch">Обрізка джерела</h4>
+                  <p class="vx-hint" id="vxCropSt"></p>
+                  <p class="vx-hint vx-warn" id="vxCropWarn" hidden>Вебка потрапила під обрізку, тому її в кадрі немає. Зменш обрізку або познач вебку заново.</p>
+                  <div class="vx-cropbtns">
+                    <button type="button" class="ed-btn sm" id="vxCropOpen">Обрізати</button>
+                    <button type="button" class="ed-btn sm" id="vxCropReset" hidden>Скинути</button>
+                  </div>
+                </div>
                 <div class="vx-row vx-bg" id="vxBg" hidden>
                   <div class="vx-card">
                     <h4 class="vx-ch">Відео в кадрі</h4>
@@ -1513,6 +1522,7 @@
   <script src="/js/vertical_geometry.js"></script>
   <script src="/js/vx/fit.js"></script>
   <script src="/js/vx/bg.js"></script>
+  <script src="/js/vx/crop.js"></script>
   <script src="/js/vx/halves.js"></script>
   <script src="/js/vx/focus.js"></script>
   <script src="/js/vx/fonts.js"></script>
@@ -1550,6 +1560,39 @@
         <button type="button" class="ed-btn sm" id="vxTmAll" title="Спершу застосуй шаблон до цього кліпу">Застосувати цей шаблон до всіх кліпів</button>
         <span class="vx-tsp"></span>
         <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="vx-modal modal-backdrop vx-cropm" id="vxCropModal" role="dialog" aria-modal="true" aria-labelledby="vxCropTitle" hidden>
+  <div class="vx-cropbox">
+    <div class="vx-croph"><h3 id="vxCropTitle">Обрізка кадру</h3><button type="button" class="modal-close-btn" id="vxCropX" aria-label="Закрити">✕</button></div>
+    <div class="vx-cropwrap">
+      <div class="vx-cropstage" id="vxCropStage">
+        <canvas id="vxCropCv" width="960" height="540" aria-label="Кадр відео"></canvas>
+        <i class="vx-sh" id="vxCropSh0"></i><i class="vx-sh" id="vxCropSh1"></i><i class="vx-sh" id="vxCropSh2"></i><i class="vx-sh" id="vxCropSh3"></i>
+        <div class="vx-cropb" id="vxCropBox" role="group" aria-label="Рамка обрізки. Стрілки на клавіатурі рухають її">
+          <u></u><u></u><u></u><u></u>
+          <i data-h="n"></i><i data-h="s"></i><i data-h="w"></i><i data-h="e"></i>
+          <i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i>
+          <output id="vxCropInfo"></output>
+        </div>
+      </div>
+    </div>
+    <div class="vx-cropt"><label for="vxCropT">Кадр у кліпі</label><input type="range" id="vxCropT" min="0" max="100" value="0"></div>
+    <div class="vx-cropbar">
+      <div class="vx-cropr"><span>Форма</span>
+        <div class="vx-seg" id="vxCropRatio">
+          <button type="button" data-r="free" aria-pressed="true">Вільно</button><button type="button" data-r="16:9" aria-pressed="false">16:9</button>
+          <button type="button" data-r="4:3" aria-pressed="false">4:3</button><button type="button" data-r="1:1" aria-pressed="false">1:1</button>
+          <button type="button" data-r="9:16" aria-pressed="false">9:16</button>
+        </div>
+      </div>
+      <label class="vx-cropall" id="vxCropAllRow"><input type="checkbox" id="vxCropAll"> Для всіх кліпів цього відео</label>
+      <div class="vx-cropact">
+        <button type="button" class="ed-btn sm" id="vxCropClear">Скинути</button>
+        <button type="button" class="ed-btn sm" id="vxCropCancel">Скасувати</button>
+        <button type="button" class="ed-btn primary" id="vxCropOk">Підтвердити</button>
       </div>
     </div>
   </div>

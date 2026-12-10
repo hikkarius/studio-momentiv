@@ -31,7 +31,7 @@ VxParts.fit = (K) => {
   }
   /** The picture's rectangle on the 1080×1920 phone. */
   function fitRect() {
-    const v = ctx.video(), [fx, fy, fz] = fitOf();
+    const v = K.pix(ctx.video()), [fx, fy, fz] = fitOf();
     const w = OW * fz, h = (OW / (v.videoWidth || 16)) * (v.videoHeight || 9) * fz;
     return [(OW - w) / 2 + fx * OW, (OH - h) / 2 + fy * OH, w, h];
   }

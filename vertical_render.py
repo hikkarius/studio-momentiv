@@ -1767,6 +1767,74 @@ def normalize_fit(raw: Any) -> List[float]:
     return [] if abs(dx) < 0.0005 and abs(dy) < 0.0005 and abs(z - 1) < 0.0005 else [dx, dy, z]
 
 
+
+# ─── «Обрізка джерела»: the frame is trimmed before any framing mode works on it ─────────────────────────
+
+CROP_MIN = 0.15  # the kept part is at least this share of the frame's width and height
+
+
+def normalize_crop(raw: Any) -> List[float]:
+    """Source crop [x, y, w, h] as fractions of the frame; [] = the whole frame (stored only when used, so untouched
+    clips keep their cached renders)."""
+    if not isinstance(raw, (list, tuple)) or len(raw) != 4:
+        return []
+    try:
+        x, y, w, h = (float(v) for v in raw)
+    except (TypeError, ValueError):
+        return []
+    if not all(math.isfinite(v) for v in (x, y, w, h)):
+        return []
+    w, h = max(CROP_MIN, min(1.0, w)), max(CROP_MIN, min(1.0, h))
+    x, y = max(0.0, min(1.0 - w, x)), max(0.0, min(1.0 - h, y))
+    x, y, w, h = (round(v, 4) for v in (x, y, w, h))
+    return [] if x < 0.003 and y < 0.003 and w > 0.994 and h > 0.994 else [x, y, w, h]
+
+
+def crop_px(crop: Sequence[float], src_w: int, src_h: int) -> Tuple[int, int, int, int]:
+    """The crop in even pixels (x, y, w, h); vertical.js (cropPx) rounds the same way."""
+    def two(v: float) -> int:
+        return int(math.floor(v / 2 + 0.5)) * 2
+    w, h = max(2, min(src_w, two(crop[2] * src_w))), max(2, min(src_h, two(crop[3] * src_h)))
+    x, y = max(0, min(src_w - w, two(crop[0] * src_w))), max(0, min(src_h - h, two(crop[1] * src_h)))
+    return x, y, w, h
+
+
+def crop_faces(faces: Dict[str, Any], crop: Sequence[float], src_w: int, src_h: int) -> Dict[str, Any]:
+    """Face samples (fractions of the whole frame) moved to the cropped frame; faces whose centre fell outside are dropped."""
+    x, y, w, h = crop_px(crop, src_w, src_h)
+    fx, fy, fw, fh = x / src_w, y / src_h, w / src_w, h / src_h
+    samples = []
+    for t, fs in faces.get("samples") or []:
+        kept = []
+        for f in fs:
+            cx, cy = (f[0] - fx) / fw, (f[1] - fy) / fh
+            if 0 <= cx <= 1 and 0 <= cy <= 1:
+                kept.append([round(cx, 4), round(cy, 4), round(f[2] / fw, 4), round(f[3] / fh, 4), *f[4:]])
+        samples.append([t, kept])
+    return {**faces, "w": w, "h": h, "samples": samples}
+
+
+def crop_box(box: Optional[Sequence[float]], crop: Sequence[float], src_w: int, src_h: int) -> Optional[List[float]]:
+    """A rectangle [x, y, w, h] of the whole frame as it lies in the cropped frame; None when most of it is cut off."""
+    if not box:
+        return None
+    x, y, w, h = crop_px(crop, src_w, src_h)
+    fx, fy, fw, fh = x / src_w, y / src_h, w / src_w, h / src_h
+    x0, y0 = max(box[0], fx), max(box[1], fy)
+    x1, y1 = min(box[0] + box[2], fx + fw), min(box[1] + box[3], fy + fh)
+    if x1 <= x0 or y1 <= y0 or (x1 - x0) * (y1 - y0) < 0.5 * box[2] * box[3]:
+        return None
+    return [round((x0 - fx) / fw, 4), round((y0 - fy) / fh, 4), round((x1 - x0) / fw, 4), round((y1 - y0) / fh, 4)]
+
+
+def crop_point(pt: Optional[Sequence[float]], crop: Sequence[float], src_w: int, src_h: int) -> Optional[List[float]]:
+    if not pt:
+        return None
+    x, y, w, h = crop_px(crop, src_w, src_h)
+    cx, cy = (pt[0] - x / src_w) / (w / src_w), (pt[1] - y / src_h) / (h / src_h)
+    return [round(cx, 4), round(cy, 4)] if 0 <= cx <= 1 and 0 <= cy <= 1 else None
+
+
 def _bg_file(bg: Dict[str, Any]) -> str:
     """The name of the picture in the render's work folder (see prepare_bg)."""
     return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
@@ -2079,13 +2147,19 @@ def render_vertical(
     plate_pic: Optional[Dict[str, Any]] = None,
     mute_filter: str = "",
     music: Optional[Dict[str, Any]] = None,
+    crop: Optional[Sequence[float]] = None,
 ) -> str:
     """
-    Renders one vertical clip. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
+    Renders one vertical clip. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
+    planned on the trimmed frame, works on the rest. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
     src_w, src_h = probe_size(source)
+    pre = ""
+    if crop:
+        cx, cy, src_w, src_h = crop_px(crop, src_w, src_h)
+        pre = f"[0:v]crop={src_w}:{src_h}:{cx}:{cy}[cin];"
     work = RENDER_TMP / uuid.uuid4().hex[:10]
     work.mkdir(parents=True, exist_ok=True)
     out = Path(output_path)
@@ -2119,6 +2193,8 @@ def render_vertical(
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
+        if pre:
+            filters = [pre + f.replace("[0:v]", "[cin]") for f in filters]
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
             amap_now, af = list(amap), []
@@ -2390,6 +2466,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     fit = normalize_fit(raw.get("fit"))
     if fit:
         o["fit"] = fit
+    crop = normalize_crop(raw.get("crop"))
+    if crop:
+        o["crop"] = crop
     mus = music_mod.normalize(raw.get("music"))
     if mus:
         o["music"] = mus
