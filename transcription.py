@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from config_loader import CONFIG
-from languages import AUTO, INITIAL_PROMPTS, language_label
+from languages import AUTO, INITIAL_PROMPTS, language_label, vad_parameters
 from utils import extract_audio
 
 log = logging.getLogger("shorts_core")
@@ -201,12 +201,13 @@ def _open_stream(transcribe, source, kwargs: dict, cfg_lang: str, status_cb):
     stream, info = transcribe(source, **kwargs)
     lang = info.language
     log.info(f"Detected language (faster-whisper): {lang} (p={getattr(info, 'language_probability', '?')})")
-    if cfg_lang == AUTO and lang in INITIAL_PROMPTS:
+    if cfg_lang == AUTO:
         kwargs["language"] = lang
-        kwargs["initial_prompt"] = INITIAL_PROMPTS[lang]
-        stream, info = transcribe(source, **kwargs)
-    elif cfg_lang == AUTO:
-        kwargs["language"] = lang
+        kwargs["vad_parameters"] = vad_parameters(lang)
+        if lang in INITIAL_PROMPTS:
+            kwargs["initial_prompt"] = INITIAL_PROMPTS[lang]
+        if lang in INITIAL_PROMPTS or kwargs["vad_parameters"] != vad_parameters(AUTO):
+            stream, info = transcribe(source, **kwargs)
     if status_cb:
         status_cb(f"Мова відео: {language_label(lang)}")
     return stream, info, lang
@@ -390,6 +391,58 @@ def resolve_language(language: Optional[str] = None) -> str:
     return (language or CONFIG.get("whisper", {}).get("language") or "uk").strip().lower()
 
 
+def _gemini_json(prompt: str) -> list[dict]:
+    """One JSON answer from the first Gemini model that gives one (the usual candidates, in order)."""
+    import json as _json
+    import ai_selector as ai
+
+    client = ai.get_gemini_client()
+    last = ""
+    for model_name in available_models_for_fix():
+        try:
+            response = ai._generate(client, model_name, prompt, ai.transcript_fix_schema(), temperature=0.0)
+            data = _json.loads(ai._strip_fences((response.text or "").strip()))
+            if isinstance(data, dict):
+                data = next((v for v in data.values() if isinstance(v, list)), [])
+            return data
+        except Exception as ex:
+            last = f"{model_name}: {ex}"
+            if ai._gemini_error_kind(str(ex)) == "quota" and ai._is_daily_quota(str(ex)):
+                ai.mark_exhausted_today(model_name)
+    raise RuntimeError(last or "no Gemini model available")
+
+
+def available_models_for_fix() -> list[str]:
+    import ai_selector as ai
+    return ai.available_models()
+
+
+def fix_with_gemini(segments: list[dict], words: list[dict], lang: str, status_cb=None):
+    """Spanish only (a bench showed ~10 % word errors, mostly names): Gemini corrects misheard words
+    without moving any timing. Off with whisper.fix_with_gemini: false; failures keep Whisper's text."""
+    cfg = CONFIG.get("whisper", {})
+    if (lang or "").split("-")[0] != "es" or not cfg.get("fix_with_gemini", True) or not words:
+        return segments, words
+    try:
+        from transcript_fixer import fix_words, rebuild_segments
+
+        if status_cb:
+            status_cb("Gemini перевіряє написання слів у транскрипції...")
+        fixed, changed = fix_words(words, language_name_for_fix(lang), _gemini_json, str(cfg.get("fix_names") or ""))
+        log.info(f"Gemini transcript fix: {changed} of {len(words)} words corrected")
+        if changed:
+            segments = rebuild_segments(segments, words, fixed)
+            words = fixed
+    except Exception as ex:
+        log.warning(f"Gemini transcript fix skipped ({ex})")
+    return segments, words
+
+
+def language_name_for_fix(lang: str) -> str:
+    from languages import language_name
+    return language_name(lang)
+
+
 def transcribe_video(
     video_path: str,
     status_cb: Optional[Callable[[str], None]] = None,
@@ -413,6 +466,7 @@ def transcribe_video(
         return (*cached, True)
 
     segments, words, detected_lang = transcribe_media(video_path, cfg_lang, status_cb)
+    segments, words = fix_with_gemini(segments, words, detected_lang, status_cb)
     save_transcript_cache(video_path, segments, words, detected_lang, requested=cfg_lang)
     return segments, words, detected_lang, False
 
@@ -451,7 +505,7 @@ def transcribe_media(
             transcribe_kwargs: dict = {
                 "word_timestamps": True,
                 "vad_filter": True,
-                "vad_parameters": dict(min_silence_duration_ms=400, speech_pad_ms=200),
+                "vad_parameters": vad_parameters(cfg_lang),
                 "condition_on_previous_text": False,
                 "temperature": [0.0, 0.2, 0.4],
                 "beam_size": beam_size,

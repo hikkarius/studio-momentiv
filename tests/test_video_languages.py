@@ -173,3 +173,14 @@ def test_unknown_language_is_rejected():
     r = client.post("/api/settings", json={"whisper": {"language": "de"}})
     assert r.status_code == 200 and r.json()["values"]["whisper"]["language"] == "de"
     assert "de" in [c["value"] for c in r.json()["choices"]["language"]]
+
+
+def test_spanish_gets_softer_vad_other_languages_keep_default():
+    from languages import vad_parameters
+
+    es = vad_parameters("es")
+    assert es["threshold"] == 0.3 and es["min_silence_duration_ms"] == 1000
+    assert vad_parameters("uk") == {"min_silence_duration_ms": 400, "speech_pad_ms": 200}
+    assert vad_parameters("auto") == vad_parameters("uk")
+    vad_parameters("es")["threshold"] = 0.9  # a fresh dict each time
+    assert vad_parameters("es")["threshold"] == 0.3

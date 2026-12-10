@@ -1128,6 +1128,12 @@ def rerank_clips(
     return clips
 
 
+def transcript_fix_schema() -> dict:
+    """JSON schema for the transcript-fix pass: [{n, t}] (see transcript_fixer.py)."""
+    from transcript_fixer import _SCHEMA
+    return _SCHEMA
+
+
 def _strip_fences(text: str) -> str:
     if "```" in text:
         text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.MULTILINE)
