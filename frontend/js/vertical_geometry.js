@@ -185,10 +185,24 @@ window.VerticalGeometry = (function () {
     const [x, y, w, h] = cropPx(c, sw, sh), cx = (pt[0] - x / sw) / (w / sw), cy = (pt[1] - y / sh) / (h / sh);
     return cx >= 0 && cx <= 1 && cy >= 0 && cy <= 1 ? [r4c(cx), r4c(cy)] : null;
   }
+  /** The look's game_x / game_y (fractions of the whole frame) as the plan on the trimmed frame needs them: twin of crop_look. */
+  function cropLook(lk, c, sw, sh) {
+    if (!c) return lk;
+    const [x, y, w, h] = cropPx(c, sw, sh), out = { ...lk };
+    if (out.game_x != null) out.game_x = Math.round(Math.max(0, Math.min(1, (out.game_x * sw - x) / w)) * 10000) / 10000;
+    if (out.game_y != null) out.game_y = Math.round(Math.max(0, Math.min(1, (out.game_y * sh - y) / h)) * 10000) / 10000;
+    return out;
+  }
+  /** A point of the trimmed frame as a fraction of the whole frame (what a drag writes into game_x / game_y). */
+  function uncropPoint(p, c, sw, sh) {
+    if (!c) return p;
+    const [x, y, w, h] = cropPx(c, sw, sh);
+    return [(x + p[0] * w) / sw, (y + p[1] * h) / sh];
+  }
   /** The other way: a box of the trimmed frame as it lies in the whole frame. */
   function uncropBox(b, c, sw, sh) {
     const [x, y, w, h] = cropPx(c, sw, sh);
     return [(x + b[0] * w) / sw, (y + b[1] * h) / sh, (b[2] * w) / sw, (b[3] * h) / sh];
   }
-  return { cropPx, cropBox, cropPoint, uncropBox, OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
+  return { cropLook, uncropPoint, cropPx, cropBox, cropPoint, uncropBox, OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
 })();

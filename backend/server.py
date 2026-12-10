@@ -1808,6 +1808,7 @@ def _stream_layout(info: Dict[str, Any], opts: Dict[str, Any], faces: Optional[D
     info = _clip_stream_info(info, opts)
     if opts.get("crop"):
         full_w, full_h = int(info["w"]), int(info["h"])
+        look = vertical_render.crop_look(look, opts["crop"], full_w, full_h)
         info = _crop_stream_info(info, opts["crop"])
         if faces:
             faces = vertical_render.crop_faces(faces, opts["crop"], full_w, full_h)
