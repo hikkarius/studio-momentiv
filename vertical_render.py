@@ -2072,13 +2072,53 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
 
 # ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
 
-# «Колір»: CapCut-style looks; every preset is a filter string for strength k = 0..1 (same looks as COLOR_PREVIEW in vertical.js)
-COLOR_PRESETS = {
-    "warm": lambda k: f"colorbalance=rs={0.06 * k:.3f}:rm={0.05 * k:.3f}:bs={-0.07 * k:.3f}:bm={-0.05 * k:.3f},eq=saturation={1 + 0.12 * k:.3f}",
-    "cold": lambda k: f"colorbalance=rs={-0.05 * k:.3f}:rm={-0.03 * k:.3f}:bs={0.08 * k:.3f}:bm={0.05 * k:.3f},eq=contrast={1 + 0.04 * k:.3f}:saturation={1 - 0.05 * k:.3f}",
-    "cinema": lambda k: f"colorbalance=rs={-0.08 * k:.3f}:bs={0.1 * k:.3f}:rh={0.1 * k:.3f}:bh={-0.08 * k:.3f},eq=contrast={1 + 0.1 * k:.3f}:saturation={1 - 0.08 * k:.3f}",
-    "vivid": lambda k: f"eq=saturation={1 + 0.45 * k:.3f}:contrast={1 + 0.08 * k:.3f}",
+# «Колір»: CapCut-style looks; every preset is (colour balance, eq filter text) for strength k = 0..1
+# (same looks as COLOR_PREVIEW in vertical.js). The balance is {rs, rm, rh, bs, bm, bh} for ffmpeg's colorbalance.
+_COLOR_LOOKS = {
+    "warm": (lambda k: dict(rs=0.06 * k, rm=0.05 * k, bs=-0.07 * k, bm=-0.05 * k),
+             lambda k: f"eq=saturation={1 + 0.12 * k:.3f}"),
+    "cold": (lambda k: dict(rs=-0.05 * k, rm=-0.03 * k, bs=0.08 * k, bm=0.05 * k),
+             lambda k: f"eq=contrast={1 + 0.04 * k:.3f}:saturation={1 - 0.05 * k:.3f}"),
+    "cinema": (lambda k: dict(rs=-0.08 * k, bs=0.1 * k, rh=0.1 * k, bh=-0.08 * k),
+               lambda k: f"eq=contrast={1 + 0.1 * k:.3f}:saturation={1 - 0.08 * k:.3f}"),
+    "vivid": (lambda k: {}, lambda k: f"eq=saturation={1 + 0.45 * k:.3f}:contrast={1 + 0.08 * k:.3f}"),
 }
+
+
+def _balance_text(b: Dict[str, float]) -> str:
+    return ":".join(f"{n}={v:.3f}" for n, v in b.items())
+
+
+# The text form (ffmpeg's own colorbalance + eq): what the preview matches and what the tests read.
+COLOR_PRESETS = {
+    name: (lambda k, bal=bal, eqf=eqf: (f"colorbalance={_balance_text(bal(k))}," if bal(k) else "") + eqf(k))
+    for name, (bal, eqf) in _COLOR_LOOKS.items()
+}
+
+
+def _balance_graph(b: Dict[str, float], src: str, dst: str) -> str:
+    """The same shift as ffmpeg's colorbalance (rs/rm/rh = red, bs/bm/bh = blue in shadows/mids/highlights) done as
+    table lookups on the YUV planes. colorbalance weighs the shift by max+min of the pixel's RGB (about twice its
+    luma), so the shift depends on luma only: one lut2 per plane, with the luma (halved in size for U, V) as the
+    second input. The real colorbalance computes floats on every pixel and cost half of the whole clean render."""
+    kr, kb = 0.2126, 0.0722  # BT.709
+    g = "clip((y-16)/219,0,1)"
+    w_s = f"clip((0.333-2*{g})*4+0.5,0,1)*0.7"
+    w_m = f"clip((2*{g}-0.333)*4+0.5,0,1)*clip((1-2*{g}-0.333)*4+0.5,0,1)*0.7"
+    w_h = f"clip((2*{g}+0.333-1)*4+0.5,0,1)*0.7"
+
+    def shift(c: str) -> str:
+        return (f"({b.get(c + 's', 0.0):.4f}*{w_s}+{b.get(c + 'm', 0.0):.4f}*{w_m}+{b.get(c + 'h', 0.0):.4f}*{w_h})")
+
+    dr, db = shift("r"), shift("b")
+    dy = f"({kr}*{dr}+{kb}*{db})*219"
+    du = f"({-kr / (2 * (1 - kb)):.5f}*{dr}+0.5*{db})*224"
+    dv = f"(0.5*{dr}+{-kb / (2 * (1 - kr)):.5f}*{db})*224"
+    return (f"[{src}]format=yuv420p,split=2[{dst}a][{dst}b];"
+            f"[{dst}b]extractplanes=y,split=3[{dst}y0][{dst}y1][{dst}y2];"
+            f"[{dst}y1]scale=iw/2:ih/2:flags=area[{dst}l1];[{dst}y2]scale=iw/2:ih/2:flags=area[{dst}l2];"
+            f"[{dst}y0][{dst}l1][{dst}l2]mergeplanes=map0s=0:map0p=0:map1s=1:map1p=0:map2s=2:map2p=0:format=yuv420p[{dst}ref];"
+            f"[{dst}a][{dst}ref]lut2=c0='clip(x+{dy},16,235)':c1='clip(x+{du},16,240)':c2='clip(x+{dv},16,240)'[{dst}]")
 
 
 # «4K HDR» at 100 %: one wide-radius unsharp mask (same values in the preview, vertical.js, which does it on R, G, B).
@@ -2145,7 +2185,13 @@ def fx_graph(fx: Optional[Dict[str, Any]], src: str = "base", dst: str = "fxo") 
     if c.get("on") and c.get("preset") in COLOR_PRESETS:
         k = max(0.0, min(100.0, float((c.get("powers") or {}).get(c["preset"], 60)))) / 100
         if k > 0:
-            simple(COLOR_PRESETS[c["preset"]](k))
+            bal_f, eq_f = _COLOR_LOOKS[c["preset"]]
+            bal = bal_f(k)
+            if bal:
+                out = nxt()
+                parts.append(_balance_graph(bal, cur, out))
+                cur = out
+            simple(eq_f(k))
     gr = fx.get("grain") or {}
     if gr.get("on") and float(gr.get("power", 0)) > 0:
         # temporal luma+chroma noise, like film grain; 100 % = alls 40
