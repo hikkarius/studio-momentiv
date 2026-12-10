@@ -1730,17 +1730,20 @@
 .vx-idea-t .vx-emo { width: 1.1em; height: 1.1em; vertical-align: -.2em; }
 .vx-glue { white-space: nowrap; }
 
-/* Step 2 «Слова»: search in the word list */
-.vx-wsearch { display: flex; align-items: center; gap: 6px; margin-top: 10px; padding: 5px 8px; border: 1px solid var(--ed-line2); border-radius: 12px; background: var(--ed-panel); }
-.vx-wsearch:focus-within { border-color: var(--ed-accent); }
-.vx-wsearch > .i { width: 16px; height: 16px; opacity: .6; flex: none; }
-.vx-wsearch input { flex: 1; min-width: 0; border: 0; background: none; font: inherit; font-size: 14px; color: inherit; outline: none; box-shadow: none; padding: 4px 0; }
-.vx-wsearch input:focus-visible { outline: none; box-shadow: none; }
-.vx-wsearch .cnt { font-size: 12px; font-weight: 600; color: var(--ed-accent-text); background: var(--ed-accent-soft); border-radius: 8px; padding: 3px 8px; white-space: nowrap; }
-.vx-wsearch .cnt.none { color: var(--ed-muted); background: var(--ed-panel2); }
-.vx-wsearch .nb { width: 26px; height: 26px; padding: 0; border: 1px solid var(--ed-line2); border-radius: 8px; background: var(--ed-panel2); color: inherit; cursor: pointer; display: grid; place-items: center; font-size: 13px; }
-.vx-wsearch .nb:disabled { opacity: .35; cursor: default; }
-.vx-whint { margin: 4px 2px 0; }
-.vx-words button.hit { background: #ffd84d; color: #241c00; border-color: #b88a00; }
-.vx-pane .vx-words button.hit { background: #ffd84d; }
-.vx-words button.hit.cur { background: #ff9f1a; box-shadow: 0 0 0 2px var(--ed-accent-text, #fff); }
+/* Step 2 «Слова»: search in the word list — one pill: icon, field, counter, arrows */
+.vx-pane .vx-wsearch { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 3px 4px 3px 12px; border: 1px solid var(--ed-line); border-radius: 999px; background: var(--ed-panel2); transition: border-color .15s, box-shadow .15s; }
+.vx-pane .vx-wsearch:focus-within { border-color: var(--ed-accent); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .18); }
+.vx-wsearch > .i { width: 16px; height: 16px; color: var(--ed-muted); flex: none; }
+.vx-pane .vx-wsearch input[type="text"] { flex: 1; min-width: 0; width: auto; border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none; font: inherit; font-size: 14.5px; font-weight: 500; color: var(--ed-fg); padding: 6px 4px; }
+.vx-pane .vx-wsearch input[type="text"]::placeholder { color: var(--ed-faint); font-weight: 400; }
+.vx-wsearch .cnt { font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--ed-accent-text); background: var(--ed-accent-soft); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+.vx-wsearch .cnt.none { color: var(--ed-muted); background: transparent; font-weight: 500; }
+#editor .vx-pane .vx-wsearch .nb { width: 28px; height: 28px; min-height: 0; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ed-muted); cursor: pointer; display: grid; place-items: center; font-size: 14px; }
+#editor .vx-pane .vx-wsearch .nb:hover:not(:disabled) { background: var(--ed-line2); color: var(--ed-fg); }
+#editor .vx-pane .vx-wsearch .nb:disabled { opacity: .3; cursor: default; }
+.vx-whint { margin: 6px 4px 0; color: var(--ed-faint); }
+/* matches: solid accent with dark/white text from the theme, so they read the same on both themes; the current one gets a ring */
+#editor .vx-pane .vx-words button.hit { background: var(--ed-accent); color: var(--accent-fg); border-color: transparent; }
+#editor .vx-pane .vx-words button.hit.cur { box-shadow: 0 0 0 2px var(--ed-panel), 0 0 0 4px var(--ed-fg); }
+#editor .vx-wsearch input:focus-visible { outline: none; }
+#editor .vx-wsearch .nb:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
