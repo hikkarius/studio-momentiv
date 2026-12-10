@@ -1530,7 +1530,7 @@ const Vertical = (() => {
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
 
   // ─── Rendering & downloads ─────────────────────────────────────────────────
-  async function renderAndDownload(btn, subs) {
+  async function renderAndDownload(btn, subs, titleOnly = false) {
     if (btn.classList.contains("busy")) return;
     const c = ctx.clip();
     const label = btn.innerHTML;
@@ -1538,7 +1538,7 @@ const Vertical = (() => {
     const t0 = Date.now();
     const tick = () => { btn.innerHTML = `⏳ Збираю відео… ${Math.round((Date.now() - t0) / 1000)} с`; };
     tick();
-    if (!subs) ctx.toast("Збираю чисте 9:16, це може тривати хвилину…"); // the button sits in a closed menu: say it somewhere visible
+    if (!subs) ctx.toast(titleOnly ? "Збираю 9:16 із заголовком, це може тривати хвилину…" : "Збираю чисте 9:16, це може тривати хвилину…"); // the button sits in a closed menu: say it somewhere visible
     const h = setInterval(tick, 1000);
     try {
       if (!Object.keys(c.vertical_opts || {}).length) save();  // a clip nobody touched: render what the phone shows
@@ -1546,7 +1546,7 @@ const Vertical = (() => {
       // a long story in «2 частини» gives two files
       const parts = c.kind === "story" && c.story_view === "parts" ? [1, 2] : [0];
       for (const p of parts) {
-        const q = `subs=${subs}${p ? `&part=${p}` : ""}`;
+        const q = `subs=${subs}${titleOnly ? "&title=true" : ""}${p ? `&part=${p}` : ""}`;
         if (p) btn.innerHTML = `⏳ Частина ${p} з 2…`;
         await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`, { method: "POST" });
         ctx.download(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`);
@@ -2110,6 +2110,7 @@ const Vertical = (() => {
     });
     $("vxDlSubs").addEventListener("click", (e) => renderAndDownload(e.currentTarget, true));
     $("vxDlClean").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false));
+    $("vxDlTitle").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false, true));
     $("vxZip").addEventListener("click", startZip);
     $("vxZipClean").addEventListener("click", () => {
       if (!ctx.keptCount()) { ctx.toast("Спершу познач кліпи «В роботі».", true); return; }
