@@ -52,7 +52,7 @@ const Vertical = (() => {
   // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
   // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
   const TAB_KEYS = {
-    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look", "stream_cam"],
+    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
     hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
@@ -576,6 +576,7 @@ const Vertical = (() => {
   function renderControls() { holdFocus(renderControlsNow); }
   function renderControlsNow() {
     const o = st.opts;
+    renderCrop();
     $("vxStyle").innerHTML = STYLES.map((s) => `<button type="button" data-v="${s.id}" aria-pressed="${s.id === o.style}">` +
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
@@ -840,7 +841,8 @@ const Vertical = (() => {
     const focus = JSON.stringify(o.focus || []);
     const halves = JSON.stringify(o.halves || {});
     const frames = JSON.stringify(o.seg_frames || []);
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}`;
+    const crop = JSON.stringify(o.crop || []);
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
@@ -856,7 +858,7 @@ const Vertical = (() => {
       if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до хвилини, решта студії працює" : ""}`;
     }, 1000);
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -897,6 +899,7 @@ const Vertical = (() => {
 
   /** The vertical picture at clip time t from video v onto g (W×H): the phone and the filmstrip tiles draw with this. */
   function paintFrame(g, v, W, H, t) {
+    v = pix(v);  // trimmed clip: only the kept part of the picture
     const vw = v.videoWidth, vh = v.videoHeight;
     const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
     // «Авто» that changes along the clip: the part of the plan at this moment
@@ -1016,7 +1019,7 @@ const Vertical = (() => {
       lane.hidden = !segs.length || !!st.sec;
       lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
     }
-    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look, st.opts.stream_cam]);
+    const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look, st.opts.stream_cam, st.opts.crop]);
     if (key === st.tilesKey) return;
     st.tilesKey = key;
     clearTimeout(st.tilesTimer);
@@ -1214,7 +1217,8 @@ const Vertical = (() => {
   const { OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS } = window.VerticalGeometry;
 
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
-  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag;
+  let cropOf, pix, renderCrop, wireCrop;  // «Обрізка джерела»: frontend/js/vx/crop.js
+  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag;
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
@@ -1322,7 +1326,7 @@ const Vertical = (() => {
     renderSel();
     const ph = $("vxPhone");
     try { ph.setPointerCapture(e.pointerId); } catch (_) {}
-    const sp = curSp(), lk = look(), cam = camOf();
+    const sp = curSp(), lk = look(), cam = camC();
     const p = hit.part;
     const start = { dst: p ? [...p.dst] : null, src: p ? [...p.src] : null, nick: sp.nick ? [sp.nick.x, sp.nick.y, sp.nick.w, sp.nick.h] : null,
       zoom: p ? (p.role === "cam" ? lk.cam_zoom : lk.game_zoom) : 1 };
@@ -1818,6 +1822,8 @@ const Vertical = (() => {
     ({ clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
     Object.assign(K, { clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
+    ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
+    Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));
@@ -1828,8 +1834,8 @@ const Vertical = (() => {
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
-    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
-    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, drawSource, saveStream, redetect, setView, startDrag });
+    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
+    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag });
     ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip } = VxParts.seconds(K));
     Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip });
     wireSideResize();
@@ -2084,6 +2090,7 @@ const Vertical = (() => {
     // Scrub through the clip under the preview
     wireStrip();
     wireSec();
+    wireCrop();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
     for (const b of document.querySelectorAll("#vxWedit .vx-wseg button")) {
       b.addEventListener("click", () => { st.wMode = st.wMode === b.dataset.m ? null : b.dataset.m; renderWordMode(); });
@@ -2204,7 +2211,7 @@ const Vertical = (() => {
   }
 
   /** The preview's plan for a look (tests compare it with streamer.plan). */
-  function twin(lk) { return st.stream ? streamPlan(camOf(), faceOf(), st.plan.src.w, st.plan.src.h, lk) : null; }
+  function twin(lk) { return st.stream ? streamPlan(camC(), faceC(), st.plan.src.w, st.plan.src.h, lk) : null; }
 
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }

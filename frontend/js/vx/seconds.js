@@ -269,15 +269,19 @@ VxParts.seconds = (K) => {
   function drawSec() {
     const v = ctx.video(), cv = $("vxSecCv");
     if (!v.videoWidth || v.readyState < 2) return;
+    const pv = K.pix(v);  // trimmed clip: the boxes below are in the kept part's fractions
+    const want = K.cropOf() ? [pv.videoWidth, pv.videoHeight] : [640, 360];
+    if (cv.width !== want[0] || cv.height !== want[1]) { cv.width = want[0]; cv.height = want[1]; }
+    $("vxSecSrc").style.aspectRatio = K.cropOf() ? `${pv.videoWidth} / ${pv.videoHeight}` : "";
     const t = Math.max(0, v.currentTime - ctx.clip().start_sec);
-    const key = `${v.currentTime}|${st.secKey}|${st.plan && st.plan.layout.kind}|${JSON.stringify(st.half)}`;
+    const key = `${v.currentTime}|${st.secKey}|${st.plan && st.plan.layout.kind}|${JSON.stringify(st.half)}|${JSON.stringify(st.opts.crop)}`;
     if (st.secDraw === key) return;
     st.secDraw = key;
-    cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height);
+    cv.getContext("2d").drawImage(pv, 0, 0, cv.width, cv.height);
     const box = (r, cls, label, i) => `<${i == null ? "div" : "button type=\"button\" data-p=\"" + i + "\""} class="${cls}" style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%">${label ? `<span>${label}</span>` : ""}</${i == null ? "div" : "button"}>`;
     const people = peopleAt(t), two = people.length === 2;
     const segs = secCurSegs(), s = segs[secSel(segs)];
-    const html = cropRects(t, v.videoWidth, v.videoHeight).map((r) => box(r, "crop").replace("class=\"crop\"", `class="crop${r[4] ? " drag" : ""}" data-k="${r[4] || ""}"`).replace("</div>", r[4] ? "<i data-h=\"se\"></i></div>" : "</div>")).join("")
+    const html = cropRects(t, pv.videoWidth, pv.videoHeight).map((r) => box(r, "crop").replace("class=\"crop\"", `class="crop${r[4] ? " drag" : ""}" data-k="${r[4] || ""}"`).replace("</div>", r[4] ? "<i data-h=\"se\"></i></div>" : "</div>")).join("")
       + people.map(([cx, cy, w, h], i) => {
         const side = two ? (i === 0 ? "left" : "right") : "one";
         const r = [Math.max(0, cx - w / 2), Math.max(0, cy - h / 2), w, h];

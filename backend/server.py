@@ -1542,10 +1542,15 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     """Face samples plus what «Авто» weighs with them: when someone speaks (from the transcript) and the
     user's «Кого показувати» choices. Clip-relative times.
     «Весь кадр» needs no faces: only the picture size, so opening such a clip searches for nothing."""
+    crop = opts.get("crop")
     if opts.get("frame") in FRAMES_WITHOUT_FACES:
         w, h = _source_size(proj["source_path"])
+        if crop:
+            _, _, w, h = vertical_render.crop_px(crop, w, h)
         return {"w": w, "h": h, "samples": [], "cuts": [], "focus": [], "seg_frames": opts.get("seg_frames") or []}
     faces = dict(_clip_faces(project_id, proj, clip))
+    if crop:  # the cached faces are of the whole frame: move them into the trimmed one
+        faces = vertical_render.crop_faces(faces, crop, faces["w"], faces["h"])
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     if cached:
         words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
@@ -1705,7 +1710,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                             has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts), music=music_now)
+                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"))
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
         if old != path:
@@ -1787,9 +1792,25 @@ def _clip_stream_info(info: Dict[str, Any], opts: Dict[str, Any]) -> Dict[str, A
     return {**info, "cam": cam, "face": face if cam else None}
 
 
+def _crop_stream_info(info: Dict[str, Any], crop: Optional[List[float]]) -> Dict[str, Any]:
+    """The webcam frame (kept in whole-frame fractions) as it lies in the trimmed frame («Обрізка джерела»)."""
+    if not crop:
+        return info
+    w, h = int(info["w"]), int(info["h"])
+    cam = vertical_render.crop_box(info.get("cam"), crop, w, h)
+    face = vertical_render.crop_point(info.get("face"), crop, w, h) if cam else None
+    _, _, cw, ch = vertical_render.crop_px(crop, w, h)
+    return {**info, "cam": cam, "face": face, "w": cw, "h": ch}
+
+
 def _stream_layout(info: Dict[str, Any], opts: Dict[str, Any], faces: Optional[Dict[str, Any]] = None) -> "vertical_render.Layout":
     look = opts.get("stream_look") or _stream_look(info)
     info = _clip_stream_info(info, opts)
+    if opts.get("crop"):
+        full_w, full_h = int(info["w"]), int(info["h"])
+        info = _crop_stream_info(info, opts["crop"])
+        if faces:
+            faces = vertical_render.crop_faces(faces, opts["crop"], full_w, full_h)
     w, h = int(info["w"]), int(info["h"])
     sp = streamer.plan(info.get("cam"), info.get("face"), w, h, look)
     if faces and info.get("cam"):
@@ -1893,17 +1914,28 @@ def _people_samples(faces: Dict[str, Any]) -> List[Any]:
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
-                      focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None):
+                      focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None,
+                      crop: Optional[str] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
     opts = _clip_vertical_opts(project_id, clip)
+    if crop is not None:  # «Обрізка джерела» the user just changed (its save may still be on the way)
+        try:
+            new = vertical_render.normalize_crop(json.loads(crop))
+        except ValueError:
+            new = opts.get("crop") or []
+        opts.pop("crop", None)
+        if new:
+            opts["crop"] = new
     if frame:
         opts["frame"] = frame if frame in vertical_render.FRAME_MODES else "auto"
     if opts["frame"] == "stream":
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
         src = {"w": info["w"], "h": info["h"]}
+        if opts.get("crop"):
+            _, _, src["w"], src["h"] = vertical_render.crop_px(opts["crop"], info["w"], info["h"])
         people = []
     else:
         if focus is not None:  # the choice the user just made (its save may still be on the way)
