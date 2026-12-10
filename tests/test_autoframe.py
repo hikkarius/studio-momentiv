@@ -334,3 +334,13 @@ def test_whole_frame_clip_does_not_search_for_faces(tmp_path, monkeypatch):
     assert lay["kind"] == "blur" and calls == []
     client.get(url, params={"frame": "auto"})
     assert calls == [1]
+
+
+def test_title_only_render_has_its_own_cache_key_and_keeps_the_plate():
+    import vertical_render as vr
+    opts = vr.normalize_opts({"fx": {"plate": {"on": True}}})
+    clean = vr.cache_key(0, 5, opts, False, "T")
+    titled = vr.cache_key(0, 5, opts, False, "T", True)
+    assert clean != titled
+    assert titled != vr.cache_key(0, 5, opts, True, "T")
+    assert vr.cache_key(0, 5, opts, False, "T", False) == clean

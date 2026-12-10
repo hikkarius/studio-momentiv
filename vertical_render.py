@@ -2561,9 +2561,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return o
 
 
-def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "") -> str:
-    if not subs and (opts.get("fx") or {}).get("plate"):
+def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "", title_only: bool = False) -> str:
+    if not subs and not title_only and (opts.get("fx") or {}).get("plate"):
         opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
     payload = json.dumps({"v": RENDER_VERSION, "s": round(start, 2), "e": round(end, 2), "o": opts, "subs": subs,
-                          "t": (opts.get("hook_text") or title) if opts.get("hook") else ""}, sort_keys=True, ensure_ascii=False)
+                          "t": (opts.get("hook_text") or title) if opts.get("hook") else "",
+                          **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]
