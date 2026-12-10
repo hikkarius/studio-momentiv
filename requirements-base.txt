@@ -12,4 +12,5 @@ uvicorn>=0.30.0
 python-multipart>=0.0.9  # FastAPI form/file uploads
 pywebview>=5.3 ; sys_platform == "win32"  # студія у власному вікні (Edge WebView2), без вкладки браузера
 opencv-python>=4.8.0  # face detection for vertical 9:16 clips (YuNet model in assets/models)
+pillow>=10.0.0  # colour emoji on the 9:16 title (emoji_plate.py)
 onnxruntime>=1.17.0  # who talks in «Авто»: Light-ASD model (assets/models/light_asd.onnx)

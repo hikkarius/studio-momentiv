@@ -1714,3 +1714,18 @@
 .vx-cropall { display: inline-flex; align-items: center; gap: 8px; font-size: var(--fs-sm); }
 .vx-cropall[hidden] { display: none; }
 .vx-cropact { margin-left: auto; display: flex; gap: 8px; }
+
+/* «Заголовок»: colour emoji in the title (the same pictures as the render, emoji_plate.py) and the emoji picker */
+.vx-emo { display: inline-block; width: .85em; height: .85em; vertical-align: -.075em; pointer-events: none; }
+.vx-emo-row { display: flex; flex-direction: column; align-items: flex-start; }
+.vx-emo-i { width: 1.1em; height: 1.1em; margin-right: 6px; vertical-align: -.2em; }
+.vx-emo-panel { display: flex; flex-direction: column; gap: 8px; width: 100%; margin-top: 8px; padding: 10px; background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); }
+.vx-emo-panel[hidden] { display: none; }
+.vx-emo-panel input { font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel); border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 6px 9px; width: 100%; }
+.vx-emo-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; max-height: 176px; overflow-y: auto; }
+.vx-emo-b { background: none; border: 1px solid transparent; border-radius: var(--r-sm); padding: 4px; cursor: pointer; line-height: 0; }
+.vx-emo-b:hover, .vx-emo-b:focus-visible { border-color: var(--ed-muted); background: var(--ed-panel); }
+.vx-emo-b .vx-emo { width: 26px; height: 26px; vertical-align: middle; }
+.vx-emo-none { grid-column: 1 / -1; color: var(--ed-muted); font-size: var(--fs-sm); padding: 6px; }
+.vx-idea-t .vx-emo { width: 1.1em; height: 1.1em; vertical-align: -.2em; }
+.vx-glue { white-space: nowrap; }

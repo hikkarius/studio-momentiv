@@ -566,7 +566,7 @@ const Vertical = (() => {
     }
   }
   function setHookText(hook, text, plated) {
-    hook.innerHTML = `<span>${escapeText(text)}</span>`;
+    hook.innerHTML = `<span>${emojiHtml(text)}</span>`;
     if (plated) hook.dataset.t = "1"; else delete hook.dataset.t;
     paintHookPlates();
   }
@@ -1598,6 +1598,8 @@ const Vertical = (() => {
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
   let renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
+  // ─── Emoji in the title: the same pictures as the render, and the picker: frontend/js/vx/emoji.js ───
+  let emojiHtml = escapeText;
   // ─── «Шаблони»: named looks, offered per framing: frontend/js/vx/tpl.js ───
   let clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd;
   // ─── «Усі разом»: every clip «В роботі» as a row ───────────────────────────
@@ -1817,6 +1819,9 @@ const Vertical = (() => {
     Object.assign(K, { fxOf, buildFx, renderFx });
     ({ buildMusic, renderMusic } = VxParts.music(K));
     Object.assign(K, { buildMusic, renderMusic });
+    Object.assign(K, { repaintHook: () => { if (st.opts) setHookText($("vxHook"), hookCase(st.opts, st.opts.hook_text || ctx.clip().title || ""), "t" in $("vxHook").dataset); renderIdeas && renderIdeas(); } });
+    ({ emojiHtml } = VxParts.emoji(K));
+    Object.assign(K, { emojiHtml });
     ({ renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
     Object.assign(K, { renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen });
     ({ clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));

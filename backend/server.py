@@ -2399,6 +2399,8 @@ static_dir = os.path.abspath("frontend")
 if os.path.exists(static_dir):
     app.mount("/css", StaticFiles(directory=os.path.join(static_dir, "css")), name="css")
     app.mount("/js", StaticFiles(directory=os.path.join(static_dir, "js")), name="js")
+    if os.path.isdir(os.path.join(static_dir, "emoji")):
+        app.mount("/emoji", StaticFiles(directory=os.path.join(static_dir, "emoji")), name="emoji")
     if os.path.isdir(os.path.join(static_dir, "fonts")):
         app.mount("/fonts", StaticFiles(directory=os.path.join(static_dir, "fonts")), name="fonts")
 

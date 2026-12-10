@@ -333,6 +333,13 @@ def refine_clips(
 
 
 
+def clip_text(clip: dict, words: list[dict] | None) -> str:
+    """The words spoken inside the clip, as one line."""
+    s, e = float(clip["start"]), float(clip["end"])
+    return " ".join(str(w.get("word", "")).strip() for w in (words or [])
+                    if s - 0.05 <= float(w.get("start", -1)) < e).strip()
+
+
 # ─── Long stories: where to cut one into two parts ───────────────────────────
 
 STORY_PART_MIN = 15.0  # neither part of a story may be shorter

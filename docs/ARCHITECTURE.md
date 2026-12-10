@@ -11,7 +11,7 @@
 | Папки на головній | `js/folders.js` | `backend/db.py`, маршрути папок у `server.py` |
 | Черга | `js/queue.js` | `backend/queue_routes.py`, `queue_runner.py` (по одному за раз) |
 | Крок 1, «Монтажний стіл» | `js/editor.js`, `css/editor.css` | `server.py` (`/api/projects/{id}/clips/...`), `clip_refiner.py`, `pauses.py`, `profanity.py` |
-| Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
+| Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `emoji_plate.py` (кольорові емодзі в заголовку: пропуск в ASS + PNG-накладка; прев'ю і пікер — `js/vx/emoji.js`, картинки — `frontend/emoji/`), `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
 | Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
 | Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
 | Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |

@@ -29,6 +29,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
+import emoji_plate
 import music as music_mod
 from utils import clean_metadata_args
 from hwdec import run_decoding, scale as hw_scale
@@ -364,6 +365,26 @@ def text_width(font: str, bold: bool, text: str, size: float) -> float:
     return m.width(text, size) if m else len(text) * size * 0.6
 
 
+def tok_width(font: str, tok: str, size: float, eside: float = 0.0) -> float:
+    """Width of a title word; a private emoji mark (emoji_plate) counts as a picture of eside px."""
+    sp = text_width(font, False, " ", size)
+    w, buf = 0.0, ""
+
+    def flush():
+        nonlocal w, buf
+        core = buf.strip(" ")
+        w += (text_width(font, False, core, size) if core else 0.0) + sp * (len(buf) - len(core))
+        buf = ""
+    for ch in tok:
+        if emoji_plate.is_mark(ch):
+            flush()
+            w += eside
+        else:
+            buf += ch
+    flush()
+    return w
+
+
 def wrap_lines(widths: Sequence[float], space: float, max_w: float) -> List[List[int]]:
     """Greedy line breaking of word widths → lists of word indexes (one list per line)."""
     lines: List[List[int]] = []
@@ -674,14 +695,15 @@ def build_ass(
         hlight = bool(hook_light and light_font(hfont))
         if hlight:
             hfont = light_font(hfont)[0]
-        htxt = "\n".join(_ass_text(part) for part in hook.replace("\r", "").split("\n"))  # Shift+Enter in the editor = a hard break
+        hook_marked, hemoji = emoji_plate.extract(hook)  # emoji of the bundled set become marks: gaps here, pictures overlaid later
+        htxt = "\n".join(_ass_text(part) for part in hook_marked.split("\n"))  # Shift+Enter in the editor = a hard break
         if hook_caps == "low":
             htxt = htxt.lower()
         elif hook_caps == "cap":  # as in a sentence: a capital at the start and after . ! ?
             htxt = re.sub(r"(^|[.!?…]\s+)(\w)", lambda m: m.group(1) + m.group(2).upper(), htxt.lower())
         else:
             htxt = htxt.upper()
-        hparas = [pt.split() for pt in htxt.split("\n")]
+        hparas = [emoji_plate.glue_marks(pt.split()) for pt in htxt.split("\n")]
         hparas = [pt for pt in hparas if pt] or [[]]
         hwords = [w for pt in hparas for w in pt]
         hook_w = safe_line_width(safe, OUT_H * (9.9 if hook_pos is None else float(hook_pos)) / 100, HOOK_LINE_W, 1.05)
@@ -690,7 +712,7 @@ def build_ass(
         _ratio = line_ratio(hfont, False)
         for _ in range(3):
             _base = _em * _ratio * hs
-            _widest = max((text_width(hfont, False, w, int(_base)) for w in hwords), default=0.0)
+            _widest = max((tok_width(hfont, w, int(_base), _base / _ratio * emoji_plate.EMOJI_EM) for w in hwords), default=0.0)
             _room = hook_w - (2 * 18 * hs if hook_style in hook_bg else 0)
             if _widest <= _room or _widest <= 0:
                 break
@@ -707,7 +729,8 @@ def build_ass(
             edge = hook_stroke if hook_stroke and not (hook_stroke == "FFFFFF" and hst.primary in LIGHT_TEXT) else "000000"
             styles.append(_style_line("Hook", hst, outline_col=edge, align=8, italic=hook_italic, underline=hook_underline))
             hpad = 0.0
-        hw = [text_width(hst.font, False, t, hst.size) for t in hwords]
+        eside = hst.size / _ratio * emoji_plate.EMOJI_EM  # emoji side: the em of the letters × EMOJI_EM
+        hw = [tok_width(hst.font, t, hst.size, eside) for t in hwords]
         hsp = text_width(hst.font, False, " ", hst.size)
         hlines, base = [], 0
         for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
@@ -731,8 +754,29 @@ def build_ass(
         hrows = [" ".join(hwords[i] for i in ln) for ln in hlines]
         if duo and len(hrows) > 1:  # the first line takes the accent colour (orange unless one is picked)
             hrows[0] = "{\\c" + _ass_color(hacc or "FF9F1C") + "}" + hrows[0] + "{\\r}"
+        emo_items: List[Dict[str, Any]] = []
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
+            if hemoji:
+                x = 540 - (sum(hw[i] for i in hlines[li]) + hsp * (len(hlines[li]) - 1)) / 2
+                side = eside
+                for k, i in enumerate(hlines[li]):
+                    x += hsp if k else 0.0
+                    buf = ""
+                    for ch in hwords[i] + "\0":
+                        if ch == "\0" or emoji_plate.is_mark(ch):
+                            x += tok_width(hst.font, buf, hst.size) if buf else 0.0
+                            buf = ""
+                            if ch != "\0":
+                                emo_items.append({"k": hemoji[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1),
+                                                  "y": round(htop + li * hpitch + hlh * (0.5 - emoji_plate.LIFT) - side / 2, 1)})
+                                x += side
+                        else:
+                            buf += ch
+                kx = text_width(hst.font, False, "M", hst.size) or 1.0
+                row = re.sub("[\ue100-\ue1ff]", lambda _m: "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}", row)
             ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch)) + ")" + fade + "}" + row)
+        if emo_items:
+            events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
 
     if plate and str(plate.get("text") or "").strip():
         psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
@@ -1974,8 +2018,9 @@ def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
                  precropped: bool = False, fx: Optional[Dict[str, Any]] = None,
-                 plate_pic: Optional[Dict[str, Any]] = None) -> str:
-    """filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
+                 plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None) -> str:
+    """emoji: {"t0", "t1", "fade"} of the title's emoji layer (input #1, see emoji_plate); the plate picture is then input #2.
+    filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
     precropped: the 9:16 crop of a «track» layout is already done on each piece (segment_crops)."""
     even = _even
     if layout.kind == "track" and precropped:
@@ -2010,12 +2055,17 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         chain += ";" + effects
         cur = "fxo"
     last = "pv" if plate_pic else "v"
+    after_ass = "ev" if emoji else last
     if ass_name:
-        chain += f";[{cur}]ass={ass_name}:fontsdir={fonts_rel}[{last}]"
+        chain += f";[{cur}]ass={ass_name}:fontsdir={fonts_rel}[{after_ass}]"
     else:
-        chain += f";[{cur}]null[{last}]"
+        chain += f";[{cur}]null[{after_ass}]"
+    if emoji:
+        t0, t1, fade = float(emoji["t0"]), float(emoji["t1"]), float(emoji.get("fade") or 0)
+        pic = "[1:v]format=rgba" + (f",fade=t=out:st={max(0.0, t1 - fade):.3f}:d={fade:.3f}:alpha=1" if fade > 0 else "")
+        chain += f";{pic}[emo];[{after_ass}][emo]overlay=0:0:format=auto:enable='between(t,{t0:.3f},{t1:.3f})'[{last}]"
     if plate_pic:
-        chain += ";" + plate_overlay(plate_pic, "pv", "v")
+        chain += ";" + plate_overlay(plate_pic, "pv", "v", input_idx=2 if emoji else 1)
     return chain
 
 
@@ -2178,12 +2228,16 @@ def render_vertical(
     tmp_out = out.with_name(f"tmp_{uuid.uuid4().hex[:6]}_{out.name}")
     try:
         ass_name = None
+        emoji_pic = None
         if ass_text:
             (work / "subs.ass").write_text(ass_text, encoding="utf-8")
             ass_name = "subs.ass"
+            spec = emoji_plate.decode(ass_text)
+            if spec.get("items") and emoji_plate.compose(spec["items"], work / "emoji.png"):
+                emoji_pic = {"t0": spec["t0"], "t1": spec["t1"], "fade": spec.get("fade", 0)}
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
         prepare_bg(layout, work)
-        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic)
+        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
         dur = max(0.5, end - start)
         amap = ["-map", "0:a?"]
         filters = [fc]
@@ -2199,7 +2253,7 @@ def render_vertical(
                 # crop each piece before joining: the camera stays in step with the jump cuts
                 vpost = (segment_crops(layout.keyframes, segs, src_w, src_h, layout.one) if layout.kind == "track"
                          else segment_mix(layout, segs, src_w, src_h))
-                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
@@ -2216,10 +2270,12 @@ def render_vertical(
                 else:
                     af = ["-af", mute_filter]
             extra: List[str] = []
+            if emoji_pic:
+                extra += ["-loop", "1", "-framerate", str(OUT_FPS), "-i", str((work / "emoji.png").resolve())]
             if plate_pic:
                 pp = os.path.abspath(plate_pic["path"])
                 is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
-                extra = ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
+                extra += ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
             if music:
                 # the track mixed under the speech (the swear-word mute stays on the speech only)
                 speech = None
@@ -2228,7 +2284,7 @@ def render_vertical(
                 elif amap_now and has_source_audio:
                     fc += f";[0:a]{mute_filter or 'anull'}[spm]"
                     speech = "[spm]"
-                m_idx = 1 + (1 if plate_pic else 0)
+                m_idx = 1 + (1 if plate_pic else 0) + (1 if emoji_pic else 0)
                 fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
                 extra += music_mod.input_args(music, Path(music["path"]))
                 amap_now, af = ["-map", "[aout]"], []

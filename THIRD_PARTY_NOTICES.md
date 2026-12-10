@@ -23,6 +23,7 @@ commercial distribution (see docs/COMMERCIAL.md).
 | pywebview | BSD-3-Clause |
 | opencv-python | MIT (wrapper), OpenCV Apache-2.0; wheels bundle FFmpeg (LGPL) |
 | onnxruntime | MIT |
+| Pillow | MIT-CMU (HPND) |
 | nvidia-cublas-cu12, nvidia-cudnn-cu12 | NVIDIA proprietary licence (installed from PyPI on the user's PC, not redistributed by us) |
 
 ## Tools downloaded by the installer
@@ -49,6 +50,12 @@ for Anton, Archivo Black, Bangers, Bebas Neue, Caveat, Comfortaa, Fira Sans
 Extra Condensed, Lobster, Montserrat, Nunito, Oswald, Pacifico, Playfair
 Display, Rubik, Unbounded. Permanent Marker is Apache-2.0 (also in that folder).
 **Missing licence text: Russo One** (OFL) — to be added.
+
+## Emoji (`frontend/emoji/`)
+
+Emoji pictures from **Twemoji** (jdecked fork), Copyright 2020 Twitter, Inc and other contributors, graphics licensed
+under [CC-BY 4.0](https://creativecommons.org/licenses/by/4.0/); resized to 96 px by `scripts/build_emoji_set.py`.
+Used for the colour emoji on the 9:16 title (`emoji_plate.py`) and in the picker.
 
 ## Music (`assets/music/`)
 

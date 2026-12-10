@@ -1556,7 +1556,7 @@ const Editor = (() => {
   function pauseMode() {
     let m = null;
     try { m = localStorage.getItem("studio-pause-mode"); } catch (_) {}
-    return PAUSE_MODES[m] ? m : "normal";
+    return PAUSE_MODES[m] ? m : "dense"; // same tempo as the automatic cuts of new clips (studio.auto_pauses)
   }
 
   // Темп / Мат: two chips under the track open small pop-ups (the old two rows of settings)
