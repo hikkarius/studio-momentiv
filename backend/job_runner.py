@@ -449,6 +449,8 @@ def _run_analyze_worker_locked(
 
         # 4. Save to DB
         db.save_candidate_clips(project_id, valid_clips, keep_reviewed=True)
+        broadcast_update(job_id, {"status": "running", "progress": 0.97, "message": "Прибираю паузи в нових кліпах..."})
+        apply_auto_pauses(project_id, proj, words, app_config.studio.auto_pauses)
         db.set_project_ai_model(project_id, clip_ai_model(valid_clips))
         db.update_project_status(project_id, "ready")
 
@@ -473,6 +475,55 @@ def _run_analyze_worker_locked(
             err_text += " Натисни «Знайти моменти» ще раз через кілька хвилин: доробимо лише те, чого бракує."
         db.update_project_status(project_id, "failed")
         broadcast_update(job_id, {"status": "failed", "progress": 1.0, "error": err_text, "message": f"Помилка: {err_text}"})
+
+
+def _clip_levels(project_id: str, source_path: str, lo: float, hi: float) -> List[float]:
+    """Loudness of [lo, hi], cached where the editor looks for it (server._levels uses the same file name)."""
+    import pauses
+    path = os.path.join(OUTPUT_DIR, project_id, "audio", f"levels_{lo:.2f}_{hi:.2f}.json")
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        pass
+    if not os.path.exists(source_path):
+        return []
+    levels = pauses.audio_levels(source_path, lo, hi)
+    if levels:
+        try:
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "w", encoding="utf-8") as f:
+                json.dump(levels, f)
+        except OSError:
+            pass
+    return levels
+
+
+def apply_auto_pauses(project_id: str, proj: Dict[str, Any], words: List[Dict[str, Any]], mode: str) -> int:
+    """Cuts the long pauses out of the NEW clips (studio.auto_pauses = tempo, "off" = nothing).
+    Clips the user already reviewed keep what they have; stories are left whole. Never fails the analysis.
+    Returns how many clips got cuts."""
+    import pauses
+    if mode not in pauses.TEMPOS:
+        return 0
+    gap, keep = pauses.TEMPOS[mode]
+    done = 0
+    try:
+        for c in db.get_candidate_clips(project_id):
+            if c.get("review_status") or c.get("kind") == "story" or c.get("cuts"):
+                continue
+            try:
+                start, end = float(c["start_sec"]), float(c["end_sec"])
+                levels = _clip_levels(project_id, proj["source_path"], round(start, 2), round(end, 2))
+                cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=gap, keep=min(keep, gap - 0.1))
+                if cuts:
+                    db.update_clip_fields(project_id, c["clip_index"], cuts=cuts, cuts_off=False)
+                    done += 1
+            except Exception as e:
+                log.warning(f"Auto pauses skipped for clip {c.get('clip_index')} of {project_id}: {e}")
+    except Exception as e:
+        log.warning(f"Auto pauses skipped for {project_id}: {e}")
+    return done
 
 
 def _chat_path(project_id: str) -> str:

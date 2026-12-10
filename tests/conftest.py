@@ -90,6 +90,8 @@ def isolate_test_database(tmp_path, monkeypatch):
     monkeypatch.setattr(config_loader.app_config.gemini, "max_rpm_per_model", 0)
     # «Довгі історії» are on by default: the analysis tests never ask Gemini for them (tests of stories patch this)
     monkeypatch.setattr(job_runner, "find_stories", lambda **kw: [])
+    # New clips come with their pauses cut by default; the analysis tests do not read audio (tests/test_auto_pauses.py turns it on)
+    monkeypatch.setattr(config_loader.app_config.studio, "auto_pauses", "off")
 
     # The studio's default download folder is the real «Завантаження»: never from tests
     from backend import downloads
