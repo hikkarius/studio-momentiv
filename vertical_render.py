@@ -1871,6 +1871,17 @@ def crop_box(box: Optional[Sequence[float]], crop: Sequence[float], src_w: int, 
     return [round((x0 - fx) / fw, 4), round((y0 - fy) / fh, 4), round((x1 - x0) / fw, 4), round((y1 - y0) / fh, 4)]
 
 
+def crop_look(look: Dict[str, Any], crop: Sequence[float], src_w: int, src_h: int) -> Dict[str, Any]:
+    """«Стрім»: the look keeps where the game is looked at (game_x, game_y) as fractions of the WHOLE frame; the plan on the
+    trimmed frame needs them in the trimmed one (else the game window slides over the webcam). vertical.js lookC is its twin."""
+    x, y, w, h = crop_px(crop, src_w, src_h)
+    out = dict(look)
+    for key, off, size, total in (("game_x", x, w, src_w), ("game_y", y, h, src_h)):
+        if out.get(key) is not None:
+            out[key] = round(max(0.0, min(1.0, (out[key] * total - off) / size)), 4)
+    return out
+
+
 def crop_point(pt: Optional[Sequence[float]], crop: Sequence[float], src_w: int, src_h: int) -> Optional[List[float]]:
     if not pt:
         return None

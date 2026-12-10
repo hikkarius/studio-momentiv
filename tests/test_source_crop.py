@@ -112,3 +112,35 @@ def test_python_and_js_trim_the_same_way():
         assert tuple(px) == vr.crop_px(c, w, h)
         assert bx == vr.crop_box(box, c, w, h)
         assert p == vr.crop_point(pt, c, w, h)
+
+
+def test_stream_game_window_keeps_clear_of_a_side_webcam_after_trimming():
+    """The video's look says «game_x 0.5» of the whole frame; on a trimmed frame that point moves, or the game window slides
+    left over the webcam (a blurred strip of the webcam showed on the game)."""
+    import streamer
+    from backend import server
+    cam = [0.0, 0.0, 0.256, 0.347]
+    info = {"cam": cam, "face": [0.12, 0.17], "w": 1920, "h": 1080, "look": {}}
+    for crop in ([0.0, 0.15, 0.9, 0.85], [0.0, 0.0, 0.9, 1.0], [0.05, 0.05, 0.9, 0.9]):
+        lay = server._stream_layout(info, {"crop": crop})
+        sp = lay.stream
+        game = next(p for p in sp["parts"] if p["role"] == "game")
+        assert sp["blur"] is not None and game["src"][0] >= sp["blur"][0] + sp["blur"][2] - 0.002, (crop, game["src"], sp["blur"])
+    # the look moves into the trimmed frame and a drag writes it back in whole-frame fractions
+    look = vr.crop_look({"game_x": 0.5, "game_y": 0.5, "share": 0.3}, [0.1, 0.2, 0.8, 0.8], 1000, 1000)
+    assert look["game_x"] == 0.5 and abs(look["game_y"] - 0.375) < 1e-6 and look["share"] == 0.3
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node is not installed")
+def test_look_in_the_trimmed_frame_matches_in_js():
+    import json
+    from pathlib import Path
+    js = Path(__file__).resolve().parent.parent / "frontend" / "js" / "vertical_geometry.js"
+    cases = [([0.0, 0.15, 0.9, 0.85], 1920, 1080), ([0.1, 0.1, 0.5, 0.5], 1280, 720)]
+    look = {"game_x": 0.37, "game_y": 0.81, "layout": "top"}
+    script = ("const vm=require('vm'),fs=require('fs');const sb={window:{},document:{createElement:()=>({getContext:()=>({})})},Math,Number,Object,String};"
+              f"vm.createContext(sb);vm.runInContext(fs.readFileSync({json.dumps(str(js))},'utf8'),sb);const G=sb.window.VerticalGeometry;"
+              f"console.log(JSON.stringify({json.dumps(cases)}.map(([c,w,h])=>G.cropLook({json.dumps(look)},c,w,h))));")
+    out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
+    for (c, w, h), got in zip(cases, out):
+        assert got == vr.crop_look(look, c, w, h)

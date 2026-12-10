@@ -1218,7 +1218,7 @@ const Vertical = (() => {
 
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
   let cropOf, pix, renderCrop, wireCrop;  // «Обрізка джерела»: frontend/js/vx/crop.js
-  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag;
+  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag;
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
@@ -1365,7 +1365,7 @@ const Vertical = (() => {
         liveLook({ cam_fx: clampN(start.fx - (dx / pw) * sw / cam[2], 0, 1), cam_fy: clampN(start.fy - (dy / phh) * sh / cam[3], 0, 1) });
       } else if (hit.mode === "game") {
         const [, , sw, sh] = start.src;
-        liveLook({ game_x: clampN(start.gx - (dx / pw) * sw, 0, 1), game_y: clampN(start.gy - (dy / phh) * sh, 0, 1) });
+        { const [gx, gy] = fullPt([clampN(start.gx - (dx / pw) * sw, 0, 1), clampN(start.gy - (dy / phh) * sh, 0, 1)]); liveLook({ game_x: clampN(gx, 0, 1), game_y: clampN(gy, 0, 1) }); }
       } else if (hit.mode === "gamemove") {
         const [wx, wy, ww, wh] = p.win;
         const [sx, sy] = snapRect(wx + dx, wy + dy, ww, wh, otherDst, ev.altKey);
@@ -1839,8 +1839,8 @@ const Vertical = (() => {
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
-    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
-    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, drawSource, saveStream, redetect, setView, startDrag });
+    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
+    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag });
     ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip } = VxParts.seconds(K));
     Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip });
     wireSideResize();
@@ -2216,7 +2216,7 @@ const Vertical = (() => {
   }
 
   /** The preview's plan for a look (tests compare it with streamer.plan). */
-  function twin(lk) { return st.stream ? streamPlan(camC(), faceC(), st.plan.src.w, st.plan.src.h, lk) : null; }
+  function twin(lk) { return st.stream ? streamPlan(camC(), faceC(), st.plan.src.w, st.plan.src.h, lookC(lk)) : null; }
 
   /** Another settings tab: the frame on the phone stays only on the text that tab is about. */
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
