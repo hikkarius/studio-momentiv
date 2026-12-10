@@ -1604,32 +1604,34 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
 
 
 def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
-                     proj: Optional[Dict[str, Any]] = None) -> tuple[Path, str]:
+                     proj: Optional[Dict[str, Any]] = None, title_only: bool = False) -> tuple[Path, str]:
     """Where the 9:16 file for the clip's current settings lives (it may not be rendered yet), and its download name."""
     opts = _clip_vertical_opts(project_id, clip)
     subs = subs and opts["style"] != "none"
+    title_only = title_only and not subs  # «лише заголовок»: the title and the plate stay, the subtitles go
     cuts = _clip_cuts(clip)
-    key = vertical_render.cache_key(clip["start_sec"], clip["end_sec"], opts, subs, clip.get("title", "")) + pauses.cuts_key(cuts)
+    key = vertical_render.cache_key(clip["start_sec"], clip["end_sec"], opts, subs, clip.get("title", ""), title_only) + pauses.cuts_key(cuts)
     key += profanity.mutes_key(_clip_mutes(clip))
     if opts["frame"] == "stream":
         proj = proj or db.get_project(project_id)
         if proj:
             key += _stream_key(_stream_info(project_id, proj))
-    filename = _download_name(project_id, clip, "9x16" if subs else "9x16 без субтитрів")
-    return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 'n'}.mp4", filename
+    filename = _download_name(project_id, clip, "9x16" if subs else "9x16 із заголовком без субтитрів" if title_only else "9x16 без субтитрів")
+    return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4", filename
 
 
-def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool) -> tuple[str, str]:
+def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool = False) -> tuple[str, str]:
     """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename)."""
     opts = _clip_vertical_opts(project_id, clip)
     subs = subs and opts["style"] != "none"
+    title_only = title_only and not subs
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
     mutes_now = _clip_mutes(clip)
     stream_info = _stream_info(project_id, proj) if opts["frame"] == "stream" else None
     idx = clip["clip_index"]
     vdir = _vertical_dir(project_id)
-    path, filename = _vertical_target(project_id, clip, subs, proj)
+    path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
     if path.exists():
         return str(path), filename
     duration = clip["end_sec"] - clip["start_sec"]
@@ -1656,7 +1658,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     if layout.kind == "stream":
         fx["mirror"] = False  # a mirrored game screen would turn its texts around
     plate_pic, plate_ass = None, None
-    plate = fx.get("plate") if subs else None  # a plate is a title: «Чисті відео» have none
+    plate = fx.get("plate") if (subs or title_only) else None  # a plate is a title: «Чисті відео» have none
     if plate and plate.get("on"):
         a, b = 0.0, duration
         if not plate["all"]:
@@ -1674,9 +1676,9 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                          "scale": 0.6 + plate["size"] / 100 * 1.2, "round": plate["round"] / 100,
                          "x": plate["x"], "y": plate["y"], "start": a, "end": b}
     ass = None
-    if subs:
-        words = _clip_caption_words(proj, clip, opts)
-        if cuts_rel:
+    if subs or title_only:
+        words = [] if title_only else _clip_caption_words(proj, clip, opts)
+        if cuts_rel and words:
             words = pauses.remap_words(words, cuts_rel)
         pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))
         ass = vertical_render.build_ass(
@@ -1712,7 +1714,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                                             has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                             mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"))
     # Old renders of this clip with other settings are no longer reachable.
-    for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 'n'}.mp4"):
+    for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
             try:
                 old.unlink()
@@ -2001,12 +2003,12 @@ async def upload_plate_image(project_id: str, file: UploadFile = File(...)):
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/vertical")
-def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0):
+def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False):
     """Renders the vertical clip (waits until done) so the download afterwards is instant."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
     try:
-        _, filename = _ensure_vertical(project_id, proj, clip, subs)
+        _, filename = _ensure_vertical(project_id, proj, clip, subs, title)
     except HTTPException:
         raise
     except Exception as e:
@@ -2016,11 +2018,11 @@ def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, pa
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical")
-def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0):
+def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False):
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
     try:
-        path, filename = _ensure_vertical(project_id, proj, clip, subs)
+        path, filename = _ensure_vertical(project_id, proj, clip, subs, title)
     except HTTPException:
         raise
     except Exception as e:

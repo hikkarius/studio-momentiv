@@ -107,3 +107,27 @@ def test_template_never_turns_stream_mode_on_other_videos():
     tpl = vertical_render.template_of({"frame": "stream", "style": "one"})
     assert "frame" not in tpl and tpl["style"] == "one"
     assert vertical_render.apply_template({"frame": "blur"}, tpl)["frame"] == "blur"
+
+
+def test_title_only_download_keeps_title_drops_subtitles(tmp_path, monkeypatch):
+    """«9:16 із заголовком · без субтитрів»: the title plate is drawn, the caption words are not, files do not clash."""
+    seen = {}
+
+    def fake_render(src, a, b, out, layout, ass, **kw):
+        seen[out.rsplit("_", 1)[-1]] = ass
+        open(out, "wb").write(b"x")
+
+    monkeypatch.setattr(vertical_render, "render_vertical", fake_render)
+    monkeypatch.setattr(server, "_vertical_dir", lambda pid: tmp_path)
+    monkeypatch.setattr(server, "_auto_frame_faces", lambda *a, **k: {"samples": [], "w": 1920, "h": 1080})
+    pid = _project(1)
+    db.update_clip_fields(pid, 1, vertical_opts=vertical_render.normalize_opts({"style": "hl", "hook": True, "hook_text": "Мій гачок"}))
+    proj = db.get_project(pid)
+    clip = [c for c in db.get_candidate_clips(pid) if c["clip_index"] == 1][0]
+    monkeypatch.setattr(server, "_clip_caption_words", lambda *a, **k: [{"word": "словечко", "start": 0.1, "end": 0.5}])
+    p_t, name_t = server._ensure_vertical(pid, proj, clip, False, True)
+    p_n, name_n = server._ensure_vertical(pid, proj, clip, False, False)
+    p_s, _ = server._ensure_vertical(pid, proj, clip, True, False)
+    assert len({p_t, p_n, p_s}) == 3 and "із заголовком" in name_t and "із заголовком" not in name_n
+    assert "МІЙ ГАЧОК" in seen["t.mp4"].upper() and "СЛОВЕЧКО" not in seen["t.mp4"].upper()
+    assert seen["n.mp4"] is None and "СЛОВЕЧКО" in seen["s.mp4"].upper()
