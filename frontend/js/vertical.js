@@ -569,6 +569,7 @@ const Vertical = (() => {
   }
   function setHookText(hook, text, plated) {
     hook.innerHTML = `<span>${emojiHtml(text)}</span>`;
+    hookWrapSeq++; // an answer still on its way was for the old text
     delete hook.dataset.brk; // the browser's own wrap until the renderer's lines are put in (syncHookWrap)
     if (plated) hook.dataset.t = "1"; else delete hook.dataset.t;
     paintHookPlates();
@@ -582,6 +583,8 @@ const Vertical = (() => {
   function breakHookLines(hook, lines) {
     const span = hook.querySelector("span");
     if (!span || !lines || !lines.length) return;
+    for (const br of span.querySelectorAll("br")) br.replaceWith(" "); // breaks put in earlier (another size or position) are redone from scratch
+    span.normalize();
     const starts = new Set();
     let n = 0;
     for (const k of lines.slice(0, -1)) { n += k; starts.add(n); }
@@ -620,7 +623,7 @@ const Vertical = (() => {
       .then((r) => {
         if (hookWrapCache.size > 200) hookWrapCache.clear();
         hookWrapCache.set(key, r.lines);
-        if (seq === hookWrapSeq && !hook.dataset.brk) breakHookLines(hook, r.lines);
+        if (seq === hookWrapSeq) breakHookLines(hook, r.lines);
       })
       .catch(() => {}); // no answer: the browser's own wrap stays
   }
