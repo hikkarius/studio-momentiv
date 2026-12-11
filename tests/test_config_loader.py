@@ -41,7 +41,7 @@ def test_get_gemini_client():
 
 def test_load_app_config_valid():
     cfg = _load_app_config()
-    assert cfg.whisper.language == "uk"
+    assert cfg.whisper.language == "auto"
     assert cfg.clips.interval_sec == 28
 
 

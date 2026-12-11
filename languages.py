@@ -42,8 +42,8 @@ def vad_parameters(code: str) -> dict:
 
 
 def language_choices() -> list[dict[str, str]]:
-    """Options for the menus: Ukrainian first (the default), then auto, then the rest."""
-    out = [{"value": "uk", "label": LANGUAGES["uk"][0]}, {"value": AUTO, "label": "Автоматично"}]
+    """Options for the menus: auto first (the default), then Ukrainian, then the rest."""
+    out = [{"value": AUTO, "label": "Автоматично"}, {"value": "uk", "label": LANGUAGES["uk"][0]}]
     out += [{"value": code, "label": label} for code, (label, _) in LANGUAGES.items() if code != "uk"]
     return out
 

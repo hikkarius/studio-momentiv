@@ -10,7 +10,7 @@ const Home = (() => {
   let loaded = false;
   let sort = "new";
   try { sort = localStorage.getItem("studio-home-sort") === "old" ? "old" : "new"; } catch (_) {}
-  const defaults = { lang: "українська", min: 15, max: 60 };
+  const defaults = { lang: "автоматично", min: 15, max: 60 };
 
   // ── state of a video ────────────────────────────────────────────────────────
   const BUSY = ["analyzing", "transcribing", "downloading"];

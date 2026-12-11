@@ -16,9 +16,9 @@ client = TestClient(server.app)
 
 # ─── languages.py ─────────────────────────────────────────────────────────────
 
-def test_language_choices_start_with_ukrainian_then_auto():
+def test_language_choices_start_with_auto_then_ukrainian():
     values = [c["value"] for c in language_choices()]
-    assert values[:3] == ["uk", "auto", "en"]
+    assert values[:3] == ["auto", "uk", "en"]
     assert all(is_supported(v) for v in values)
     assert not is_supported("xx") and not is_supported("")
 

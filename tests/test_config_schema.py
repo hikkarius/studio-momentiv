@@ -14,7 +14,7 @@ from config_schema import (
 def test_default_config_is_valid():
     cfg = AppConfig()
     assert cfg.whisper.model == "small"
-    assert cfg.whisper.language == "uk"
+    assert cfg.whisper.language == "auto"
     assert cfg.whisper.device == "auto"
     assert cfg.whisper.faster_whisper is True
     assert cfg.clips.interval_sec == 28

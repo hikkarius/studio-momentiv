@@ -319,7 +319,7 @@ const Settings = (() => {
         options(hl, view.choices.language);
       }
       hl.value = keep || v.whisper.language;
-      if (!hl.value) hl.value = "uk";
+      if (!hl.value) hl.value = "auto";
     }
     if (hc && !hc.dataset.touched) {
       const val = String(v.studio.default_clips);
