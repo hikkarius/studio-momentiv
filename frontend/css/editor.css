@@ -851,15 +851,19 @@
 .vx-camb, .vx-gameb { position: absolute; box-sizing: border-box; }
 .vx-camb { border: 3px solid var(--cam); box-shadow: 0 0 0 1px rgb(var(--scrim-rgb) / .5); cursor: move; z-index: 2; }
 .vx-camb[hidden], .vx-gameb[hidden] { display: none; }
-.vx-gameb { border: 3px dashed var(--ed-accent); background: rgb(var(--accent-rgb) / .06); cursor: ew-resize; z-index: 1; }
+.vx-gameb { border: 3px dashed var(--ed-accent); background: rgb(var(--accent-rgb) / .06); cursor: move; z-index: 1; }
 .vx-camb span, .vx-gameb span { position: absolute; left: -3px; top: -27px; padding: 3px 9px; border-radius: 6px 6px 6px 0; font-size: var(--fs-xs); font-weight: 800; letter-spacing: .04em; white-space: nowrap; }
 .vx-camb span { background: var(--cam); color: var(--cam-ink); }
 .vx-gameb span { top: 8px; left: 8px; border-radius: 6px; background: var(--ed-accent); color: var(--ed-accent-ink); }
-.vx-camb i { position: absolute; width: 16px; height: 16px; border-radius: 4px; background: var(--white); border: 2px solid var(--black); }
+.vx-camb i, .vx-gameb i { position: absolute; width: 16px; height: 16px; border-radius: 4px; background: var(--white); border: 2px solid var(--black); }
 .vx-camb i[data-h="nw"] { left: -10px; top: -10px; cursor: nwse-resize; }
 .vx-camb i[data-h="ne"] { right: -10px; top: -10px; cursor: nesw-resize; }
 .vx-camb i[data-h="sw"] { left: -10px; bottom: -10px; cursor: nesw-resize; }
 .vx-camb i[data-h="se"] { right: -10px; bottom: -10px; cursor: nwse-resize; }
+.vx-gameb i[data-h="nw"] { left: 2px; top: 2px; }
+.vx-gameb i[data-h="ne"] { right: 2px; top: 2px; }
+.vx-gameb i[data-h="sw"] { left: 2px; bottom: 2px; }
+.vx-gameb i[data-h="se"] { right: 2px; bottom: 2px; }
 .vx-camb.low span { top: auto; bottom: -27px; border-radius: 0 6px 6px 6px; }
 /* «Стрім»: size, zoom and styling of the webcam and the game */
 .vx-look { display: flex; flex-direction: column; gap: 10px; }
