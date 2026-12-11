@@ -44,6 +44,8 @@ LOOKS = [
     ("hl-low-85", {"style": "hl", "frame": "blur", "pos": 85}),                     # the slider (max 80) moved the text up
     ("pop-title-two-lines", {"style": "pop", "frame": "blur", "hook": True, "hook_full": True,
                              "hook_text": "Він сказав те, що всі приховують від нас", "hook_size": 1.3}),
+    ("title-plate-emoji-word", {"style": "one", "frame": "blur", "hook": True, "hook_full": True,
+                                "hook_text": "Куди можна потратити $600 тисяч за один день 😳?", "hook_size": 1.6}),
     ("title-plate-tiktok-low", {"style": "hl", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Це змінило все",
                                 "hook_preset": "blk", "hook_size": 2.0, "safe": "tiktok", "pos": 88}),
     ("title-duo-big", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Два кольори заголовка тут",
