@@ -2003,6 +2003,12 @@ const Vertical = (() => {
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.tsel) selectText(null); });
     $("vxPhone").addEventListener("pointermove", phoneHover);
     $("vxPhone").addEventListener("wheel", phoneWheel, { passive: false });
+    $("vxGameB").addEventListener("wheel", (e) => {
+      e.preventDefault();
+      liveLook({ game_zoom: clampN(Math.round((look().game_zoom + (e.deltaY < 0 ? 0.1 : -0.1)) * 100) / 100, 1, 3) });
+      clearTimeout(st.wheelTimer);
+      st.wheelTimer = setTimeout(() => { const l = st.live; st.live = null; if (l) commitLook(l); }, 500);
+    }, { passive: false });
     $("vxView").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
     $("vxCamFind").addEventListener("click", redetect);
     $("vxCamOff").addEventListener("click", () => saveStream({ cam: null }));

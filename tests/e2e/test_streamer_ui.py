@@ -75,6 +75,15 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.mouse.move(g["x"] + g["width"] / 2 + 60, g["y"] + g["height"] / 2, steps=4)
     page.mouse.up()
     page.wait_for_function("Vertical.state().stream.parts[1].src[0] > 0.3")
+    # a corner of the game area resizes it (game_zoom grows, the box shrinks), the preview plan follows
+    w0 = page.locator("#vxGameB").bounding_box()["width"]
+    c = page.locator("#vxGameB i[data-h='nw']").bounding_box()
+    page.mouse.move(c["x"] + 8, c["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(c["x"] + 80, c["y"] + 50, steps=4)
+    page.mouse.up()
+    page.wait_for_function("Vertical.state().stream.look.game_zoom > 1.1")
+    assert page.locator("#vxGameB").bounding_box()["width"] < w0 - 20
 
     # «Без вебки»: the game only
     page.click("#vxCamOff")

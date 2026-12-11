@@ -378,6 +378,18 @@ VxParts.stream = (K) => {
     renderStream();
   }
 
+  /** Game area resized by a corner (the opposite corner stays): same aspect, so it is the look's game_zoom (1…3) + the new centre. */
+  function gameResize(box, z0, h, px, py) {
+    const [bx, by, bw, bh] = box;
+    const ox = h.includes("w") ? bx + bw : bx, oy = h.includes("n") ? by + bh : by;  // fixed corner
+    const sx = h.includes("w") ? -1 : 1, sy = h.includes("n") ? -1 : 1;
+    // scale from the pointer's distance to the fixed corner, along the box diagonal
+    const s = Math.max(0.05, ((px - ox) * sx * bw + (py - oy) * sy * bh) / (bw * bw + bh * bh));
+    const z = Math.max(1, Math.min(3, z0 / s)), k = z0 / z;  // k = real scale of the box
+    const nw = bw * k, nh = bh * k;
+    return { game_zoom: Math.round(z * 1000) / 1000, game_x: Math.max(0, Math.min(1, ox + sx * nw / 2)), game_y: Math.max(0, Math.min(1, oy + sy * nh / 2)) };
+  }
+
   /** «Рамки на кадрі»: dragging the webcam frame (move or a corner) and the game area. */
   function startDrag(e) {
     const fed = $("vxFed");
@@ -393,11 +405,15 @@ VxParts.stream = (K) => {
     const game = sp && sp.parts.find((p) => p.role === "game");
     const g0 = game ? [game.src[0] + game.src[2] / 2, game.src[1] + game.src[3] / 2] : [0.5, 0.5];
     const g0f = fullPt(g0);  // the drag is over the whole frame, the look keeps whole-frame fractions
-    const mode = onCam ? (handle ? handle.dataset.h : "move") : "game";
+    const mode = onCam ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
+    const gbEl = $("vxGameB");
+    const box0 = [parseFloat(gbEl.style.left) / 100, parseFloat(gbEl.style.top) / 100, parseFloat(gbEl.style.width) / 100, parseFloat(gbEl.style.height) / 100];
+    const z0 = look().game_zoom;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const move = (ev) => {
       const dx = (ev.clientX - r.left) / r.width - x0, dy = (ev.clientY - r.top) / r.height - y0;
       if (mode === "game") { liveLook({ game_x: clamp(g0f[0] + dx, 0, 1), game_y: clamp(g0f[1] + dy, 0, 1) }); return; }
+      if (mode.startsWith("g:")) { liveLook(gameResize(box0, z0, mode.slice(2), x0 + dx, y0 + dy)); return; }
       let [x, y, w, h] = cam0;
       if (mode === "move") { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - h); }
       else {
@@ -415,6 +431,7 @@ VxParts.stream = (K) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       if (mode === "game") { if (st.live) commitLook({ game_x: st.live.game_x, game_y: st.live.game_y }); return; }
+      if (mode.startsWith("g:")) { if (st.live) commitLook({ game_x: st.live.game_x, game_y: st.live.game_y, game_zoom: st.live.game_zoom }); return; }
       const d = st.drag;
       if (d && d.cam) saveStream({ cam: d.cam.map(r4) });
     };
