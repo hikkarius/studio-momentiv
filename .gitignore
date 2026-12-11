@@ -66,3 +66,4 @@ scripts/bench_out*.txt
 old_clips/
 dist/
 gemini_models_check.json
+_bench_*.png
