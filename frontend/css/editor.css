@@ -399,7 +399,7 @@
 .ed-reanalyze small { display: none; }
 .ed-re-ic { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: var(--fs-md); font-weight: 800; border: 1px solid var(--ed-line); color: var(--ed-muted); flex: none; }
 
-.ed-cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 372px; gap: 14px; }
+.ed-cols { --ed-side: 372px; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) var(--ed-side); gap: 14px; }
 .ed-panel { border-radius: var(--r-lg); }
 .ed-stage { padding: 14px 18px 14px; gap: 10px; overflow: hidden; }
 .ed-stage-head { display: flex; align-items: center; gap: 10px; min-width: 0; }
@@ -695,7 +695,7 @@
   .vx-shead { flex-wrap: wrap; }
 }
 
-@media (max-width: 1439px) { .ed-cols { grid-template-columns: minmax(0, 1fr) 340px; } .ed-prog .ed-stat:nth-child(4) { display: none; } .ed-reanalyze small { display: none; } .ed-bigdl small .q { display: none; } }
+@media (max-width: 1439px) { .ed-cols { --ed-side: 340px; } .ed-prog .ed-stat:nth-child(4) { display: none; } .ed-reanalyze small { display: none; } .ed-bigdl small .q { display: none; } }
 @media (max-width: 1100px) {
   #editor { overflow: auto; }
   .ed-main { overflow: visible; min-height: 100vh; height: auto; }
@@ -1317,16 +1317,16 @@
 @media (min-width: 1101px) {
   .vx-studio { --vx-side: clamp(500px, 32vw, 820px); position: relative; grid-template-columns: minmax(0, 1fr) var(--vx-side); grid-template-rows: auto minmax(0, 1fr); }
   /* drag handle on the left edge of the settings panel: a visible grip with dots, gold on hover */
-  .vx-resize { position: absolute; top: 0; bottom: 0; right: calc(var(--vx-side) - 8px); width: 16px; z-index: 5; cursor: col-resize; touch-action: none; }
-  .vx-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; background: var(--ed-line); transition: background .15s, width .15s, left .15s; }
-  .vx-resize::before { content: ""; position: absolute; top: 50%; left: 1px; width: 14px; height: 46px; margin-top: -23px; z-index: 1; border-radius: var(--r-pill);
+  .vx-resize, .ed-resize { position: absolute; top: 0; bottom: 0; right: calc(var(--vx-side) - 8px); width: 16px; z-index: 5; cursor: col-resize; touch-action: none; }
+  .vx-resize::after, .ed-resize::after { content: ""; position: absolute; top: 0; bottom: 0; left: 7px; width: 2px; background: var(--ed-line); transition: background .15s, width .15s, left .15s; }
+  .vx-resize::before, .ed-resize::before { content: ""; position: absolute; top: 50%; left: 1px; width: 14px; height: 46px; margin-top: -23px; z-index: 1; border-radius: var(--r-pill);
     background: var(--ed-panel2) radial-gradient(circle, var(--ed-muted) 1.4px, transparent 1.7px) center / 6px 6px repeat-y;
     border: 1px solid var(--ed-line); transition: border-color .15s, background-color .15s; }
-  .vx-resize:hover::after, .vx-resize:focus-visible::after, .vx-resize.drag::after { background: var(--ed-accent); left: 6px; width: 4px; }
-  .vx-resize:hover::before, .vx-resize:focus-visible::before, .vx-resize.drag::before { border-color: var(--ed-accent); background-color: var(--ed-accent-soft); }
-  .vx-resize.hint::before { animation: vx-grip-pulse 1.4s ease-in-out 4; }
+  .vx-resize:hover::after, .vx-resize:focus-visible::after, .vx-resize.drag::after, .ed-resize:hover::after, .ed-resize:focus-visible::after, .ed-resize.drag::after { background: var(--ed-accent); left: 6px; width: 4px; }
+  .vx-resize:hover::before, .vx-resize:focus-visible::before, .vx-resize.drag::before, .ed-resize:hover::before, .ed-resize:focus-visible::before, .ed-resize.drag::before { border-color: var(--ed-accent); background-color: var(--ed-accent-soft); }
+  .vx-resize.hint::before, .ed-resize.hint::before { animation: vx-grip-pulse 1.4s ease-in-out 4; }
   @keyframes vx-grip-pulse { 50% { border-color: var(--ed-accent); box-shadow: 0 0 0 5px var(--ed-accent-soft); } }
-  @media (prefers-reduced-motion: reduce) { .vx-resize.hint::before { animation: none; } }
+  @media (prefers-reduced-motion: reduce) { .vx-resize.hint::before, .ed-resize.hint::before { animation: none; } }
   /* narrow panel: tab labels would overlap, so show icons only (the name is in the tooltip) */
   .vx-tabs { container-type: inline-size; }
   .vx-stage { grid-column: 1; grid-row: 1 / span 2; }
@@ -1338,7 +1338,9 @@
   .vx-tp { grid-column: 2; grid-row: 2; min-height: 0; }
 }
 @media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 500px; } }
-@media (max-width: 1100px) { .vx-resize { display: none; } }
+@media (max-width: 1100px) { .vx-resize, .ed-resize { display: none; } }
+/* step 1: the grip sits in the 14px gap between the clip card and the side card; right = panel width + half the gap - half the grip */
+@media (min-width: 1101px) { .ed-resize { right: calc(var(--ed-side) - 1px); } .ed-cols.vx-mode > .ed-resize { display: none; } }
 
 /* «Шаблони»: a window with the real phone on the left (it moves here while open) and a grid of looks on the right */
 .vx-tplm { z-index: 95; }

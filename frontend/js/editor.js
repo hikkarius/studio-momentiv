@@ -2099,7 +2099,46 @@ const Editor = (() => {
     document.body.style.overflow = "";
   }
 
+  // the right panel's width (step 1): drag the grip in the gap between the cards, double-click resets, remembered
+  function wireSideResize() {
+    const h = $("edResize"), cols = h && h.parentElement, side = cols && cols.querySelector(".ed-side");
+    if (!h || !side) return;
+    const KEY = "studio-ed-side", MIN = 320;
+    // the editor is hidden at start (width 0): then there is no upper limit to clamp to yet
+    const maxW = () => (cols.clientWidth ? Math.max(MIN, Math.round(cols.clientWidth * 0.5)) : 2000);
+    const apply = (w) => {
+      if (w == null) cols.style.removeProperty("--ed-side");
+      else cols.style.setProperty("--ed-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
+    };
+    const save = () => { try { const v = cols.style.getPropertyValue("--ed-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) {} };
+    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) {}
+    try { if (!localStorage.getItem("studio-ed-side-seen")) h.classList.add("hint"); } catch (_) {}
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-ed-side-seen", "1"); } catch (_) {} };
+    h.addEventListener("pointerdown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      h.setPointerCapture(e.pointerId);
+      h.classList.add("drag");
+      seen();
+    });
+    h.addEventListener("pointermove", (e) => {
+      if (h.classList.contains("drag")) apply(cols.getBoundingClientRect().right - e.clientX - 7);
+    });
+    const end = () => { if (h.classList.contains("drag")) { h.classList.remove("drag"); save(); } };
+    h.addEventListener("pointerup", end);
+    h.addEventListener("pointercancel", end);
+    h.addEventListener("dblclick", () => { apply(null); save(); });
+    h.addEventListener("keydown", (e) => {
+      if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+      e.preventDefault();
+      apply(side.getBoundingClientRect().width + (e.key === "ArrowLeft" ? 24 : -24));
+      save();
+    });
+    window.addEventListener("resize", () => { const v = parseInt(cols.style.getPropertyValue("--ed-side"), 10); if (v) apply(v); });
+  }
+
   function init() {
+    wireSideResize();
     if (typeof Vertical !== "undefined") {
       const keptCount = () => st.clips.filter((c) => c.review_status === "keep").length;
       const clips = () => st.clips;
