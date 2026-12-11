@@ -388,7 +388,7 @@ def faster_whisper_pass(model, audio_path: str, kwargs: dict, cfg_lang: str, sta
 
 def resolve_language(language: Optional[str] = None) -> str:
     """The language choice for Whisper: the one given, else the one from the settings."""
-    return (language or CONFIG.get("whisper", {}).get("language") or "uk").strip().lower()
+    return (language or CONFIG.get("whisper", {}).get("language") or AUTO).strip().lower()
 
 
 def _gemini_json(prompt: str) -> list[dict]:

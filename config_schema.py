@@ -9,7 +9,7 @@ from pydantic import BaseModel, Field, model_validator
 
 class WhisperConfig(BaseModel):
     model: str = Field(default="small", min_length=1)
-    language: str = Field(default="uk")
+    language: str = Field(default="auto")
     device: str = Field(default="auto", pattern=r"^(auto|cpu|cuda)$")
     compute_type: str = Field(default="int8", pattern=r"^(int8|float16|float32)$")
     cpu_threads: int = Field(default=8, ge=1, le=64)
