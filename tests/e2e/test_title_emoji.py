@@ -60,3 +60,27 @@ def test_emoji_picker_inserts_at_the_cursor_and_searches(page, studio, project):
     assert page.locator(".vx-emo-none").count() == 1
     page.keyboard.press("Escape")
     assert not page.locator("#vxEmoPanel").is_visible()
+
+
+def test_title_line_breaks_follow_the_size_slider(page, studio, project):
+    """Dragging the title size asks the renderer again: the old breaks must not stay (they once did, and the title jumped)."""
+    _open_hook_tab(page, studio)
+    page.fill("#vxHookText", "Куди можна потратити шістсот тисяч за один день")
+    page.dispatch_event("#vxHookText", "input")
+    seen = []
+    page.on("response", lambda r: seen.append(r) if r.url.endswith("/api/vertical-hook-lines") else None)
+    for v in ("130", "250", "170"):
+        seen.clear()
+        page.eval_on_selector("#vxHookSize", "(el, v) => { el.value = v; el.dispatchEvent(new Event('input', {bubbles: true})); }", v)
+        page.wait_for_timeout(800)
+        assert seen, v
+        want = len(seen[-1].json()["lines"])
+        assert page.locator("#vxHook br").count() + 1 == want, (v, want)
+
+
+def test_emoji_word_has_no_plate_of_its_own(page, studio, project):
+    _open_hook_tab(page, studio)
+    page.fill("#vxHookText", "Куди можна потратити день 😳?")
+    page.dispatch_event("#vxHookText", "input")
+    pad = page.eval_on_selector("#vxHook .vx-glue", "e => getComputedStyle(e).paddingLeft + getComputedStyle(e).backgroundColor")
+    assert pad == "0pxrgba(0, 0, 0, 0)", pad

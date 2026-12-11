@@ -1737,6 +1737,8 @@
 .vx-emo-none { grid-column: 1 / -1; color: var(--ed-muted); font-size: var(--fs-sm); padding: 6px; }
 .vx-idea-t .vx-emo { width: 1.1em; height: 1.1em; vertical-align: -.2em; }
 .vx-glue { white-space: nowrap; }
+/* the word glued to its emoji is a span inside the title span: it must not get the title's own padding, plate and edge again (a second plate and gaps around the emoji) */
+.vx-hook .vx-glue { padding: 0; background: none; box-shadow: none; border-radius: 0; }
 
 /* Step 2 «Слова»: search in the word list — one pill: icon, field, counter, arrows */
 .vx-pane .vx-wsearch { display: flex; align-items: center; gap: 4px; margin-top: 12px; padding: 3px 4px 3px 12px; border: 1px solid var(--ed-line); border-radius: 999px; background: var(--ed-panel2); transition: border-color .15s, box-shadow .15s; }
