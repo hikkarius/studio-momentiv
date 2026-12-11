@@ -42,7 +42,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 12  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 13  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -444,6 +444,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
 HOOK_EM_PLATE, HOOK_EM_OUTLINE = 38.448, 46.116  # the title's letters in the preview: 3.56 / 4.27 % of the frame width (editor.css .vx-hook)
+HOOK_CSS_LINE = 1.56  # the preview's title line-height in letter sizes (editor.css .vx-hook)
 HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 # «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
 # real iPhone screenshots). Text that sits lower than `col` is kept narrower than the right-hand column of buttons.
@@ -504,9 +505,12 @@ def build_ass(
     preset: Optional[str] = None,
     hook_preset: Optional[str] = None,
     safe: Optional[str] = None,
+    info: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
     Builds the .ass subtitle document (1080×1920) for one clip.
+    info (optional dict) gets the title's line breaks: info["hook_lines"] = how many words each line holds (all paragraphs, in order),
+    so the phone preview can break the title exactly where the clip does.
     plate («Унікалізація» → «Плашка»): {"text", "bg", "fg", "scale", "round" 0..1, "x", "y" (percent of the frame,
     centre of the plate), "start", "end"}: a coloured plate with a phrase, on the clip timeline.
     part_label («Частина 1/2» of a long story): a small dark plate in the top right corner for the whole clip.
@@ -736,15 +740,20 @@ def build_ass(
         for pt in hparas:  # wrap every paragraph on its own, so a manual break always stays a break
             hlines += [[base + i for i in ln] for ln in wrap_lines(hw[base:base + len(pt)], hsp, hook_w - 2 * hpad)]
             base += len(pt)
+        if info is not None:
+            info["hook_lines"] = [len(ln) for ln in hlines]
         hlh = float(hst.size)
-        hpitch = hlh * max(0.6, min(1.8, float(hook_lh or 1.0)))  # distance between the lines (1.0 = usual)
+        # the preview's line step is CSS line-height 1.56 × the letter size × «Міжрядковий інтервал» whatever the font; libass's own line
+        # height (hlh) depends on the font (Fira Condensed 1.2 of the letter, Montserrat 1.56), so the step is computed from the letter size
+        hpitch = (hlh / _ratio) * HOOK_CSS_LINE * max(0.6, min(1.8, float(hook_lh or 1.0)))
+        hoff = float(round((hpitch - hlh) / 2))  # a line sits in the middle of its step in the preview: the same for the drawn line
         htop = 190.0 if hook_pos is None else OUT_H * max(3.0, min(80.0, float(hook_pos))) / 100
         htop = max(0.0, min(htop, OUT_H - 60 - len(hlines) * hpitch - 2 * hpad))  # many big lines: lift the block so it never leaves the frame
         if hook_style in hook_bg:
             rects = []
             for li, ln in enumerate(hlines):
                 lw = sum(hw[i] for i in ln) + hsp * (len(ln) - 1)
-                y1 = htop + li * hpitch
+                y1 = htop + li * hpitch + hoff
                 rects.append((x - lw / 2 - hpad, y1 - hpad, x + lw / 2 + hpad, y1 + hlh + hpad))
             # the fade must also apply to the plate, so it goes into the drawing too
             before = len(events)
@@ -768,13 +777,13 @@ def build_ass(
                             buf = ""
                             if ch != "\0":
                                 emo_items.append({"k": hemoji[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1),
-                                                  "y": round(htop + li * hpitch + hlh * (0.5 - emoji_plate.LIFT) - side / 2, 1)})
+                                                  "y": round(htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - side / 2, 1)})
                                 x += side
                         else:
                             buf += ch
                 kx = text_width(hst.font, False, "M", hst.size) or 1.0
                 row = re.sub("[\ue100-\ue1ff]", lambda _m: "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}", row)
-            ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch)) + ")" + fade + "}" + row)
+            ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch + hoff)) + ")" + fade + "}" + row)
         if emo_items:
             events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
 
@@ -2605,6 +2614,24 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
                 clean[str(k)] = e
     o["edits"] = clean
     return o
+
+
+def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[float] = None) -> List[int]:
+    """How the render breaks this title into lines: the number of words on each line (all paragraphs, in order).
+    The phone preview asks for it and breaks the title in the same places, so the clip and the preview never wrap differently
+    (the browser and libass measure letters a little differently, and a line of 900-945 px fits in one and not in the other)."""
+    o = normalize_opts(raw_opts)
+    pos = o["hook_pos"] if hook_pos is None else max(3.0, min(80.0, float(hook_pos)))
+    info: Dict[str, Any] = {}
+    build_ass(
+        [], 1.0, o["style"], None, hook=str(text or "")[:120], hook_sec=None, size=o["size"],
+        hook_style=o["hook_style"], hook_size=o["hook_size"], hook_round=o["hook_round"], hook_lh=o.get("hook_lh"),
+        hook_color=o.get("hook_color"), hook_fg=o.get("hook_fg"), plate_bg=o.get("plate_bg"), hook_plate=o.get("hook_plate"),
+        hook_pos=pos, font=o.get("font"), hook_font=o.get("hook_font"), caps=o.get("caps"), hook_caps=o.get("hook_caps"),
+        preset=o.get("preset"), hook_preset=o.get("hook_preset"), hook_light=bool(o.get("hook_light")),
+        hook_italic=bool(o.get("hook_ital")), hook_underline=bool(o.get("hook_under")), safe=o.get("safe"), info=info,
+    )
+    return list(info.get("hook_lines") or [])
 
 
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "", title_only: bool = False) -> str:

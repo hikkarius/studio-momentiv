@@ -352,6 +352,52 @@ def test_hook_position():
     assert vr.normalize_opts({"hook_pos": 120})["hook_pos"] == 80.0 and vr.normalize_opts({})["hook_pos"] is None
 
 
+ARTUR_TITLE = {"hook": True, "hook_text": "хто така РУСАЛОЧКА XXL?👀", "hook_style": "outline", "hook_size": 2.35, "hook_font": "fira",
+               "hook_preset": "oy", "hook_ital": True, "hook_lh": 0.6, "hook_pos": 38.0, "safe": "tiktok"}
+
+
+def _hook_rows(ass):
+    """(y of the line, the text) of every Hook event, top to bottom."""
+    rows = []
+    for ln in ass.splitlines():
+        if ln.startswith("Dialogue:") and ",Hook," in ln:
+            y = int(ln.split("\\pos(540,")[1].split(")")[0])
+            rows.append((y, ln.rsplit("}", 1)[1]))
+    return rows
+
+
+def test_hook_lines_are_the_ones_the_render_draws():
+    """The phone preview breaks the title where hook_lines() says; the .ass must hold the very same lines."""
+    o = vr.normalize_opts(ARTUR_TITLE)
+    lines = vr.hook_lines(o["hook_text"], o, 38.0)
+    assert lines == [3, 1]  # «хто така РУСАЛОЧКА» / «XXL?👀»: the browser alone broke it 2 + 2
+    ass = vr.build_ass([], 3.0, "one", hook=o["hook_text"], hook_sec=None, hook_style=o["hook_style"], hook_size=o["hook_size"],
+                       hook_font="fira", hook_preset="oy", hook_italic=True, hook_lh=0.6, hook_pos=38.0, safe="tiktok")
+    rows = _hook_rows(ass)
+    assert len(rows) == 2 and len(rows[0][1].split()) == 3  # the emoji row is drawn as a blank mark: only the count matters
+
+
+def test_hook_line_step_follows_the_letter_size_not_the_font_line_height():
+    """The preview's line step is CSS 1.56 × the letter size × the gap setting; a font with a lower libass line height (Fira 1.2)
+    used to get a step 23 % shorter and sit lower/higher than the preview."""
+    for font, lh in (("fira", 0.6), ("fira", 1.0), ("montserrat", 1.0), ("oswald", 1.5), ("unbounded", 0.8)):
+        info = {}
+        ass = vr.build_ass([], 3.0, "one", hook="один два три чотири п'ять шість сім вісім дев'ять десять", hook_sec=None, hook_style="outline",
+                           hook_size=1.0, hook_font=font, hook_lh=lh, hook_pos=20.0, info=info)
+        ys = [y for y, _t in _hook_rows(ass)]
+        assert len(ys) >= 2, (font, ys)
+        letter = vr.HOOK_EM_OUTLINE * 1.0  # px of the 1080 frame at size 100 %
+        assert ys[1] - ys[0] == pytest.approx(letter * vr.HOOK_CSS_LINE * lh, abs=1.5), (font, lh, ys)
+        assert sum(info["hook_lines"]) == 10
+
+
+def test_hook_lines_api_matches_the_helper():
+    r = client.post("/api/vertical-hook-lines", json={"text": ARTUR_TITLE["hook_text"], "opts": ARTUR_TITLE, "hook_pos": 38.0})
+    assert r.status_code == 200 and r.json() == {"lines": [3, 1]}
+    # nonsense input is cleaned like any other options: no title text → no lines, no error
+    assert client.post("/api/vertical-hook-lines", json={"text": "", "opts": {"hook_size": "x"}}).json() == {"lines": []}
+
+
 def test_vertical_render_follows_cut_pauses(tmp_path, monkeypatch):
     pid, idx, _ = _project_with_clip(tmp_path)
     faces = {"w": 1920, "h": 1080, "samples": [[i * 0.25, [[0.7, 0.3, 0.1, 0.2, 0.9]]] for i in range(20)]}

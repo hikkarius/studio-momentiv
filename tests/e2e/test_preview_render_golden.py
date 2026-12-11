@@ -48,6 +48,16 @@ LOOKS = [
                                 "hook_preset": "blk", "hook_size": 2.0, "safe": "tiktok", "pos": 88}),
     ("title-duo-big", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Два кольори заголовка тут",
                        "hook_style": "duo", "hook_size": 2.5}),
+    # Artur's real title («Русалочка»): a condensed font, a big size, line gap 0.6, the text 3 words + 1 on the render's wrap
+    # (the browser alone wrapped 2 + 2) and the line step of a font whose line height is not Montserrat's
+    ("title-fira-big-tight-lines", {"style": "one", "frame": "blur", "pos": 84, "size": 0.65, "hook": True, "hook_full": True,
+                                    "hook_text": "хто така РУСАЛОЧКА XXL?👀", "hook_style": "outline", "hook_size": 2.35, "hook_round": True,
+                                    "hook_pos": 38, "hook_font": "fira", "hook_preset": "oy", "hook_ital": True, "hook_color": "FF9F1C",
+                                    "hook_lh": 0.6, "safe": "tiktok"}),
+    ("title-oswald-wide-lines", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Він сказав те, що всі приховують від нас",
+                                 "hook_style": "outline", "hook_size": 1.4, "hook_font": "oswald", "hook_lh": 1.5}),
+    ("title-plate-unbounded", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Ніхто не чекав такого кінця історії",
+                               "hook_preset": "blk", "hook_size": 1.2, "hook_font": "unbounded", "hook_lh": 0.8}),
 ]
 if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
     LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])

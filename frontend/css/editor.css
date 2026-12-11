@@ -1535,6 +1535,8 @@
 .vx-ready button:hover { border-color: var(--ed-muted); }
 /* Title: a hard line break (Shift+Enter) and an adjustable line gap */
 .vx-hook { white-space: pre-line; }
+/* the breaks are the render's (syncHookWrap in vertical.js): the browser must not wrap again, and the wider box keeps the text centred where it is a little wider than the margins */
+.vx-hook[data-brk] { white-space: nowrap; left: calc(var(--vx-hookm, 8.33%) - 25%); right: calc(var(--vx-hookm, 8.33%) - 25%); }
 .vx-hookset textarea { resize: vertical; min-height: 44px; line-height: 1.3; }
 .vx-hook[data-hfg] { color: var(--vx-hfg); }
 .vx-hook[data-hfg]:not(.h-duo) span { color: var(--vx-hfg) !important; }
