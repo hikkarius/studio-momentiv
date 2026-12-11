@@ -544,6 +544,7 @@ const Vertical = (() => {
     ph.dataset.hlight = o.hook_light && hasLight({ font: o.hook_font, style: "hl" }) ? "1" : "";
     ph.style.setProperty("--vx-hlf", `"VXL ${FONTS.some((f) => f[0] === o.hook_font) ? o.hook_font : "montserrat"}"`);
     paintHookPlates(); // after the font, case and line gap are in
+    syncHookWrap(o, o.hook_text || ctx.clip().title || "", hookPos);
   }
   /** The title in the letter case picked for it (the plain look is all capitals, as the renderer draws it). */
   /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
@@ -568,8 +569,60 @@ const Vertical = (() => {
   }
   function setHookText(hook, text, plated) {
     hook.innerHTML = `<span>${emojiHtml(text)}</span>`;
+    delete hook.dataset.brk; // the browser's own wrap until the renderer's lines are put in (syncHookWrap)
     if (plated) hook.dataset.t = "1"; else delete hook.dataset.t;
     paintHookPlates();
+  }
+  /** The title breaks into lines where the RENDER breaks it, not where the browser would: the two measure letters a little
+   *  differently, and a line between ~900 and ~945 px fitted in the clip but not in the preview (a different wrap, a different block).
+   *  The server (vertical_render.hook_lines) says how many words each line holds; the preview puts a break there. */
+  const hookWrapCache = new Map();
+  let hookWrapSeq = 0;
+  const HOOK_WRAP_KEYS = ["hook_style", "hook_size", "hook_font", "hook_caps", "hook_light", "hook_ital", "hook_under", "hook_preset", "hook_plate", "safe"];
+  function breakHookLines(hook, lines) {
+    const span = hook.querySelector("span");
+    if (!span || !lines || !lines.length) return;
+    const starts = new Set();
+    let n = 0;
+    for (const k of lines.slice(0, -1)) { n += k; starts.add(n); }
+    let tok = 0, inTok = false; // words are told apart by a plain space or a new line; a picture (emoji) is a part of its word
+    for (const node of [...span.childNodes]) {
+      if (node.nodeType !== 3) { inTok = true; continue; }
+      const frag = document.createDocumentFragment();
+      let buf = "", lastBr = false;
+      for (const ch of node.data) {
+        if (ch === " " || ch === "\n" || ch === "\t") {
+          if (inTok) { tok++; inTok = false; }
+          if (starts.has(tok)) {
+            if (buf) frag.append(buf);
+            buf = "";
+            if (!lastBr) frag.append(document.createElement("br"));
+            lastBr = true;
+          } else if (!lastBr && !buf.endsWith(" ")) buf += " ";
+        } else { buf += ch; inTok = true; lastBr = false; }
+      }
+      if (buf) frag.append(buf);
+      node.replaceWith(frag);
+    }
+    hook.dataset.brk = "1";
+    paintHookPlates();
+  }
+  function syncHookWrap(o, text, pos) {
+    const hook = $("vxHook");
+    if (!hook || !o || !o.hook || !String(text || "").trim()) return;
+    const sub = {};
+    for (const k of HOOK_WRAP_KEYS) if (o[k] != null && o[k] !== false) sub[k] = o[k];
+    const body = { text: String(text), opts: sub, hook_pos: Number.isFinite(pos) ? pos : null };
+    const key = JSON.stringify(body);
+    if (hookWrapCache.has(key)) { breakHookLines(hook, hookWrapCache.get(key)); return; }
+    const seq = ++hookWrapSeq;
+    ctx.api("/api/vertical-hook-lines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((r) => {
+        if (hookWrapCache.size > 200) hookWrapCache.clear();
+        hookWrapCache.set(key, r.lines);
+        if (seq === hookWrapSeq && !hook.dataset.brk) breakHookLines(hook, r.lines);
+      })
+      .catch(() => {}); // no answer: the browser's own wrap stays
   }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
@@ -1867,7 +1920,7 @@ const Vertical = (() => {
     Object.assign(K, { fxOf, buildFx, renderFx });
     ({ buildMusic, renderMusic } = VxParts.music(K));
     Object.assign(K, { buildMusic, renderMusic });
-    Object.assign(K, { repaintHook: () => { if (st.opts) setHookText($("vxHook"), hookCase(st.opts, st.opts.hook_text || ctx.clip().title || ""), "t" in $("vxHook").dataset); renderIdeas && renderIdeas(); } });
+    Object.assign(K, { repaintHook: () => { if (st.opts) { setHookText($("vxHook"), hookCase(st.opts, st.opts.hook_text || ctx.clip().title || ""), "t" in $("vxHook").dataset); syncHookWrap(st.opts, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); } renderIdeas && renderIdeas(); } });
     ({ emojiHtml } = VxParts.emoji(K));
     Object.assign(K, { emojiHtml });
     ({ renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
@@ -2017,11 +2070,11 @@ const Vertical = (() => {
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
     $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); $("vxSizeV").textContent = `${e.target.value}%`; st.capKey = ""; });
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
-    $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); });
+    $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); if (st.opts) syncHookWrap({ ...st.opts, hook_size: e.target.value / 100 }, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); });
     $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => paintHookPlates()); ro.observe($("vxPhone")); ro.observe($("vxHook")); } // the phone is scaled with the window
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintHookPlates);
-    $("vxHookPos").addEventListener("input", (e) => { $("vxHook").style.top = `${e.target.value}%`; });
+    $("vxHookPos").addEventListener("input", (e) => { $("vxHook").style.top = `${e.target.value}%`; if (st.opts) syncHookWrap(st.opts, st.opts.hook_text || ctx.clip().title || "", Number(e.target.value)); });
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
     wireColorFields();

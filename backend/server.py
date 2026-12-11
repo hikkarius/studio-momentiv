@@ -1915,6 +1915,18 @@ def _people_samples(faces: Dict[str, Any]) -> List[Any]:
     return vertical_render.people_by_time(faces)
 
 
+class HookLinesRequest(BaseModel):
+    text: str = Field(default="", max_length=400)
+    opts: Dict[str, Any] = Field(default_factory=dict)
+    hook_pos: Optional[float] = None
+
+
+@app.post("/api/vertical-hook-lines")
+def post_hook_lines(payload: HookLinesRequest):
+    """Where the render breaks the title into lines (words per line); the phone preview breaks it in the same places."""
+    return {"lines": vertical_render.hook_lines(payload.text, payload.opts, payload.hook_pos)}
+
+
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
                       focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None,
