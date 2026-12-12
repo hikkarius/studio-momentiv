@@ -185,7 +185,7 @@ const Home = (() => {
   async function again(p) {
     if (p.clips_count) {
       if (!(await askSearchAgain(p, p.reviewed_count || 0))) return;
-      try { await Queue.addProject(p.id, { stories: askSearchAgain.stories || "" }); } catch (err) { showToast(err.message, "error"); }
+      try { await Queue.addProject(p.id, { stories: askSearchAgain.stories || "", language: askSearchAgain.language || "" }); } catch (err) { showToast(err.message, "error"); }
       return;
     }
     if (!(await askConfirm(`Поставити «${p.title}» в чергу на пошук моментів?`, { ok: "↻ Так, ще раз" }))) return;

@@ -30,7 +30,8 @@ const Queue = (() => {
       clips_count: parseInt($("heroClips").value, 10) || 0,
       filter_mode: $("heroFilter").value,
       stories: ($("heroStories") && $("heroStories").value) || "",
-      language: ($("heroLang") && $("heroLang").value) || "",
+      // not picked by hand = "": the studio takes the language from «Налаштування»
+      language: ($("heroLang") && $("heroLang").dataset.touched && $("heroLang").value) || "",
     };
   }
 
@@ -56,6 +57,8 @@ const Queue = (() => {
    * ({clips_count, language, framing, quality}) or null when cancelled.
    */
   async function askAdd(kind, names) {
+    // the window must show the saved language, even if the page read the settings long ago or not at all
+    if (typeof Settings !== "undefined") await Settings.reload();
     let quality = ($("heroQuality") && $("heroQuality").value) || "";
     if (!quality) {
       quality = "1080";
@@ -118,14 +121,18 @@ const Queue = (() => {
         if (q && $("heroQuality")) $("heroQuality").value = q.value;
         if (back.querySelector("#addRemember").checked) {
           try { localStorage.setItem(FRAMING_KEY, framing); } catch (_) { /* no storage */ }
-          [["heroClips", out.clips_count ? String(out.clips_count) : "0"], ["heroLang", out.language]].forEach(([id, v]) => {
-            const el = $(id);
-            if (el) { el.value = v; el.dispatchEvent(new Event("change")); }
-          });
-          if (q) {
-            fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ studio: { download_quality: q.value } }) }).catch(() => {});
-          }
+          const clips = $("heroClips");
+          if (clips) { clips.value = out.clips_count ? String(out.clips_count) : "0"; clips.dispatchEvent(new Event("change")); }
+          const patch = { whisper: { language: out.language }, studio: { default_clips: out.clips_count || 0 } };
+          if (q) patch.studio.download_quality = q.value;
+          fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
+            .then(async (res) => {
+              if (!res.ok) throw new Error(await errorText(res));
+              // the saved language is the default now, so a hand pick on the home page no longer holds
+              if ($("heroLang")) delete $("heroLang").dataset.touched;
+              if (typeof Settings !== "undefined") await Settings.reload();
+            })
+            .catch(() => showToast("Не вдалося запам’ятати налаштування", "error"));
         }
         done(out);
       };

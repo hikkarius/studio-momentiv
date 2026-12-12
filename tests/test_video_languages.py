@@ -138,7 +138,7 @@ def _project(pid):
     return db.create_project(pid, f"{pid}.mp4", str(src), 300.0)
 
 
-def test_queue_passes_language_to_analysis_and_keeps_it_on_retry():
+def test_queue_passes_language_to_analysis_and_retry_uses_current_settings():
     _project("proj_en")
     r = client.post("/api/queue", json={"project_ids": ["proj_en"], "language": "EN"})
     assert r.status_code == 200 and r.json()["added"][0]["language"] == "en"
@@ -153,7 +153,7 @@ def test_queue_passes_language_to_analysis_and_keeps_it_on_retry():
         failed = queue_runner.process_next()
     assert seen == ["en"]
     new = client.post(f"/api/queue/{failed['id']}/retry").json()["item"]
-    assert new["language"] == "en"
+    assert not new["language"]  # «Ще раз» takes the language from the settings now
 
 
 def test_queue_without_language_uses_settings():

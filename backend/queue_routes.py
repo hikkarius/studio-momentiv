@@ -147,7 +147,7 @@ def retry_queue_item(item_id: str):
     db.delete_queue_item(item_id)
     new = db.add_queue_item(queue_runner.new_item_id(), source_url=item["source_url"], project_id=item["project_id"],
                             title=item["title"], clips_count=item["clips_count"], filter_mode=item["filter_mode"],
-                            language=item.get("language") or "",
+                            language="",  # «Ще раз» uses the language set now, not the one of the failed try
                             stories=item.get("stories") or "", framing=item.get("framing") or "",
                             quality=item.get("quality") or "")
     queue_runner.notify()

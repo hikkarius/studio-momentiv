@@ -305,6 +305,8 @@ const Settings = (() => {
     sel.innerHTML = list.map((o) => `<option value="${escapeHtml(o.value)}">${escapeHtml(o.label)}</option>`).join("");
   }
 
+  let savedLang = null; // the language from «Налаштування» as last seen
+
   /** Home page picks up the defaults: clip count, search style and the «Шукаю: …» line. */
   function applyToHome() {
     if (!view) return;
@@ -313,6 +315,9 @@ const Settings = (() => {
     const hf = $("heroFilter");
     const hl = $("heroLang");
     if (hl) {
+      // a new default in «Налаштування» wins over what was picked on the home page before
+      if (savedLang !== null && savedLang !== v.whisper.language) delete hl.dataset.touched;
+      savedLang = v.whisper.language;
       const keep = hl.dataset.touched ? hl.value : null;
       if (hl.options.length !== view.choices.language.length) {
         hl.innerHTML = "";
