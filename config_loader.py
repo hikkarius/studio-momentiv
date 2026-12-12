@@ -5,6 +5,8 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
+import time
 from pathlib import Path
 from typing import Optional
 
@@ -66,6 +68,25 @@ from config_schema import AppConfig
 # Changes made in the studio's «Налаштування» screen. Kept apart from config.yaml so that
 # its comments survive and a code update never overwrites the user's choices.
 USER_SETTINGS_PATH = Path(__file__).parent / "user_settings.json"
+
+
+# Settings are saved from several requests at once (zoom steps, switches). Without the lock one save
+# reads the file while another is rewriting it, sees it empty and drops every other choice.
+_settings_lock = threading.RLock()
+
+
+def _write_user_settings(text: str) -> None:
+    """Replaces the file in one step, so a reader never sees it half-written."""
+    tmp = USER_SETTINGS_PATH.with_name(USER_SETTINGS_PATH.name + ".tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(10):
+        try:
+            os.replace(tmp, USER_SETTINGS_PATH)
+            return
+        except PermissionError:  # Windows: an antivirus or another reader holds the file for a moment
+            if attempt == 9:
+                raise
+            time.sleep(0.05)
 
 
 def _deep_merge(base: dict, extra: dict) -> dict:
@@ -146,23 +167,25 @@ def save_user_settings(patch: dict) -> AppConfig:
     stores it in user_settings.json and updates the running config. Raises ValueError if invalid.
     """
     import json
-    overrides = _deep_merge(_read_user_settings(), patch)
-    try:
-        merged = AppConfig.model_validate(_deep_merge(_read_base_config(), overrides))
-    except Exception as e:
-        raise ValueError(str(e)) from e
-    USER_SETTINGS_PATH.write_text(json.dumps(overrides, ensure_ascii=False, indent=2), encoding="utf-8")
-    _assign_in_place(app_config, merged)
+    with _settings_lock:
+        overrides = _deep_merge(_read_user_settings(), patch)
+        try:
+            merged = AppConfig.model_validate(_deep_merge(_read_base_config(), overrides))
+        except Exception as e:
+            raise ValueError(str(e)) from e
+        _write_user_settings(json.dumps(overrides, ensure_ascii=False, indent=2))
+        _assign_in_place(app_config, merged)
     return app_config
 
 
 def reset_user_settings() -> AppConfig:
     """Forgets all studio-screen changes and goes back to config.yaml."""
-    try:
-        USER_SETTINGS_PATH.unlink()
-    except FileNotFoundError:
-        pass
-    _assign_in_place(app_config, AppConfig.model_validate(_read_base_config()))
+    with _settings_lock:
+        try:
+            USER_SETTINGS_PATH.unlink()
+        except FileNotFoundError:
+            pass
+        _assign_in_place(app_config, AppConfig.model_validate(_read_base_config()))
     return app_config
 
 

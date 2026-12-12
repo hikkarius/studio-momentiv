@@ -358,3 +358,27 @@ def test_tests_never_touch_the_real_transcripts(tmp_path):
     for d in (transcription.transcript_cache_dir(), storage._transcript_dir(), storage._RENDER_TMP):
         assert d.resolve().is_relative_to(tmp_path.resolve()), d
 
+
+
+def test_parallel_settings_saves_keep_every_choice(tmp_path, monkeypatch):
+    """Several saves at once (zoom steps) must not drop the language or clip length."""
+    import threading
+    import config_loader
+    monkeypatch.setattr(config_loader, "USER_SETTINGS_PATH", tmp_path / "user_settings.json")
+    config_loader.save_user_settings({"whisper": {"language": "es"}, "clips": {"default_max_len": 41}})
+    errors = []
+
+    def worker(i):
+        try:
+            for j in range(10):
+                config_loader.save_user_settings({"studio": {"ui_zoom": 100 + (i + j) % 5 * 10}})
+        except Exception as e:  # pragma: no cover
+            errors.append(e)
+
+    threads = [threading.Thread(target=worker, args=(i,)) for i in range(8)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert not errors
+    saved = config_loader._read_user_settings()
+    assert saved["whisper"]["language"] == "es"
+    assert saved["clips"]["default_max_len"] == 41
