@@ -705,6 +705,8 @@ const Vertical = (() => {
   let HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel;
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
   let focusAt, renderFocus, setFocus, setFocusList;
+  // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
+  let wireSrt;
 
   function renderNote() {
     const n = $("vxNote");
@@ -1918,7 +1920,7 @@ const Vertical = (() => {
     ctx = context;
     // the tabs' own parts (frontend/js/vx/*.js): built once, with the kit of shared state and helpers
     const K = { ctx };
-    Object.assign(K, { $, FONTS, STYLES, TEMPLATE_FIELDS, TILE, escapeText, flush, kept, lookPos, onClip, paintPhoneLook, save, setOpt, st, startLoop, streamVideos, styleOf, writeTemplate});
+    Object.assign(K, { $, FONTS, STYLES, TEMPLATE_FIELDS, TILE, escapeText, flush, kept, lookPos, onClip, paintPhoneLook, renderWordChips, save, setOpt, st, startLoop, streamVideos, styleOf, writeTemplate});
     ({ fxOf, buildFx, renderFx } = VxParts.fx(K));
     Object.assign(K, { fxOf, buildFx, renderFx });
     ({ buildMusic, renderMusic } = VxParts.music(K));
@@ -1933,6 +1935,7 @@ const Vertical = (() => {
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
+    ({ wireSrt } = VxParts.srt(K));
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));
@@ -2208,6 +2211,7 @@ const Vertical = (() => {
     wireStrip();
     wireSec();
     wireCrop();
+    wireSrt();
     allFrame.wireAll();
     wireWordSearch();
     $("vxWords").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) openWordEdit(Number(b.dataset.i)); });
