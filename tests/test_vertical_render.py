@@ -970,3 +970,20 @@ def test_yellow_word_style_uses_the_colour_mode():
 def test_vignette_curve_starts_clean_and_is_darkest_in_the_corners():
     assert vr.VIG_CURVE[0][1] == 0 and vr.VIG_CURVE[-1][1] > 190
     assert all(a[1] < b[1] for a, b in zip(vr.VIG_CURVE, vr.VIG_CURVE[1:]))
+
+
+def test_hook_fit_scale_shrinks_big_title_like_the_render():
+    fit = vr.hook_fit("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 2.0})
+    assert fit["lines"] == [3, 1] and 1.4 < fit["scale"] < 2.0
+    assert vr.hook_fit("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 1.0})["scale"] == 1.0
+    assert vr.hook_lines("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 2.0}) == [3, 1]
+
+
+def test_hook_sec_only_stored_for_five_seconds():
+    assert vr.normalize_opts({"hook": True, "hook_sec": 5})["hook_sec"] == 5
+    assert "hook_sec" not in vr.normalize_opts({"hook": True})
+    assert "hook_sec" not in vr.normalize_opts({"hook": True, "hook_sec": 3})
+    ass = vr.build_ass([], 20.0, "hl", None, hook="Тест", hook_sec=5.0)
+    assert "0:00:00.00,0:00:05.00,Hook" in ass
+    assert vr.template_of({"hook": True, "hook_sec": 5})["hook_sec"] == 5
+    assert "hook_sec" not in vr.apply_template({"hook_sec": 5}, {"hook": True})

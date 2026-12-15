@@ -742,6 +742,7 @@ def build_ass(
             base += len(pt)
         if info is not None:
             info["hook_lines"] = [len(ln) for ln in hlines]
+            info["hook_scale"] = round(hs, 4)  # size after shrinking to the frame: the preview draws the title the same
         hlh = float(hst.size)
         # the preview's line step is CSS line-height 1.56 × the letter size × «Міжрядковий інтервал» whatever the font; libass's own line
         # height (hlh) depends on the font (Fira Condensed 1.2 of the letter, Montserrat 1.56), so the step is computed from the letter size
@@ -2434,7 +2435,7 @@ def template_of(opts: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     clean = normalize_opts(opts)
     tpl = {k: clean[k] for k in TEMPLATE_FIELDS}
     tpl["mode"] = frame_group(clean["frame"])  # a template is offered only for clips in the same framing family
-    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate") if k in clean})  # only when a font was picked or music set
+    tpl.update({k: clean[k] for k in ("font", "hook_font", "music", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "hook_sec", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate") if k in clean})  # only when a font was picked or music set
     tpl["fx"] = {**tpl["fx"], "plate": None}  # the plate (its phrase, its picture) belongs to one clip, not to a look
     if tpl["frame"] == "stream":
         del tpl["frame"]  # «Стрім» belongs to the video (its webcam frame), not to a look shared with podcasts
@@ -2454,7 +2455,7 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any], fra
     else:
         look["fx"] = {**look["fx"], "plate": merged.get("fx", {}).get("plate")}
     look.pop("frame", None)  # the framing (Авто / Весь кадр / Стрім) always stays the clip's own
-    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate"):
+    for k in ("font", "hook_font", "caps", "ital", "under", "light", "hook_caps", "hook_ital", "hook_under", "hook_light", "hook_sec", "preset", "hook_preset", "hook_lh", "hook_color", "hook_fg", "plate_bg", "hook_plate"):
         merged.pop(k, None)  # a template without a font puts the style's own back
     merged.update(look)
     return normalize_opts(merged)
@@ -2581,6 +2582,8 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
             o[k] = True
     o["hook_style"] = raw.get("hook_style") if raw.get("hook_style") in HOOK_STYLES else "white"
     o["hook_full"] = bool(raw.get("hook_full", False))
+    if raw.get("hook_sec") in (5, 5.0, "5"):
+        o["hook_sec"] = 5  # only «Перші 5 с» is stored; 3 s and the whole clip leave no key, so old clips and cached renders stay as they were
     o["round"] = bool(raw.get("round", False))
     hp = raw.get("hook_pos")
     try:
@@ -2661,10 +2664,11 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     return o
 
 
-def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[float] = None) -> List[int]:
+def hook_fit(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[float] = None) -> Dict[str, Any]:
     """How the render breaks this title into lines: the number of words on each line (all paragraphs, in order).
     The phone preview asks for it and breaks the title in the same places, so the clip and the preview never wrap differently
-    (the browser and libass measure letters a little differently, and a line of 900-945 px fits in one and not in the other)."""
+    (the browser and libass measure letters a little differently, and a line of 900-945 px fits in one and not in the other).
+    Also «scale»: the title size after the render shrank it so the longest word fits between the margins; the preview draws that size."""
     o = normalize_opts(raw_opts)
     pos = o["hook_pos"] if hook_pos is None else max(3.0, min(80.0, float(hook_pos)))
     info: Dict[str, Any] = {}
@@ -2676,7 +2680,12 @@ def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional
         preset=o.get("preset"), hook_preset=o.get("hook_preset"), hook_light=bool(o.get("hook_light")),
         hook_italic=bool(o.get("hook_ital")), hook_underline=bool(o.get("hook_under")), safe=o.get("safe"), info=info,
     )
-    return list(info.get("hook_lines") or [])
+    return {"lines": list(info.get("hook_lines") or []), "scale": info.get("hook_scale")}
+
+
+def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[float] = None) -> List[int]:
+    """Only the words per line of hook_fit."""
+    return hook_fit(text, raw_opts, hook_pos)["lines"]
 
 
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "", title_only: bool = False) -> str:

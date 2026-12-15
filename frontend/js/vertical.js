@@ -54,7 +54,7 @@ const Vertical = (() => {
   const TAB_KEYS = {
     frame: ["frame", "focus", "halves", "swap", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
-    hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
+    hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_sec", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
     fx: ["fx"],
     music: ["music"],
@@ -302,7 +302,7 @@ const Vertical = (() => {
     }
   }
   const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F", classic: "FFFFFF", yellow: "FFFB00" };
-  const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full",
+  const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full", "hook_sec",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
   // Same rule as the renderer: a white edge on white letters would melt them, so they keep the black one.
@@ -617,13 +617,14 @@ const Vertical = (() => {
     for (const k of HOOK_WRAP_KEYS) if (o[k] != null && o[k] !== false) sub[k] = o[k];
     const body = { text: String(text), opts: sub, hook_pos: Number.isFinite(pos) ? pos : null };
     const key = JSON.stringify(body);
-    if (hookWrapCache.has(key)) { breakHookLines(hook, hookWrapCache.get(key)); return; }
+    const fit = (r) => { if (Number(r.scale) > 0) $("vxPhone").style.setProperty("--vx-hs", r.scale); breakHookLines(hook, r.lines); };  // the render shrinks a big title to the frame: so does the preview
+    if (hookWrapCache.has(key)) { fit(hookWrapCache.get(key)); return; }
     const seq = ++hookWrapSeq;
     ctx.api("/api/vertical-hook-lines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
       .then((r) => {
         if (hookWrapCache.size > 200) hookWrapCache.clear();
-        hookWrapCache.set(key, r.lines);
-        if (seq === hookWrapSeq) breakHookLines(hook, r.lines);
+        hookWrapCache.set(key, r);
+        if (seq === hookWrapSeq) fit(r);
       })
       .catch(() => {}); // no answer: the browser's own wrap stays
   }
@@ -661,7 +662,7 @@ const Vertical = (() => {
     renderTemplates();
     if (document.activeElement !== $("vxHookText")) $("vxHookText").value = o.hook_text || ctx.clip().title || "";
     $("vxHookLh").value = Math.round((o.hook_lh || 1) * 100);
-    document.querySelectorAll("#vxHookDur button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "all") === !!o.hook_full)));
+    document.querySelectorAll("#vxHookDur button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (o.hook_full ? "all" : o.hook_sec === 5 ? "5" : "3"))));
     $("vxHookSize").value = Math.round((o.hook_size || 1) * 100);
     const streamHook = ssp ? ssp.hook_pos : null;
     const hookPos = o.hook_pos ?? streamHook ?? 9.9;
@@ -1261,7 +1262,7 @@ const Vertical = (() => {
   function drawCaption(t, paused = false) {
     const el = $("vxCap");
     const s = styleOf(st.opts.style);
-    $("vxHook").hidden = !(st.opts.hook && (st.opts.hook_full || t < 3));
+    $("vxHook").hidden = !(st.opts.hook && (st.opts.hook_full || t < (st.opts.hook_sec === 5 ? 5 : 3)));
     // a long story in «2 частини»: each part gets «Частина N/2» in the corner (the render draws it the same)
     const c = ctx.clip();
     const parts = c && c.kind === "story" && c.story_view === "parts";
@@ -2150,7 +2151,7 @@ const Vertical = (() => {
     seg("vxHookCaps", "hook_caps", (v) => v || null);
     $("vxHookDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "hook_light" : `hook_${b.dataset.k}`; setOpt(k, !st.opts[k]); } });
     $("vxDeco").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) { const k = b.dataset.k === "bold" ? "light" : b.dataset.k; setOpt(k, !st.opts[k]); } });
-    $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("hook_full", b.dataset.v === "all"); });
+    $("vxHookDur").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { if (b.dataset.v === "5") st.opts.hook_sec = 5; else delete st.opts.hook_sec; setOpt("hook_full", b.dataset.v === "all"); } });
     $("vxHookText").addEventListener("input", (e) => { const h = $("vxHook"); setHookText(h, hookCase(st.opts, e.target.value), "t" in h.dataset); });
     $("vxHookText").addEventListener("change", (e) => {
       const v = e.target.value.trim();
