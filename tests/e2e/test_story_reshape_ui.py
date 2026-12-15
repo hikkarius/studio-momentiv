@@ -67,7 +67,9 @@ def test_cut_at_the_player_with_s_and_the_button_then_group_seam_and_glue(page, 
     # the seam on the track moves the border between two neighbours
     page.locator("#edList .ed-row", has_text="2/3").click()
     page.wait_for_function("document.querySelectorAll('#edTrack .seam').length === 2")
-    box = page.locator("#edTrack .seam[data-seam='end']").bounding_box()
+    assert page.locator("#edTrack .pband.on").count() == 1 and page.locator("#edTrack .pband.dim").count() == 2  # the story is one stretch
+    assert page.locator("#edTrack .partlab.grp").count() == 3
+    box = page.locator("#edTrack .seam").last.bounding_box()
     x, y = box["x"] + box["width"] / 2, box["y"] + 30
     mid = _story_pieces()[1]
     page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x - 40, y, steps=5); page.mouse.up()
@@ -75,9 +77,24 @@ def test_cut_at_the_player_with_s_and_the_button_then_group_seam_and_glue(page, 
     p = _story_pieces()
     assert p[1]["end_sec"] == p[2]["start_sec"]
     # × glues the part to the neighbour; the last glue dissolves the frame
-    page.locator("#edTrack .seam[data-seam='end'] .x").click()
+    page.locator("#edTrack .seam .x").last.click()
     assert wait_for(page, lambda: len(_story_pieces()) == 2)
     page.locator("#edTrack .seam .x").first.click()
     assert wait_for(page, lambda: len(_story_pieces()) == 1)
     assert _story_pieces()[0]["story_group"] is None and _story_pieces()[0]["title"] == "Історія з митницею"
+    assert not page.errors
+
+
+def test_click_on_a_muted_part_of_the_track_switches_focus(page, studio, story_project):
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Історія з митницею").click()
+    page.evaluate("document.getElementById('edVideo').currentTime = 50")
+    page.click("#edCutHere")
+    assert wait_for(page, lambda: len(_story_pieces()) == 2)
+    page.wait_for_function("document.querySelectorAll('#edTrack .pband').length === 2")
+    first, second = _story_pieces()
+    assert page.evaluate("Editor.state().clipIndex") == first["clip_index"]
+    page.locator("#edTrack .pband.dim").click()
+    page.wait_for_function(f"Editor.state().clipIndex === {second['clip_index']}")
+    assert page.locator("#edTrack .pband.on").count() == 1 and page.locator("#edTrack .pband.dim").count() == 1
     assert not page.errors

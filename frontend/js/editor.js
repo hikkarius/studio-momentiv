@@ -87,22 +87,18 @@ const Editor = (() => {
     reshape(`/api/projects/${pid()}/clips/${c.clip_index}/split`, { at: [at] }, `✂ Розрізано на ${fmt(at)}`, c.clip_index);
   }
   const cutHere = (exact = false) => cutAt(video().currentTime, exact);
-  /** The × on a seam: glue the part to the neighbour on that side. */
-  function mergeSeam(end) {
-    const c = clip(), pt = partOf(c);
-    const other = pt && pt.m[end ? pt.k : pt.k - 2];
-    if (!other) return;
-    reshape(`/api/projects/${pid()}/clips/${c.clip_index}/merge`, { with_index: other.clip_index }, "Склеєно в один кліп");
+  /** The × on a seam: glue the two parts on its sides into one clip. */
+  function mergeSeam(a, b) {
+    const first = st.clips.find((o) => o.clip_index === a), c = clip();
+    if (!first) return;
+    reshape(`/api/projects/${pid()}/clips/${a}/merge`, { with_index: b }, "Склеєно в один кліп", c && (c.clip_index === b ? a : c.clip_index));
   }
   function moveSeam(x) {
-    const c = clip(), pt = partOf(c), d = st.sdrag;
-    if (!c || !pt || !d) return;
-    const other = pt.m[d.end ? pt.k : pt.k - 2];
-    if (!other) return;
-    const [lo, hi] = d.end ? [c.start_sec + MIN_PIECE, other.end_sec - MIN_PIECE] : [other.start_sec + MIN_PIECE, c.end_sec - MIN_PIECE];
-    let t = Math.max(lo, Math.min(hi, trackTime({ clientX: x })));
+    const d = st.sdrag;
+    const A = st.clips.find((o) => o.clip_index === d?.a), B = st.clips.find((o) => o.clip_index === d?.b);
+    if (!A || !B) return;
+    const t = Math.max(A.start_sec + MIN_PIECE, Math.min(B.end_sec - MIN_PIECE, trackTime({ clientX: x })));
     d.t = Math.round(t * 100) / 100;
-    d.other = other;
     d.el.style.left = `${((d.t - st.zoom.lo) / (st.zoom.hi - st.zoom.lo)) * 100}%`;
     d.el.querySelector("em").firstChild.nodeValue = `✂ ${fmt(d.t)}`;
   }
@@ -110,8 +106,7 @@ const Editor = (() => {
     const d = st.sdrag, c = clip();
     st.sdrag = null;
     if (!d || d.t == null || !c) { renderTrack(); return; }
-    const first = d.end ? c : d.other, second = d.end ? d.other : c;
-    await reshape(`/api/projects/${pid()}/clips/${first.clip_index}/seam`, { next_index: second.clip_index, at: d.t }, `✂ Межу пересунуто на ${fmt(d.t)}`, c.clip_index);
+    await reshape(`/api/projects/${pid()}/clips/${d.a}/seam`, { next_index: d.b, at: d.t }, `✂ Межу пересунуто на ${fmt(d.t)}`, c.clip_index);
   }
   /** Shift over the track: a hint where a click would cut (the end of the nearest sentence). */
   function showCutTip(e) {
@@ -544,8 +539,9 @@ const Editor = (() => {
   /** What the track shows when a clip opens (and on ⤢): the clip with a little room, so the scrollbar shows there is more. */
   function defaultView() {
     const c = clip(), R = computeZoom();
-    const pad = Math.min(VIEW_PAD, Math.max(4, len(c) * 0.25));
-    return { lo: Math.max(R.lo, c.start_sec - pad), hi: Math.min(R.hi, c.end_sec + pad) };
+    const m = groupOf(c), a = m.length > 1 ? m[0].start_sec : c.start_sec, b = m.length > 1 ? m[m.length - 1].end_sec : c.end_sec;
+    const pad = Math.min(VIEW_PAD, Math.max(4, (b - a) * 0.25));
+    return { lo: Math.max(R.lo, a - pad), hi: Math.min(R.hi, b + pad) };
   }
 
   /** Splits the words into phrases at pauses and sentence ends (a phrase stays under ~6 s, a short sentence joins the next), as [first, last] word indexes. */
@@ -625,12 +621,23 @@ const Editor = (() => {
       const w = st.trace.was, g0 = Math.max(0, p(w[0])), g1 = Math.min(100, p(w[1]));
       if (g1 > g0) h += `<div class="trace" style="left:${g0}%;width:${g1 - g0}%"><span>було ${fmt(w[0])} – ${fmt(w[1])}</span></div>`;
     }
-    h += `<div class="shade" style="left:0;width:${p(c.start_sec)}%"></div><div class="shade" style="left:${p(c.end_sec)}%;right:0"></div>`;
-    const pt = partOf(c), prevP = pt && pt.m[pt.k - 2], nextP = pt && pt.m[pt.k];
-    const seamTag = (t, which) => `<div class="seam" data-seam="${which}" style="left:${p(t)}%" title="Тягни: межа між частинами. × склеїти"><em>✂ ${fmt(t)}<b class="x" data-x="${which}" title="Склеїти частини">×</b></em></div>`;
-    h += prevP ? seamTag(c.start_sec, "start") : `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
-    h += nextP ? seamTag(c.end_sec, "end") : `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
-    if (pt) h += `<div class="partlab grp" style="left:${(p(Math.max(lo, c.start_sec)) + p(Math.min(hi, c.end_sec))) / 2}%">Частина ${pt.k}/${pt.n} · ${fmtS(len(c))}</div>`;
+    const pt = partOf(c);
+    const a0 = pt ? pt.m[0].start_sec : c.start_sec, b0 = pt ? pt.m[pt.n - 1].end_sec : c.end_sec;  // the whole story, or the clip
+    h += `<div class="shade" style="left:0;width:${p(a0)}%"></div><div class="shade" style="left:${p(b0)}%;right:0"></div>`;
+    if (pt) {
+      // CapCut-like: the story stays one stretch; the open part is bright, the others are muted (a click there opens that part)
+      pt.m.forEach((o, k) => {
+        const i = st.clips.indexOf(o), on = o === c;
+        h += `<div class="pband${on ? " on" : " dim"}" ${on ? "" : `data-go="${i}"`} style="left:${p(o.start_sec)}%;width:${p(o.end_sec) - p(o.start_sec)}%" title="${on ? "Відкрита частина" : "Клік: відкрити цю частину"}"></div>`;
+        h += `<div class="partlab grp${on ? " on" : ""}" style="left:${(p(Math.max(lo, o.start_sec)) + p(Math.min(hi, o.end_sec))) / 2}%">Частина ${k + 1} з ${pt.n} · ${fmtS(len(o))}</div>`;
+        if (k > 0) {
+          const q = pt.m[k - 1];
+          h += `<div class="seam" data-a="${q.clip_index}" data-b="${o.clip_index}" style="left:${p(o.start_sec)}%" title="Тягни: межа між частинами. × склеїти"><em>✂ ${fmt(o.start_sec)}<b class="x" data-a="${q.clip_index}" data-b="${o.clip_index}" title="Склеїти частини">×</b></em></div>`;
+        }
+      });
+    }
+    if (!pt || pt.k === 1) h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
+    if (!pt || pt.k === pt.n) h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
     if (inParts(c)) {
       const cut = splitOf(c);
       h += `<div class="split" style="left:${p(cut)}%" title="Тягни: де закінчується «Частина 1» і починається «Частина 2»"><em>✂ розріз</em></div>`;
@@ -1196,15 +1203,17 @@ const Editor = (() => {
     if (e.button > 0) return;
     e.preventDefault();
     const xEl = e.target.closest(".seam .x");
-    if (xEl) { mergeSeam(xEl.dataset.x === "end"); return; }
+    if (xEl) { mergeSeam(Number(xEl.dataset.a), Number(xEl.dataset.b)); return; }
     const seamEl = e.target.closest(".seam");
     if (seamEl) {
       video().pause();
       $("edTrack").setPointerCapture(e.pointerId);
       $("edTrack").classList.add("dragging");
-      st.sdrag = { end: seamEl.dataset.seam === "end", el: seamEl };
+      st.sdrag = { a: Number(seamEl.dataset.a), b: Number(seamEl.dataset.b), el: seamEl };
       return;
     }
+    const dimEl = e.target.closest(".pband.dim");
+    if (dimEl) { select(Number(dimEl.dataset.go)); return; }
     if (e.shiftKey && !e.target.closest(".hd, .split, .ch, .mh")) { cutAt(trackTime(e), e.altKey); return; }
     const chEl = e.target.closest(".ch");
     if (chEl) {
@@ -2164,6 +2173,11 @@ const Editor = (() => {
     else if (/^[uUгГ]$/.test(k)) mark("done");
     else if (/^[nNтТ]$/.test(k)) mark("drop");
     else if (k === "0") mark("");
+    else if (k === "Delete" && partOf(clip())) { // glue at the seam nearest to the player
+      const pt = partOf(clip()), t = video().currentTime;
+      const k2 = pt.m.slice(1).map((o, n) => ({ n, d: Math.abs(o.start_sec - t) })).sort((x, y) => x.d - y.d)[0];
+      if (k2) mergeSeam(pt.m[k2.n].clip_index, pt.m[k2.n + 1].clip_index);
+    }
     else if (/^[sSіІ]$/.test(k) && !e.ctrlKey && !e.metaKey) cutHere(e.altKey);
     else if (k === "[" || k === "х") boundToPlayhead("start");
     else if (k === "]" || k === "ї") boundToPlayhead("end");

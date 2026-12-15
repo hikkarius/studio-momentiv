@@ -1815,3 +1815,9 @@
 .ed-track.cutting, .ed-track.cutting * { cursor: crosshair; }
 .ed-cuttip { position: fixed; z-index: 90; pointer-events: none; font: 800 var(--fs-sm) var(--ed-sans); background: var(--ed-accent); color: var(--ed-accent-ink); border-radius: var(--r-sm); padding: 3px 9px; white-space: nowrap; }
 .ed-cuttip[hidden] { display: none; }
+.ed-track .pband { position: absolute; top: var(--wt); height: 30px; z-index: 3; }
+.ed-track .pband.on { box-shadow: inset 0 3px 0 var(--ed-accent), inset 0 -3px 0 var(--ed-accent); background: color-mix(in srgb, var(--ed-accent) 10%, transparent); pointer-events: none; }
+.ed-track .pband.dim { background: rgb(var(--scrim-rgb) / .5); cursor: pointer; }
+.ed-track .pband.dim:hover { background: rgb(var(--scrim-rgb) / .3); }
+.ed-track .partlab.grp:not(.on) { opacity: .6; }
+.ed-track .partlab.grp.on { background: var(--ed-accent); color: var(--ed-accent-ink); }
