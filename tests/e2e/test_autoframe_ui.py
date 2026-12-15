@@ -11,6 +11,9 @@ from tests.test_autoframe import QUIET, TALK, two_shot
 
 
 def test_focus_entry_for_two_people(page, studio, project, monkeypatch):
+    from backend import server
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):  # an earlier test's fake faces
+        f.unlink()
     # the left person talks the whole clip; the clips are ~20 s
     monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
                                                               "samples": two_shot(0, 25, TALK, QUIET)})
