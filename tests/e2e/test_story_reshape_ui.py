@@ -61,7 +61,7 @@ def test_cut_at_the_player_with_s_and_the_button_then_group_seam_and_glue(page, 
     assert wait_for(page, lambda: len(_story_pieces()) == 3)
     assert {c["story_group"] for c in _story_pieces()} == {a["story_group"]}
     # one gold frame around the three cards, a badge on each, the label above
-    assert page.locator("#edList .ed-grp .ed-row").count() == 3
+    page.wait_for_function("document.querySelectorAll('#edList .ed-grp .ed-row').length === 3")  # the list redraws after the answer
     assert page.locator("#edList .ed-grp-lab").inner_text().startswith("⛓ Одна історія · 3 частини")
     assert page.locator("#edList .ed-part").count() == 3
     # the seam on the track moves the border between two neighbours
