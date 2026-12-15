@@ -101,13 +101,18 @@ def plan_chunks(model, audio: np.ndarray, status_cb: Optional[Callable] = None) 
     regions = find_regions(audio)
     if not regions:
         return []
-    probs: list[tuple[float, float]] = []
-    for i in range(0, len(regions), DETECT_BATCH * 4):
-        part = regions[i:i + DETECT_BATCH * 4]
-        probs += detect_batch(model, [audio[int(r["s"] * SAMPLE_RATE):int(r["e"] * SAMPLE_RATE)] for r in part])
-        _report(status_cb, 0.1 * len(probs) / len(regions), f"Визначаю мову фраз: {100 * len(probs) // len(regions)}%")
-    for r, (pu, pr) in zip(regions, probs):
-        r["uk"], r["ru"] = pu, pr
+    # Whisper's encoder always looks at a full 30 s window, so each detection costs the same ~0.3 s: regions that are
+    # too short to decide anyway (they take the neighbour's language) are not sent to it at all.
+    todo = [r for r in regions if r["e"] - r["s"] >= MIN_CONFIDENT_S]
+    for r in regions:
+        r["uk"], r["ru"] = 0.5, 0.5
+    done = 0
+    for i in range(0, len(todo), DETECT_BATCH * 4):
+        part = todo[i:i + DETECT_BATCH * 4]
+        for r, (pu, pr) in zip(part, detect_batch(model, [audio[int(r["s"] * SAMPLE_RATE):int(r["e"] * SAMPLE_RATE)] for r in part])):
+            r["uk"], r["ru"] = pu, pr
+        done += len(part)
+        _report(status_cb, 0.1 * done / len(todo), f"Визначаю мову фраз: {100 * done // len(todo)}%")
     chunks = merge_chunks(label_regions(regions))
     n_ru = sum(1 for c in chunks if c["lang"] == "ru")
     log.info(f"Mixed uk+ru: {len(regions)} speech regions → {len(chunks)} chunks ({n_ru} Russian)")
