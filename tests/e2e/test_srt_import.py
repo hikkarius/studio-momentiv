@@ -1,5 +1,6 @@
 """tests/e2e/test_srt_import.py — step 2, «Слова»: own SRT replaces the clip text through the dialog, Ctrl+Z brings it back."""
 import json
+import time
 from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
 SRT = b"1\n00:00:00,000 --> 00:00:03,000\nPrivet, ce moi tekst!\n\n2\n00:00:03,000 --> 00:00:06,000\nDruhyi ryadok tut\n"
@@ -75,11 +76,25 @@ def test_clean_subtitles_shows_dialog_applies_and_ctrl_z_undoes(page, studio, pr
     page.click("#vxSrtOk")
     page.wait_for_selector("#vxSrtModal", state="hidden")
     assert "Чистозвук" in page.locator("#vxWords").inner_text()
+    page.wait_for_timeout(700)   # the change is saved on the server, as when the author looks at it first
     page.unroute("**/vertical-plan**")
-    page.route("**/vertical-plan**", lambda r: r.abort())   # the word list must come back even when the plan reload fails
-    page.keyboard.press("Control+z")
-    page.wait_for_function("!document.getElementById('vxWords').innerText.includes('Чистозвук')", timeout=5000)
+
+    def slow_plan(route):   # a real video: the plan takes seconds, the answer comes after the delayed save
+        r = route.fetch()
+        time.sleep(1.2)
+        route.fulfill(response=r)
+    page.route("**/vertical-plan**", slow_plan)
+    # the plan reloaded after Ctrl+Z must not bring the cleaned text back (it was asked before the save went out)
+    with page.expect_response("**/vertical-plan**", timeout=10000):
+        page.keyboard.press("Control+z")
+    page.wait_for_timeout(300)
+    page.unroute("**/vertical-plan**")
     assert page.locator("#vxWords").inner_text() == before
+    # Ctrl+Y brings the cleaned text back the same way
+    page.keyboard.press("Control+y")
+    page.wait_for_function("document.getElementById('vxWords').innerText.includes('Чистозвук')", timeout=5000)
+    page.wait_for_timeout(1500)
+    assert "Чистозвук" in page.locator("#vxWords").inner_text()
 
 
 def test_clean_subtitles_error_is_shown_and_nothing_changes(page, studio, project):

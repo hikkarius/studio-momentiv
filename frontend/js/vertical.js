@@ -1241,7 +1241,8 @@ const Vertical = (() => {
     renderWordChips();
     if (hookPaneOpen()) onHookPane();
     afterLook();
-    loadPlan(true).then(() => { renderControls(); st.secKey = ""; });
+    // the restored settings are saved first: the plan's words carry the saved edits (else the undone text comes back)
+    flush().then(() => loadPlan(true)).then(() => { renderControls(); st.secKey = ""; });
     renderHist();
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
