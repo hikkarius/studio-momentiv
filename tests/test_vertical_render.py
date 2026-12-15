@@ -393,9 +393,9 @@ def test_hook_line_step_follows_the_letter_size_not_the_font_line_height():
 
 def test_hook_lines_api_matches_the_helper():
     r = client.post("/api/vertical-hook-lines", json={"text": ARTUR_TITLE["hook_text"], "opts": ARTUR_TITLE, "hook_pos": 38.0})
-    assert r.status_code == 200 and r.json() == {"lines": [3, 1]}
+    assert r.status_code == 200 and r.json()["lines"] == [3, 1] and 0 < r.json()["scale"] <= ARTUR_TITLE["hook_size"]
     # nonsense input is cleaned like any other options: no title text → no lines, no error
-    assert client.post("/api/vertical-hook-lines", json={"text": "", "opts": {"hook_size": "x"}}).json() == {"lines": []}
+    assert client.post("/api/vertical-hook-lines", json={"text": "", "opts": {"hook_size": "x"}}).json()["lines"] == []
 
 
 def test_vertical_render_follows_cut_pauses(tmp_path, monkeypatch):
