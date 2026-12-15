@@ -111,3 +111,28 @@ def test_cache_of_mixed_transcript_does_not_serve_plain_ukrainian(tmp_path):
     assert load_transcript_cache_for(path, MIXED_UK_RU) is not None
     assert load_transcript_cache_for(path, "uk") is None
     assert load_transcript_cache_for(path, "auto") is None
+
+
+def test_loop_of_one_repeated_word_is_found():
+    ws = [{"start": i * 0.5, "end": i * 0.5 + 0.4, "word": w} for i, w in enumerate(
+        ["Ну", "смотри,", "два", "-два", "-два", "-два", "-два", "-два", "-два.", "Потім"])]
+    assert ml.find_loops(ws) == [(1.0, 4.4)]
+    assert ml.find_loops(ws[:6]) == []           # four repeats are still speech
+
+
+def test_looped_chunk_is_recognised_again_with_a_repetition_penalty():
+    model = MagicMock()
+    seen = {}
+
+    def fake_transcribe(piece, **kw):
+        seen.update(kw)
+        return iter([MagicMock(end=1.0, words=[_word(0.0, 1.0, " сколько ")])]), MagicMock()
+
+    model.transcribe.side_effect = fake_transcribe
+    audio = MagicMock()
+    audio.__len__ = lambda s: 16000 * 30
+    audio.__getitem__ = lambda s, k: b""
+    loop = [{"start": 5 + i * 0.3, "end": 5.2 + i * 0.3, "word": "два"} for i in range(8)]
+    out = ml._redo_loops(model, audio, [{"s": 4.0, "e": 12.0, "lang": "ru"}], loop, {"beam_size": 5}, None, "x")
+    assert seen["repetition_penalty"] == ml.LOOP_REPETITION_PENALTY and seen["language"] == "ru"
+    assert [w["word"] for w in out] == ["сколько"] and out[0]["start"] == 3.8

@@ -168,8 +168,52 @@ def mixed_pass(model, audio: np.ndarray, kwargs: dict, status_cb, batch_size: in
             piece = audio[int(start * SAMPLE_RATE):int(min(total, c["e"] + CLIP_PAD_S) * SAMPLE_RATE)]
             stream, _info = model.transcribe(piece, vad_filter=False, **_kwargs_for(c["lang"], kwargs))
             take((_Shifted(s, start) for s in stream), 0.1 + 0.9 * c["s"] / total, 0.1 + 0.9 * c["e"] / total)
+    words = _redo_loops(model, audio, chunks, words, kwargs, status_cb, label)
     words.sort(key=lambda w: (w["start"], w["end"]))
     return words, chunks
+
+
+LOOP_RUN = 6              # the same word this many times in a row is Whisper looping («два -два -два …»), not speech
+LOOP_REPETITION_PENALTY = 1.1
+
+
+def _norm_word(w: str) -> str:
+    return w.strip(" -.,!?…«»\"'").lower()
+
+
+def find_loops(words: list[dict], min_run: int = LOOP_RUN) -> list[tuple[float, float]]:
+    """Time spans where one word repeats min_run or more times in a row."""
+    spans: list[tuple[float, float]] = []
+    i = 0
+    while i < len(words):
+        j = i
+        while j + 1 < len(words) and _norm_word(words[j + 1]["word"]) == _norm_word(words[i]["word"]) and _norm_word(words[i]["word"]):
+            j += 1
+        if j - i + 1 >= min_run:
+            spans.append((words[i]["start"], words[j]["end"]))
+        i = j + 1
+    return spans
+
+
+def _redo_loops(model, audio, chunks: list[dict], words: list[dict], kwargs: dict, status_cb, label: str) -> list[dict]:
+    """A chunk where Whisper looped is recognised again, alone, with a penalty for repeats."""
+    spans = find_loops(words)
+    if not spans:
+        return words
+    total = len(audio) / SAMPLE_RATE
+    for c in chunks:
+        lo, hi = max(0.0, c["s"] - CLIP_PAD_S), min(total, c["e"] + CLIP_PAD_S)
+        if not any(lo <= a < hi for a, _b in spans):
+            continue
+        piece = audio[int(lo * SAMPLE_RATE):int(hi * SAMPLE_RATE)]
+        kw = _kwargs_for(c["lang"], dict(kwargs, repetition_penalty=LOOP_REPETITION_PENALTY))
+        stream, _info = model.transcribe(piece, vad_filter=False, **kw)
+        fresh: list[dict] = []
+        for seg in (_Shifted(s, lo) for s in stream):
+            fresh += [{"start": round(w.start, 2), "end": round(w.end, 2), "word": w.word.strip()} for w in seg.words]
+        log.info(f"Mixed uk+ru: Whisper looped in {lo:.0f}-{hi:.0f} s, recognised that chunk again ({len(fresh)} words)")
+        words = [w for w in words if not (lo <= w["start"] < hi)] + fresh
+    return words
 
 
 class _Shifted:
