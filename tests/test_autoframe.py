@@ -344,3 +344,25 @@ def test_title_only_render_has_its_own_cache_key_and_keeps_the_plate():
     assert clean != titled
     assert titled != vr.cache_key(0, 5, opts, True, "T")
     assert vr.cache_key(0, 5, opts, False, "T", False) == clean
+
+
+def test_swap_turns_split_over_only_when_asked_and_leaves_untouched_clips_alone():
+    s = two_shot(0, 10, lambda t: 0.8, lambda t: 0.8)
+    base = plan(s, 10, focus=[[0.0, "both"]])
+    vr.finish_layout(base, vr.normalize_opts({}))
+    top, bot = base.split
+    assert not base.swapped and "swap" not in vr.normalize_opts({"swap": False})
+    lay = plan(s, 10, focus=[[0.0, "both"]])
+    vr.finish_layout(lay, vr.normalize_opts({"swap": True}))
+    assert lay.swapped and lay.split == [bot, top]
+    # one stretch already «swap» + whole-clip swap = the two cancel out
+    lay = plan(s, 10, focus=[[0.0, "swap"]])
+    vr.finish_layout(lay, vr.normalize_opts({"swap": True}))
+    assert lay.split == [top, bot] and not lay.swapped
+
+
+def test_x_expr_makes_a_hard_jump_for_close_keyframes():
+    jump = vr._x_expr([(0.0, 0.2), (1.0, 0.2), (1.0 + vr.JUMP_SPAN - 0.001, 0.6)], 1920, 608)
+    move = vr._x_expr([(0.0, 0.2), (1.0, 0.2), (1.5, 0.6)], 1920, 608)
+    assert "gte(t," in jump and "clip(" not in jump
+    assert "clip(" in move

@@ -7,7 +7,7 @@ VxParts.focus = (K) => {
   const { $, st, fmtT, save, loadPlan } = K;
   const renderSec = (...a) => K.renderSec(...a);  // built after this part
   // ─── «Кого показувати» (Авто, two people in a shot) ─────────────────────────
-  const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл" };
+  const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", right: "Правого", both: "Обох навпіл", swap: "Обох навпіл ⇅" };
   const focusAt = (list, t) => { let w = "auto"; for (const [ft, fw] of list) { if (ft <= t + 1e-6) w = fw; else break; } return w; };
   /** The choices row: shown for «Авто» when some shot has two people; the pressed button is what plays now. */
   function renderHand() {
@@ -18,6 +18,7 @@ VxParts.focus = (K) => {
     if (acts.hidden === on) acts.hidden = !on;
     if (!on) return;
     const hv =!!(st.opts.halves && Object.keys(st.opts.halves).length);
+    K.renderSwap();
     if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
   }
   function renderFocus(t) {

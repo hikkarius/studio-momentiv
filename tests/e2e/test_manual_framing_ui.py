@@ -241,3 +241,30 @@ def _drag_and_zoom_single_crop(page, studio):
     page.wait_for_timeout(700)
     assert "halves" not in _opts()
     assert not page.errors
+
+
+def test_swap_drag_moves_the_picture_you_grab(page, studio, project, monkeypatch):
+    """With «Поміняти місцями» on, the top picture is the right person: dragging it moves the right person's half («bot»)."""
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxSecOpen")
+    page.click("#vxSecTiles button[data-v='both']")
+    page.wait_for_function("Vertical.state().sec.marks.length === 1")
+    page.click("#vxSecDone")
+    page.click("#vxSwap")
+    page.wait_for_function("document.getElementById('vxSwap').getAttribute('aria-pressed') === 'true'")
+    page.evaluate("document.getElementById('edVideo').currentTime = 0")
+    page.wait_for_timeout(500)
+    ph = page.locator("#vxPhone").bounding_box()
+    x, y = ph["x"] + ph["width"] / 2, ph["y"] + ph["height"] * 0.25
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 40, y + 10, steps=5)
+    page.mouse.up()
+    page.wait_for_function("!document.getElementById('vxHalvesReset').disabled", timeout=10000)
+    page.wait_for_timeout(700)
+    assert set(_opts()["halves"]) == {"bot"}
+    page.click("#vxSwap")  # swap off: the shift stays with the same person
+    page.wait_for_function("document.getElementById('vxSwap').getAttribute('aria-pressed') === 'false'")
+    page.wait_for_timeout(700)
+    assert set(_opts()["halves"]) == {"bot"} and "swap" not in _opts()
+    assert not page.errors

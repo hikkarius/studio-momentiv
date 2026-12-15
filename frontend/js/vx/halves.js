@@ -9,8 +9,12 @@ VxParts.halves = (K) => {
   // this tab's own state: halfTimer
   // ─── Split screen: move the two halves by hand ──────────────────────────────
   const HALF_KEYS = ["top", "bot"];
+  /** The key of the half drawn at place k (0 top, 1 bottom). The keys belong to the people («top» = the left one), so a half
+   * moved by hand keeps its frame when «Поміняти місцями» puts it on the other side. */
+  const halfKey = (lay, k) => HALF_KEYS[lay && lay.swapped ? 1 - k : k];
   /** The split boxes at this moment of the clip (the part of «Авто», or the whole plan), or null when it is not a split now. */
-  function splitNow() {
+  function splitNow() { const lay = splitLay(); return lay ? lay.split : null; }
+  function splitLay() {
     const plan = st.plan && st.opts.frame !== "stream" ? st.plan.layout : null;
     if (!plan) return null;
     let lay = plan;
@@ -18,7 +22,7 @@ VxParts.halves = (K) => {
       const t = Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
       lay = plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1];
     }
-    return lay && lay.kind === "split" && lay.split && lay.split.length === 2 ? lay.split : null;
+    return lay && lay.kind === "split" && lay.split && lay.split.length === 2 ? lay : null;
   }
   /** What one half shows, in source pixels: the same maths as the render's _split_chain and draw(). */
   function halfCrop(box, vw, vh, delta) {
@@ -53,7 +57,7 @@ VxParts.halves = (K) => {
   }
   function splitDown(e, boxes) {
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect(), v = K.pix(ctx.video());
-    const k = e.clientY - pr.top < pr.height / 2 ? 0 : 1, key = HALF_KEYS[k];
+    const k = e.clientY - pr.top < pr.height / 2 ? 0 : 1, key = halfKey(splitLay(), k);
     const x0 = e.clientX, y0 = e.clientY;
     const start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
     const { cw, ch } = halfCrop(boxes[k], v.videoWidth, v.videoHeight, start);
@@ -141,7 +145,7 @@ VxParts.halves = (K) => {
   }
   function splitWheel(e, boxes) {
     const ph = $("vxPhone"), pr = ph.getBoundingClientRect();
-    const key = HALF_KEYS[e.clientY - pr.top < pr.height / 2 ? 0 : 1];
+    const key = halfKey(splitLay(), e.clientY - pr.top < pr.height / 2 ? 0 : 1);
     const cur = st.half[key] || [0, 0, 1];
     const saved = (st.opts.halves && st.opts.halves[key]) || [0, 0, 1];
     const z = Math.min(3 / saved[2], Math.max(1 / saved[2], cur[2] * (e.deltaY < 0 ? 1.1 : 1 / 1.1)));
@@ -150,6 +154,23 @@ VxParts.halves = (K) => {
     st.halfTimer = setTimeout(commitHalves, 500);
   }
 
+  /** «Поміняти місцями»: the top person goes down and the bottom one up, wherever this clip splits the screen. */
+  function swapHalves() {
+    if (st.opts.swap) delete st.opts.swap; else st.opts.swap = true;
+    st.half = {};
+    save();
+    renderSwap();
+    loadPlan(true);
+  }
+  function renderSwap() {
+    const b = $("vxSwap"), lay = st.plan && st.plan.layout;
+    const any = !!lay && (lay.kind === "split" || (lay.parts || []).some((p) => p.kind === "split"));
+    if (b.disabled === any) b.disabled = !any;
+    const on = String(!!(st.opts && st.opts.swap));
+    if (b.getAttribute("aria-pressed") !== on) b.setAttribute("aria-pressed", on);
+    const title = any ? "Верхнього вниз, нижнього вгору: у всьому кліпі, де екран поділено навпіл" : "У цьому кліпі екран ніде не ділиться навпіл";
+    if (b.title !== title) b.title = title;
+  }
 
-  return { HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel };
+  return { HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel };
 };

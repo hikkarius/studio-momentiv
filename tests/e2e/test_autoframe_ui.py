@@ -11,6 +11,9 @@ from tests.test_autoframe import QUIET, TALK, two_shot
 
 
 def test_focus_entry_for_two_people(page, studio, project, monkeypatch):
+    from backend import server
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):  # an earlier test's fake faces
+        f.unlink()
     # the left person talks the whole clip; the clips are ~20 s
     monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
                                                               "samples": two_shot(0, 25, TALK, QUIET)})
@@ -63,9 +66,12 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     page.keyboard.press("ArrowRight")
     t2 = page.evaluate("Editor.state().time - Editor.state().start")
     assert abs(t2 - (t + 1)) < 0.3
-    # a chip only seeks: the choice stays «Хто говорить»
-    page.locator("#vxLane span").first.click()
+    # a chip seeks and opens its menu; nothing is chosen until a tile is picked
+    page.locator("#vxLane button").first.click()
+    page.locator("#vxLanePop").wait_for(state="visible")
     assert page.evaluate("Vertical.state().sec.marks") == []
+    page.keyboard.press("Escape")
+    page.locator("#vxLanePop").wait_for(state="hidden")
     # another framing: just the tiles
     page.click("#vxFrame button[data-v='blur']")
     page.wait_for_function("Vertical.state().strip.laneHidden")

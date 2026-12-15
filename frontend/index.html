@@ -987,17 +987,24 @@
                 <div class="vx-lane" id="vxLane" hidden></div>
                 <i class="vx-sph" id="vxSph"></i>
               </div>
+                <div class="vx-lanepop" id="vxLanePop" role="group" aria-labelledby="vxLaneWho" hidden>
+                  <div class="vx-lanehead"><b id="vxLaneWho"></b><button type="button" class="ed-btn sm" id="vxLaneSwap" title="Верхнього вниз, нижнього вгору: лише в цьому відрізку">⇅ Поміняти лише тут</button></div>
+                  <div class="vx-sectiles" id="vxLaneTiles"></div>
+                  <p class="vx-hint" id="vxLaneNote" hidden></p>
+                </div>
               </div>
               <div class="vx-frameacts" id="vxFrameActs" hidden>
                 <span class="vx-fa-lbl">Хто в кадрі</span>
                 <span class="vx-fa-chip" title="Кадр сам показує того, хто говорить; коли говорять обоє, екран ділиться навпіл">Авто</span>
                 <button type="button" class="ed-btn sm" id="vxSecOpen" aria-expanded="false" title="Цілий кадр, відрізки по секундах і вибір, кого показувати в кожному"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Правити по секундах</button>
+                <button type="button" class="ed-btn sm" id="vxSwap" aria-pressed="false" disabled>⇅ Поміняти місцями</button>
                 <span class="vx-fa-sp"></span>
                 <button type="button" class="ed-btn sm" id="vxHalvesReset" title="Скинути положення кадру до авто" aria-label="Скинути положення кадру до авто" disabled>↺</button>
                 <button type="button" class="ed-btn sm" id="vxHelpBtn" aria-expanded="false" aria-controls="vxHelpPop" title="Довідник: як працює «Авто»" aria-label="Довідник: як працює «Авто»"><svg class="i" aria-hidden="true"><use href="#i-info"/></svg></button>
                 <div class="vx-fa-pop" id="vxHelpPop" role="region" aria-label="Довідник: хто в кадрі" hidden>
                   <b>Хто на екрані, вирішує «Авто»</b>
                   <div class="vx-note" id="vxNote" hidden></div>
+                  <p>Кольорові поділки під кадрами показують, хто на екрані. Натисни на поділку й обери: лівий, правий чи обидва. «⇅ Поміняти місцями» міняє верхнього й нижнього, коли екран поділено навпіл.</p>
                   <p>«Правити по секундах» відкриває цілий кадр і відрізки: для кожного можна обрати, кого показувати. «↺ Скинути» повертає кадр до того, що обрав автомат.</p>
                   <p>Щоб посунути кадр, тягни картинку на телефоні, а коліщатко наближає.</p>
                 </div>
