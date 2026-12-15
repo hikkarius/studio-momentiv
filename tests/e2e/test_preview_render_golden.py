@@ -60,6 +60,8 @@ LOOKS = [
                                  "hook_style": "outline", "hook_size": 1.4, "hook_font": "oswald", "hook_lh": 1.5}),
     ("title-plate-unbounded", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Ніхто не чекав такого кінця історії",
                                "hook_preset": "blk", "hook_size": 1.2, "hook_font": "unbounded", "hook_lh": 0.8}),
+    ("title-long-word-shrinks", {"style": "one", "frame": "blur", "hook": True, "hook_full": True,   # the render shrinks it to the frame: so does the preview
+                                 "hook_text": "Як Буткевич ловив фальшивомонетчиків", "hook_size": 2.0}),
 ]
 if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
     LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])
@@ -199,3 +201,28 @@ def test_preview_frame_matches_rendered_frame(page, studio, golden, name, opts):
     if opts.get("hook"):
         assert len(pb) >= 2, f"{name}: the title and the subtitles should both be there: {msg}"
     assert not page.errors
+
+
+@pytest.mark.parametrize("opts,at,shown", [
+    ({"hook": True, "hook_sec": 5}, 4.0, True),    # «Перші 5 с»
+    ({"hook": True, "hook_sec": 5}, 5.5, False),
+    ({"hook": True}, 4.0, False),                  # «Перші 3 с»: no hook_sec key at all
+    ({"hook": True}, 2.0, True),
+])
+def test_title_duration_in_preview(page, studio, golden, opts, at, shown):
+    idx = golden
+    r = page.request.patch(f"{studio['url']}/api/projects/{PID}/clips/{idx}", data={"vertical_opts": {"style": "one", "frame": "blur", **opts}})
+    assert r.ok, r.text()
+    _preview_shot(page, studio, idx)
+    page.evaluate(f"""async () => {{
+        const v = document.getElementById('edVideo');
+        v.currentTime = {CLIP_START + at};
+        await new Promise((r) => v.addEventListener('seeked', r, {{ once: true }}));
+    }}""")
+    page.wait_for_timeout(400)
+    assert page.locator("#vxHook").is_hidden() == (not shown)
+    saved = next(c for c in db.get_candidate_clips(PID) if c["clip_index"] == idx)
+    vo = saved.get("vertical_opts") or {}
+    if isinstance(vo, str):
+        vo = json.loads(vo)
+    assert ("hook_sec" in vo) == ("hook_sec" in opts)
