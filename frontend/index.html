@@ -1371,6 +1371,11 @@
               <section class="vx-pane" data-t="text" hidden>
                 <h3>Текст субтитрів</h3>
                 <p class="vx-lead">Клік по слову: відео стрибне туди, а слово можна виправити.</p>
+                <div class="vx-clean">
+                  <button type="button" class="ed-btn sm" id="vxClean" title="Gemini послухає звук кліпу й виправить слова: сленг, пропущене «не», вигуки, розділові знаки. Таймінг слів не зміниться."><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg> Почистити субтитри</button>
+                  <button type="button" class="ed-btn sm" id="vxCleanAgain" hidden title="Відкрити ще раз правки, які Gemini вже запропонував для цього кліпу (без нового запиту)">Правки Gemini</button>
+                  <span class="ed-small" id="vxCleanNote" aria-live="polite">ШІ звірить текст зі звуком кліпу</span>
+                </div>
                 <div class="vx-srt-drop" id="vxSrtDrop">
                   <svg class="i" aria-hidden="true"><use href="#i-upload"/></svg>
                   <span>Свої субтитри: перетягни <b>.srt</b> сюди або</span>
@@ -1621,7 +1626,7 @@
 </div>
 <div class="vx-modal modal-backdrop vx-srtm" id="vxSrtModal" role="dialog" aria-modal="true" aria-labelledby="vxSrtTitle" hidden>
   <div class="vx-modal-box">
-    <div class="vx-croph"><h3 id="vxSrtTitle">Свої субтитри · <span id="vxSrtName"></span></h3><button type="button" class="modal-close-btn" id="vxSrtX" aria-label="Закрити">✕</button></div>
+    <div class="vx-croph"><h3 id="vxSrtTitle">Свої субтитри</h3><button type="button" class="modal-close-btn" id="vxSrtX" aria-label="Закрити">✕</button></div>
     <div class="vx-srt-sum" id="vxSrtSum"></div>
     <div class="vx-srt-rows" id="vxSrtRows"></div>
     <div class="ed-small" id="vxSrtNote"></div>

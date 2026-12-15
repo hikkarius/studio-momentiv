@@ -708,7 +708,7 @@ const Vertical = (() => {
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
   let focusAt, renderFocus, setFocus, setFocusList;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
-  let wireSrt;
+  let wireSrt, resetClean;
 
   function renderNote() {
     const n = $("vxNote");
@@ -895,6 +895,7 @@ const Vertical = (() => {
     st.opts.edits = edits;
     const e = edits[w.id];
     w.word = !e ? w.orig : e.w === "" ? "" : e.w;
+    if (!wasSwear && !mode) delete w.raw;   // the shown text is the edited one now (Ctrl+Z compares with it)
     if (e && e.k !== undefined) w.key = e.k;
     st.capKey = "";
     closeWordEdit();
@@ -1226,6 +1227,13 @@ const Vertical = (() => {
     st.opts = s.o;
     st.secCuts = s.c;
     st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
+    // the word list follows the restored edits at once (the plan reload below may be slow or fail)
+    const ed = st.opts.edits || {};
+    for (const w of st.words) {
+      const e = ed[w.id], want = e && "w" in e ? e.w : w.orig, have = w.raw !== undefined ? w.raw : w.word;
+      if (want !== have) { w.word = want; delete w.raw; }
+    }
+    st.capKey = "";
     if (wasFrame !== st.opts.frame) { setStreamUse(st.opts.frame === "stream"); if (st.opts.frame !== "stream") st.view = "phone"; }
     uh.last = JSON.stringify(uhSnap());
     uh.t = 0;
@@ -1235,7 +1243,8 @@ const Vertical = (() => {
     renderWordChips();
     if (hookPaneOpen()) onHookPane();
     afterLook();
-    loadPlan(true).then(() => { renderControls(); st.secKey = ""; });
+    // the restored settings are saved first: the plan's words carry the saved edits (else the undone text comes back)
+    flush().then(() => loadPlan(true)).then(() => { renderControls(); st.secKey = ""; });
     renderHist();
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
@@ -1834,6 +1843,7 @@ const Vertical = (() => {
     st.live = null;
     uhReset();
     autoStream();
+    if (resetClean) resetClean();
     $("vxWedit").hidden = true;
     renderControls();
     renderNote();
@@ -1950,7 +1960,7 @@ const Vertical = (() => {
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
-    ({ wireSrt } = VxParts.srt(K));
+    ({ wireSrt, resetClean } = VxParts.srt(K));
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));

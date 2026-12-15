@@ -1,0 +1,247 @@
+"""subtitle_cleaner.py: «Почистити субтитри» — Gemini's corrected lines are laid over the SAME words (timing never moves)."""
+import json
+import shutil
+import subprocess
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+import subtitle_cleaner as sc
+from backend import db, server
+from backend.server import app
+
+client = TestClient(app)
+
+
+def W(*texts, gap=0.3):
+    out, t = [], 0.0
+    for k, x in enumerate(texts):
+        out.append({"id": f"{10 + t:.2f}", "start": round(t, 2), "end": round(t + 0.25, 2), "word": x})
+        t += gap
+    return out
+
+
+# ─── Laying new text over old words ──────────────────────────────────────────
+
+def test_same_words_new_punctuation_and_case():
+    assert sc.align_line(["привіт", "як", "справи"], "Привіт, як справи?") == ["Привіт,", "як", "справи?"]
+
+
+def test_missing_ne_joins_the_next_word():
+    assert sc.align_line(["я", "знаю", "це"], "Я не знаю це") == ["Я", "не знаю", "це"]
+
+
+def test_long_inserted_word_joins_the_previous_word():
+    assert sc.align_line(["ну", "давай"], "ну блін давай") == ["ну", "блін", "давай"] or \
+        sc.align_line(["ну", "давай"], "ну блін давай") == ["ну блін", "давай"]
+    assert sc.align_line(["ну", "давай"], "ну давай поїхали") == ["ну", "давай поїхали"]
+
+
+def test_misheard_word_replaced_in_place():
+    assert sc.align_line(["це", "було", "супер", "кліво"], "Це було супер клёво") == ["Це", "було", "супер", "клёво"]
+
+
+def test_dropped_word_goes_empty_and_empty_line_removes_all():
+    assert sc.align_line(["а", "так", "так", "ось"], "А так ось") == ["А", "так", "", "ось"] or \
+        sc.align_line(["а", "так", "так", "ось"], "А так ось") == ["А", "", "так", "ось"]
+    assert sc.align_line(["дякую", "за", "перегляд"], "") == ["", "", ""]
+
+
+def test_runaway_answer_is_not_trusted():
+    old = ["так"]
+    assert sc.align_line(old, "так " + "бла " * 20) == old
+
+
+def test_word_count_always_kept():
+    old = ["a", "b", "c", "d", "e"]
+    for new in ["x", "x y z w v u t", "a b c", "q a w b e c", "a, b. c d e!"]:
+        assert len(sc.align_line(old, new)) == len(old)
+
+
+def test_lines_split_on_pause_and_length():
+    words = W(*["w"] * 12)
+    assert [len(x) for x in sc.make_lines(words)] == [10, 2]
+    words[5]["start"] += 2.0
+    assert [len(x) for x in sc.make_lines(words)][0] == 5
+
+
+def test_plan_changes_returns_only_changed_ids_and_rows():
+    words = W("я", "знаю", "це", "кліво")
+    lines = [[0, 1], [2, 3]]
+    out = sc.plan_changes(words, lines, [{"n": 0, "t": "Я не знаю"}, {"n": 1, "t": "це кліво"}, {"n": 9, "t": "зайве"}, "сміття"])
+    assert out["next"] == {words[0]["id"]: "Я", words[1]["id"]: "не знаю"}
+    assert out["changed"] == 2 and len(out["rows"]) == 1
+    assert out["rows"][0]["was"] == "я знаю" and out["rows"][0]["now"] == "Я не знаю"
+
+
+def test_prompt_has_timed_numbered_lines():
+    words = W("hola", "que", "tal")
+    p = sc.build_prompt(words, sc.make_lines(words), "іспанська")
+    assert "0|0:00.0-0:00.8|hola que tal" in p and "іспанська" in p
+    assert "НЕ перекладай" in p and "російською" in p   # spoken language is kept (Russian stays Russian)
+
+
+def test_clean_clip_uses_one_request_and_keeps_ids(monkeypatch):
+    monkeypatch.setattr(sc, "clip_audio", lambda *a, **k: b"mp3")
+    calls = []
+
+    def ask(audio, prompt):
+        calls.append(prompt)
+        return [{"n": 0, "t": "No sé, wey."}], "fake-lite"
+    words = W("se", "wey")
+    out = sc.clean_clip("x.mp4", 10.0, 20.0, words, "іспанська", ask=ask)
+    assert len(calls) == 1 and out["model"] == "fake-lite"
+    assert out["next"] == {words[0]["id"]: "No sé,", words[1]["id"]: "wey."}
+
+
+def test_clean_clip_refuses_empty_and_too_long():
+    with pytest.raises(sc.CleanError):
+        sc.clean_clip("x.mp4", 0, 10, [{"id": "1.00", "start": 0, "end": 1, "word": " "}], "uk", ask=lambda a, p: ([], "m"))
+    with pytest.raises(sc.CleanError):
+        sc.clean_clip("x.mp4", 0, 400, W("a"), "uk", ask=lambda a, p: ([], "m"))
+
+
+# ─── Gemini: fallback and honest errors ──────────────────────────────────────
+
+class FakeModels:
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.calls = []
+
+    def generate_content(self, model, contents, config):
+        self.calls.append((model, contents))
+        a = self.answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return SimpleNamespace(text=a)
+
+
+def test_ask_gemini_sends_audio_and_falls_back(monkeypatch):
+    import ai_selector as ai
+    monkeypatch.setattr(ai, "mark_exhausted_today", lambda m: None)
+    fm = FakeModels([RuntimeError("503 UNAVAILABLE"), json.dumps([{"n": 0, "t": "ok"}])])
+    data, model = sc.ask_gemini(b"ID3fake", "prompt", models=["m1", "m2"], client=SimpleNamespace(models=fm))
+    assert model == "m2" and data == [{"n": 0, "t": "ok"}]
+    part = fm.calls[1][1][0]
+    assert part.inline_data.mime_type == "audio/mp3" and part.inline_data.data == b"ID3fake"
+
+
+@pytest.mark.parametrize("err, msg", [
+    ("429 RESOURCE_EXHAUSTED quota", sc.QUOTA_MESSAGE),
+    ("400 API key not valid", sc.BAD_KEY_MESSAGE),
+    ("503 UNAVAILABLE", sc.BUSY_MESSAGE),
+])
+def test_ask_gemini_errors_are_plain_ukrainian(monkeypatch, err, msg):
+    import ai_selector as ai
+    monkeypatch.setattr(ai, "mark_exhausted_today", lambda m: None)
+    fm = FakeModels([RuntimeError(err), RuntimeError(err)])
+    with pytest.raises(sc.CleanError) as e:
+        sc.ask_gemini(b"x", "p", models=["m1", "m2"], client=SimpleNamespace(models=fm))
+    assert str(e.value) == msg
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg")
+def test_clip_audio_is_small_mono_mp3_without_files(tmp_path):
+    src = tmp_path / "v.wav"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=8", "-ac", "2", str(src)],
+                   check=True, timeout=30)
+    before = set(tmp_path.iterdir())
+    data = sc.clip_audio(str(src), 2.0, 6.0)
+    assert set(tmp_path.iterdir()) == before
+    assert 8_000 < len(data) < 40_000   # 4 s at 32 kbit/s ≈ 16 KB
+
+
+# ─── Endpoint ────────────────────────────────────────────────────────────────
+
+def _project(src):
+    pid = f"test_clean_{uuid.uuid4().hex[:8]}"
+    db.create_project(pid, "Подкаст", str(src), 600)
+    db.save_candidate_clips(pid, [{"start": 10.0, "end": 40.0, "title": "Т", "score": 90}])
+    return pid
+
+
+def test_endpoint_passes_clip_bounds_and_language(monkeypatch, tmp_path):
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"x")
+    pid = _project(src)
+    seen = {}
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: ([], [], "es"))
+
+    def fake_clean(source, start, end, words, lang):
+        seen.update(source=source, start=start, end=end, words=words, lang=lang)
+        return {"next": {}, "rows": [], "changed": 0, "model": "m", "words": 1}
+    monkeypatch.setattr(server.subtitle_cleaner, "clean_clip", fake_clean)
+    r = client.post(f"/api/projects/{pid}/clips/1/clean-subtitles",
+                    json={"words": [{"id": "10.50", "start": 0.5, "end": 0.9, "word": "hola"}]})
+    assert r.status_code == 200
+    assert seen["start"] == 10.0 and seen["end"] == 40.0 and seen["words"][0]["word"] == "hola"
+    assert seen["lang"] != "es"   # a human language name goes into the prompt, not the code
+
+
+def test_endpoint_error_is_plain_text(monkeypatch, tmp_path):
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"x")
+    pid = _project(src)
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: ([], [], "uk"))
+
+    def boom(*a, **k):
+        raise sc.CleanError(sc.QUOTA_MESSAGE)
+    monkeypatch.setattr(server.subtitle_cleaner, "clean_clip", boom)
+    r = client.post(f"/api/projects/{pid}/clips/1/clean-subtitles", json={"words": []})
+    assert r.status_code == 503 and r.json()["detail"] == sc.QUOTA_MESSAGE
+
+
+def test_endpoint_missing_video(tmp_path):
+    pid = _project(tmp_path / "gone.mp4")
+    r = client.post(f"/api/projects/{pid}/clips/1/clean-subtitles", json={"words": []})
+    assert r.status_code == 404
+
+
+# ─── Real answers from the laptop check (2026-12-15): Gemini moves words between lines and repeats lines ─
+
+def _case(pairs):
+    words, lines, ans, t = [], [], [], 0.0
+    for n, (was, now) in enumerate(pairs):
+        ln = []
+        for x in was.split():
+            words.append({"id": f"{t:.2f}", "start": t, "end": t + 0.2, "word": x})
+            ln.append(len(words) - 1)
+            t += 0.3
+        lines.append(ln)
+        ans.append({"n": n, "t": now})
+    return words, lines, ans
+
+
+def test_words_moved_to_another_line_stay_on_their_own_time():
+    words, lines, ans = _case([
+        ("Miguel Ángel, ¿quién es? Ah, bueno,", "Miguel Ángel, ¿quién es?"),
+        ("él ya lo sabe, como", "Ah, bueno, él ya lo sabe, como"),
+    ])
+    out = sc.plan_changes(words, lines, ans)
+    assert out["changed"] == 0 and out["rows"] == []
+
+
+def test_a_repeated_line_does_not_replace_what_was_said():
+    words, lines, ans = _case([
+        ("Харьков, Київ, Днепр, Одеса,", "Харьков, Київ, Днепр, Одеса, Вінниця, Полтава, Львов."),
+        ("дуже часто в тік -токі попадалася.", "Харьков, Київ, Днепр, Одеса, Вінниця, Полтава, Львов."),
+    ])
+    out = sc.plan_changes(words, lines, ans)
+    said = [out["next"].get(w["id"], w["word"]) for w in words[4:]]
+    assert said == ["дуже", "часто", "в", "тік", "-токі", "попадалася."]
+
+
+def test_long_run_of_dropped_words_is_kept_unless_line_is_phantom():
+    words, lines, ans = _case([("a b c d e f g h", "a h")])
+    assert sc.plan_changes(words, lines, ans)["changed"] == 0
+    words, lines, ans = _case([("дякую за перегляд", ""), ("так", "Так.")])
+    out = sc.plan_changes(words, lines, ans)
+    assert [out["next"][w["id"]] for w in words[:3]] == ["", "", ""]
+
+
+def test_skipped_line_stays():
+    words, lines, ans = _case([("я знаю", "Я не знаю"), ("ну так", "")])
+    out = sc.plan_changes(words, lines, ans[:1])
+    assert out["next"] == {words[0]["id"]: "Я", words[1]["id"]: "не знаю"}

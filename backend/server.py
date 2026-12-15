@@ -33,6 +33,7 @@ import profanity
 import subtitles_generator
 import reactions
 import streamer
+import subtitle_cleaner
 import title_ideas
 import translation
 import vertical_render
@@ -1125,6 +1126,34 @@ def preview_clip_pauses(project_id: str, clip_index: int):
         cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=gap, keep=keep)
         out[name] = {"min_gap": gap, "keep": keep, "count": len(cuts), "removed_sec": pauses.removed(cuts)}
     return {"tempos": out}
+
+
+class CleanWord(BaseModel):
+    id: str = Field(max_length=20)
+    start: float
+    end: float
+    word: str = Field(max_length=120)
+
+
+class CleanSubtitlesRequest(BaseModel):
+    words: List[CleanWord] = Field(max_length=3000)
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/clean-subtitles")
+def clean_subtitles(project_id: str, clip_index: int, req: CleanSubtitlesRequest):
+    """«Почистити субтитри»: Gemini listens to the clip and corrects its words; nothing is saved here —
+    the page shows «Було → Буде» and applies the result as the author's own word edits (Ctrl+Z works)."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    source = proj.get("source_path") or ""
+    if not source or not Path(source).exists():
+        raise HTTPException(status_code=404, detail="Файл відео не знайдено, тому звук кліпу недоступний.")
+    lang, _ = _project_lang(proj)
+    from languages import language_name
+    try:
+        return subtitle_cleaner.clean_clip(source, float(clip["start_sec"]), float(clip["end_sec"]),
+                                           [w.model_dump() for w in req.words], language_name(lang))
+    except subtitle_cleaner.CleanError as e:
+        raise HTTPException(status_code=503, detail=str(e))
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/title-ideas")
