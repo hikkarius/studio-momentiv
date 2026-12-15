@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import Callable, Optional
 
 from config_loader import CONFIG
-from languages import AUTO, INITIAL_PROMPTS, language_label, vad_parameters
+from languages import AUTO, INITIAL_PROMPTS, MIXED_UK_RU, language_label, vad_parameters
 from utils import extract_audio
 
 log = logging.getLogger("shorts_core")
@@ -107,7 +107,8 @@ def load_transcript_cache_for(video_path: str, language: str) -> tuple[list, lis
             return None
         data = json.loads(p.read_text(encoding="utf-8"))
         requested = data.get("requested") or data["lang"]
-        if requested != language and not (language != AUTO and data["lang"] == language):
+        # a «Ukrainian + Russian» transcript is saved as "uk" but must not serve the plain Ukrainian choice
+        if requested != language and not (language != AUTO and data["lang"] == language and requested != MIXED_UK_RU):
             log.info(f"Cache {p.name} is for language {requested!r}, need {language!r}: transcribing again")
             return None
         log.info(f"Cache HIT → {p.name}")
@@ -356,6 +357,28 @@ def _batched_pass(model, audio, kwargs: dict, cfg_lang: str, status_cb, batch_si
     return split_segments_from_words(words), words, lang
 
 
+def _mixed_pass(model, audio_path: str, kwargs: dict, status_cb, batch_size: int, label: str):
+    """«Ukrainian + Russian»: the language is chosen per phrase (see mixed_language.py). Returns (segments,
+    words, "uk"): the transcript counts as Ukrainian for Gemini, titles and translation."""
+    import mixed_language
+    from faster_whisper.audio import decode_audio
+
+    audio = decode_audio(audio_path, sampling_rate=SAMPLE_RATE)
+    if status_cb:
+        status_cb("Мова відео: українська + російська (визначаю по фразах)")
+    ladder = [batch_size] + ([OOM_FALLBACK_BATCH] if batch_size > OOM_FALLBACK_BATCH else []) if batch_size > 0 else [0]
+    for b in ladder:
+        try:
+            words, _chunks = mixed_language.mixed_pass(model, audio, kwargs, status_cb, b, label)
+            return split_segments_from_words(words), words, "uk"
+        except Exception as ex:
+            if b == 0 or not _is_oom(ex):
+                raise
+            log.warning(f"Mixed-language pass (batch {b}) ran out of video memory: {ex}")
+    words, _chunks = mixed_language.mixed_pass(model, audio, kwargs, status_cb, 0, label)
+    return split_segments_from_words(words), words, "uk"
+
+
 def faster_whisper_pass(model, audio_path: str, kwargs: dict, cfg_lang: str, status_cb,
                         batch_size: int = 0, device: str = "cpu"):
     """One Faster-Whisper transcription. batch_size > 0: batched decoding (several 30 s chunks at
@@ -363,6 +386,8 @@ def faster_whisper_pass(model, audio_path: str, kwargs: dict, cfg_lang: str, sta
     Returns (segments, words, detected_lang)."""
     kwargs = dict(kwargs)
     label = "CUDA" if device == "cuda" else "Whisper"
+    if cfg_lang == MIXED_UK_RU:
+        return _mixed_pass(model, audio_path, kwargs, status_cb, batch_size, label)
     source = audio_path
     if batch_size > 0:
         from faster_whisper.audio import decode_audio
@@ -546,14 +571,16 @@ def transcribe_media(
                     raise
         else:
             # openai-whisper format
+            # the old engine cannot switch languages inside a video: «Ukrainian + Russian» becomes plain Ukrainian
+            oai_lang = "uk" if cfg_lang == MIXED_UK_RU else cfg_lang
             oai_kwargs: dict = {
                 "word_timestamps": True,
-                "language": None if cfg_lang == AUTO else cfg_lang,
+                "language": None if oai_lang == AUTO else oai_lang,
             }
-            if cfg_lang in INITIAL_PROMPTS:
-                oai_kwargs["initial_prompt"] = INITIAL_PROMPTS[cfg_lang]
+            if oai_lang in INITIAL_PROMPTS:
+                oai_kwargs["initial_prompt"] = INITIAL_PROMPTS[oai_lang]
             res = model.transcribe(audio_path, **oai_kwargs)
-            detected_lang = res.get("language") or (cfg_lang if cfg_lang != AUTO else "uk")
+            detected_lang = res.get("language") or (oai_lang if oai_lang != AUTO else "uk")
             log.info(f"Detected language (openai-whisper): {detected_lang}")
             for seg in res.get("segments", []):
                 segments.append({
