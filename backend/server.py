@@ -2276,22 +2276,43 @@ def split_clip(project_id: str, clip_index: int, payload: SplitClipRequest):
 
     proj, clip = _get_project_and_clip(project_id, clip_index)
     start, end = float(clip["start_sec"]), float(clip["end_sec"])
-    if payload.at:
+    min_len = STORY_PART_MIN
+    if payload.at:  # the author's own cut: pieces may be short (not under MIN_PIECE)
         cuts = sorted(round(float(x), 2) for x in payload.at)
+        min_len = db.MIN_PIECE
         if len(cuts) > 2:
-            raise HTTPException(status_code=400, detail="Можна розділити щонайбільше на 3 частини.")
+            raise HTTPException(status_code=400, detail="За раз можна розрізати щонайбільше на 3 частини.")
     elif payload.parts:
         cuts = split_points(start, end, _transcript_words(proj), payload.parts)
     else:
         raise HTTPException(status_code=400, detail="Вкажи, на скільки частин ділити.")
-    if not cuts or not valid_cuts(cuts, start, end):
-        raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(STORY_PART_MIN)} с.")
+    if not cuts or not valid_cuts(cuts, start, end, min_len):
+        raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(min_len)} с.")
     pieces = db.split_clip(project_id, clip_index, cuts)
     if not pieces:
         raise HTTPException(status_code=404, detail="Кліп не знайдено.")
     _drop_clip_files(project_id, clip_index, vertical=True)
     _sync_metadata_json(project_id)
     return {"status": "split", "clips": pieces}
+
+
+class SeamRequest(BaseModel):
+    next_index: int  # the piece that starts where this one ends
+    at: float  # the new border (absolute seconds)
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/seam")
+def move_clip_seam(project_id: str, clip_index: int, payload: SeamRequest):
+    """Moves the border between a clip and the piece after it (both change; each stays at least 5 s)."""
+    _get_project_and_clip(project_id, clip_index)
+    _get_project_and_clip(project_id, payload.next_index)
+    pieces = db.move_seam(project_id, clip_index, payload.next_index, payload.at)
+    if not pieces:
+        raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(db.MIN_PIECE)} с.")
+    for i in (clip_index, payload.next_index):
+        _drop_clip_files(project_id, i, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "moved", "clips": pieces}
 
 
 class MergeClipRequest(BaseModel):

@@ -1787,3 +1787,31 @@
 .vx-srt-rows .o { color: var(--ed-muted); } .vx-srt-rows .n { color: var(--accent-text); font-weight: 600; } .vx-srt-rows .ar, .vx-srt-rows .more { color: var(--ed-faint); text-align: center; }
 .vx-srt-rows .more { grid-column: 1 / -1; text-align: left; }
 .vx-srt-act { display: flex; justify-content: space-between; margin-top: 14px; }
+
+/* ─── One story cut into parts: a thin gold frame with a light gold fill, in the strip, on the map and on the track ─── */
+.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; gap: 3px; list-style: none; }
+.ed-grp-lab { font: 800 var(--fs-xs) var(--ed-sans); color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
+.ed-grp-cards { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; border: 2px solid var(--ed-accent); border-radius: calc(var(--r-md) + 2px);
+  background: color-mix(in srgb, var(--ed-accent) 9%, transparent); }
+.ed-grp .ed-row { overflow: visible; position: relative; border-color: transparent; border-radius: 0; background: transparent; }
+.ed-grp .ed-row:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+.ed-grp .ed-row:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+.ed-grp .ed-row + .ed-row { border-left: 1px solid color-mix(in srgb, var(--ed-accent) 45%, transparent); }
+.ed-grp .ed-row + .ed-row::before { content: "⛓"; position: absolute; left: -10px; top: 50%; transform: translateY(-50%); z-index: 3; width: 18px; height: 18px; display: grid; place-items: center;
+  font-size: 11px; line-height: 1; border-radius: 50%; background: var(--ed-accent); color: var(--ed-accent-ink); pointer-events: none; }
+.ed-grp .ed-th { overflow: hidden; border-radius: var(--r-md) 0 0 var(--r-md); }
+.ed-grp .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: none; background: color-mix(in srgb, var(--ed-accent) 16%, transparent); }
+.ed-part { position: absolute; left: 6px; top: 26px; z-index: 2; font: 800 var(--fs-xs) var(--ed-sans); padding: 0 5px; border-radius: var(--r-sm); background: var(--ed-accent); color: var(--ed-accent-ink); }
+.ed-ov .c.grp { box-shadow: inset 0 0 0 1.5px var(--ed-accent); border-radius: 0; margin-left: -1px; background: color-mix(in srgb, var(--ed-accent) 30%, var(--ed-cand)); }
+.ed-ov .c.grp.g1 { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .ed-ov .c.grp.gn { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.ed-ov .c.grp.g1.gn { border-radius: var(--r-sm); }
+.ed-track .seam { position: absolute; top: calc(var(--wt) - 6px); height: 42px; width: 14px; margin-left: -7px; z-index: 6; cursor: ew-resize; }
+.ed-track .seam::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 3px dashed var(--ed-accent); }
+.ed-track .seam em { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font: 800 var(--fs-xs) var(--ed-sans); font-style: normal; white-space: nowrap;
+  background: var(--ed-accent); color: var(--ed-accent-ink); border-radius: var(--r-sm); padding: 1px 6px; display: inline-flex; gap: 6px; align-items: center; }
+.ed-track .seam .x { font-weight: 800; cursor: pointer; padding: 0 3px; border-radius: var(--r-sm); background: rgba(0, 0, 0, .18); }
+.ed-track .seam .x:hover { background: rgba(0, 0, 0, .4); }
+.ed-track .partlab.grp { border: 1px solid var(--ed-accent); }
+.ed-track.cutting, .ed-track.cutting * { cursor: crosshair; }
+.ed-cuttip { position: fixed; z-index: 90; pointer-events: none; font: 800 var(--fs-sm) var(--ed-sans); background: var(--ed-accent); color: var(--ed-accent-ink); border-radius: var(--r-sm); padding: 3px 9px; white-space: nowrap; }
+.ed-cuttip[hidden] { display: none; }

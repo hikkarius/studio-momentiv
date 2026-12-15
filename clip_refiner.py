@@ -457,7 +457,7 @@ def split_points(start: float, end: float, words: list[dict] | None, parts: int,
     return cuts if valid_cuts(cuts, start, end) else None
 
 
-def valid_cuts(cuts: list[float], start: float, end: float) -> bool:
-    """Increasing cuts inside the clip, every piece at least STORY_PART_MIN long."""
+def valid_cuts(cuts: list[float], start: float, end: float, min_len: float = STORY_PART_MIN) -> bool:
+    """Increasing cuts inside the clip, every piece at least `min_len` long."""
     edges = [float(start), *[float(c) for c in cuts], float(end)]
-    return len(cuts) >= 1 and all(b - a >= STORY_PART_MIN - 1e-6 for a, b in zip(edges, edges[1:]))
+    return len(cuts) >= 1 and all(b - a >= min_len - 1e-6 for a, b in zip(edges, edges[1:]))

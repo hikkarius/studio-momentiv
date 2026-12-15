@@ -59,7 +59,7 @@ def test_split_endpoint_makes_clips_keeping_state_and_cuts():
 
 def test_split_at_a_moment_and_bad_requests():
     _project()
-    assert client.post("/api/projects/p_r/clips/1/split", json={"at": [105.0]}).status_code == 400  # a 5 s piece
+    assert client.post("/api/projects/p_r/clips/1/split", json={"at": [102.0]}).status_code == 400  # a 2 s piece
     assert client.post("/api/projects/p_r/clips/1/split", json={}).status_code == 400
     assert client.post("/api/projects/p_r/clips/3/split", json={"parts": 3}).status_code == 400  # 30 s: no 3 × 15 s
     r = client.post("/api/projects/p_r/clips/3/split", json={"parts": 2})  # 15 + 15 fits
@@ -89,3 +89,31 @@ def test_far_or_too_long_clips_do_not_merge():
     assert db.merge_neighbour(db.get_candidate_clips("p_r"), db.get_candidate_clips("p_r")[1], True) is None  # 130 s away
     r = client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3})
     assert r.status_code == 400
+
+
+def test_pieces_share_a_group_and_titles_follow_the_order():
+    _project()
+    pieces = client.post("/api/projects/p_r/clips/1/split", json={"at": [140.0, 180.0]}).json()["clips"]
+    assert {p["story_group"] for p in pieces} == {1}
+    assert [p["title"] for p in pieces] == ["Історія · 1/3", "Історія · 2/3", "Історія · 3/3"]
+    # glue the first two: two pieces are left, renumbered; the other clips never get a group
+    client.post("/api/projects/p_r/clips/1/merge", json={"with_index": pieces[1]["clip_index"]})
+    left = [c for c in db.get_candidate_clips("p_r") if c["story_group"]]
+    assert [c["title"] for c in sorted(left, key=lambda c: c["start_sec"])] == ["Історія · 1/2", "Історія · 2/2"]
+    # one more glue: the group dissolves and the title is plain again
+    client.post("/api/projects/p_r/clips/1/merge", json={"with_index": left[-1]["clip_index"] if left[-1]["clip_index"] != 1 else left[0]["clip_index"]})
+    assert [c["story_group"] for c in db.get_candidate_clips("p_r")] == [None, None, None][:len(db.get_candidate_clips("p_r"))]
+    assert db.get_candidate_clips("p_r")[0]["title"] == "Історія"
+
+
+def test_moving_a_seam_changes_both_neighbours_and_keeps_them_long_enough():
+    _project()
+    a, b = client.post("/api/projects/p_r/clips/1/split", json={"at": [160.0]}).json()["clips"]
+    r = client.post(f"/api/projects/p_r/clips/{a['clip_index']}/seam", json={"next_index": b["clip_index"], "at": 150.5})
+    assert r.status_code == 200
+    got = {c["clip_index"]: c for c in r.json()["clips"]}
+    assert got[a["clip_index"]]["end_sec"] == 150.5 and got[b["clip_index"]]["start_sec"] == 150.5
+    assert got[a["clip_index"]]["duration"] == 50.5 and got[b["clip_index"]]["duration"] == 69.5
+    for at in (102.0, 218.0):  # a piece would get shorter than 5 s
+        assert client.post(f"/api/projects/p_r/clips/{a['clip_index']}/seam",
+                           json={"next_index": b["clip_index"], "at": at}).status_code == 400

@@ -25,10 +25,10 @@ def test_split_story_in_three_and_glue_back_from_the_menu(page, studio, story_pr
 
     # glue the middle part to the next one, then the result to the previous one
     mid = page.locator("#edList .ed-row", has_text="2/3")
-    mid.click(button="right")
+    mid.click(button="right", force=True)
     page.click("#edMergeNext")
     assert wait_for(page, lambda: len(_clips()) == 3)
-    page.locator("#edList .ed-row", has_text="1/3").click(button="right")
+    page.locator("#edList .ed-row", has_text="1/2").click(button="right", force=True)
     page.click("#edMergeNext")
     assert wait_for(page, lambda: any(c["title"] == "Історія з митницею" and (c["start_sec"], c["end_sec"]) == (20.0, 110.0) for c in _clips()))
     assert not page.errors
@@ -39,3 +39,45 @@ def test_menu_hides_split_for_short_clips(page, studio, story_project):
     page.locator("#edList .ed-row", has_text="Короткий момент").click(button="right")
     assert page.locator("#edSplit2").is_hidden() and page.locator("#edSplit3").is_hidden()  # 17 s: no 15 + 15
     assert page.locator("#edMergeNext").is_visible()
+
+
+def _story_pieces():
+    return sorted([c for c in _clips() if "Історія з митницею" in c["title"]], key=lambda c: c["start_sec"])
+
+
+def test_cut_at_the_player_with_s_and_the_button_then_group_seam_and_glue(page, studio, story_project):
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Історія з митницею").click()
+    page.wait_for_function("Editor.state().clipIndex === 2")
+    page.evaluate("document.getElementById('edVideo').currentTime = 50")
+    page.click("#edCutHere")  # the button: at the player
+    assert wait_for(page, lambda: len(_story_pieces()) == 2)
+    a, b = _story_pieces()
+    assert abs(a["end_sec"] - 50) < 1.6 and a["story_group"] == b["story_group"] and b["title"].endswith("2/2")
+    page.locator("#edList .ed-row", has_text="2/2").click()
+    page.wait_for_function(f"Editor.state().clipIndex === {b['clip_index']}")
+    page.evaluate("document.getElementById('edVideo').currentTime = 80")
+    page.keyboard.press("s")  # the key
+    assert wait_for(page, lambda: len(_story_pieces()) == 3)
+    assert {c["story_group"] for c in _story_pieces()} == {a["story_group"]}
+    # one gold frame around the three cards, a badge on each, the label above
+    assert page.locator("#edList .ed-grp .ed-row").count() == 3
+    assert page.locator("#edList .ed-grp-lab").inner_text().startswith("⛓ Одна історія · 3 частини")
+    assert page.locator("#edList .ed-part").count() == 3
+    # the seam on the track moves the border between two neighbours
+    page.locator("#edList .ed-row", has_text="2/3").click()
+    page.wait_for_function("document.querySelectorAll('#edTrack .seam').length === 2")
+    box = page.locator("#edTrack .seam[data-seam='end']").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + 30
+    mid = _story_pieces()[1]
+    page.mouse.move(x, y); page.mouse.down(); page.mouse.move(x - 40, y, steps=5); page.mouse.up()
+    assert wait_for(page, lambda: _story_pieces()[1]["end_sec"] < mid["end_sec"] - 1)
+    p = _story_pieces()
+    assert p[1]["end_sec"] == p[2]["start_sec"]
+    # × glues the part to the neighbour; the last glue dissolves the frame
+    page.locator("#edTrack .seam[data-seam='end'] .x").click()
+    assert wait_for(page, lambda: len(_story_pieces()) == 2)
+    page.locator("#edTrack .seam .x").first.click()
+    assert wait_for(page, lambda: len(_story_pieces()) == 1)
+    assert _story_pieces()[0]["story_group"] is None and _story_pieces()[0]["title"] == "Історія з митницею"
+    assert not page.errors

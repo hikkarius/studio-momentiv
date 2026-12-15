@@ -219,6 +219,9 @@ def init_db():
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN kind TEXT NOT NULL DEFAULT '';")
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN split_sec REAL;")
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN story_view TEXT NOT NULL DEFAULT 'whole';")
+        if "story_group" not in columns:
+            # pieces of one clip that was cut into parts share this number (the first piece's clip_index); NULL = alone
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN story_group INTEGER;")
 
 
 def new_shelf_size(duration_sec: float) -> int:
@@ -541,6 +544,7 @@ def update_clip_bounds(
         return _clip_row(row)
 
 
+MIN_PIECE = 5.0  # a piece the author cuts by hand is never shorter than this
 STORY_KIND_MIN = 60.0  # a piece at least this long stays «Довга історія»; shorter ones become ordinary clips
 MERGE_MAX_GAP = 10.0  # clips further apart than this (seconds of video between them) are not neighbours
 MERGE_MAX_LEN = 240.0  # a glued clip never gets longer than this
@@ -552,6 +556,23 @@ def _part_suffix(title: str) -> str:
 
 def _kind_for(duration: float, was_story: bool) -> str:
     return "story" if duration >= STORY_KIND_MIN else ""
+
+
+def _renumber_group(conn: Any, project_id: str, group: Optional[int]) -> None:
+    """Titles «… · 1/3» of a group's pieces by time; a group left with one piece is dissolved."""
+    if not group:
+        return
+    rows = conn.execute("SELECT clip_index, title FROM candidate_clips WHERE project_id = ? AND story_group = ? "
+                        "ORDER BY start_sec", (project_id, group)).fetchall()
+    n = len(rows)
+    for k, r in enumerate(rows, 1):
+        base = _part_suffix(r["title"]) or r["title"]
+        if n >= 2:
+            conn.execute("UPDATE candidate_clips SET title = ? WHERE project_id = ? AND clip_index = ?",
+                         (f"{base} · {k}/{n}", project_id, r["clip_index"]))
+        else:
+            conn.execute("UPDATE candidate_clips SET title = ?, story_group = NULL WHERE project_id = ? AND clip_index = ?",
+                         (base, project_id, r["clip_index"]))
 
 
 def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[List[Dict[str, Any]]]:
@@ -569,6 +590,7 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
         edges = [start, *[round(float(c), 2) for c in cuts], end]
         n = len(edges) - 1
         title = _part_suffix(src["title"]) or src["title"]
+        group = src.get("story_group") or clip_index
         idx = conn.execute("SELECT COALESCE(MAX(clip_index), 0) AS m FROM candidate_clips WHERE project_id = ?",
                            (project_id,)).fetchone()["m"]
         out_idx: List[int] = []
@@ -579,7 +601,7 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
             pmutes = [m for m in (src["mutes"] or []) if a <= float(m[0]) and float(m[1]) <= b]
             vals = dict(start_sec=a, end_sec=b, duration=dur, title=f"{title} · {k + 1}/{n}",
                         kind=_kind_for(dur, src.get("kind") == "story"), split_sec=None, story_view="whole",
-                        cuts=json.dumps(pcuts), mutes=json.dumps(pmutes))
+                        cuts=json.dumps(pcuts), mutes=json.dumps(pmutes), story_group=group)
             if k == 0:
                 sets = ", ".join(f"{c} = ?" for c in vals)
                 conn.execute(f"UPDATE candidate_clips SET {sets} WHERE project_id = ? AND clip_index = ?",
@@ -595,9 +617,34 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
                 conn.execute(f"INSERT INTO candidate_clips ({cols}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
                 out_idx.append(idx)
+        _renumber_group(conn, project_id, group)
         rows = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()
     ranked = with_ranks([_clip_row(r) for r in rows])
     return [c for c in ranked if c["clip_index"] in out_idx]
+
+
+def move_seam(project_id: str, first_index: int, second_index: int, at: float) -> Optional[List[Dict[str, Any]]]:
+    """Moves the border between two neighbouring pieces (first ends, second starts) to `at`; each stays ≥ MIN_PIECE long."""
+    at = round(float(at), 2)
+    with get_db() as conn:
+        rows = {r["clip_index"]: _clip_row(r) for r in conn.execute(
+            "SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index IN (?, ?)",
+            (project_id, first_index, second_index)).fetchall()}
+        if len(rows) != 2:
+            return None
+        a, b = rows[first_index], rows[second_index]
+        if at - a["start_sec"] < MIN_PIECE or b["end_sec"] - at < MIN_PIECE:
+            return None
+        for c, start, end in ((a, a["start_sec"], at), (b, at, b["end_sec"])):
+            cuts = [[x, y] for x, y in (c["cuts"] or []) if start <= float(x) and float(y) <= end]
+            mutes = [m for m in (c["mutes"] or []) if start <= float(m[0]) and float(m[1]) <= end]
+            dur = round(end - start, 2)
+            conn.execute("UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, kind = ?, cuts = ?, mutes = ?, "
+                         "split_sec = NULL, story_view = 'whole' WHERE project_id = ? AND clip_index = ?",
+                         (start, end, dur, _kind_for(dur, True), json.dumps(cuts), json.dumps(mutes), project_id, c["clip_index"]))
+        out = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index IN (?, ?)",
+                           (project_id, first_index, second_index)).fetchall()
+    return with_ranks([_clip_row(r) for r in out])
 
 
 def merge_neighbour(clips: List[Dict[str, Any]], clip: Dict[str, Any], forward: bool = True) -> Optional[Dict[str, Any]]:
@@ -637,6 +684,12 @@ def merge_clips(project_id: str, first_index: int, second_index: int) -> Optiona
             "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
             (start, end, dur, title, _kind_for(dur, True), json.dumps(cuts), json.dumps(mutes), project_id, a["clip_index"]))
         conn.execute("DELETE FROM candidate_clips WHERE project_id = ? AND clip_index = ?", (project_id, b["clip_index"]))
+        group = a.get("story_group") or b.get("story_group")
+        conn.execute("UPDATE candidate_clips SET story_group = ? WHERE project_id = ? AND clip_index = ?",
+                     (group, project_id, a["clip_index"]))
+        _renumber_group(conn, project_id, group)
+        if b.get("story_group") and b.get("story_group") != group:
+            _renumber_group(conn, project_id, b["story_group"])
         conn.execute("DELETE FROM title_choices WHERE project_id = ? AND clip_index = ?", (project_id, b["clip_index"]))
         rows2 = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()
     return next((c for c in with_ranks([_clip_row(r) for r in rows2]) if c["clip_index"] == a["clip_index"]), None)

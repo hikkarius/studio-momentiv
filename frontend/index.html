@@ -834,6 +834,7 @@
             </div>
             <div class="ed-opts" id="edOpts">
               <button type="button" class="ed-silence" id="edPauses" title="Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Прибрати паузи</button>
+              <button type="button" class="ed-silence" id="edCutHere" title="Розрізати кліп на двоє там, де стоїть програвач (клавіша S). Розріз прилипає до кінця речення, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розділити тут <kbd>S</kbd></button>
               <div class="ed-dock">
                 <button type="button" class="ed-chip" id="edChipTempo" aria-haspopup="true" aria-expanded="false" aria-controls="edPopTempo" title="Темп паузи, вирізки й звуки-паразити"><span>Темп</span><b id="edChipTempoV">Звичайний</b><small aria-hidden="true">▾</small></button>
                 <div class="ed-pop" id="edPopTempo" hidden><div class="ed-pausebar" id="edPauseBar" hidden></div></div>
@@ -1543,6 +1544,7 @@
       </section>
     </div>
 
+    <div class="ed-cuttip" id="edCutTip" hidden></div>
     <div class="ed-toast" id="edToast" role="status" aria-live="polite"></div>
     <div class="ed-smenu" id="edStatusMenu" role="menu" aria-label="Статус кліпу" hidden>
       <button type="button" role="menuitemradio" data-s=""><i class="ed-sdot" data-s=""></i><span><b>Нове</b><small>ще не вирішив</small></span><kbd>0</kbd></button>
