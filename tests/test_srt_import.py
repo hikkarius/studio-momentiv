@@ -16,7 +16,7 @@ def _run(expr: str):
         "sb.window=sb;vm.createContext(sb);vm.runInContext(fs.readFileSync(%s,'utf8'),sb);const S=sb.SrtImport;"
         "process.stdout.write(JSON.stringify(%s));" % (json.dumps(str(ROOT / "frontend" / "js" / "vx" / "srt.js")), expr)
     )
-    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
+    return json.loads(subprocess.run(["node", "-e", script], capture_output=True, encoding="utf-8", timeout=30, check=True).stdout)
 
 
 SRT = "﻿1\r\n00:00:00,000 --> 00:00:02,000\r\n<i>Це воно!</i>\r\n\r\n2\r\n00:00:02.500 --> 00:00:04,000\r\nдруга\nстрока\r\n"
