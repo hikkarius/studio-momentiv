@@ -240,10 +240,11 @@ def test_wide_shot_two_men_are_two_people_even_with_a_track_that_broke():
     assert people[0][1][0][0] < 0.4 < 0.7 < people[0][1][1][0]  # left, then right
 
 
-def test_wide_shot_regression_needs_the_merge(monkeypatch):
-    """Without joining the pieces of a broken track the same shot would not split (what happened on the real clip)."""
+def test_wide_shot_broken_track_still_splits_on_the_two_men(monkeypatch):
+    """Since «Авто» tells up to four people apart, a broken track no longer breaks «Обидва» (before, it needed the merge)."""
     monkeypatch.setattr(vr, "_merge_fragments", lambda tracks: tracks)
-    assert plan(_wide_two_shot(), 10, focus=[[0.0, "both"]]).kind != "split"
+    lay = plan(_wide_two_shot(), 10, focus=[[0.0, "both"]])
+    assert lay.kind == "split" and sorted(round(c[0], 2) for c in lay.split) == [0.27, 0.76]
 
 
 def test_people_samples_are_a_small_summary_of_the_faces():
@@ -366,3 +367,83 @@ def test_x_expr_makes_a_hard_jump_for_close_keyframes():
     move = vr._x_expr([(0.0, 0.2), (1.0, 0.2), (1.5, 0.6)], 1920, 608)
     assert "gte(t," in jump and "clip(" not in jump
     assert "clip(" in move
+
+
+# ─── three and four people in a shot ─────────────────────────────────────────
+
+L3, M3, R3 = 0.18, 0.5, 0.8
+
+
+def three_shot(t0, t1, ml, mm, mr, step=0.25):
+    out, t = [], t0
+    while t < t1 - 1e-6:
+        out.append([round(t, 3), [face(L3, ml(t)), face(M3, mm(t)), face(R3, mr(t))]])
+        t += step
+    return out
+
+
+def test_people_by_time_keeps_three_people():
+    s = three_shot(0, 4, TALK, QUIET, QUIET)
+    p = vr.people_by_time({"w": 1920, "h": 1080, "samples": s, "cuts": []})
+    assert all(len(fs) == 3 for _, fs in p)
+    assert [round(f[0], 2) for f in p[0][1]] == [L3, M3, R3]
+
+
+def test_a_small_third_person_in_the_background_is_not_a_person():
+    s = [[t / 4, [face(L3, 0.8), face(R3, 0.1), face(M3, 0.1, h=0.09)]] for t in range(0, 20)]
+    p = vr.people_by_time({"w": 1920, "h": 1080, "samples": s, "cuts": []})
+    assert all(len(fs) == 2 for _, fs in p)
+
+
+def test_middle_person_talks_and_is_on_screen():
+    lay = plan(three_shot(0, 8, QUIET, TALK, QUIET), 8)
+    assert lay.kind == "track" and lay.two
+    assert abs(x_at(lay.keyframes, 4) - M3) < 0.03
+
+
+def test_left_then_middle_then_right_move_the_camera():
+    s = three_shot(0, 4, TALK, QUIET, QUIET) + three_shot(4, 8, QUIET, TALK, QUIET) + three_shot(8, 12, QUIET, QUIET, TALK)
+    lay = plan(s, 12)
+    assert abs(x_at(lay.keyframes, 2) - L3) < 0.03
+    assert abs(x_at(lay.keyframes, 6) - M3) < 0.03
+    assert abs(x_at(lay.keyframes, 10) - R3) < 0.03
+
+
+def test_left_and_right_talking_together_split_on_those_two():
+    lay = plan(three_shot(0, 8, TALK, QUIET, TALK), 8)
+    assert lay.kind == "split"
+    assert sorted(round(c[0], 2) for c in lay.split) == [L3, R3]
+
+
+def test_middle_choice_wins_over_who_talks():
+    lay = plan(three_shot(0, 8, QUIET, QUIET, TALK), 8, focus=[[0.0, "p1"]])
+    assert abs(x_at(lay.keyframes, 4) - M3) < 0.03
+
+
+def test_both_by_hand_splits_on_who_talks_now():
+    lay = plan(three_shot(0, 8, QUIET, TALK, TALK), 8, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    assert sorted(round(c[0], 2) for c in lay.split) == [M3, R3]
+
+
+def test_both_by_hand_with_one_talking_takes_the_one_who_talked_before():
+    s = three_shot(0, 4, TALK, QUIET, QUIET) + three_shot(4, 8, QUIET, TALK, QUIET)
+    lay = plan(s, 8, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    assert sorted(round(c[0], 2) for c in lay.split) == [L3, M3]
+
+
+def test_third_choice_needs_a_fourth_person():
+    # p2 without a 4th person falls back to who talks
+    lay = plan(three_shot(0, 8, QUIET, TALK, QUIET), 8, focus=[[0.0, "p2"]])
+    assert abs(x_at(lay.keyframes, 4) - M3) < 0.03
+    assert "p1" in vr.FOCUS_CHOICES and "p2" in vr.FOCUS_CHOICES
+
+
+def test_two_people_still_pick_left_and_right_and_swap_stays_off():
+    s = two_shot(0, 8, TALK, TALK)
+    lay = plan(s, 8, focus=[[0.0, "both"]])
+    assert lay.kind == "split"
+    vr.finish_layout(lay, vr.normalize_opts({}))
+    assert not lay.swapped
+    assert sorted(round(c[0], 2) for c in lay.split) == [LEFT, RIGHT]

@@ -1106,7 +1106,14 @@ const Vertical = (() => {
         let who = null, from = t0;
         for (let t = t0; t < t1; t += 0.2) {
           const f = focusAt(marks, t + 0.01);  // the user's own choice says it better than the side of the crop
-          const w = f !== "auto" && peopleAt(t).length >= 2 ? (f === "swap" ? "both" : f) : cropX(lay.keyframes, t) < 0.5 ? "left" : "right";
+          const ppl = peopleAt(t), x = cropX(lay.keyframes, t);
+          let w = x < 0.5 ? "left" : "right";
+          if (f !== "auto" && ppl.length >= 2) w = f === "swap" ? "both" : f;
+          else if (ppl.length >= 3) {  // three or four people: the one nearest to the middle of the crop
+            let k = 0;
+            ppl.forEach((p, i) => { if (Math.abs(p[0] - x) < Math.abs(ppl[k][0] - x)) k = i; });
+            w = k === 0 ? "left" : k === ppl.length - 1 ? "right" : `p${k}`;
+          }
           if (who && w !== who) { add(from, t, who); from = t; }
           who = w;
         }
@@ -1124,7 +1131,7 @@ const Vertical = (() => {
     if (res.length) { res[0].t0 = 0; res[res.length - 1].t1 = dur; }
     return res;
   }
-  const WHO_NAMES = { left: "Лівий", right: "Правий", both: "Обидва", swap: "Обидва ⇅", whole: "Весь кадр", one: "Один" };
+  const WHO_NAMES = { left: "Лівий", p1: "Середній", p2: "Третій", right: "Правий", both: "Обидва", swap: "Обидва ⇅", whole: "Весь кадр", one: "Один" };
   function stripSync() {
     const c = ctx.clip(), v = ctx.video();
     if (!c || !st.plan || !st.opts || $("edVx").hidden) return;

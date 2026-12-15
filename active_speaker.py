@@ -241,7 +241,7 @@ def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], pe
             continue
         shot = [clean[i] for i in idx]
         people = people_of(shot)
-        if len(people) != 2:  # only a shot with two people needs to know which one talks
+        if len(people) < 2:  # only a shot with two or more people needs to know which one talks
             continue
         for p in people:
             hits = {idx[j]: f for j, f in p["hits"].items()}
@@ -259,7 +259,7 @@ def score_faces(source: str, start: float, end: float, faces: Dict[str, Any], pe
         tries = decode_tries(source, gpu_scale=True)
     except ImportError:
         tries = [[]]
-    # Only the stretches with two people are decoded, each just big enough for the faces in it
+    # Only the stretches with two or more people are decoded, each just big enough for the faces in it
     # (the model sees 112 px crops: a face of ~120 px is plenty).
     spans: List[List[Any]] = []
     for tr in sorted(tracks, key=lambda tr: tr["f0"]):
