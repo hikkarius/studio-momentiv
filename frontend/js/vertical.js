@@ -893,6 +893,7 @@ const Vertical = (() => {
     st.opts.edits = edits;
     const e = edits[w.id];
     w.word = !e ? w.orig : e.w === "" ? "" : e.w;
+    if (!wasSwear && !mode) delete w.raw;   // the shown text is the edited one now (Ctrl+Z compares with it)
     if (e && e.k !== undefined) w.key = e.k;
     st.capKey = "";
     closeWordEdit();

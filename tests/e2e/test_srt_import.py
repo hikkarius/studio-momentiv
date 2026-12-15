@@ -46,7 +46,15 @@ def _open_words(page, studio):
 
 
 def test_clean_subtitles_shows_dialog_applies_and_ctrl_z_undoes(page, studio, project):
-    """«Почистити субтитри»: Gemini's answer (mocked) goes through «Було → Буде»; one Ctrl+Z brings the text back."""
+    """«Почистити субтитри»: Gemini's answer (mocked) goes through «Було → Буде»; one Ctrl+Z brings the text back.
+    Words come with `raw` (as on clips with starred swear words), the case where undo once left the new text on screen."""
+    def with_raw(route):
+        r = route.fetch()
+        data = r.json()
+        for w in data.get("words", []):
+            w.setdefault("raw", w["word"])
+        route.fulfill(response=r, body=json.dumps(data))
+    page.route("**/vertical-plan**", with_raw)
     _open_words(page, studio)
     seen = {}
 
@@ -67,6 +75,7 @@ def test_clean_subtitles_shows_dialog_applies_and_ctrl_z_undoes(page, studio, pr
     page.click("#vxSrtOk")
     page.wait_for_selector("#vxSrtModal", state="hidden")
     assert "Чистозвук" in page.locator("#vxWords").inner_text()
+    page.unroute("**/vertical-plan**")
     page.route("**/vertical-plan**", lambda r: r.abort())   # the word list must come back even when the plan reload fails
     page.keyboard.press("Control+z")
     page.wait_for_function("!document.getElementById('vxWords').innerText.includes('Чистозвук')", timeout=5000)

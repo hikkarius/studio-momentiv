@@ -160,6 +160,7 @@ VxParts.srt = (K) => {
       if (!(w.id in pending.plan.next)) continue;
       const e = st.opts.edits[w.id];
       w.word = !e ? w.orig : e.w === "" ? "" : e.w;
+      delete w.raw;   // the shown text is the new one now (Ctrl+Z compares with it)
     }
     st.capKey = "";
     close();
