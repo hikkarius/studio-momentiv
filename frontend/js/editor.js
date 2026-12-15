@@ -87,6 +87,15 @@ const Editor = (() => {
     reshape(`/api/projects/${pid()}/clips/${c.clip_index}/split`, { at: [at] }, `✂ Розрізано на ${fmt(at)}`, c.clip_index);
   }
   const cutHere = (exact = false) => cutAt(video().currentTime, exact);
+  /** The «map of the story» above the track: one segmented line, a block per part, the open one solid gold. */
+  function renderStoryRibbon(c) {
+    const R = $("edStoryRibbon"), pt = partOf(c);
+    R.hidden = !pt;
+    if (!pt) { R.innerHTML = ""; return; }
+    const a = pt.m[0].start_sec, tot = pt.m[pt.n - 1].end_sec - a;
+    R.innerHTML = pt.m.map((o, k) => `<button type="button" class="rb${o === c ? " on" : ""}" data-go="${st.clips.indexOf(o)}" style="flex:${Math.max(o.end_sec - o.start_sec, 1)} 1 0" title="${o === c ? "Відкрита частина" : "Відкрити цю частину"}"><b>Частина ${k + 1} з ${pt.n}</b><span>${fmtS(len(o))}</span></button>`).join("")
+      + `<i class="rbt">⛓ Одна історія · ${fmtS(tot)}</i>`;
+  }
   /** The × on a seam: glue the two parts on its sides into one clip. */
   function mergeSeam(a, b) {
     const first = st.clips.find((o) => o.clip_index === a), c = clip();
@@ -566,6 +575,7 @@ const Editor = (() => {
     const W = T.clientWidth || 600;
     const p = (t) => ((t - lo) / (hi - lo)) * 100;
     let h = `<canvas class="wave" aria-hidden="true"></canvas>`;
+    const gp = partOf(c), gA = gp ? gp.m[0].start_sec : 0, gB = gp ? gp.m[gp.n - 1].end_sec : 0;
     // phrase cards (split at pauses), each laid out on time: the text, then its start time; every word is clickable
     phrasesOf(st.words).forEach(([j0, j1]) => {
       const a = st.words[j0].start, b = st.words[j1].end;
@@ -582,7 +592,7 @@ const Editor = (() => {
       } else if (px >= 26) {
         inner = `<div class="tx dots">…</div>`;
       }
-      h += `<div class="phr${inside ? " in" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}" data-a="${a}" data-b="${b}"
+      h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}" data-a="${a}" data-b="${b}"
         style="left:${left}%;width:calc(${width}% - 3px)" title="${fmt(a)} – ${fmt(b)}">${inner}</div>`;
     });
     // a cut pause: a small square with ✂ between the phrases, and a hatched band on the wave
@@ -653,6 +663,7 @@ const Editor = (() => {
     h += `<div class="zph" id="edZph"></div>`;
     hidePhraseCard(true);
     T.innerHTML = h;
+    renderStoryRibbon(c);
     // a phrase whose text does not fit gets the full text in a card above the track on hover
     T.querySelectorAll(".phr .tx").forEach((el) => {
       if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.parentElement.classList.add("more");
@@ -2384,6 +2395,7 @@ const Editor = (() => {
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
     $("edCutHere").addEventListener("click", () => cutHere());
+    $("edStoryRibbon").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !b.classList.contains("on")) select(Number(b.dataset.go)); });
     document.addEventListener("keyup", (e) => { if (e.key === "Shift") { $("edTrack").classList.remove("cutting"); $("edCutTip").hidden = true; } });
     POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));
     $("edOptsLive").addEventListener("click", (e) => {
