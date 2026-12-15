@@ -39,6 +39,30 @@ const Editor = (() => {
   const isInside = (c, s) => !isStory(c) && isStory(s) && c.review_status !== "drop" && s.review_status !== "drop" && overlapSec(c, s) >= len(c) / 2;
   const storyOf = (c) => (c && !isStory(c) ? st.clips.find((s) => isInside(c, s)) || null : null);
   const insideOf = (s) => (isStory(s) ? st.clips.filter((c) => isInside(c, s)) : []);
+  const MERGE_MAX_GAP = 10, MERGE_MAX_LEN = 240; // twin of db.merge_neighbour
+  /** The clip next in time (forward) or before it that can be glued to c: close enough, and not too long together. */
+  function mergeNeighbour(c, forward) {
+    const rest = st.clips.filter((o) => o !== c && (forward ? o.start_sec >= c.start_sec : o.start_sec < c.start_sec));
+    rest.sort((x, y) => (forward ? x.start_sec - y.start_sec : y.start_sec - x.start_sec));
+    const n = rest[0];
+    if (!n) return null;
+    const [a, b] = forward ? [c, n] : [n, c];
+    if (b.start_sec - a.end_sec > MERGE_MAX_GAP || Math.max(a.end_sec, b.end_sec) - Math.min(a.start_sec, b.start_sec) > MERGE_MAX_LEN) return null;
+    return n;
+  }
+  /** Split or glue a clip, then reload the video's clips and open the first piece. */
+  async function reshape(url, body, msg) {
+    closeStatusMenu();
+    try {
+      const d = await api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      const idx = (d.clip || d.clips[0]).clip_index;
+      const r = await api(`/api/projects/${pid()}`);
+      open(r.project, r.clips, { mode: st.mode, clip: idx });
+      toast(msg);
+    } catch (e) {
+      toast("Не вдалося: " + e.message, true);
+    }
+  }
   const clipLink = (c) => `<button type="button" class="ed-golink" data-go="${st.clips.indexOf(c)}">№${c.num} «${esc(c.title)}»</button>`;
 
   function toast(msg, err = false) {
@@ -1481,6 +1505,12 @@ const Editor = (() => {
     $("edPromote").hidden = !(c.reserve && !s);
     $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
+    [2, 3].forEach((n) => { $("edSplit" + n).hidden = len(c) < n * STORY_PART_MIN; });
+    const nx = mergeNeighbour(c, true), pv = mergeNeighbour(c, false);
+    $("edMergeNext").hidden = !nx;
+    $("edMergePrev").hidden = !pv;
+    if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
+    if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
     m.hidden = false;
     const h = m.offsetHeight, w = m.offsetWidth;
     let top, left;
@@ -2218,6 +2248,13 @@ const Editor = (() => {
       const target = st.menuClip || clip();
       if (e.target.closest("#edPromote")) { promote(target); return; }
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
+      const sp = e.target.closest("[data-split]");
+      if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
+      if (e.target.closest("#edMergeNext") || e.target.closest("#edMergePrev")) {
+        const other = mergeNeighbour(target, !!e.target.closest("#edMergeNext"));
+        if (other) reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/merge`, { with_index: other.clip_index }, "Склеєно в один кліп");
+        return;
+      }
       if (e.target.closest("#edMenuOpen")) { const i = st.clips.indexOf(target); closeStatusMenu(); if (i >= 0) select(i); return; }
       const b = e.target.closest("button[data-s]");
       if (b) mark(b.dataset.s, target);
