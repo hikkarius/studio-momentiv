@@ -1036,7 +1036,7 @@ def test_phone_editor_opens_at_the_top(page, studio, project):
     assert not page.errors
 
 
-def test_search_again_keeps_marks_and_asks_only_about_stories(page, studio, project):
+def test_search_again_keeps_marks_and_asks_what_to_look_for(page, studio, project):
     open_editor(page, studio)
     page.keyboard.press("y")
     assert wait_for(page, lambda: clip(2)["review_status"] == "keep")
@@ -1044,11 +1044,16 @@ def test_search_again_keeps_marks_and_asks_only_about_stories(page, studio, proj
     page.on("request", lambda r: sent.append(r.post_data_json) if r.url.endswith("/api/queue") and r.method == "POST" else None)
     page.click("#edReanalyze")
     page.locator(".ask-dialog").wait_for(state="visible")
-    assert page.locator(".ask-search").count() == 0  # no choice of a search mode any more
+    assert page.locator(".ask-search").count() == 0  # no experimental search mode any more
+    # «Що шукати»: the same three choices as on the home page, preset to the one picked there
+    assert page.locator("#askFilter option").count() == 3
+    assert page.locator("#askFilter").input_value() == page.locator("#heroFilter").input_value()
+    page.select_option("#askFilter", "Storytelling")
     assert "Позначені кліпи (1) залишаться" in page.locator(".ask-dialog").inner_text()
     page.click(".ask-dialog [data-a='yes']")
     assert wait_for(page, lambda: sent)
     assert "search_mode" not in sent[0] and sent[0]["project_ids"] == [PROJECT_ID]
+    assert sent[0]["filter_mode"] == "Storytelling"
     assert not page.errors
 
 

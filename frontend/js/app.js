@@ -512,7 +512,7 @@ async function retryAnalysisForCurrentProject() {
   }
   resetStudioState();
   try {
-    await Queue.addProject(project.id, { stories: askSearchAgain.stories || "", language: askSearchAgain.language || "" });
+    await Queue.addProject(project.id, { stories: askSearchAgain.stories || "", language: askSearchAgain.language || "", filter_mode: askSearchAgain.filter || "Viral Hooks" });
   } catch (err) {
     showToast(err.message, "error");
   }
@@ -1066,7 +1066,7 @@ function errorSummaryHtml(text) {
 }
 
 /**
- * «Шукати кліпи заново»: asks before the search starts (the video language, and whether to look for long stories too).
+ * «Шукати кліпи заново»: asks before the search starts (the video language, what to look for, and whether to look for long stories too).
  * Resolves to true on «Шукати заново», or null when cancelled.
  */
 async function askSearchAgain(project, marked) {
@@ -1075,6 +1075,9 @@ async function askSearchAgain(project, marked) {
   return new Promise((resolve) => {
     const hl = document.getElementById("heroLang");
     const langs = hl ? [...hl.options].map((o) => `<option value="${escapeHtml(o.value)}"${o.value === hl.value ? " selected" : ""}>${escapeHtml(o.textContent)}</option>`).join("") : "";
+    // «Що шукати»: the same three choices as on the home page, preset to what is picked there
+    const hf = document.getElementById("heroFilter");
+    const filters = hf ? [...hf.options].map((o) => `<option value="${escapeHtml(o.value)}"${o.value === hf.value ? " selected" : ""}>${escapeHtml(o.textContent)}</option>`).join("") : "";
     const hs = document.getElementById("heroStories");
     const storiesOn = !hs || hs.value !== "off";
     const back = document.createElement("div");
@@ -1090,6 +1093,7 @@ async function askSearchAgain(project, marked) {
         <div class="modal-body">
           <h3 class="modal-title" id="askSearchTitle">Шукати кліпи в «${escapeHtml(project.title || "Відео")}» заново</h3>
           <label class="add-q">Мова відео<select id="askLang" class="input-select">${langs}</select></label>
+          ${filters ? `<label class="add-q">Що шукати<select id="askFilter" class="input-select">${filters}</select></label>` : ""}
           <label class="ask-stories"><input type="checkbox" id="askStories"${storiesOn ? " checked" : ""}> 📖 Шукати й довгі історії (1–3 хв)</label>
           <p class="ask-text">${escapeHtml(keepNote)} Якщо мова та сама, що минулого разу, це швидко; якщо інша, відео розпізнається заново і це довше.</p>
         </div>
@@ -1115,6 +1119,8 @@ async function askSearchAgain(project, marked) {
         // «Довгі історії» for this search only; the caller passes it on with askSearchAgain.stories
         askSearchAgain.stories = back.querySelector("#askStories").checked ? "on" : "off";
         askSearchAgain.language = back.querySelector("#askLang").value;
+        const af = back.querySelector("#askFilter");
+        askSearchAgain.filter = af ? af.value : "";
         done(b.dataset.a === "yes" ? true : null);
       }
       else if (e.target === back) done(null);
