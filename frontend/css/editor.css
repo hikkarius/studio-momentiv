@@ -1757,3 +1757,19 @@
 #editor .vx-pane .vx-words button.hit.cur { box-shadow: 0 0 0 2px var(--ed-panel), 0 0 0 4px var(--ed-fg); }
 #editor .vx-wsearch input:focus-visible { outline: none; }
 #editor .vx-wsearch .nb:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+
+/* «Слова»: own SRT (frontend/js/vx/srt.js) */
+.vx-srt-drop { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; border: 1.5px dashed rgb(var(--accent-rgb) / .5); border-radius: var(--r-md); background: rgb(var(--accent-rgb) / .05); font-size: var(--fs-sm); color: var(--ed-muted); transition: background .15s, border-color .15s; }
+.vx-srt-drop > svg.i { color: var(--accent-text); flex: none; }
+.vx-srt-drop b { color: var(--accent-text); }
+.vx-srt-drop .ed-btn { margin-left: auto; }
+.vx-srt-drop.over { background: rgb(var(--accent-rgb) / .16); border-color: var(--accent); }
+.vx-srtm { z-index: 96; }
+.vx-srtm .vx-modal-box { width: min(640px, 100%); }
+.vx-srt-sum { font-size: var(--fs-sm); margin: 4px 0 12px; }
+.vx-srt-sum.ok { color: var(--ok-text, var(--ok)); } .vx-srt-sum.bad { color: var(--danger); }
+.vx-srt-rows { display: grid; grid-template-columns: 1fr 22px 1fr; gap: 6px 8px; align-items: center; font-size: var(--fs-sm); margin-bottom: 12px; }
+.vx-srt-rows .h { font-size: 11px; letter-spacing: .06em; color: var(--ed-faint); }
+.vx-srt-rows .o { color: var(--ed-muted); } .vx-srt-rows .n { color: var(--accent-text); font-weight: 600; } .vx-srt-rows .ar, .vx-srt-rows .more { color: var(--ed-faint); text-align: center; }
+.vx-srt-rows .more { grid-column: 1 / -1; text-align: left; }
+.vx-srt-act { display: flex; justify-content: space-between; margin-top: 14px; }

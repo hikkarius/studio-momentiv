@@ -1361,6 +1361,12 @@
               <section class="vx-pane" data-t="text" hidden>
                 <h3>Текст субтитрів</h3>
                 <p class="vx-lead">Клік по слову: відео стрибне туди, а слово можна виправити.</p>
+                <div class="vx-srt-drop" id="vxSrtDrop">
+                  <svg class="i" aria-hidden="true"><use href="#i-upload"/></svg>
+                  <span>Свої субтитри: перетягни <b>.srt</b> сюди або</span>
+                  <button type="button" class="ed-btn sm" id="vxSrtPick">Обрати файл</button>
+                  <input type="file" id="vxSrtFile" accept=".srt,.txt,text/plain" hidden>
+                </div>
                 <div class="vx-wwrap">
                   <div class="vx-words" id="vxWords"></div>
                   <div class="vx-wedit" id="vxWedit" hidden>
@@ -1564,6 +1570,7 @@
   <script src="/js/vx/music.js"></script>
   <script src="/js/vx/emoji.js"></script>
   <script src="/js/vx/ideas.js"></script>
+  <script src="/js/vx/srt.js"></script>
   <script src="/js/vx/tpl.js"></script>
   <script src="/js/vertical.js"></script>
   <script src="/js/safe_zone.js"></script>
@@ -1595,6 +1602,15 @@
         <button type="button" class="ed-btn sm ghost" id="vxTmManage">Керувати…</button>
       </div>
     </div>
+  </div>
+</div>
+<div class="vx-modal modal-backdrop vx-srtm" id="vxSrtModal" role="dialog" aria-modal="true" aria-labelledby="vxSrtTitle" hidden>
+  <div class="vx-modal-box">
+    <div class="vx-croph"><h3 id="vxSrtTitle">Свої субтитри · <span id="vxSrtName"></span></h3><button type="button" class="modal-close-btn" id="vxSrtX" aria-label="Закрити">✕</button></div>
+    <div class="vx-srt-sum" id="vxSrtSum"></div>
+    <div class="vx-srt-rows" id="vxSrtRows"></div>
+    <div class="ed-small" id="vxSrtNote"></div>
+    <div class="vx-srt-act"><button type="button" class="ed-btn" id="vxSrtCancel">Скасувати</button><button type="button" class="ed-btn primary" id="vxSrtOk">Замінити субтитри</button></div>
   </div>
 </div>
 <div class="vx-modal modal-backdrop vx-cropm" id="vxCropModal" role="dialog" aria-modal="true" aria-labelledby="vxCropTitle" hidden>
