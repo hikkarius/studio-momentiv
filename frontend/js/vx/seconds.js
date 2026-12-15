@@ -204,6 +204,8 @@ VxParts.seconds = (K) => {
       const text = n >= 4 ? "В кадрі четверо" : n === 3 ? "В кадрі троє" : n === 2 ? "В кадрі двоє" : n === 1 ? "Тут одна людина: кадр стежить за нею" : kind === "blur" ? "Облич не видно: показую весь кадр" : "Облич не видно";
       const badge = $("vxSecBadge");
       if (badge.textContent !== text) { badge.textContent = text; badge.dataset.n = String(Math.min(2, n)); }
+      const p1 = document.querySelector("#vxSecTiles button[data-v=p1]");  // «Другий» with four people on screen now, «Середній» with three
+      if (p1 && !p1.hidden && n >= 3) { const lbl = n >= 4 ? "Другий" : "Середній"; if (p1.lastChild.textContent !== lbl) p1.lastChild.textContent = lbl; }
       const here = segs.find((x) => t >= x.t0 && t < x.t1) || segs[segs.length - 1];
       const ok = t > here.t0 + SEC_MIN && t < here.t1 - SEC_MIN;
       const sp = $("vxSecSplit");
@@ -237,7 +239,7 @@ VxParts.seconds = (K) => {
     let most = 0;
     for (let x = s.t0; x < s.t1 - 1e-6; x += 0.25) most = Math.max(most, peopleAt(x).length);
     const twoAny = most >= 2;
-    showMany($("vxSecTiles"), most);
+    showMany($("vxSecTiles"), most, peopleAt(t).length);
     st.secOneOnly = !twoAny;  // nobody to choose between in this stretch: Лівий / Правий / Обидва are off
     document.querySelectorAll("#vxSecTiles button").forEach((b) => {
       const off = !twoAny && b.dataset.v !== "auto";
@@ -280,12 +282,13 @@ VxParts.seconds = (K) => {
   const sideOf = (i, n) => (i === 0 ? "left" : i === n - 1 ? "right" : `p${i}`);
   /** The label on a face: with four people the 2nd from the left is «Другий», not «Середній». */
   const sideName = (side, n) => (side === "p1" && n >= 4 ? "Другий" : SEC_NAMES[side]);
-  /** The 2nd/3rd-person buttons are there only when the stretch has three / four people. */
-  function showMany(box, most) {
+  /** The 2nd/3rd-person buttons are there only when the stretch has three / four people; the 2nd one is
+   *  «Другий» when four people are on screen right now (now), «Середній» with three. */
+  function showMany(box, most, now) {
     box.querySelectorAll("button[data-v=p1], button[data-v=p2]").forEach((b) => {
       const off = most < 2 + WHO_NEED[b.dataset.v];
       if (b.hidden !== off) b.hidden = off;
-      if (b.dataset.v === "p1") b.lastChild.textContent = most >= 4 ? "Другий" : "Середній";
+      if (b.dataset.v === "p1") b.lastChild.textContent = (now || most) >= 4 ? "Другий" : "Середній";
     });
   }
   /** Faces at clip time t from the plan's samples: left to right. */
@@ -466,7 +469,7 @@ VxParts.seconds = (K) => {
     ctx.seek(ctx.clip().start_sec + s.t0 + Math.min(0.1, (s.t1 - s.t0) / 2));  // the phone shows the stretch being changed
     let n = 0, two = 0, most = 0;
     for (let t = s.t0 + 0.1; t < s.t1; t += 0.25) { n++; const np = peopleAt(t).length; most = Math.max(most, np); if (np >= 2) two++; }
-    showMany($("vxLaneTiles"), most);
+    showMany($("vxLaneTiles"), most, peopleAt(s.t0 + 0.1).length);
     const split = s.who === "both" || s.who === "swap";
     const now = s.pick === "swap" ? "both" : s.pick;
     const pop = $("vxLanePop");
