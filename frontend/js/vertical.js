@@ -706,7 +706,7 @@ const Vertical = (() => {
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
   let focusAt, renderFocus, setFocus, setFocusList;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
-  let wireSrt;
+  let wireSrt, resetClean;
 
   function renderNote() {
     const n = $("vxNote");
@@ -1832,6 +1832,7 @@ const Vertical = (() => {
     st.live = null;
     uhReset();
     autoStream();
+    if (resetClean) resetClean();
     $("vxWedit").hidden = true;
     renderControls();
     renderNote();
@@ -1948,7 +1949,7 @@ const Vertical = (() => {
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
-    ({ wireSrt } = VxParts.srt(K));
+    ({ wireSrt, resetClean } = VxParts.srt(K));
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));

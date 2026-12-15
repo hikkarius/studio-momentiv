@@ -1,6 +1,7 @@
 /* vx/srt.js — «Слова»: replace the clip's subtitle text with the author's own SRT
  * Pure part (window.SrtImport): parse the file, match cues to words by time, make the edits.
  * UI part (VxParts.srt): the drop strip under the lead line and the «Було → Буде» dialog.
+ * «Почистити субтитри» (backend subtitle_cleaner.py: Gemini listens to the clip) shows its result in the same dialog.
  * The text goes through the same per-word `edits` as a hand correction, so Ctrl+Z and «Як було» work. */
 window.VxParts = window.VxParts || {};
 window.SrtImport = (() => {
@@ -92,7 +93,7 @@ VxParts.srt = (K) => {
     sum.textContent = !cues.length ? "У файлі не знайшов субтитрів. Це точно .srt?"
       : !ok ? `У файлі ${cues.length} рядків, але жоден не потрапляє в цей кліп (0:00 – ${fmt(clipLen())}).`
       : `Знайдено ${cues.length} ${cues.length === 1 ? "рядок" : "рядків"}, у кліп потрапило ${p.used}${offset ? " · час із початку відео" : ""}`;
-    $("vxSrtName").textContent = name;
+    $("vxSrtTitle").textContent = `Свої субтитри · ${name}`;
     $("vxSrtRows").innerHTML = ok ? `<div class="h">БУЛО</div><div></div><div class="h">БУДЕ</div>` + p.rows.slice(0, 6).map((r) =>
       `<div class="o">${escapeText(r.was || "—")}</div><div class="ar">→</div><div class="n">${escapeText(r.now)}</div>`).join("")
       + (p.rows.length > 6 ? `<div class="more">…і ще ${p.rows.length - 6}</div>` : "") : "";
@@ -102,6 +103,51 @@ VxParts.srt = (K) => {
     $("vxSrtOk").focus();
   }
   function close() { $("vxSrtModal").hidden = true; pending = null; }
+
+  /** «Почистити субтитри»: one Gemini request for this clip; the answer is shown as «Було → Буде» before anything changes. */
+  let cleanBusy = false;
+  const cleanNote = (text, bad) => { const n = $("vxCleanNote"); n.textContent = text; n.classList.toggle("bad", !!bad); };
+  async function clean() {
+    const c = ctx.clip();
+    if (!c || cleanBusy) return;
+    const words = st.words.filter((w) => w.word).map((w) => ({ id: w.id, start: w.start, end: w.end, word: w.raw !== undefined ? w.raw : w.word }));
+    if (!words.length) { cleanNote("У кліпі немає субтитрів, чистити нічого.", true); return; }
+    cleanBusy = true;
+    $("vxClean").disabled = true;
+    const t0 = Date.now();
+    cleanNote("Gemini слухає кліп…");
+    const tick = setInterval(() => { if (ctx.clip() === c) cleanNote(`Gemini слухає кліп… ${Math.round((Date.now() - t0) / 1000)} с`); }, 1000);
+    try {
+      const r = await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/clean-subtitles`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ words }),
+      });
+      if (ctx.clip() !== c) return;
+      cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${r.changed % 10 === 1 && r.changed % 100 !== 11 ? "слово" : "слів"}` : "Gemini не знайшов, що виправити");
+      if (r.changed) showClean(r);
+    } catch (e) {
+      if (ctx.clip() === c) cleanNote(e.message, true);
+    } finally {
+      clearInterval(tick);
+      cleanBusy = false;
+      $("vxClean").disabled = false;
+    }
+  }
+  /** Another clip opened: the note goes back to its hint (a late answer for the old clip is dropped). */
+  function resetClean() { cleanNote("ШІ звірить текст зі звуком кліпу"); }
+  function showClean(r) {
+    pending = { plan: { next: r.next, changed: r.changed } };
+    const sum = $("vxSrtSum");
+    sum.className = "vx-srt-sum ok";
+    sum.textContent = `Виправлено ${r.rows.length} ${r.rows.length === 1 ? "рядок" : "рядків"} із ${r.words} слів`;
+    $("vxSrtTitle").textContent = "Почистити субтитри · за звуком";
+    $("vxSrtRows").innerHTML = `<div class="h">БУЛО</div><div></div><div class="h">БУДЕ</div>` + r.rows.slice(0, 8).map((row) =>
+      `<div class="o">${escapeText(row.was || "—")}</div><div class="ar">→</div><div class="n">${escapeText(row.now || "— (прибрати)")}</div>`).join("")
+      + (r.rows.length > 8 ? `<div class="more">…і ще ${r.rows.length - 8}</div>` : "");
+    $("vxSrtOk").disabled = false;
+    $("vxSrtNote").textContent = "Таймінг слів і стиль лишаються. Повернути: Ctrl+Z.";
+    $("vxSrtModal").hidden = false;
+    $("vxSrtOk").focus();
+  }
   async function load(file) {
     if (!file) return;
     if (file.size > 2e6) { show(file.name, ""); return; }
@@ -128,10 +174,11 @@ VxParts.srt = (K) => {
     for (const ev of ["dragleave", "drop"]) drop.addEventListener(ev, () => drop.classList.remove("over"));
     drop.addEventListener("drop", (e) => { e.preventDefault(); load(e.dataTransfer.files[0]); });
     $("vxSrtOk").addEventListener("click", apply);
+    $("vxClean").addEventListener("click", clean);
     $("vxSrtCancel").addEventListener("click", close);
     $("vxSrtX").addEventListener("click", close);
     $("vxSrtModal").addEventListener("pointerdown", (e) => { if (e.target === $("vxSrtModal")) close(); });
     $("vxSrtModal").addEventListener("keydown", (e) => { if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); close(); } });
   }
-  return { wireSrt };
+  return { wireSrt, resetClean };
 };

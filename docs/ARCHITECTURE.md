@@ -11,7 +11,7 @@
 | Папки на головній | `js/folders.js` | `backend/db.py`, маршрути папок у `server.py` |
 | Черга | `js/queue.js` | `backend/queue_routes.py`, `queue_runner.py` (по одному за раз) |
 | Крок 1, «Монтажний стіл» | `js/editor.js`, `css/editor.css` | `server.py` (`/api/projects/{id}/clips/...`), `clip_refiner.py`, `pauses.py`, `profanity.py`; ширина правої панелі — ручка `#edResize` (`--ed-side`, `studio-ed-side` у localStorage) |
-| Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `emoji_plate.py` (кольорові емодзі в заголовку: пропуск в ASS + PNG-накладка; прев'ю і пікер — `js/vx/emoji.js`, картинки — `frontend/emoji/`), `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
+| Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `subtitle_cleaner.py` («Почистити субтитри»: моно-MP3 кліпу в пам'яті + слова → один запит Gemini, новий текст лягає на ті самі слова), `emoji_plate.py` (кольорові емодзі в заголовку: пропуск в ASS + PNG-накладка; прев'ю і пікер — `js/vx/emoji.js`, картинки — `frontend/emoji/`), `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
 | Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
 | Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
 | Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |
@@ -26,7 +26,7 @@
 
 `fit.js` і `bg.js` («Весь кадр»: рух/зум і тло), `allframe.js` («Однаково для всіх»: вигляд «Весь кадр» — `crop`, `fit`, `bg` — на всі кліпи «В роботі» цього відео, що теж у «Весь кадр», і типовий вигляд для нових кліпів у `localStorage` `studio-vx-allframe-look`; список ключів `LOOK_KEYS` — місце, куди додати «Авто» і «Стрім»), `focus.js` («Кого показувати»), `halves.js` (split-екран), `seconds.js` («Кадр по секундах»),
 `stream.js` («Стрім: вебка + гра»), `fx.js` («Ефекти»: дзеркало, 4K HDR, віньєтка, колір, зерно, плашка), `fonts.js` (вибір шрифту),
-`ideas.js` (три ідеї заголовка від AI), `srt.js` («Слова» → «Свої субтитри»: смуга-дропзона й вікно «Було → Буде»; чиста частина `SrtImport` розбирає SRT і розкладає текст по словах за часом, результат іде в ті самі `opts.edits`, що й ручна правка; тест `tests/test_srt_import.py`), `music.js`, `tpl.js` («Шаблони»),
+`ideas.js` (три ідеї заголовка від AI), `srt.js` («Слова» → «Свої субтитри»: смуга-дропзона й вікно «Було → Буде»; чиста частина `SrtImport` розбирає SRT і розкладає текст по словах за часом, результат іде в ті самі `opts.edits`, що й ручна правка; тест `tests/test_srt_import.py`; там само кнопка «Почистити субтитри» → `POST …/clean-subtitles`, відповідь у тому самому вікні), `music.js`, `tpl.js` («Шаблони»),
 `crop.js` («Обрізка джерела»: картка в «Кадр» і вікно з рамкою; `opts.crop` = частки кадру; `pix(video)` віддає прев'ю лише збережену частину).
 Обрізка діє до будь-якого режиму кадрування: рендер ріже першим (`render_vertical(crop=)`), сервер планує на обрізаному кадрі (`crop_faces`, `crop_box`).
 

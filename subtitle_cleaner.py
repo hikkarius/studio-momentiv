@@ -1,0 +1,218 @@
+"""
+subtitle_cleaner.py — «Почистити субтитри»: Gemini listens to one clip and corrects its subtitle words.
+
+Whisper misses slang, a short «не», interjections and punctuation, and sometimes writes a phrase that
+nobody said (a «phantom»). The studio cuts the clip's sound to a light mono MP3 (in memory, no temp
+files), sends it with the clip's words split into short timed lines, and gets each line back corrected.
+The new text is laid over the SAME words (their timing never moves), so the per-word subtitles,
+mutes and Ctrl+Z keep working: an extra word joins its neighbour, a word that was not said goes empty.
+One request per clip; the next candidate model is asked only when one fails.
+"""
+from __future__ import annotations
+
+import difflib
+import json
+import logging
+import os
+import subprocess
+from typing import Any, Callable, Dict, List, Optional, Sequence
+
+from transcript_fixer import _letters
+
+log = logging.getLogger("shorts_core")
+
+LINE_WORDS = 10          # words per line sent to Gemini
+LINE_GAP = 0.7           # a pause this long (s) starts a new line
+MAX_CLIP_SEC = 200.0     # a story clip is up to ~3 min; longer is refused (the request would be heavy)
+AUDIO_KBPS = 32          # mono 16 kHz MP3: ~240 KB a minute, speech stays clear
+SHORT_WORD = 3           # an inserted word this short («не», «ну», «а») sticks to the NEXT word
+
+SCHEMA = {
+    "type": "array",
+    "items": {"type": "object", "properties": {"n": {"type": "integer"}, "t": {"type": "string"}},
+              "required": ["n", "t"]},
+}
+
+QUOTA_MESSAGE = "Ліміт безкоштовного ключа Gemini на зараз вичерпано. Спробуй почистити субтитри пізніше."
+BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
+BUSY_MESSAGE = "Gemini зараз не відповідає. Спробуй ще раз за хвилину."
+
+
+class CleanError(RuntimeError):
+    """Nothing changed: the message is shown to the user as is."""
+
+
+# ─── Lines ───────────────────────────────────────────────────────────────────
+
+def make_lines(words: Sequence[Dict[str, Any]]) -> List[List[int]]:
+    """Word indexes grouped into short lines: a new line after LINE_WORDS words or a pause."""
+    lines: List[List[int]] = []
+    for i, w in enumerate(words):
+        if (not lines or len(lines[-1]) >= LINE_WORDS
+                or float(w["start"]) - float(words[lines[-1][-1]]["end"]) > LINE_GAP):
+            lines.append([])
+        lines[-1].append(i)
+    return lines
+
+
+def _ts(t: float) -> str:
+    t = max(0.0, t)
+    return f"{int(t // 60)}:{t % 60:04.1f}"
+
+
+def build_prompt(words: Sequence[Dict[str, Any]], lines: List[List[int]], language: str) -> str:
+    body = "\n".join(
+        f"{n}|{_ts(words[ln[0]]['start'])}-{_ts(words[ln[-1]]['end'])}|{' '.join(words[i]['word'] for i in ln)}"
+        for n, ln in enumerate(lines))
+    return (
+        f"До цього повідомлення додано звук короткого кліпу (мова: {language}). Нижче — його субтитри від Whisper, "
+        "рядок за рядком у вигляді «<n>|<час від початку кліпу>|<текст>». Послухай звук і виправ кожен рядок так, "
+        "щоб він точно передавав сказане:\n"
+        "- неправильно почуті слова, сленг, суржик і розмовні форми пиши так, як їх реально сказали;\n"
+        "- додай пропущені слова, особливо «не»/«no», короткі слова й вигуки (ой, ага, ну, wow);\n"
+        "- розстав нормальну пунктуацію й великі літери;\n"
+        "- якщо цілого рядка в звуці немає зовсім (Whisper його вигадав) — поверни для нього порожній текст;\n"
+        "- НЕ перекладай, НЕ перефразовуй, НЕ скорочуй, НЕ міняй порядок слів і НЕ переносячи слова між рядками; "
+        "слова, вирізані зірочками (с**а), лишай як є; якщо не впевнений — лиши як було.\n\n"
+        + body + "\n\n"
+        'Поверни ВИКЛЮЧНО JSON масив [{"n": 0, "t": "виправлений текст рядка"}, ...] для всіх рядків.'
+    )
+
+
+# ─── Laying the new text over the old words ──────────────────────────────────
+
+def align_line(old: Sequence[str], new_text: str) -> List[str]:
+    """New text of one line spread over its old words (same count, same order).
+    Matching words keep their place; a changed run is spread over the old run; an inserted word joins
+    the next word when it is short («не знаю»), otherwise the previous one; a dropped word goes empty."""
+    n = len(old)
+    new = new_text.split()
+    if not new:
+        return [""] * n
+    if len(new) > 2 * n + 4:            # far more text than was heard: do not trust it
+        return list(old)
+    o_tok: List[str] = []
+    owner: List[int] = []
+    for k, w in enumerate(old):
+        for t in (w.split() or [""]):
+            o_tok.append(t)
+            owner.append(k)
+    out: List[List[str]] = [[] for _ in range(n)]
+    sm = difflib.SequenceMatcher(None, [_letters(t) for t in o_tok], [_letters(t) for t in new], autojunk=False)
+    for op, i1, i2, j1, j2 in sm.get_opcodes():
+        if op == "equal":
+            for d in range(i2 - i1):
+                out[owner[i1 + d]].append(new[j1 + d])
+        elif op == "replace":
+            owners = list(dict.fromkeys(owner[i1:i2]))
+            toks, m = new[j1:j2], j2 - j1
+            if m >= len(owners):
+                for k, ow in enumerate(owners):
+                    out[ow].extend(toks[k * m // len(owners):(k + 1) * m // len(owners)])
+            else:
+                for j, t in enumerate(toks):
+                    out[owners[min(len(owners) - 1, round((j + 0.5) * len(owners) / m - 0.5))]].append(t)
+        elif op == "insert":
+            prev = owner[i1 - 1] if i1 > 0 else None
+            nxt = owner[i1] if i1 < len(o_tok) else None
+            for t in new[j1:j2]:
+                short = len(_letters(t)) <= SHORT_WORD
+                # joining the next word puts it before that word's own tokens: they are added later, in order
+                out[nxt if (nxt is not None and (short or prev is None)) else prev].append(t)
+        # "delete": those old tokens get nothing
+    return [" ".join(t) for t in out]
+
+
+def plan_changes(words: Sequence[Dict[str, Any]], lines: List[List[int]], answer: Any) -> Dict[str, Any]:
+    """{"next": {word id: new text}, "rows": [{t, was, now}], "changed": n} from Gemini's [{n, t}]."""
+    fixed: Dict[int, str] = {}
+    if isinstance(answer, list):
+        for d in answer:
+            if isinstance(d, dict) and "n" in d and "t" in d:
+                try:
+                    fixed[int(d["n"])] = str(d["t"] or "").strip()
+                except (TypeError, ValueError):
+                    continue
+    nxt: Dict[str, str] = {}
+    rows: List[Dict[str, Any]] = []
+    for n, ln in enumerate(lines):
+        if n not in fixed:
+            continue
+        old = [str(words[i]["word"]) for i in ln]
+        new = align_line(old, fixed[n])
+        if new == old:
+            continue
+        for i, t in zip(ln, new):
+            if t != words[i]["word"]:
+                nxt[str(words[i]["id"])] = t
+        rows.append({"t": round(float(words[ln[0]]["start"]), 2), "was": " ".join(old),
+                     "now": " ".join(t for t in new if t)})
+    return {"next": nxt, "rows": rows, "changed": len(nxt)}
+
+
+# ─── Sound and Gemini ────────────────────────────────────────────────────────
+
+def clip_audio(source: str, start: float, end: float, timeout: int = 60) -> bytes:
+    """The clip's sound as a light mono MP3, read from ffmpeg's output (no file on disk)."""
+    cmd = ["ffmpeg", "-v", "error", "-ss", f"{max(0.0, start):.3f}", "-i", os.path.abspath(source),
+           "-t", f"{max(0.1, end - start):.3f}", "-vn", "-ac", "1", "-ar", "16000",
+           "-c:a", "libmp3lame", "-b:a", f"{AUDIO_KBPS}k", "-f", "mp3", "-"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CleanError("Не вдалося вирізати звук кліпу. Чи на місці файл відео?") from e
+    if proc.returncode != 0 or len(proc.stdout) < 500:
+        log.warning(f"Subtitle clean: ffmpeg failed ({proc.stderr[-300:]!r})")
+        raise CleanError("Не вдалося вирізати звук кліпу. Чи на місці файл відео?")
+    return proc.stdout
+
+
+def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None, client=None) -> tuple[Any, str]:
+    """(parsed JSON answer, model) from the first candidate model that answers; one request each."""
+    import ai_selector as ai
+    from google.genai import types
+
+    if client is None:
+        try:
+            client = ai.get_gemini_client()
+        except Exception as e:
+            raise CleanError(BAD_KEY_MESSAGE) from e
+    contents = [types.Part.from_bytes(data=audio, mime_type="audio/mp3"), prompt]
+    kinds: List[str] = []
+    for model_name in (models if models is not None else ai.available_models()):
+        try:
+            response = ai._generate(client, model_name, contents, SCHEMA, temperature=0.0)
+            data = json.loads(ai._strip_fences((response.text or "").strip()))
+            if isinstance(data, dict):
+                data = next((v for v in data.values() if isinstance(v, list)), [])
+            return data, model_name
+        except Exception as e:
+            kind = ai._gemini_error_kind(str(e))
+            kinds.append(kind)
+            log.warning(f"Subtitle clean: {model_name} failed ({e})")
+            if kind == "quota" and ai._is_daily_quota(str(e)):
+                ai.mark_exhausted_today(model_name)
+            if kind == "bad_key":
+                break
+    if kinds and all(k == "bad_key" for k in kinds):
+        raise CleanError(BAD_KEY_MESSAGE)
+    if kinds and all(k == "quota" for k in kinds):
+        raise CleanError(QUOTA_MESSAGE)
+    raise CleanError(BUSY_MESSAGE)
+
+
+def clean_clip(source: str, clip_start: float, clip_end: float, words: Sequence[Dict[str, Any]],
+               language: str, ask: Optional[Callable[[bytes, str], tuple[Any, str]]] = None) -> Dict[str, Any]:
+    """words: [{id, start, end, word}] with times from the clip start (the subtitles as the author sees them)."""
+    words = [w for w in words if str(w.get("word") or "").strip()]
+    if not words:
+        raise CleanError("У кліпі немає субтитрів, чистити нічого.")
+    if clip_end - clip_start > MAX_CLIP_SEC:
+        raise CleanError("Кліп задовгий для чистки за звуком (більше 3 хв).")
+    words = sorted(words, key=lambda w: float(w["start"]))
+    lines = make_lines(words)
+    audio = clip_audio(source, clip_start, clip_end)
+    answer, model = (ask or ask_gemini)(audio, build_prompt(words, lines, language))
+    out = plan_changes(words, lines, answer)
+    log.info(f"Subtitle clean with {model}: {out['changed']} of {len(words)} words changed, {len(out['rows'])} lines")
+    return {**out, "model": model, "words": len(words)}

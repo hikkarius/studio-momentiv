@@ -1,4 +1,5 @@
 """tests/e2e/test_srt_import.py — step 2, «Слова»: own SRT replaces the clip text through the dialog, Ctrl+Z brings it back."""
+import json
 from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
 SRT = b"1\n00:00:00,000 --> 00:00:03,000\nPrivet, ce moi tekst!\n\n2\n00:00:03,000 --> 00:00:06,000\nDruhyi ryadok tut\n"
@@ -15,7 +16,7 @@ def test_srt_upload_dialog_replaces_text(page, studio, project, tmp_path):
     f.write_bytes(SRT)
     page.set_input_files("#vxSrtFile", str(f))
     page.wait_for_selector("#vxSrtModal:not([hidden])")
-    assert "my.srt" in page.inner_text("#vxSrtName")
+    assert "my.srt" in page.inner_text("#vxSrtTitle")
     assert "Знайдено 2" in page.inner_text("#vxSrtSum")
     page.click("#vxSrtOk")
     page.wait_for_selector("#vxSrtModal", state="hidden")
@@ -34,3 +35,49 @@ def test_srt_upload_garbage_file_cannot_be_applied(page, studio, project, tmp_pa
     page.set_input_files("#vxSrtFile", str(f))
     page.wait_for_selector("#vxSrtModal:not([hidden])")
     assert page.locator("#vxSrtOk").is_disabled()
+
+
+def _open_words(page, studio):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().words > 0", timeout=20000)
+    vx_tab(page, "text")
+
+
+def test_clean_subtitles_shows_dialog_applies_and_ctrl_z_undoes(page, studio, project):
+    """«Почистити субтитри»: Gemini's answer (mocked) goes through «Було → Буде»; one Ctrl+Z brings the text back."""
+    _open_words(page, studio)
+    seen = {}
+
+    def handle(route):
+        body = route.request.post_data_json
+        seen["words"] = body["words"]
+        w0 = body["words"][0]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "next": {w0["id"]: "Чистозвук"}, "rows": [{"t": w0["start"], "was": w0["word"], "now": "Чистозвук"}],
+            "changed": 1, "model": "fake", "words": len(body["words"])}))
+    page.route("**/clean-subtitles", handle)
+    before = page.locator("#vxWords").inner_text()
+    page.click("#vxClean")
+    page.wait_for_selector("#vxSrtModal:not([hidden])")
+    assert "за звуком" in page.inner_text("#vxSrtTitle")
+    assert "Чистозвук" in page.inner_text("#vxSrtRows")
+    assert seen["words"] and all({"id", "start", "end", "word"} <= set(w) for w in seen["words"])
+    page.click("#vxSrtOk")
+    page.wait_for_selector("#vxSrtModal", state="hidden")
+    assert "Чистозвук" in page.locator("#vxWords").inner_text()
+    page.keyboard.press("Control+z")
+    page.wait_for_function("!document.getElementById('vxWords').innerText.includes('Чистозвук')", timeout=5000)
+    assert page.locator("#vxWords").inner_text() == before
+
+
+def test_clean_subtitles_error_is_shown_and_nothing_changes(page, studio, project):
+    _open_words(page, studio)
+    page.route("**/clean-subtitles", lambda r: r.fulfill(status=503, content_type="application/json",
+                                                         body=json.dumps({"detail": "Ліміт безкоштовного ключа Gemini"})))
+    before = page.locator("#vxWords").inner_text()
+    page.click("#vxClean")
+    page.wait_for_function("document.getElementById('vxCleanNote').innerText.includes('Ліміт')")
+    assert page.locator("#vxSrtModal").is_hidden()
+    assert page.locator("#vxWords").inner_text() == before
