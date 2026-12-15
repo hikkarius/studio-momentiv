@@ -7,10 +7,13 @@ Any other Whisper language still works through "auto"; the list is just what the
 from __future__ import annotations
 
 AUTO = "auto"
+# Interview where one person speaks Ukrainian and another Russian: Whisper picks the language per phrase.
+MIXED_UK_RU = "uk-ru"
 
 # code: (label in menus, name used inside the Gemini prompt — Ukrainian, lower case)
 LANGUAGES: dict[str, tuple[str, str]] = {
     "uk": ("Українська", "українська"),
+    MIXED_UK_RU: ("Українська + російська (змішана)", "українська та російська (змішана)"),
     "en": ("Англійська", "англійська"),
     "pl": ("Польська", "польська"),
     "de": ("Німецька", "німецька"),
@@ -43,8 +46,9 @@ def vad_parameters(code: str) -> dict:
 
 def language_choices() -> list[dict[str, str]]:
     """Options for the menus: auto first (the default), then Ukrainian, then the rest."""
-    out = [{"value": AUTO, "label": "Автоматично"}, {"value": "uk", "label": LANGUAGES["uk"][0]}]
-    out += [{"value": code, "label": label} for code, (label, _) in LANGUAGES.items() if code != "uk"]
+    first = ("uk", MIXED_UK_RU)
+    out = [{"value": AUTO, "label": "Автоматично"}] + [{"value": c, "label": LANGUAGES[c][0]} for c in first]
+    out += [{"value": code, "label": label} for code, (label, _) in LANGUAGES.items() if code not in first]
     return out
 
 
