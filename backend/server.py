@@ -2284,6 +2284,106 @@ def set_story(project_id: str, clip_index: int, payload: StoryRequest):
     return {"status": "updated", "clip": updated}
 
 
+class SplitClipRequest(BaseModel):
+    parts: Optional[int] = Field(default=None, ge=2, le=3)  # N equal pieces, cut at pauses between sentences
+    at: Optional[List[float]] = None  # or exact cut moments (absolute seconds)
+
+
+def _transcript_words(proj: Dict[str, Any]) -> List[Dict[str, Any]]:
+    try:
+        cached = load_transcript_cache(proj["source_path"], any_model=True)
+        return cached[1] if cached else []
+    except Exception as e:
+        log.warning(f"Split without words: {e}")
+        return []
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/split")
+def split_clip(project_id: str, clip_index: int, payload: SplitClipRequest):
+    """Divides a clip (usually a long story) into 2–3 clips, by N or at the given moments. «Склеїти» is the way back."""
+    from clip_refiner import STORY_PART_MIN, split_points, valid_cuts
+
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    min_len = STORY_PART_MIN
+    if payload.at:  # the author's own cut: pieces may be short (not under MIN_PIECE)
+        cuts = sorted(round(float(x), 2) for x in payload.at)
+        min_len = db.MIN_PIECE
+        if len(cuts) > 2:
+            raise HTTPException(status_code=400, detail="За раз можна розрізати щонайбільше на 3 частини.")
+    elif payload.parts:
+        cuts = split_points(start, end, _transcript_words(proj), payload.parts)
+    else:
+        raise HTTPException(status_code=400, detail="Вкажи, на скільки частин ділити.")
+    if not cuts or not valid_cuts(cuts, start, end, min_len):
+        raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(min_len)} с.")
+    pieces = db.split_clip(project_id, clip_index, cuts)
+    if not pieces:
+        raise HTTPException(status_code=404, detail="Кліп не знайдено.")
+    _drop_clip_files(project_id, clip_index, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "split", "clips": pieces}
+
+
+class SeamRequest(BaseModel):
+    next_index: int  # the piece that starts where this one ends
+    at: float  # the new border (absolute seconds)
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/seam")
+def move_clip_seam(project_id: str, clip_index: int, payload: SeamRequest):
+    """Moves the border between a clip and the piece after it (both change; each stays at least 5 s)."""
+    _get_project_and_clip(project_id, clip_index)
+    _get_project_and_clip(project_id, payload.next_index)
+    pieces = db.move_seam(project_id, clip_index, payload.next_index, payload.at)
+    if not pieces:
+        raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(db.MIN_PIECE)} с.")
+    for i in (clip_index, payload.next_index):
+        _drop_clip_files(project_id, i, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "moved", "clips": pieces}
+
+
+class MergeClipRequest(BaseModel):
+    with_index: Optional[int] = None  # the neighbour to glue; default: the next clip in time
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/merge")
+def merge_clip(project_id: str, clip_index: int, payload: MergeClipRequest):
+    """Glues the clip to its neighbour (the next one in time, or `with_index`) into one longer clip."""
+    _, clip = _get_project_and_clip(project_id, clip_index)
+    clips = db.get_candidate_clips(project_id)
+    if payload.with_index is not None:
+        other = next((c for c in clips if c["clip_index"] == payload.with_index), None)
+        if not other:
+            raise HTTPException(status_code=404, detail="Сусідній кліп не знайдено.")
+        first, second = sorted((clip, other), key=lambda c: c["start_sec"])
+        ok = db.merge_neighbour(clips, first, True)
+        if not ok or ok["clip_index"] != second["clip_index"]:
+            other = None
+    else:
+        other = db.merge_neighbour(clips, clip, True)
+    if not other:
+        raise HTTPException(status_code=400, detail="Поруч немає кліпу, який можна склеїти (до 10 с між ними, разом до 4 хв).")
+    first, second = sorted((clip, other), key=lambda c: c["start_sec"])
+    merged = db.merge_clips(project_id, first["clip_index"], second["clip_index"])
+    if not merged:
+        raise HTTPException(status_code=404, detail="Кліп не знайдено.")
+    for i in (first["clip_index"], second["clip_index"]):
+        _drop_clip_files(project_id, i, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "merged", "clip": merged, "removed": second["clip_index"]}
+
+
+def _sync_metadata_json(project_id: str) -> None:
+    json_path = _safe_project_output_dir(project_id) / "metadata.json"
+    if json_path.exists():
+        try:
+            json_path.write_text(json.dumps(db.get_candidate_clips(project_id), ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception as ex:
+            log.warning(f"Could not update metadata.json: {ex}")
+
+
 @app.put("/api/projects/{project_id}/clips/{clip_index}/trim")
 def trim_clip(project_id: str, clip_index: int, payload: TrimClipRequest):
     """Adjusts start_sec and end_sec of a clip, persists to DB, and invalidates old slices."""
