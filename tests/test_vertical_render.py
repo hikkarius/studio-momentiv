@@ -393,9 +393,9 @@ def test_hook_line_step_follows_the_letter_size_not_the_font_line_height():
 
 def test_hook_lines_api_matches_the_helper():
     r = client.post("/api/vertical-hook-lines", json={"text": ARTUR_TITLE["hook_text"], "opts": ARTUR_TITLE, "hook_pos": 38.0})
-    assert r.status_code == 200 and r.json() == {"lines": [3, 1]}
+    assert r.status_code == 200 and r.json()["lines"] == [3, 1] and 0 < r.json()["scale"] <= ARTUR_TITLE["hook_size"]
     # nonsense input is cleaned like any other options: no title text → no lines, no error
-    assert client.post("/api/vertical-hook-lines", json={"text": "", "opts": {"hook_size": "x"}}).json() == {"lines": []}
+    assert client.post("/api/vertical-hook-lines", json={"text": "", "opts": {"hook_size": "x"}}).json()["lines"] == []
 
 
 def test_vertical_render_follows_cut_pauses(tmp_path, monkeypatch):
@@ -967,6 +967,29 @@ def test_yellow_word_style_uses_the_colour_mode():
     assert vr.build_ass(WORDS, 15.0, "yellow")
 
 
+def test_small_yellow_style_is_lowercase_color_mode():
+    st = vr.CAPTION_STYLES["ylow"]
+    assert st.mode == "color" and st.active == "F4FC00" and st.max_words == 3 and not st.upper
+    assert vr.build_ass(WORDS, 15.0, "ylow")
+
+
 def test_vignette_curve_starts_clean_and_is_darkest_in_the_corners():
     assert vr.VIG_CURVE[0][1] == 0 and vr.VIG_CURVE[-1][1] > 190
     assert all(a[1] < b[1] for a, b in zip(vr.VIG_CURVE, vr.VIG_CURVE[1:]))
+
+
+def test_hook_fit_scale_shrinks_big_title_like_the_render():
+    fit = vr.hook_fit("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 2.0})
+    assert fit["lines"] == [3, 1] and 1.4 < fit["scale"] < 2.0
+    assert vr.hook_fit("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 1.0})["scale"] == 1.0
+    assert vr.hook_lines("Як Буткевич ловив фальшивомонетчиків", {"hook": True, "hook_size": 2.0}) == [3, 1]
+
+
+def test_hook_sec_only_stored_for_five_seconds():
+    assert vr.normalize_opts({"hook": True, "hook_sec": 5})["hook_sec"] == 5
+    assert "hook_sec" not in vr.normalize_opts({"hook": True})
+    assert "hook_sec" not in vr.normalize_opts({"hook": True, "hook_sec": 3})
+    ass = vr.build_ass([], 20.0, "hl", None, hook="Тест", hook_sec=5.0)
+    assert "0:00:00.00,0:00:05.00,Hook" in ass
+    assert vr.template_of({"hook": True, "hook_sec": 5})["hook_sec"] == 5
+    assert "hook_sec" not in vr.apply_template({"hook_sec": 5}, {"hook": True})
