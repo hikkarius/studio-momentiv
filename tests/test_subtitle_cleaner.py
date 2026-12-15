@@ -80,6 +80,7 @@ def test_prompt_has_timed_numbered_lines():
     words = W("hola", "que", "tal")
     p = sc.build_prompt(words, sc.make_lines(words), "іспанська")
     assert "0|0:00.0-0:00.8|hola que tal" in p and "іспанська" in p
+    assert "НЕ перекладай" in p and "російською" in p   # spoken language is kept (Russian stays Russian)
 
 
 def test_clean_clip_uses_one_request_and_keeps_ids(monkeypatch):
