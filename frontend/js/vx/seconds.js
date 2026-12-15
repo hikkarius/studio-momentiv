@@ -5,14 +5,14 @@ window.VxParts = window.VxParts || {};
 VxParts.seconds = (K) => {
   const ctx = K.ctx;
   const { st, save, loadPlan, renderControls, uhNote, uhQueue, uhGo, $, stripSync, fmtLine, fmtT, cropX, stripSeek, setPlayhead } = K;
-  const { focusAt, composeHalf, setFocusList, renderHist, HALF_KEYS, oneOf, oneCrop, commitHalves, resetHalves } = K;  // built before this part
+  const { focusAt, composeHalf, setFocusList, renderHist, halfKey, oneOf, oneCrop, commitHalves, resetHalves } = K;  // built before this part
   // this tab's own state: lastT, secHere, secDraw, secLive, secOneOnly, capTimer
   // ─── «Кадр по секундах»: who is shown, second by second ────────────────────
   // The data stay the marks of opts.focus ([[t, who], ...], each one until the next). A segment is what lies
   // between two marks (or two cuts the user made); editing a segment writes the marks that give exactly that.
   const SEC_MIN = 0.3;
   const r1 = (x) => Math.round(x * 10) / 10;
-  const SEC_NAMES = { auto: "Авто", left: "Лівий", right: "Правий", both: "Обидва" };
+  const SEC_NAMES = { auto: "Авто", left: "Лівий", right: "Правий", both: "Обидва", swap: "Обидва ⇅" };
   function normMarks(list) {
     const sorted = list.map(([t, w]) => [t < SEC_MIN ? 0 : r1(t), w]).sort((a, b) => a[0] - b[0]);
     const uniq = [];
@@ -129,6 +129,7 @@ VxParts.seconds = (K) => {
     st.secKey = "";
     $("vxSecSrc").hidden = !on;
     $("vxSecEd").hidden = !on;
+    laneClose();
     $("vxSecOpen").setAttribute("aria-expanded", String(on));
     document.querySelector(".vx-screen").classList.toggle("sec", on);
     $("edVx").classList.toggle("sec-open", on); // hides «Скачати із субтитрами» and «Інші формати» until «Готово»
@@ -150,7 +151,7 @@ VxParts.seconds = (K) => {
     let from = null;
     for (let t = s.t0; t < s.t1 - 1e-6; t += 0.25) {
       const two = peopleAt(t).length >= 2;
-      const ok = s.who === "both" ? layKindAt(t + 0.01) === "split" || two : two;
+      const ok = s.who === "both" || s.who === "swap" ? layKindAt(t + 0.01) === "split" || two : two;
       if (!ok && from === null) from = t;
       if (ok && from !== null) { runs.push([from, t]); from = null; }
     }
@@ -208,7 +209,7 @@ VxParts.seconds = (K) => {
       + `<i class="ph" style="left:${Math.min(100, (t / dur) * 100)}%"></i>`;
     const s = shown[sel];
     $("vxSecWho").textContent = `Хто на екрані з ${fmtT(s.t0)} по ${fmtT(s.t1)}`;
-    document.querySelectorAll("#vxSecTiles button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === s.who)));
+    document.querySelectorAll("#vxSecTiles button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (s.who === "swap" ? "both" : s.who))));
     if (!live) {
       const f = $("vxSecFrom"), to = $("vxSecTo");
       if (document.activeElement !== f) f.value = fmtT(s.t0);
@@ -218,7 +219,7 @@ VxParts.seconds = (K) => {
     $("vxSecTo").disabled = sel === shown.length - 1;
     $("vxSecDel").disabled = shown.length < 2;
     const gaps = secGaps(s), lost = gaps.reduce((x, [a, b]) => x + (b - a), 0), len = s.t1 - s.t0;
-    const nm = s.who === "both" ? "«Обидва»" : "вибір";
+    const nm = s.who === "both" || s.who === "swap" ? "«Обидва»" : "вибір";
     let twoAny = false;
     for (let x = s.t0; x < s.t1 - 1e-6 && !twoAny; x += 0.25) twoAny = peopleAt(x).length >= 2;
     st.secOneOnly = !twoAny;  // nobody to choose between in this stretch: Лівий / Правий / Обидва are off
@@ -239,17 +240,17 @@ VxParts.seconds = (K) => {
     const plan = st.plan ? st.plan.layout : null;
     if (!plan) return [];
     const part = plan.kind === "mix" ? (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]) : null;
-    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
+    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, swapped: part.swapped, keyframes: plan.keyframes } : plan;
     const cv = $("vxCanvas"), W = cv.width, H = cv.height;
     if (lay.kind === "blur") return [[0, 0, 1, 1]];
     if (lay.kind === "split" && lay.split.length === 2) {
       return lay.split.map(([cx0, cy0, hf0], k) => {
-        const [ddx, ddy, dz] = st.half[HALF_KEYS[k]] || [0, 0, 1];
+        const [ddx, ddy, dz] = st.half[halfKey(lay, k)] || [0, 0, 1];
         const cx = cx0 + ddx, cy = cy0 + ddy, hf = Math.max(0.08, hf0 / dz);
         let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
         ch = Math.min(ch, cw * (H / 2) / W);
         const sx = Math.max(0, Math.min(vw - cw, cx * vw - cw / 2)), sy = Math.max(0, Math.min(vh - ch, cy * vh - ch * 0.42));
-        return [sx / vw, sy / vh, cw / vw, ch / vh, HALF_KEYS[k]];
+        return [sx / vw, sy / vh, cw / vw, ch / vh, halfKey(lay, k)];
       });
     }
     if (lay.kind === "stream") return [];
@@ -409,16 +410,92 @@ VxParts.seconds = (K) => {
     });
   }
 
+  // ─── The stretches under the filmstrip: a click picks who is shown in that one ───
+  let laneSeg = null;  // the stretch the menu is open for
+  /** The «focus» mark for a border of the lane: the plan says which mark makes the picture change exactly there
+   * (lane borders inside a one-crop part are found in 0.2 s steps, so the true one may be a little earlier). */
+  function laneMark(t, dur) {
+    if (t <= 0.05) return 0;
+    if (t >= dur - 0.05) return dur;
+    let best = null;
+    for (const e of (st.plan && st.plan.layout.edges) || []) if (e[0] > t - 0.4 && e[0] < t + 0.1 && (!best || Math.abs(e[0] - t) < Math.abs(best[0] - t))) best = e;
+    return best ? best[1] : r1(t);
+  }
+  function laneClose() {
+    if (!laneSeg) return;
+    laneSeg = null;
+    $("vxLanePop").hidden = true;
+    $("vxLane").querySelectorAll(".on").forEach((b) => b.classList.remove("on"));
+  }
+  function laneOpen(btn) {
+    const s = (st.laneSegs || [])[Number(btn.dataset.i)];
+    if (!s) return;
+    if (laneSeg === s) { laneClose(); return; }
+    laneClose();
+    laneSeg = s;
+    btn.classList.add("on");
+    ctx.seek(ctx.clip().start_sec + s.t0 + Math.min(0.1, (s.t1 - s.t0) / 2));  // the phone shows the stretch being changed
+    let n = 0, two = 0;
+    for (let t = s.t0 + 0.1; t < s.t1; t += 0.25) { n++; if (peopleAt(t).length >= 2) two++; }
+    const split = s.who === "both" || s.who === "swap";
+    const now = s.pick === "swap" ? "both" : s.pick;
+    const pop = $("vxLanePop");
+    $("vxLaneWho").textContent = `Хто на екрані з ${fmtT(s.t0)} по ${fmtT(s.t1)}`;
+    $("vxLaneTiles").querySelectorAll("button").forEach((b) => {
+      const off = !two && b.dataset.v !== "auto";
+      b.setAttribute("aria-pressed", String(b.dataset.v === now));
+      b.classList.toggle("off", off);
+      b.disabled = off;
+    });
+    $("vxLaneSwap").hidden = !split;
+    const note = !two ? "Тут у кадрі одна людина, обирати нема з кого." : two < n * 0.85 ? "Частину цього відрізка в кадрі одна людина: там вибір нічого не змінить." : "";
+    $("vxLaneNote").textContent = note;
+    $("vxLaneNote").hidden = !note;
+    pop.classList.remove("up");
+    pop.hidden = false;
+    if (pop.getBoundingClientRect().bottom > pop.closest(".vx-stage").getBoundingClientRect().bottom - 4) pop.classList.add("up");
+    const row = pop.parentElement.getBoundingClientRect(), r = btn.getBoundingClientRect();
+    const left = r.left + r.width / 2 - row.left - pop.offsetWidth / 2;
+    pop.style.left = `${Math.max(0, Math.min(row.width - pop.offsetWidth, left))}px`;
+  }
+  function lanePick(who) {
+    const s = laneSeg, dur = secDur();
+    if (!s) return;
+    laneClose();
+    secCommit(paintRange(secList(), laneMark(s.t0, dur), laneMark(s.t1, dur), who, dur), secCuts());
+  }
+  function wireLane() {
+    $("vxLaneTiles").innerHTML = $("vxSecTiles").innerHTML;  // the same four choices as in «Кадр по секундах»
+    $("vxLane").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) laneOpen(b); });
+    $("vxLaneTiles").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b && !b.disabled) lanePick(b.dataset.v); });
+    $("vxLaneSwap").addEventListener("click", () => { if (laneSeg) lanePick(laneSeg.who === "swap" ? "both" : "swap"); });
+    document.addEventListener("pointerdown", (e) => { if (laneSeg && !e.target.closest("#vxLanePop, #vxLane")) laneClose(); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && laneSeg) laneClose(); });
+  }
+
   function wireStrip() {
     const el = $("vxStrip");
+    let laneX = null;  // pressed on a stretch: a click opens its menu, a drag scrubs as anywhere on the strip
+    wireLane();
     el.addEventListener("pointerdown", (e) => {
       if (e.button) return;
+      laneX = e.target.closest("#vxLane button") ? e.clientX : null;
+      if (laneX !== null) return;
       st.scrubbing = true;
       try { el.setPointerCapture(e.pointerId); } catch (_) {}
       stripSeek(e);
     });
-    el.addEventListener("pointermove", (e) => { if (st.scrubbing) stripSeek(e); });
-    const end = () => { st.scrubbing = false; };
+    el.addEventListener("pointermove", (e) => {
+      if (laneX !== null && !(e.buttons & 1)) laneX = null;
+      if (laneX !== null && Math.abs(e.clientX - laneX) > 5) {
+        laneX = null;
+        laneClose();
+        st.scrubbing = true;
+        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      }
+      if (st.scrubbing) stripSeek(e);
+    });
+    const end = () => { st.scrubbing = false; laneX = null; };
     el.addEventListener("pointerup", end);
     el.addEventListener("pointercancel", end);
     el.addEventListener("keydown", (e) => {
@@ -437,5 +514,5 @@ VxParts.seconds = (K) => {
     });
   }
 
-  return { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip };
+  return { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose };
 };

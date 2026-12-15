@@ -1930,7 +1930,7 @@ def post_hook_lines(payload: HookLinesRequest):
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
                       focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None,
-                      crop: Optional[str] = None):
+                      crop: Optional[str] = None, swap: Optional[int] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -1945,6 +1945,8 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
             opts["crop"] = new
     if frame:
         opts["frame"] = frame if frame in vertical_render.FRAME_MODES else "auto"
+    if swap is not None:  # «Поміняти місцями» the user just pressed
+        opts["swap"] = bool(swap)
     if opts["frame"] == "stream":
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))

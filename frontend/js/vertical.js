@@ -52,7 +52,7 @@ const Vertical = (() => {
   // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
   // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
   const TAB_KEYS = {
-    frame: ["frame", "focus", "halves", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
+    frame: ["frame", "focus", "halves", "swap", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
     hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
@@ -702,7 +702,7 @@ const Vertical = (() => {
   // ─── «Весь кадр»: the background behind the picture: frontend/js/vx/bg.js ───
   let bgOf, drawBg, renderBg, setBg, uploadBg;
   // ─── «Авто»: split screen, the two halves moved by hand: frontend/js/vx/halves.js ───
-  let HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel;
+  let HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel;
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
   let focusAt, renderFocus, setFocus, setFocusList;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
@@ -947,7 +947,7 @@ const Vertical = (() => {
     const halves = JSON.stringify(o.halves || {});
     const frames = JSON.stringify(o.seg_frames || []);
     const crop = JSON.stringify(o.crop || []);
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}`;
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}:${o.swap ? 1 : 0}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     $("vxBusy").hidden = false;
@@ -963,7 +963,7 @@ const Vertical = (() => {
       if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до хвилини, решта студії працює" : ""}`;
     }, 1000);
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -995,6 +995,7 @@ const Vertical = (() => {
     for (let i = 1; i < keys.length; i++) {
       if (t < keys[i][0]) {
         const [t0, x0] = keys[i - 1], [t1, x1] = keys[i];
+        if (t1 - t0 <= 0.0255) return x0;  // an instant switch, never half way (JUMP_SPAN in vertical_render.py)
         const u = Math.min(1, Math.max(0, (t - t0) / Math.max(0.001, t1 - t0)));
         return x0 + (x1 - x0) * u * u * (3 - 2 * u); // same ease in/out as the render
       }
@@ -1009,7 +1010,7 @@ const Vertical = (() => {
     const plan = st.plan ? st.plan.layout : { kind: "center", keyframes: [[0, 0.5]] };
     // «Авто» that changes along the clip: the part of the plan at this moment
     const part = plan.kind === "mix" ? (plan.parts.find((p) => t < p.t1) || plan.parts[plan.parts.length - 1]) : null;
-    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, keyframes: plan.keyframes } : plan;
+    const lay = part ? { kind: part.kind === "one" ? "track" : part.kind, split: part.split, swapped: part.swapped, keyframes: plan.keyframes } : plan;
     g.filter = "none";
     if (lay.kind === "blur") {
       drawBg(g, v, W, H, vw, vh);
@@ -1024,7 +1025,7 @@ const Vertical = (() => {
       else drawStream(g, v, sc ? scenePlan(sc) : curSp(), W, H);
     } else if (lay.kind === "split" && lay.split.length === 2) {
       lay.split.forEach(([cx0, cy0, hf0], k) => {
-        const [ddx, ddy, dz] = st.half[HALF_KEYS[k]] || [0, 0, 1];  // a drag in progress, over what the server planned
+        const [ddx, ddy, dz] = st.half[halfKey(lay, k)] || [0, 0, 1];  // a drag in progress, over what the server planned
         const cx = cx0 + ddx, cy = cy0 + ddy, hf = Math.max(0.08, hf0 / dz);
         let ch = vh * hf, cw = Math.min(vw, ch * (W / (H / 2)));
         ch = Math.min(ch, cw * (H / 2) / W);
@@ -1073,27 +1074,36 @@ const Vertical = (() => {
     strip.setAttribute("aria-valuemax", dur.toFixed(1));
     strip.setAttribute("aria-valuenow", t.toFixed(1));
   }
-  /** Who is shown, along the clip (Авто): [{t0, t1, who: left|right|both|whole|one}] from the plan the phone uses. */
+  /** Who is shown, along the clip (Авто): [{t0, t1, who: left|right|both|swap|whole|one}] from the plan the phone uses. */
   function laneSegs(dur) {
     const lay = st.plan && st.plan.layout;
     if (!lay || !st.opts || st.opts.frame !== "auto") return [];
-    const parts = lay.kind === "mix" && lay.parts && lay.parts.length ? lay.parts
-      : [{ t0: 0, t1: dur, kind: { split: "split", blur: "blur" }[lay.kind] || "one" }];
+    // the user's marks at the moments where they really act: a stretch picked by hand stays a stretch of its own,
+    // also next to one that shows the same person, so it can be picked again
+    const marks = (st.opts.focus || []).map(([t, w]) => { const e = (lay.edges || []).find((x) => Math.abs(x[1] - t) < 0.01); return [e ? e[0] : t, w]; });
+    const plain = lay.kind === "mix" && lay.parts && lay.parts.length ? lay.parts
+      : [{ t0: 0, t1: dur, kind: { split: "split", blur: "blur" }[lay.kind] || "one", swap: lay.swap }];
+    const parts = plain.flatMap((p) => {
+      const pts = [p.t0, ...marks.map((m) => m[0]).filter((t) => t > p.t0 + 0.05 && t < p.t1 - 0.05), p.t1];
+      return pts.slice(1).map((t1, i) => ({ ...p, t0: pts[i], t1 }));
+    });
     const out = [];
     const add = (t0, t1, who) => {
+      const pick = focusAt(marks, (t0 + t1) / 2);
       if (t1 - t0 <= 0.01) return;
       const last = out[out.length - 1];
-      if (last && last.who === who) last.t1 = t1; else out.push({ t0, t1, who });
+      if (last && last.who === who && last.pick === pick) last.t1 = t1; else out.push({ t0, t1, who, pick });
     };
     for (const p of parts) {
       const t0 = Math.max(0, p.t0), t1 = Math.min(dur, p.t1);
-      if (p.kind === "split") add(t0, t1, "both");
+      if (p.kind === "split") add(t0, t1, p.swap ? "swap" : "both");
       else if (p.kind === "blur") add(t0, t1, "whole");
       else if (!lay.two) add(t0, t1, "one");
       else {  // two people in the clip: the crop follows one of them, so the side it sits on says who
         let who = null, from = t0;
         for (let t = t0; t < t1; t += 0.2) {
-          const w = cropX(lay.keyframes, t) < 0.5 ? "left" : "right";
+          const f = focusAt(marks, t + 0.01);  // the user's own choice says it better than the side of the crop
+          const w = f !== "auto" && peopleAt(t).length >= 2 ? (f === "swap" ? "both" : f) : cropX(lay.keyframes, t) < 0.5 ? "left" : "right";
           if (who && w !== who) { add(from, t, who); from = t; }
           who = w;
         }
@@ -1105,24 +1115,26 @@ const Vertical = (() => {
     for (const s of out) {
       const last = res[res.length - 1];
       if (last && s.t1 - s.t0 < 0.6) last.t1 = s.t1;
-      else if (last && last.who === s.who) last.t1 = s.t1;
+      else if (last && last.who === s.who && last.pick === s.pick) last.t1 = s.t1;
       else res.push({ ...s });
     }
     if (res.length) { res[0].t0 = 0; res[res.length - 1].t1 = dur; }
     return res;
   }
-  const WHO_NAMES = { left: "Лівий", right: "Правий", both: "Обидва", whole: "Весь кадр", one: "Один" };
+  const WHO_NAMES = { left: "Лівий", right: "Правий", both: "Обидва", swap: "Обидва ⇅", whole: "Весь кадр", one: "Один" };
   function stripSync() {
     const c = ctx.clip(), v = ctx.video();
     if (!c || !st.plan || !st.opts || $("edVx").hidden) return;
     const dur = c.end_sec - c.start_sec;
     const segs = laneSegs(dur);
     const lane = $("vxLane");
-    const lkey = JSON.stringify(segs.map((s) => [s.t0.toFixed(2), s.t1.toFixed(2), s.who]));
+    const lkey = JSON.stringify(segs.map((s) => [s.t0.toFixed(2), s.t1.toFixed(2), s.who, s.pick]));
     if (lane.dataset.key !== lkey) {
       lane.dataset.key = lkey;
+      laneClose();
+      st.laneSegs = segs;
       lane.hidden = !segs.length || !!st.sec;
-      lane.innerHTML = segs.map((s) => `<span class="w-${s.who}" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)}"><b>${WHO_NAMES[s.who]}</b></span>`).join("");
+      lane.innerHTML = segs.map((s, i) => `<button type="button" data-i="${i}" class="w-${s.who}" aria-haspopup="true" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}. Натисни, щоб змінити"><b>${WHO_NAMES[s.who]}</b></button>`).join("");
     }
     const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look, st.opts.stream_cam, st.opts.crop]);
     if (key === st.tilesKey) return;
@@ -1167,7 +1179,7 @@ const Vertical = (() => {
     ctx.seek(c.start_sec + t);
   }
   // ─── «Кадр по секундах»: who is shown, second by second: frontend/js/vx/seconds.js ───
-  let normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip;
+  let normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose;
   // ONE undo / redo for everything on every tab: the whole settings object of the clip, the cuts of the panel and the
   // video's shared stream look. Each change is noticed by comparing with the last state (see uhNote), so a tab needs no code of its own.
   const uh = { undo: [], redo: [], last: null, t: 0, timer: null };
@@ -1815,6 +1827,7 @@ const Vertical = (() => {
     st.secCuts = [];
     st.secSel = null;
     if (st.sec) secOpen(false);
+    laneClose();
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;
     uhReset();
@@ -1942,16 +1955,16 @@ const Vertical = (() => {
     Object.assign(K, { bgOf, drawBg, renderBg, setBg, uploadBg });
     Object.assign(K, { optsFor });
     allFrame = VxParts.allframe(K);
-    ({ HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel } = VxParts.halves(K));
-    Object.assign(K, { HALF_KEYS, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel });
+    ({ HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel } = VxParts.halves(K));
+    Object.assign(K, { HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel });
     ({ focusAt, renderFocus, setFocus, setFocusList } = VxParts.focus(K));
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
     ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
     Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag });
-    ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip } = VxParts.seconds(K));
-    Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip });
+    ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose } = VxParts.seconds(K));
+    Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose });
     wireSideResize();
     // the nick is measured with the same fonts the render uses: load them before the first measure
     if (document.fonts && document.fonts.load) {
@@ -1976,6 +1989,7 @@ const Vertical = (() => {
       ctx.video().currentTime = c.start_sec + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (c.end_sec - c.start_sec);
     });
     $("vxHalvesReset").addEventListener("click", resetHalves);
+    $("vxSwap").addEventListener("click", swapHalves);
     const helpPop = (on) => { $("vxHelpPop").hidden = !on; $("vxHelpBtn").setAttribute("aria-expanded", String(on)); };
     $("vxHelpBtn").addEventListener("click", (e) => { e.stopPropagation(); helpPop($("vxHelpPop").hidden); });
     document.addEventListener("click", (e) => { if (!$("vxHelpPop").hidden && !e.target.closest("#vxHelpPop")) helpPop(false); });

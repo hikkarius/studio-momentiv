@@ -63,9 +63,12 @@ def test_filmstrip_tiles_lane_and_seek(page, studio, project, monkeypatch):
     page.keyboard.press("ArrowRight")
     t2 = page.evaluate("Editor.state().time - Editor.state().start")
     assert abs(t2 - (t + 1)) < 0.3
-    # a chip only seeks: the choice stays «Хто говорить»
-    page.locator("#vxLane span").first.click()
+    # a chip seeks and opens its menu; nothing is chosen until a tile is picked
+    page.locator("#vxLane button").first.click()
+    page.locator("#vxLanePop").wait_for(state="visible")
     assert page.evaluate("Vertical.state().sec.marks") == []
+    page.keyboard.press("Escape")
+    page.locator("#vxLanePop").wait_for(state="hidden")
     # another framing: just the tiles
     page.click("#vxFrame button[data-v='blur']")
     page.wait_for_function("Vertical.state().strip.laneHidden")

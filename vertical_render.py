@@ -848,6 +848,12 @@ class Layout:
     one: List[float] = field(default_factory=lambda: [0.0, 0.0, 1.0])  # the single crop moved by hand: [dx, dy, zoom]
     duration: float = 0.0                       # length of the plan, set by plan_layout
     seg_frames: List[Dict[str, Any]] = field(default_factory=list)  # hand-moved frames of stretches (see normalize_seg_frames)
+    # split screen, who is on top: `swap` = this stretch was turned over against the rest of the clip (focus «swap»),
+    # `swapped` = the right person really is on top now (set by finish_layout; parts carry the same two keys)
+    swap: bool = False
+    swapped: bool = False
+    # where the person on screen may change: [[time, mark]]; a «Кого показувати» mark at `mark` takes effect exactly at `time`
+    edges: List[Tuple[float, float]] = field(default_factory=list)
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
@@ -856,8 +862,10 @@ class Layout:
                 "stream": self.stream, "two": self.two, "one": list(self.one),
                 "bg": {k: v for k, v in self.bg.items() if k != "path"}, "fit": list(self.fit),
                 "parts": [{"t0": round(p["t0"], 3), "t1": round(p["t1"], 3), "kind": p["kind"], "split": box(p["split"]),
+                           **{k: True for k in ("swap", "swapped") if p.get(k)},
                            **({"one": [round(v, 4) for v in p["one"]]} if p.get("one") else {})}
-                          for p in self.parts]}
+                          for p in self.parts],
+                "swap": self.swap, "swapped": self.swapped, "edges": [[round(t, 3), m] for t, m in self.edges]}
 
 HALF_KEYS = ("top", "bot")
 HAND_KEYS = (*HALF_KEYS, "one")  # "one": the single crop of «Авто» (one person on screen)
@@ -926,7 +934,7 @@ def _apply_seg_frames(layout: Layout, halves: Dict[str, Any]) -> bool:
     elif layout.kind == "track":
         parts = [{"t0": 0.0, "t1": dur, "kind": "one", "split": []}]
     else:
-        parts = [{"t0": 0.0, "t1": dur, "kind": "split", "split": list(layout.split)}]
+        parts = [{"t0": 0.0, "t1": dur, "kind": "split", "split": list(layout.split), "swap": layout.swap}]
     edges = sorted({f["t0"] for f in frames} | {f["t1"] for f in frames})
     pieces: List[Dict[str, Any]] = []
     for p in parts:
@@ -958,6 +966,14 @@ def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] =
         for p in layout.parts:
             if p["kind"] == "split" and len(p.get("split") or []) == 2:
                 p["split"] = adj(p["split"])
+    # «Поміняти місцями»: last, so a half moved by hand goes to its new place together with its person
+    if layout.kind in ("split", "mix"):
+        turn = bool(opts.get("swap"))
+        if len(layout.split) == 2 and layout.swap != turn:
+            layout.split, layout.swapped = list(reversed(layout.split)), True
+        for p in layout.parts:
+            if p["kind"] == "split" and len(p.get("split") or []) == 2 and bool(p.get("swap")) != turn:
+                p["split"], p["swapped"] = list(reversed(p["split"])), True
     bg = normalize_bg(opts.get("bg"))
     if bg and opts.get("frame") == "blur" and layout.kind == "blur":
         if bg["mode"] == "image":
@@ -1254,7 +1270,7 @@ def _plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[f
 
 # ─── Smart «Авто»: who is in each shot, who talks ────────────────────────────
 
-FOCUS_CHOICES = ("auto", "left", "right", "both")
+FOCUS_CHOICES = ("auto", "left", "right", "both", "swap")  # swap: both, with top and bottom turned over
 SPEAKER_RATIO = 1.4      # one mouth moves this much more than the other's: that one talks
 MOUTH_QUIET = 0.25       # both mouths below this (smoothed): nobody visibly talks, keep what is on screen
 MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or a laugh of the listener)
@@ -1392,7 +1408,8 @@ def _runs(labels: List[Any]) -> List[List[int]]:
 def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Dict[str, Any]],
                     speech: Optional[Sequence[Tuple[float, float]]], focus: Sequence[Tuple[float, str]]) -> List[Any]:
     """
-    Per sample of a two-person shot: 0 (left person), 1 (right person) or "both" (split screen).
+    Per sample of a two-person shot: 0 (left person), 1 (right person), "both" (split screen)
+    or "swap" (split screen with the right person on top).
     The one whose mouth moves clearly more while someone speaks is on screen; both talking, or no telling
     who, is the split screen. The user's choice («Кого показувати») wins from its moment on.
     """
@@ -1445,7 +1462,7 @@ def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Di
     out = []
     for j in range(n):
         who = _focus_at(times[j], focus)
-        out.append({"left": 0, "right": 1, "both": "both"}.get(who, auto[j]))
+        out.append({"left": 0, "right": 1, "both": "both", "swap": "swap"}.get(who, auto[j]))
     return out
 
 
@@ -1470,7 +1487,7 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
       - two people far apart: the one who talks is on screen; both talk (or no telling who): split screen,
         left person on top; two people close together: one crop for both;
       - nobody (a graphic, the table): the whole frame on a blurred background.
-    faces may carry "speech" ([(start, end)] when someone speaks) and "focus" ([(t, "auto"|"left"|"right"|"both")],
+    faces may carry "speech" ([(start, end)] when someone speaks) and "focus" ([(t, "auto"|"left"|"right"|"both"|"swap")],
     the user's «Кого показувати» from that moment on).
     """
     cuts = [float(c) for c in faces.get("cuts") or []]
@@ -1483,26 +1500,42 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
     track: List[Tuple[float, List[List[float]]]] = []  # what the single crop follows, per sample
     parts: List[Dict[str, Any]] = []                     # {"t0", "t1", "kind": one|split|blur, "split"}
     switches: List[float] = []
+    edges: List[Tuple[float, float]] = []
     two = False
 
-    def add(t0: float, t1: float, kind: str, split: Optional[List[Tuple[float, float, float]]] = None) -> None:
+    def add(t0: float, t1: float, kind: str, split: Optional[List[Tuple[float, float, float]]] = None, swap: bool = False) -> None:
         if t1 - t0 <= 1e-3:
             return
-        if parts and parts[-1]["kind"] == kind and (kind != "split" or parts[-1]["split"] == split):
+        if parts and parts[-1]["kind"] == kind and (kind != "split" or (parts[-1]["split"] == split and parts[-1]["swap"] == swap)):
             parts[-1]["t1"] = t1
         else:
-            parts.append({"t0": t0, "t1": t1, "kind": kind, "split": split or []})
+            parts.append({"t0": t0, "t1": t1, "kind": kind, "split": split or [], "swap": swap and kind == "split"})
+
+    def last_swap() -> bool:
+        return bool(parts and parts[-1]["swap"])
+
+    def edge(t: float, first: float) -> None:
+        """The picture may change at t; `first` is the first sample after it. Marks are kept in tenths of a second:
+        the mark is the tenth after the sample before `first` and not after `first`, so no sample falls on the wrong side."""
+        prev = max((x for x, _ in clean if x < first - 1e-6), default=None)
+        if prev is None:
+            return
+        tenths = [k / 10 for k in range(int(prev * 10) , int(first * 10) + 2) if prev + 1e-6 < k / 10 <= first + 1e-6]
+        if tenths:
+            edges.append((t, min(tenths, key=lambda m: abs(m - t))))
 
     for s0, s1 in zip(bounds, bounds[1:]):
         shot = [(t, fs) for t, fs in clean if s0 <= t < s1]
         if not shot:
-            add(s0, s1, parts[-1]["kind"] if parts else "one", parts[-1]["split"] if parts else None)
+            add(s0, s1, parts[-1]["kind"] if parts else "one", parts[-1]["split"] if parts else None, last_swap())
             continue
+        if s0 > 0:
+            edge(s0, shot[0][0])
         people = _people(shot)
         if not people:
             track.extend((t, []) for t, _ in shot)
             add(s0, s1, "blur" if s1 - s0 >= MIN_BLUR_SHOT else (parts[-1]["kind"] if parts else "one"),
-                parts[-1]["split"] if parts else None)
+                parts[-1]["split"] if parts else None, last_swap())
             continue
         if len(people) == 2:
             a, b = people
@@ -1542,21 +1575,23 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
             t1 = s1 if r1 == len(shot) else _snap_to_speech((shot[r1 - 1][0] + shot[r1][0]) / 2, s0, s1, speech)
             if r0 > 0:
                 switches.append(t0)
+                edge(t0, shot[r0][0])
             for j in range(r0, r1):
-                f = people[lb]["hits"].get(j) if lb != "both" else None
+                f = people[lb]["hits"].get(j) if lb in (0, 1) else None
                 track.append((shot[j][0], [f] if f else []))
-            add(t0, t1, "split" if lb == "both" else "one", boxes if lb == "both" else None)
+            split = lb not in (0, 1)
+            add(t0, t1, "split" if split else "one", boxes if split else None, lb == "swap")
 
     keys = _track_keyframes(track, cuts, cw, duration, joins=sorted({*joins, *switches})) if track else [(0.0, 0.5)]
     kinds = {p["kind"] for p in parts}
     if kinds <= {"one"}:
-        return Layout("track", keyframes=keys, faces_found=found, two=two)
+        return Layout("track", keyframes=keys, faces_found=found, two=two, edges=edges)
     if kinds == {"split"} and len(parts) == 1:
-        return Layout("split", split=parts[0]["split"], faces_found=found, two=two)
+        return Layout("split", split=parts[0]["split"], faces_found=found, two=two, swap=parts[0]["swap"], edges=edges)
     if kinds == {"blur"}:
         return Layout("blur", faces_found=found, two=two)
     parts[-1]["t1"] = max(parts[-1]["t1"], duration)
-    return Layout("mix", keyframes=keys, faces_found=found, two=two, parts=parts)
+    return Layout("mix", keyframes=keys, faces_found=found, two=two, parts=parts, edges=edges)
 
 
 def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float, float]]) -> Dict[str, Any]:
@@ -1689,6 +1724,9 @@ def _ease(u: str) -> str:
     return f"({u})*({u})*(3-2*({u}))"
 
 
+JUMP_SPAN = 0.0255  # s; keyframes this close are one instant switch (the preview does the same: cropX in vertical.js)
+
+
 def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int, tvar: str = "t") -> str:
     """ffmpeg expression for the crop's left edge: eased moves between keyframes, as a flat sum (no nesting).
     tvar: the time it follows (an expression of t when the frames are a piece of the clip, see segment_crops)."""
@@ -1699,6 +1737,9 @@ def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int, tvar:
     for (t0, x0), (t1, x1) in zip(keys, keys[1:]):
         d = px(x1) - px(x0)
         if abs(d) < 0.5:
+            continue
+        if t1 - t0 <= JUMP_SPAN:  # a switch, not a move: a frame that falls inside it must not show the crop half way
+            terms.append(f"{d:+.1f}*gte({tvar},{t1 - 0.0005:.4f})")
             continue
         span = max(0.02, t1 - t0)
         terms.append(f"{d:+.1f}*{_ease(f'clip(({tvar}-{t0:.3f})/{span:.3f},0,1)')}")
@@ -2579,6 +2620,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     halves = normalize_halves(raw.get("halves"))
     if halves:
         o["halves"] = halves
+    if raw.get("swap") is True:  # «Поміняти місцями»: the right person on top wherever the screen is split
+        o["swap"] = True
+    else:
+        o.pop("swap", None)
     seg_frames = normalize_seg_frames(raw.get("seg_frames"))
     if seg_frames:
         o["seg_frames"] = seg_frames
