@@ -26,6 +26,9 @@ LINE_GAP = 0.7           # a pause this long (s) starts a new line
 MAX_CLIP_SEC = 200.0     # a story clip is up to ~3 min; longer is refused (the request would be heavy)
 AUDIO_KBPS = 32          # mono 16 kHz MP3: ~240 KB a minute, speech stays clear
 SHORT_WORD = 3           # an inserted word this short («не», «ну», «а») sticks to the NEXT word
+MAX_INSERT = 3           # more new words in one place than this = made up, dropped
+MAX_DELETE = 3           # a longer run of dropped words is kept (unless Gemini called its whole line phantom)
+MIN_RUN_SIMILARITY = 0.3 # a changed run longer than 3 words must still look like what Whisper heard
 
 SCHEMA = {
     "type": "array",
@@ -72,7 +75,8 @@ def build_prompt(words: Sequence[Dict[str, Any]], lines: List[List[int]], langua
         "- додай пропущені слова, особливо «не»/«no», короткі слова й вигуки (ой, ага, ну, wow);\n"
         "- розстав нормальну пунктуацію й великі літери;\n"
         "- якщо цілого рядка в звуці немає зовсім (Whisper його вигадав) — поверни для нього порожній текст;\n"
-        "- НЕ перекладай, НЕ перефразовуй, НЕ скорочуй, НЕ міняй порядок слів і НЕ переносячи слова між рядками; "
+        "- НЕ повторюй текст інших рядків і нічого не вигадуй;\n"
+        "- НЕ перекладай, НЕ перефразовуй, НЕ скорочуй, НЕ міняй порядок слів і НЕ перенось слова між рядками, навіть якщо речення починається посеред рядка; "
         "слова, вирізані зірочками (с**а), лишай як є; якщо не впевнений — лиши як було.\n\n"
         + body + "\n\n"
         'Поверни ВИКЛЮЧНО JSON масив [{"n": 0, "t": "виправлений текст рядка"}, ...] для всіх рядків.'
@@ -81,16 +85,15 @@ def build_prompt(words: Sequence[Dict[str, Any]], lines: List[List[int]], langua
 
 # ─── Laying the new text over the old words ──────────────────────────────────
 
-def align_line(old: Sequence[str], new_text: str) -> List[str]:
-    """New text of one line spread over its old words (same count, same order).
+def align(old: Sequence[str], new: Sequence[str], phantom: Optional[set] = None) -> List[str]:
+    """The new words spread over the old ones (same count, same order), matched over the WHOLE clip,
+    so Gemini moving a word to the next line changes nothing.
     Matching words keep their place; a changed run is spread over the old run; an inserted word joins
-    the next word when it is short («не знаю»), otherwise the previous one; a dropped word goes empty."""
+    the next word when it is short («не знаю»), otherwise the previous one. Guards against made-up text:
+    an insertion of more than MAX_INSERT words, a long run that does not look like what was heard,
+    and a long deletion (except whole lines Gemini called phantom, `phantom` = old word indexes) keep the old words."""
     n = len(old)
-    new = new_text.split()
-    if not new:
-        return [""] * n
-    if len(new) > 2 * n + 4:            # far more text than was heard: do not trust it
-        return list(old)
+    phantom = phantom or set()
     o_tok: List[str] = []
     owner: List[int] = []
     for k, w in enumerate(old):
@@ -98,33 +101,54 @@ def align_line(old: Sequence[str], new_text: str) -> List[str]:
             o_tok.append(t)
             owner.append(k)
     out: List[List[str]] = [[] for _ in range(n)]
-    sm = difflib.SequenceMatcher(None, [_letters(t) for t in o_tok], [_letters(t) for t in new], autojunk=False)
-    for op, i1, i2, j1, j2 in sm.get_opcodes():
+
+    def keep(i1: int, i2: int) -> None:
+        for d in range(i1, i2):
+            out[owner[d]].append(o_tok[d])
+
+    a = [_letters(t) for t in o_tok]
+    b = [_letters(t) for t in new]
+    for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes():
         if op == "equal":
             for d in range(i2 - i1):
                 out[owner[i1 + d]].append(new[j1 + d])
         elif op == "replace":
             owners = list(dict.fromkeys(owner[i1:i2]))
-            toks, m = new[j1:j2], j2 - j1
-            if m >= len(owners):
-                for k, ow in enumerate(owners):
-                    out[ow].extend(toks[k * m // len(owners):(k + 1) * m // len(owners)])
+            toks, m, k = list(new[j1:j2]), j2 - j1, len(owners)
+            similar = difflib.SequenceMatcher(None, "".join(a[i1:i2]), "".join(b[j1:j2]), autojunk=False).ratio()
+            if m > 2 * k + 2 or m - k > MAX_INSERT or (max(k, m) > 3 and similar < MIN_RUN_SIMILARITY):
+                keep(i1, i2)
+            elif m >= k:
+                for q, ow in enumerate(owners):
+                    out[ow].extend(toks[q * m // k:(q + 1) * m // k])
             else:
                 for j, t in enumerate(toks):
-                    out[owners[min(len(owners) - 1, round((j + 0.5) * len(owners) / m - 0.5))]].append(t)
+                    out[owners[min(k - 1, round((j + 0.5) * k / m - 0.5))]].append(t)
         elif op == "insert":
+            if j2 - j1 > MAX_INSERT:
+                continue
             prev = owner[i1 - 1] if i1 > 0 else None
             nxt = owner[i1] if i1 < len(o_tok) else None
+            if prev is None and nxt is None:
+                continue
             for t in new[j1:j2]:
                 short = len(_letters(t)) <= SHORT_WORD
                 # joining the next word puts it before that word's own tokens: they are added later, in order
                 out[nxt if (nxt is not None and (short or prev is None)) else prev].append(t)
-        # "delete": those old tokens get nothing
+        elif op == "delete":
+            if i2 - i1 > MAX_DELETE and not all(owner[d] in phantom for d in range(i1, i2)):
+                keep(i1, i2)
     return [" ".join(t) for t in out]
 
 
+def align_line(old: Sequence[str], new_text: str) -> List[str]:
+    """One line on its own (an empty answer = the whole line was not said)."""
+    return align(old, new_text.split(), set(range(len(old))) if not new_text.strip() else set())
+
+
 def plan_changes(words: Sequence[Dict[str, Any]], lines: List[List[int]], answer: Any) -> Dict[str, Any]:
-    """{"next": {word id: new text}, "rows": [{t, was, now}], "changed": n} from Gemini's [{n, t}]."""
+    """{"next": {word id: new text}, "rows": [{t, was, now}], "changed": n} from Gemini's [{n, t}].
+    A line Gemini skipped stays as it was; an empty line means «not said» (its words may go)."""
     fixed: Dict[int, str] = {}
     if isinstance(answer, list):
         for d in answer:
@@ -133,20 +157,23 @@ def plan_changes(words: Sequence[Dict[str, Any]], lines: List[List[int]], answer
                     fixed[int(d["n"])] = str(d["t"] or "").strip()
                 except (TypeError, ValueError):
                     continue
-    nxt: Dict[str, str] = {}
-    rows: List[Dict[str, Any]] = []
+    old = [str(w["word"]) for w in words]
+    stream: List[str] = []
+    phantom: set = set()
     for n, ln in enumerate(lines):
-        if n not in fixed:
-            continue
-        old = [str(words[i]["word"]) for i in ln]
-        new = align_line(old, fixed[n])
-        if new == old:
-            continue
-        for i, t in zip(ln, new):
-            if t != words[i]["word"]:
-                nxt[str(words[i]["id"])] = t
-        rows.append({"t": round(float(words[ln[0]]["start"]), 2), "was": " ".join(old),
-                     "now": " ".join(t for t in new if t)})
+        text = fixed.get(n)
+        if text is None:
+            text = " ".join(old[i] for i in ln)
+        elif not text:
+            phantom.update(ln)
+        stream.extend(text.split())
+    new = align(old, stream, phantom)
+    nxt = {str(words[i]["id"]): new[i] for i in range(len(words)) if new[i] != old[i]}
+    rows: List[Dict[str, Any]] = []
+    for ln in lines:
+        if any(new[i] != old[i] for i in ln):
+            rows.append({"t": round(float(words[ln[0]]["start"]), 2), "was": " ".join(old[i] for i in ln),
+                         "now": " ".join(new[i] for i in ln if new[i])})
     return {"next": nxt, "rows": rows, "changed": len(nxt)}
 
 

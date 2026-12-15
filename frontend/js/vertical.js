@@ -1224,6 +1224,13 @@ const Vertical = (() => {
     st.opts = s.o;
     st.secCuts = s.c;
     st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
+    // the word list follows the restored edits at once (the plan reload below may be slow or fail)
+    const ed = st.opts.edits || {};
+    for (const w of st.words) {
+      const e = ed[w.id], want = e && "w" in e ? e.w : w.orig, have = w.raw !== undefined ? w.raw : w.word;
+      if (want !== have) { w.word = want; delete w.raw; }
+    }
+    st.capKey = "";
     if (wasFrame !== st.opts.frame) { setStreamUse(st.opts.frame === "stream"); if (st.opts.frame !== "stream") st.view = "phone"; }
     uh.last = JSON.stringify(uhSnap());
     uh.t = 0;

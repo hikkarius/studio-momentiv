@@ -196,3 +196,51 @@ def test_endpoint_missing_video(tmp_path):
     pid = _project(tmp_path / "gone.mp4")
     r = client.post(f"/api/projects/{pid}/clips/1/clean-subtitles", json={"words": []})
     assert r.status_code == 404
+
+
+# ─── Real answers from the laptop check (2026-12-15): Gemini moves words between lines and repeats lines ─
+
+def _case(pairs):
+    words, lines, ans, t = [], [], [], 0.0
+    for n, (was, now) in enumerate(pairs):
+        ln = []
+        for x in was.split():
+            words.append({"id": f"{t:.2f}", "start": t, "end": t + 0.2, "word": x})
+            ln.append(len(words) - 1)
+            t += 0.3
+        lines.append(ln)
+        ans.append({"n": n, "t": now})
+    return words, lines, ans
+
+
+def test_words_moved_to_another_line_stay_on_their_own_time():
+    words, lines, ans = _case([
+        ("Miguel Ángel, ¿quién es? Ah, bueno,", "Miguel Ángel, ¿quién es?"),
+        ("él ya lo sabe, como", "Ah, bueno, él ya lo sabe, como"),
+    ])
+    out = sc.plan_changes(words, lines, ans)
+    assert out["changed"] == 0 and out["rows"] == []
+
+
+def test_a_repeated_line_does_not_replace_what_was_said():
+    words, lines, ans = _case([
+        ("Харьков, Київ, Днепр, Одеса,", "Харьков, Київ, Днепр, Одеса, Вінниця, Полтава, Львов."),
+        ("дуже часто в тік -токі попадалася.", "Харьков, Київ, Днепр, Одеса, Вінниця, Полтава, Львов."),
+    ])
+    out = sc.plan_changes(words, lines, ans)
+    said = [out["next"].get(w["id"], w["word"]) for w in words[4:]]
+    assert said == ["дуже", "часто", "в", "тік", "-токі", "попадалася."]
+
+
+def test_long_run_of_dropped_words_is_kept_unless_line_is_phantom():
+    words, lines, ans = _case([("a b c d e f g h", "a h")])
+    assert sc.plan_changes(words, lines, ans)["changed"] == 0
+    words, lines, ans = _case([("дякую за перегляд", ""), ("так", "Так.")])
+    out = sc.plan_changes(words, lines, ans)
+    assert [out["next"][w["id"]] for w in words[:3]] == ["", "", ""]
+
+
+def test_skipped_line_stays():
+    words, lines, ans = _case([("я знаю", "Я не знаю"), ("ну так", "")])
+    out = sc.plan_changes(words, lines, ans[:1])
+    assert out["next"] == {words[0]["id"]: "Я", words[1]["id"]: "не знаю"}

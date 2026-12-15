@@ -67,6 +67,7 @@ def test_clean_subtitles_shows_dialog_applies_and_ctrl_z_undoes(page, studio, pr
     page.click("#vxSrtOk")
     page.wait_for_selector("#vxSrtModal", state="hidden")
     assert "Чистозвук" in page.locator("#vxWords").inner_text()
+    page.route("**/vertical-plan**", lambda r: r.abort())   # the word list must come back even when the plan reload fails
     page.keyboard.press("Control+z")
     page.wait_for_function("!document.getElementById('vxWords').innerText.includes('Чистозвук')", timeout=5000)
     assert page.locator("#vxWords").inner_text() == before
