@@ -94,6 +94,8 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("classic", "Classic", "Arial", 80, False, 4, 22, "reveal", outline=4, shadow=0, bold=True, back_box="000000FF"),
         # white capitals, the word being said in yellow; taken from the user's sample video
         CaptionStyle("yellow", "Жовте слово", "Rubik Black", 122, True, 3, 20, "color", active="FFFB00", outline=5, shadow=2),
+        # small yellow words (Montserrat Black, no caps), the word being said in F4FC00
+        CaptionStyle("ylow", "Жовті малі", "Montserrat Black", 74, False, 3, 18, "color", active="F4FC00", outline=3, shadow=2),
     )
 }
 DEFAULT_STYLE = "hl"

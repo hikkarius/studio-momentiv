@@ -26,6 +26,7 @@ const Vertical = (() => {
     { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
     { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 66 },
     { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 66 },
+    { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 66 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -66,10 +67,10 @@ const Vertical = (() => {
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
-  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО", classic: "<i>Це <u>воно</u></i>", yellow: "ЦЕ <i>ВОНО</i>" };
+  const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО", classic: "<i>Це <u>воно</u></i>", yellow: "ЦЕ <i>ВОНО</i>", ylow: "це <i>воно</i>" };
   const styleOf = (id) => STYLES.find((s) => s.id === id) || STYLES[1];
   // The font a style draws with (when none is picked) and the fonts that have a lighter cut for «Ж» switched off
-  const STYLE_FONT = { hl: "montserrat", kar: "rubik", one: "unbounded", box: "rubik", gold: "russo", min: "oswald", neon: "montserrat", pod: "montserrat", pop: "montserrat", classic: "arial", yellow: "rubik" };
+  const STYLE_FONT = { hl: "montserrat", kar: "rubik", one: "unbounded", box: "rubik", gold: "russo", min: "oswald", neon: "montserrat", pod: "montserrat", pop: "montserrat", classic: "arial", yellow: "rubik", ylow: "montserrat" };
   const LIGHT_FONTS = ["montserrat", "rubik", "unbounded", "oswald", "playfair", "comfortaa", "caveat", "nunito"];
   const fontIdOf = (o) => (FONTS.some((f) => f[0] === o.font) ? o.font : STYLE_FONT[o.style] || "montserrat");
   const hasLight = (o) => LIGHT_FONTS.includes(fontIdOf(o));
@@ -301,7 +302,7 @@ const Vertical = (() => {
       });
     }
   }
-  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F", classic: "FFFFFF", yellow: "FFFB00" };
+  const DEFAULT_ACCENT = { hl: "FFE14D", kar: "7CFF4F", one: "FFCF33", gold: "E6C068", box: "FFE14D", min: "FFE14D", neon: "3FA0FF", pod: "D4FF00", pop: "FF2D6F", classic: "FFFFFF", yellow: "FFFB00", ylow: "F4FC00" };
   const TEMPLATE_FIELDS = ["style", "frame", "pos", "hook", "size", "color", "text", "hook_style", "hook_size", "hook_full", "hook_sec",
     "round", "stroke", "hook_round", "hook_stroke", "hook_pos", "font", "hook_font", "caps", "ital", "under", "light", "preset", "hook_preset", "hook_caps", "hook_ital", "hook_under", "hook_light", "fx"];
   const LIGHT = ["FFFFFF", "FFF8EC"];
@@ -1980,7 +1981,7 @@ const Vertical = (() => {
       if (!b) return;
       // «Classic» and «Жовте слово» are whole looks copied from samples: a font, colours or lettering left from
       // another style would break them. Size and height stay; each of these can be changed again afterwards.
-      if (["classic", "yellow"].includes(b.dataset.v) && st.opts.style !== b.dataset.v) Object.assign(st.opts, { font: null, color: null, text: null, preset: null, plate_bg: null, stroke: null, round: false, caps: null, light: false, ital: false, under: false });
+      if (["classic", "yellow", "ylow"].includes(b.dataset.v) && st.opts.style !== b.dataset.v) Object.assign(st.opts, { font: null, color: null, text: null, preset: null, plate_bg: null, stroke: null, round: false, caps: null, light: false, ital: false, under: false });
       setOpt("style", b.dataset.v);
     });
     $("vxFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setOpt("frame", b.dataset.v); });

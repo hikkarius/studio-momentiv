@@ -967,6 +967,12 @@ def test_yellow_word_style_uses_the_colour_mode():
     assert vr.build_ass(WORDS, 15.0, "yellow")
 
 
+def test_small_yellow_style_is_lowercase_color_mode():
+    st = vr.CAPTION_STYLES["ylow"]
+    assert st.mode == "color" and st.active == "F4FC00" and st.max_words == 3 and not st.upper
+    assert vr.build_ass(WORDS, 15.0, "ylow")
+
+
 def test_vignette_curve_starts_clean_and_is_darkest_in_the_corners():
     assert vr.VIG_CURVE[0][1] == 0 and vr.VIG_CURVE[-1][1] > 190
     assert all(a[1] < b[1] for a, b in zip(vr.VIG_CURVE, vr.VIG_CURVE[1:]))

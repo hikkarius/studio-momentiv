@@ -32,6 +32,8 @@ GREY = 0x80
 # (name, vertical options). Each look covers something that once looked different in the clip.
 LOOKS = [
     ("one-default", {"style": "one", "frame": "blur"}),
+    ("ylow-default", {"style": "ylow", "frame": "blur"}),                          # small yellow words, Montserrat Black
+    ("ylow-big", {"style": "ylow", "frame": "blur", "size": 1.6}),
     ("hl-big-three-lines", {"style": "hl", "frame": "blur", "size": 1.5}),         # line step (the `font:` shorthand)
     ("kar-big", {"style": "kar", "frame": "blur", "size": 1.5}),
     ("gold-big", {"style": "gold", "frame": "blur", "size": 1.5}),
