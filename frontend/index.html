@@ -827,13 +827,15 @@
               </div>
               <span class="ed-tcs" hidden>Початок <b id="edStartTc"></b> · Кінець <b id="edEndTc"></b></span>
             </div>
-                        <div class="ed-track" id="edTrack" title="Клік по слову: почати чи закінчити ним, слухати звідси. Тягни жовті дужки: початок і кінець. Тягни по хвилі: перемотка."></div>
+                        <div class="ed-ribbon" id="edStoryRibbon" hidden></div>
+            <div class="ed-track" id="edTrack" title="Клік по слову: почати чи закінчити ним, слухати звідси. Тягни жовті дужки: початок і кінець. Тягни по хвилі: перемотка."></div>
             <div class="ed-map" id="edMap" title="Смуга прокрутки. Тягни рамку: рухати доріжку. Тягни її краї: масштаб. Подвійний клік: весь кліп"></div>
             <div class="ed-navrow">
               <div class="ed-small" id="edTrackHint"><kbd>колесо</kbd>: гортати · <kbd>Ctrl</kbd>+<kbd>колесо</kbd>: масштаб · клік по слову: почати / закінчити · <kbd>Ctrl</kbd>+<kbd>Z</kbd> / <kbd>Y</kbd>: скасувати / повернути</div>
             </div>
             <div class="ed-opts" id="edOpts">
               <button type="button" class="ed-silence" id="edPauses" title="Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Прибрати паузи</button>
+              <button type="button" class="ed-silence" id="edCutHere" title="Розрізати кліп на двоє там, де стоїть програвач (клавіша S). Розріз прилипає до кінця речення, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розділити тут <kbd>S</kbd></button>
               <div class="ed-dock">
                 <button type="button" class="ed-chip" id="edChipTempo" aria-haspopup="true" aria-expanded="false" aria-controls="edPopTempo" title="Темп паузи, вирізки й звуки-паразити"><span>Темп</span><b id="edChipTempoV">Звичайний</b><small aria-hidden="true">▾</small></button>
                 <div class="ed-pop" id="edPopTempo" hidden><div class="ed-pausebar" id="edPauseBar" hidden></div></div>
@@ -1544,6 +1546,7 @@
       </section>
     </div>
 
+    <div class="ed-cuttip" id="edCutTip" hidden></div>
     <div class="ed-toast" id="edToast" role="status" aria-live="polite"></div>
     <div class="ed-smenu" id="edStatusMenu" role="menu" aria-label="Статус кліпу" hidden>
       <button type="button" role="menuitemradio" data-s=""><i class="ed-sdot" data-s=""></i><span><b>Нове</b><small>ще не вирішив</small></span><kbd>0</kbd></button>
@@ -1552,6 +1555,10 @@
       <button type="button" role="menuitemradio" data-s="drop"><i class="ed-sdot" data-s="drop"></i><span><b>Не беру</b><small>сховати, файли прибрати</small></span><kbd>N</kbd></button>
       <button type="button" role="menuitem" id="edMenuBack" hidden><i class="ed-sdot" data-s="keep"></i><span><b>↩ Повернути в роботу</b></span></button>
       <button type="button" role="menuitem" id="edMenuOpen" hidden><i class="ed-sdot" data-s=""></i><span><b>Відкрити кліп</b></span></button>
+      <button type="button" role="menuitem" id="edSplit2" data-split="2" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити на 2 частини</b><small>по паузі між реченнями</small></span></button>
+      <button type="button" role="menuitem" id="edSplit3" data-split="3" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити на 3 частини</b><small>по паузах між реченнями</small></span></button>
+      <button type="button" role="menuitem" id="edMergeNext" hidden><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти з наступним</b><small id="edMergeNextT"></small></span></button>
+      <button type="button" role="menuitem" id="edMergePrev" hidden><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти з попереднім</b><small id="edMergePrevT"></small></span></button>
       <button type="button" role="menuitem" id="edPromote" hidden><i class="ed-sdot" data-s=""></i><span><b>⬆ Перенести у «Вірусні»</b><small>із запасу в головну полицю</small></span></button>
     </div>
   </section>

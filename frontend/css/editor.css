@@ -1790,3 +1790,57 @@
 .vx-srt-rows .o { color: var(--ed-muted); } .vx-srt-rows .n { color: var(--accent-text); font-weight: 600; } .vx-srt-rows .ar, .vx-srt-rows .more { color: var(--ed-faint); text-align: center; }
 .vx-srt-rows .more { grid-column: 1 / -1; text-align: left; }
 .vx-srt-act { display: flex; justify-content: space-between; margin-top: 14px; }
+
+/* ─── One story cut into parts: a thin gold frame with a light gold fill, in the strip, on the map and on the track ─── */
+.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; gap: 3px; list-style: none; }
+.ed-grp-lab { font: 800 var(--fs-xs) var(--ed-sans); color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
+.ed-grp-cards { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; border: 2px solid var(--ed-accent); border-radius: calc(var(--r-md) + 2px);
+  background: color-mix(in srgb, var(--ed-accent) 9%, transparent); }
+.ed-grp .ed-row { overflow: visible; position: relative; border-color: transparent; border-radius: 0; background: transparent; }
+.ed-grp .ed-row:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
+.ed-grp .ed-row:last-child { border-radius: 0 var(--r-md) var(--r-md) 0; }
+.ed-grp .ed-row + .ed-row { border-left: 1px solid color-mix(in srgb, var(--ed-accent) 45%, transparent); }
+.ed-grp .ed-row + .ed-row::before { content: "⛓"; position: absolute; left: -10px; top: 50%; transform: translateY(-50%); z-index: 3; width: 18px; height: 18px; display: grid; place-items: center;
+  font-size: 11px; line-height: 1; border-radius: 50%; background: var(--ed-accent); color: var(--ed-accent-ink); pointer-events: none; }
+.ed-grp .ed-th { overflow: hidden; border-radius: var(--r-md) 0 0 var(--r-md); }
+.ed-grp .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: none; background: color-mix(in srgb, var(--ed-accent) 16%, transparent); }
+.ed-part { position: absolute; left: 6px; top: 26px; z-index: 2; font: 800 var(--fs-xs) var(--ed-sans); padding: 0 5px; border-radius: var(--r-sm); background: var(--ed-accent); color: var(--ed-accent-ink); }
+.ed-ov .c.grp { box-shadow: inset 0 0 0 1.5px var(--ed-accent); border-radius: 0; margin-left: -1px; background: color-mix(in srgb, var(--ed-accent) 30%, var(--ed-cand)); }
+.ed-ov .c.grp.g1 { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .ed-ov .c.grp.gn { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
+.ed-ov .c.grp.g1.gn { border-radius: var(--r-sm); }
+.ed-track .seam { position: absolute; top: calc(var(--wt) - 6px); height: 42px; width: 14px; margin-left: -7px; z-index: 6; cursor: ew-resize; }
+.ed-track .seam::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 3px dashed var(--ed-accent); }
+.ed-track .seam em { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font: 800 var(--fs-xs) var(--ed-sans); font-style: normal; white-space: nowrap;
+  background: var(--ed-accent); color: var(--ed-accent-ink); border-radius: var(--r-sm); padding: 1px 6px; display: inline-flex; gap: 6px; align-items: center; }
+.ed-track .seam .x { font-weight: 800; cursor: pointer; padding: 0 3px; border-radius: var(--r-sm); background: rgba(0, 0, 0, .18); }
+.ed-track .seam .x:hover { background: rgba(0, 0, 0, .4); }
+.ed-track .partlab.grp { border: 1px solid var(--ed-accent); }
+.ed-track.cutting, .ed-track.cutting * { cursor: crosshair; }
+.ed-cuttip { position: fixed; z-index: 90; pointer-events: none; font: 800 var(--fs-sm) var(--ed-sans); background: var(--ed-accent); color: var(--ed-accent-ink); border-radius: var(--r-sm); padding: 3px 9px; white-space: nowrap; }
+.ed-cuttip[hidden] { display: none; }
+.ed-track .pband { position: absolute; top: 0; bottom: 0; z-index: 3; }
+.ed-track .pband.on { box-shadow: inset 0 3px 0 var(--ed-accent), inset 0 -3px 0 var(--ed-accent); background: color-mix(in srgb, var(--ed-accent) 10%, transparent); pointer-events: none; }
+.ed-track .pband.dim { background: rgb(var(--scrim-rgb) / .5); cursor: pointer; }
+.ed-track .pband.dim:hover { background: rgb(var(--scrim-rgb) / .3); }
+.ed-track .partlab.grp:not(.on) { opacity: .6; }
+.ed-track .partlab.grp.on { background: var(--ed-accent); color: var(--ed-accent-ink); }
+
+/* ─── Readable at a glance: the story map, bold part bands, full-height seams ─── */
+.ed-ribbon { display: flex; gap: 3px; margin: 0 0 8px; position: relative; padding-top: 18px; }
+.ed-ribbon[hidden] { display: none; }
+.ed-ribbon .rbt { position: absolute; left: 0; top: 0; font: 800 var(--fs-xs) var(--ed-sans); font-style: normal; color: var(--ed-accent-text); }
+.ed-ribbon .rb { min-width: 0; display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px; padding: 0 8px; cursor: pointer; white-space: nowrap; overflow: hidden;
+  border: 2px solid var(--ed-accent); border-radius: var(--r-md); background: color-mix(in srgb, var(--ed-accent) 16%, transparent); color: var(--ed-accent-text); font: inherit; }
+.ed-ribbon .rb b { font: 800 var(--fs-md) var(--ed-sans); } .ed-ribbon .rb span { font: 700 var(--fs-sm) var(--ed-mono); opacity: .85; }
+.ed-ribbon .rb:hover { background: color-mix(in srgb, var(--ed-accent) 28%, transparent); }
+.ed-ribbon .rb.on { background: var(--ed-accent); color: var(--ed-accent-ink); box-shadow: 0 0 0 2px var(--ed-bg), 0 0 0 4px var(--ed-accent); cursor: default; }
+.ed-track .pband { box-sizing: border-box; border-left: 2px solid var(--ed-accent); border-right: 2px solid var(--ed-accent); }
+.ed-track .pband.on { background: color-mix(in srgb, var(--ed-accent) 34%, transparent); box-shadow: inset 0 5px 0 var(--ed-accent), inset 0 -5px 0 var(--ed-accent); }
+.ed-track .pband.dim { background: color-mix(in srgb, var(--ed-accent) 14%, transparent); }
+.ed-track .pband.dim:hover { background: color-mix(in srgb, var(--ed-accent) 26%, transparent); }
+.ed-track .partlab.grp { top: calc(var(--wt) + 5px); font-size: var(--fs-md); padding: 2px 10px; border: 2px solid var(--ed-accent); border-radius: var(--r-pill); opacity: 1; background: var(--ed-panel); color: var(--ed-accent-text); }
+.ed-track .partlab.grp.on { background: var(--ed-accent); color: var(--ed-accent-ink); }
+.ed-track .seam { top: 0; height: 100%; width: 22px; margin-left: -11px; z-index: 7; }
+.ed-track .seam::before { left: 9px; border-left: 4px solid var(--ed-accent); box-shadow: 0 0 0 1px var(--ed-bg); }
+.ed-track .seam em { top: 4px; font-size: var(--fs-sm); padding: 3px 8px; box-shadow: 0 0 0 2px var(--ed-bg); }
+.ed-track .phr.gpart { background: color-mix(in srgb, var(--ed-accent) 14%, var(--ed-panel)); border-color: color-mix(in srgb, var(--ed-accent) 60%, transparent); color: var(--ed-accent-text); opacity: 1; }

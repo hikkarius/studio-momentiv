@@ -419,3 +419,45 @@ def clamp_split(split: float | None, start: float, end: float) -> float | None:
     if end - start < 2 * STORY_PART_MIN or not (start + STORY_PART_MIN <= s <= end - STORY_PART_MIN):
         return None
     return round(s, 2)
+
+
+def split_points(start: float, end: float, words: list[dict] | None, parts: int,
+                 segment_ends: list[float] | None = None) -> list[float] | None:
+    """
+    Cuts that divide a clip into `parts` (2–3) roughly equal pieces, each at a sentence end with a real pause
+    (within ±15 % of the clip around the even position; the even position itself without words).
+    None when a piece would be shorter than STORY_PART_MIN.
+    """
+    start, end = float(start), float(end)
+    dur = end - start
+    if parts < 2 or dur < parts * STORY_PART_MIN:
+        return None
+    w = [x for x in _clean_words(words) if start <= x["start"] and x["end"] <= end]
+    flags = _end_flags(w, segment_ends) if len(w) >= 2 else []
+    cuts: list[float] = []
+    prev = start
+    for k in range(1, parts):
+        target = start + dur * k / parts
+        lo = max(prev + STORY_PART_MIN, target - dur * 0.15)
+        hi = min(end - STORY_PART_MIN * (parts - k), target + dur * 0.15)
+        best: tuple[float, float] | None = None
+        for i in range(len(w) - 1):
+            if not flags[i]:
+                continue
+            gap = w[i + 1]["start"] - w[i]["end"]
+            t = w[i]["end"] + min(gap, 0.6) / 2
+            if not lo <= t <= hi:
+                continue
+            rank = min(gap, 1.5) - abs(t - target) / dur
+            if best is None or rank > best[0]:
+                best = (rank, t)
+        cut = best[1] if best else min(max(target, lo), hi)
+        cuts.append(round(cut, 2))
+        prev = cut
+    return cuts if valid_cuts(cuts, start, end) else None
+
+
+def valid_cuts(cuts: list[float], start: float, end: float, min_len: float = STORY_PART_MIN) -> bool:
+    """Increasing cuts inside the clip, every piece at least `min_len` long."""
+    edges = [float(start), *[float(c) for c in cuts], float(end)]
+    return len(cuts) >= 1 and all(b - a >= min_len - 1e-6 for a, b in zip(edges, edges[1:]))
