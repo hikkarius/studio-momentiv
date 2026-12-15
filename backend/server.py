@@ -1713,7 +1713,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         ass = vertical_render.build_ass(
             words, duration, opts["style"], pos,
             hook=(opts["hook_text"] or clip.get("title")) if opts["hook"] else None,
-            hook_sec=None if opts["hook_full"] else 3.0,
+            hook_sec=None if opts["hook_full"] else float(opts.get("hook_sec") or 3),
             size=opts["size"], accent=opts["color"], text_color=opts["text"],
             hook_style=opts["hook_style"], hook_size=opts["hook_size"],
             round_plates=opts["round"], stroke=opts["stroke"],
@@ -1953,7 +1953,7 @@ class HookLinesRequest(BaseModel):
 @app.post("/api/vertical-hook-lines")
 def post_hook_lines(payload: HookLinesRequest):
     """Where the render breaks the title into lines (words per line); the phone preview breaks it in the same places."""
-    return {"lines": vertical_render.hook_lines(payload.text, payload.opts, payload.hook_pos)}
+    return vertical_render.hook_fit(payload.text, payload.opts, payload.hook_pos)  # {"lines": [...], "scale": size at which the title fits}
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
