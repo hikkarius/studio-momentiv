@@ -106,3 +106,31 @@ def test_clean_subtitles_error_is_shown_and_nothing_changes(page, studio, projec
     page.wait_for_function("document.getElementById('vxCleanNote').innerText.includes('Ліміт')")
     assert page.locator("#vxSrtModal").is_hidden()
     assert page.locator("#vxWords").inner_text() == before
+
+
+def test_clean_subtitles_closed_without_replace_can_be_reopened(page, studio, project):
+    """Closing «Було → Буде» keeps Gemini's answer: «Правки Gemini» opens it again without a new request."""
+    _open_words(page, studio)
+    calls = []
+
+    def handle(route):
+        body = route.request.post_data_json
+        calls.append(1)
+        w0 = body["words"][0]
+        route.fulfill(status=200, content_type="application/json", body=json.dumps({
+            "next": {w0["id"]: "Чистозвук"}, "rows": [{"t": w0["start"], "was": w0["word"], "now": "Чистозвук"}],
+            "changed": 1, "model": "fake", "words": len(body["words"])}))
+    page.route("**/clean-subtitles", handle)
+    assert page.locator("#vxCleanAgain").is_hidden()
+    page.click("#vxClean")
+    page.wait_for_selector("#vxSrtModal:not([hidden])")
+    page.click("#vxSrtX")
+    page.wait_for_selector("#vxSrtModal", state="hidden")
+    assert page.locator("#vxCleanAgain").is_visible() and "Правки Gemini (1)" in page.inner_text("#vxCleanAgain")
+    page.click("#vxCleanAgain")
+    page.wait_for_selector("#vxSrtModal:not([hidden])")
+    assert "Чистозвук" in page.inner_text("#vxSrtRows") and len(calls) == 1
+    page.click("#vxSrtOk")
+    page.wait_for_selector("#vxSrtModal", state="hidden")
+    assert "Чистозвук" in page.locator("#vxWords").inner_text()
+    assert page.locator("#vxCleanAgain").is_hidden()   # applied: nothing left to reopen

@@ -102,15 +102,35 @@ VxParts.srt = (K) => {
     $("vxSrtModal").hidden = false;
     $("vxSrtOk").focus();
   }
-  function close() { $("vxSrtModal").hidden = true; pending = null; }
+  function close() { $("vxSrtModal").hidden = true; pending = null; renderAgain(); }
 
   /** «Почистити субтитри»: one Gemini request for this clip; the answer is shown as «Було → Буде» before anything changes. */
   let cleanBusy = false;
+  // Gemini's answer that was closed without «Замінити» stays here (per clip) and opens again with «Правки Gemini», no new request
+  const kept = new Map();
+  const keptKey = () => { const c = ctx.clip(); return c ? `${ctx.pid()}:${c.clip_index}` : ""; };
+  const wordsNow = () => st.words.filter((w) => w.word).map((w) => ({ id: w.id, start: w.start, end: w.end, word: w.raw !== undefined ? w.raw : w.word }));
+  function renderAgain() {
+    const k = kept.get(keptKey()), b = $("vxCleanAgain");
+    b.hidden = !k;
+    if (k) b.textContent = `Правки Gemini (${k.r.changed})`;
+  }
+  function openAgain() {
+    const key = keptKey(), k = kept.get(key);
+    if (!k) return renderAgain();
+    if (JSON.stringify(wordsNow()) !== k.wkey) {
+      kept.delete(key);
+      renderAgain();
+      cleanNote("Субтитри вже змінились, тому ці правки застаріли. Почисть ще раз.", true);
+      return;
+    }
+    showClean(k.r, key);
+  }
   const cleanNote = (text, bad) => { const n = $("vxCleanNote"); n.textContent = text; n.classList.toggle("bad", !!bad); };
   async function clean() {
     const c = ctx.clip();
     if (!c || cleanBusy) return;
-    const words = st.words.filter((w) => w.word).map((w) => ({ id: w.id, start: w.start, end: w.end, word: w.raw !== undefined ? w.raw : w.word }));
+    const words = wordsNow();
     if (!words.length) { cleanNote("У кліпі немає субтитрів, чистити нічого.", true); return; }
     cleanBusy = true;
     $("vxClean").disabled = true;
@@ -123,7 +143,11 @@ VxParts.srt = (K) => {
       });
       if (ctx.clip() !== c) return;
       cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${r.changed % 10 === 1 && r.changed % 100 !== 11 ? "слово" : "слів"}` : "Gemini не знайшов, що виправити");
-      if (r.changed) showClean(r);
+      if (r.changed) {
+        const key = `${ctx.pid()}:${c.clip_index}`;
+        kept.set(key, { r, wkey: JSON.stringify(words) });
+        showClean(r, key);
+      }
     } catch (e) {
       if (ctx.clip() === c) cleanNote(e.message, true);
     } finally {
@@ -133,9 +157,9 @@ VxParts.srt = (K) => {
     }
   }
   /** Another clip opened: the note goes back to its hint (a late answer for the old clip is dropped). */
-  function resetClean() { cleanNote("ШІ звірить текст зі звуком кліпу"); }
-  function showClean(r) {
-    pending = { plan: { next: r.next, changed: r.changed } };
+  function resetClean() { cleanNote("ШІ звірить текст зі звуком кліпу"); renderAgain(); }
+  function showClean(r, key) {
+    pending = { plan: { next: r.next, changed: r.changed }, cleanKey: key };
     const sum = $("vxSrtSum");
     sum.className = "vx-srt-sum ok";
     sum.textContent = `Виправлено ${r.rows.length} ${r.rows.length === 1 ? "рядок" : "рядків"} із ${r.words} слів`;
@@ -155,6 +179,7 @@ VxParts.srt = (K) => {
   }
   function apply() {
     if (!pending || !pending.plan.changed) return close();
+    if (pending.cleanKey) kept.delete(pending.cleanKey);   // applied: nothing left to reopen
     st.opts.edits = SrtImport.applyTo(st.opts.edits || {}, st.words, pending.plan.next);
     for (const w of st.words) {
       if (!(w.id in pending.plan.next)) continue;
@@ -176,6 +201,7 @@ VxParts.srt = (K) => {
     drop.addEventListener("drop", (e) => { e.preventDefault(); load(e.dataTransfer.files[0]); });
     $("vxSrtOk").addEventListener("click", apply);
     $("vxClean").addEventListener("click", clean);
+    $("vxCleanAgain").addEventListener("click", openAgain);
     $("vxSrtCancel").addEventListener("click", close);
     $("vxSrtX").addEventListener("click", close);
     $("vxSrtModal").addEventListener("pointerdown", (e) => { if (e.target === $("vxSrtModal")) close(); });
