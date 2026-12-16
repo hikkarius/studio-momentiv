@@ -232,18 +232,62 @@ def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None
     raise CleanError(BUSY_MESSAGE)
 
 
+def kept_spans(clip_start: float, clip_end: float, cuts: Optional[Sequence[Sequence[float]]]) -> List[tuple[float, float]]:
+    """The pieces of the clip that really play (source seconds): the clip without its cut pauses and glue seams."""
+    spans: List[tuple[float, float]] = []
+    pos = clip_start
+    for a, b in sorted((float(x), float(y)) for x, y in (cuts or [])):
+        a, b = max(a, clip_start), min(b, clip_end)
+        if b <= a or a < pos:
+            pos = max(pos, b)
+            continue
+        if a - pos > 0.05:
+            spans.append((pos, a))
+        pos = b
+    if clip_end - pos > 0.05:
+        spans.append((pos, clip_end))
+    return spans or [(clip_start, clip_end)]
+
+
+def clip_audio_spans(source: str, spans: Sequence[tuple[float, float]], timeout: int = 90) -> bytes:
+    """Sound of several pieces of the source joined one after another (one ffmpeg run)."""
+    if len(spans) == 1:
+        return clip_audio(source, spans[0][0], spans[0][1])
+    parts = "".join(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}];" for i, (a, b) in enumerate(spans))
+    graph = parts + "".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1,aformat=sample_rates=16000:channel_layouts=mono[o]"
+    cmd = ["ffmpeg", "-v", "error", "-i", os.path.abspath(source), "-filter_complex", graph, "-map", "[o]",
+           "-c:a", "libmp3lame", "-b:a", f"{AUDIO_KBPS}k", "-f", "mp3", "-"]
+    try:
+        proc = subprocess.run(cmd, capture_output=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise CleanError("Не вдалося вирізати звук кліпу. Чи на місці файл відео?") from e
+    if proc.returncode != 0 or len(proc.stdout) < 500:
+        log.warning(f"Subtitle clean: ffmpeg failed ({proc.stderr[-300:]!r})")
+        raise CleanError("Не вдалося вирізати звук кліпу. Чи на місці файл відео?")
+    return proc.stdout
+
+
 def clean_clip(source: str, clip_start: float, clip_end: float, words: Sequence[Dict[str, Any]],
-               language: str, ask: Optional[Callable[[bytes, str], tuple[Any, str]]] = None) -> Dict[str, Any]:
-    """words: [{id, start, end, word}] with times from the clip start (the subtitles as the author sees them)."""
+               language: str, ask: Optional[Callable[[bytes, str], tuple[Any, str]]] = None,
+               cuts: Optional[Sequence[Sequence[float]]] = None) -> Dict[str, Any]:
+    """words: [{id, start, end, word}] with times from the clip start (the subtitles as the author sees them).
+    cuts: the clip's cut pauses / glue seams in source seconds; only the played pieces are heard and counted."""
     words = [w for w in words if str(w.get("word") or "").strip()]
     if not words:
         raise CleanError("У кліпі немає субтитрів, чистити нічого.")
-    if clip_end - clip_start > MAX_CLIP_SEC:
+    spans = kept_spans(clip_start, clip_end, cuts)
+    if sum(b - a for a, b in spans) > MAX_CLIP_SEC:
         raise CleanError("Кліп задовгий для чистки за звуком (більше 3 хв).")
     words = sorted(words, key=lambda w: float(w["start"]))
-    lines = make_lines(words)
-    audio = clip_audio(source, clip_start, clip_end)
-    answer, model = (ask or ask_gemini)(audio, build_prompt(words, lines, language))
-    out = plan_changes(words, lines, answer)
+    # Gemini hears only the played pieces, so its times are play time (cut-out gaps do not count)
+    cut_list = [(a - clip_start, b - clip_start) for a, b in
+                zip([s[1] for s in spans[:-1]], [s[0] for s in spans[1:]])]
+    def played(t: float) -> float:
+        return t - sum(max(0.0, min(t, y) - x) for x, y in cut_list)
+    timed = [{**w, "start": played(float(w["start"])), "end": played(float(w["end"]))} for w in words]
+    lines = make_lines(timed)
+    audio = clip_audio_spans(source, spans)
+    answer, model = (ask or ask_gemini)(audio, build_prompt(timed, lines, language))
+    out = plan_changes(timed, lines, answer)
     log.info(f"Subtitle clean with {model}: {out['changed']} of {len(words)} words changed, {len(out['rows'])} lines")
     return {**out, "model": model, "words": len(words)}
