@@ -1273,7 +1273,9 @@ def _plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[f
 
 # ─── Smart «Авто»: who is in each shot, who talks ────────────────────────────
 
-FOCUS_CHOICES = ("auto", "left", "right", "both", "swap")  # swap: both, with top and bottom turned over
+# swap: both, with top and bottom turned over; p1 / p2: the 2nd / 3rd person from the left (3 or 4 people in a shot)
+FOCUS_CHOICES = ("auto", "left", "right", "both", "swap", "p1", "p2")
+MAX_PEOPLE = 4           # people «Авто» tells apart in one shot
 SPEAKER_RATIO = 1.4      # one mouth moves this much more than the other's: that one talks
 MOUTH_QUIET = 0.25       # both mouths below this (smoothed): nobody visibly talks, keep what is on screen
 MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or a laugh of the listener)
@@ -1340,7 +1342,9 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
     """
     The people of one shot: faces of neighbouring samples are linked into tracks by where they sit.
     Background people (much smaller than the main ones) and faces seen only now and then are dropped.
-    Returns at most the 2 biggest, left to right: {"cx", "cy", "h", "w", "hits": {sample index: face}}.
+    Returns at most MAX_PEOPLE, left to right: {"cx", "cy", "h", "w", "hits": {sample index: face}}.
+    The two biggest are kept as before; a 3rd or 4th one must be close to their size and seen in half the shot
+    (a host in the middle of a three-person podcast, not a passer-by).
     """
     tracks: List[Dict[str, Any]] = []
     for j, (_, fs) in enumerate(shot):
@@ -1374,8 +1378,10 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
         return []
     top = max(p["h"] for p in people)
     people = [p for p in people if p["h"] >= 0.45 * top and p["h"] >= 0.05]
-    people = sorted(people, key=lambda p: p["h"] * p["w"], reverse=True)[:2]
-    return sorted(people, key=lambda p: p["cx"])
+    people = sorted(people, key=lambda p: p["h"] * p["w"], reverse=True)
+    row = sum(p["cy"] for p in people[:2]) / len(people[:2])  # people sit on one row: a face far above or below it is a poster, not a guest
+    extra = [p for p in people[2:] if p["h"] >= 0.6 * top and len(p["hits"]) >= 0.5 * len(shot) and abs(p["cy"] - row) <= top]
+    return sorted(people[:2] + extra[:MAX_PEOPLE - 2], key=lambda p: p["cx"])
 
 
 def _together(a: Dict[str, Any], b: Dict[str, Any], cw: float) -> bool:
@@ -1411,12 +1417,14 @@ def _runs(labels: List[Any]) -> List[List[int]]:
 def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Dict[str, Any]],
                     speech: Optional[Sequence[Tuple[float, float]]], focus: Sequence[Tuple[float, str]]) -> List[Any]:
     """
-    Per sample of a two-person shot: 0 (left person), 1 (right person), "both" (split screen)
-    or "swap" (split screen with the right person on top).
-    The one whose mouth moves clearly more while someone speaks is on screen; both talking, or no telling
-    who, is the split screen. The user's choice («Кого показувати») wins from its moment on.
+    Per sample of a shot with two or more people: the index of the person on screen (0 = leftmost), or
+    ("both", i, j) / ("swap", i, j) for the split screen of persons i < j (swap: person j on top).
+    The one whose mouth moves clearly more than everybody else's while someone speaks is on screen; two talking
+    (or no telling which of two) is the split screen of those two. The user's choice («Кого показувати») wins
+    from its moment on.
     """
     n = len(shot)
+    k_all = len(people)
     times = [t for t, _ in shot]
 
     def mouth(k: int, j: int) -> Optional[float]:
@@ -1429,19 +1437,17 @@ def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Di
         if speech is not None and not _in(times[j], speech, 0.25):
             auto.append(None)
             continue
-        a, b = mouth(0, j), mouth(1, j)
-        if a is None or b is None:
-            auto.append(None if a is None and b is None else (0 if b is None else 1) if max(a or 0, b or 0) >= MOUTH_QUIET else None)
-        elif max(a, b) < MOUTH_QUIET:
+        known = sorted(((m, k) for k in range(k_all) if (m := mouth(k, j)) is not None), reverse=True)
+        if not known or known[0][0] < MOUTH_QUIET:
             auto.append(None)
-        elif a >= SPEAKER_RATIO * b:
-            auto.append(0)
-        elif b >= SPEAKER_RATIO * a:
-            auto.append(1)
+            continue
+        (a, ka), b = known[0], (known[1] if len(known) > 1 else (0.0, None))
+        if b[1] is None or a >= SPEAKER_RATIO * b[0]:
+            auto.append(ka)
         else:
-            auto.append("both")
+            auto.append(("both", min(ka, b[1]), max(ka, b[1])))
     # quiet moments keep what was on screen; a shot that starts quiet takes its first answer
-    first = next((x for x in auto if x is not None), "both")
+    first = next((x for x in auto if x is not None), ("both", 0, k_all - 1))
     last: Any = first
     for j in range(n):
         if auto[j] is None:
@@ -1462,10 +1468,31 @@ def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Di
                     auto[j] = fill
                 changed = True
                 break
+    # «Обидва» picked by hand: the two who talk now; one talking: that one and the one who talked before
+    # (with two people in the shot that is always the left and the right one)
+    pair_at: List[Tuple[int, int]] = []
+    prev_other: Optional[int] = None
+    cur: Optional[int] = None
+    for j in range(n):
+        lb = auto[j]
+        if isinstance(lb, tuple):
+            pair_at.append((lb[1], lb[2]))
+            continue
+        if cur is not None and lb != cur:
+            prev_other = cur
+        cur = lb
+        other = prev_other if prev_other is not None and prev_other != lb else (lb + 1 if lb + 1 < k_all else lb - 1)
+        pair_at.append((min(lb, other), max(lb, other)))
+    pick = {"left": 0, "right": k_all - 1, "p1": 1 if k_all >= 3 else None, "p2": 2 if k_all >= 4 else None}
     out = []
     for j in range(n):
         who = _focus_at(times[j], focus)
-        out.append({"left": 0, "right": 1, "both": "both", "swap": "swap"}.get(who, auto[j]))
+        if who in ("both", "swap"):
+            out.append((who, *pair_at[j]))
+        elif pick.get(who) is not None:
+            out.append(pick[who])
+        else:
+            out.append(auto[j])
     return out
 
 
@@ -1556,13 +1583,13 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
             add(s0, s1, "one")
             continue
         two = True
-        a, b = people
         labels = _speaker_labels(shot, people, speech, focus)
-        if _together(a, b, cw):
+        if len(people) == 2 and _together(*people, cw):
+            a, b = people
             # one crop holds both; «left»/«right» still pick one of them
             for j, (t, _) in enumerate(shot):
                 lb = labels[j] if _focus_at(t, focus) in ("left", "right") else "both"
-                if lb == "both":
+                if not isinstance(lb, int):
                     fa, fb = a["hits"].get(j), b["hits"].get(j)
                     xa, xb = fa[0] if fa else a["cx"], fb[0] if fb else b["cx"]
                     track.append((t, [[(xa + xb) / 2, (a["cy"] + b["cy"]) / 2, max(a["w"], b["w"]), max(a["h"], b["h"]), 1.0]]))
@@ -1571,7 +1598,6 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
                     track.append((t, [f] if f else []))
             add(s0, s1, "one")
             continue
-        boxes = _split_boxes(a, b)
         for r0, r1 in _runs(labels):
             lb = labels[r0]
             t0 = s0 if r0 == 0 else _snap_to_speech((shot[r0 - 1][0] + shot[r0][0]) / 2, s0, s1, speech)
@@ -1579,11 +1605,24 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
             if r0 > 0:
                 switches.append(t0)
                 edge(t0, shot[r0][0])
+            if isinstance(lb, int):
+                for j in range(r0, r1):
+                    f = people[lb]["hits"].get(j)
+                    track.append((shot[j][0], [f] if f else []))
+                add(t0, t1, "one")
+                continue
+            a, b = people[lb[1]], people[lb[2]]
+            if len(people) > 2 and _together(a, b, cw):
+                # of three or more, the two who talk sit side by side: one crop holds both of them
+                for j in range(r0, r1):
+                    fa, fb = a["hits"].get(j), b["hits"].get(j)
+                    xa, xb = fa[0] if fa else a["cx"], fb[0] if fb else b["cx"]
+                    track.append((shot[j][0], [[(xa + xb) / 2, (a["cy"] + b["cy"]) / 2, max(a["w"], b["w"]), max(a["h"], b["h"]), 1.0]]))
+                add(t0, t1, "one")
+                continue
             for j in range(r0, r1):
-                f = people[lb]["hits"].get(j) if lb in (0, 1) else None
-                track.append((shot[j][0], [f] if f else []))
-            split = lb not in (0, 1)
-            add(t0, t1, "split" if split else "one", boxes if split else None, lb == "swap")
+                track.append((shot[j][0], []))
+            add(t0, t1, "split", _split_boxes(a, b), lb[0] == "swap")
 
     keys = _track_keyframes(track, cuts, cw, duration, joins=sorted({*joins, *switches})) if track else [(0.0, 0.5)]
     kinds = {p["kind"] for p in parts}

@@ -1013,16 +1013,18 @@
               </div>
               <div class="vx-sec" id="vxSecEd" hidden>
                 <div class="vx-sechead"><b>Кадр по секундах</b><span class="vx-sechint" id="vxSecSteps">1 Постав лінію й розріж · 2 Обери, кого показати · 3 Готово</span></div>
-                <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
-                <div class="vx-secruler" id="vxSecRuler" aria-hidden="true"></div>
                 <div class="vx-lbl" id="vxSecWho"></div>
-                <p class="vx-hint" id="vxSecNote"></p>
                 <div class="vx-sectiles" id="vxSecTiles" role="group" aria-label="Кого показувати в цьому відрізку">
                   <button type="button" data-v="auto"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3 2"/></svg>Авто</button>
                   <button type="button" data-v="left"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Лівий</button>
+                  <button type="button" data-v="p1" hidden><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Середній</button>
+                  <button type="button" data-v="p2" hidden><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Третій</button>
                   <button type="button" data-v="right"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="12" r="4" fill="currentColor"/></svg>Правий</button>
                   <button type="button" data-v="both"><svg viewBox="0 0 18 30" aria-hidden="true"><rect x="1" y="1" width="16" height="28" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/><line x1="1" y1="15" x2="17" y2="15" stroke="currentColor" stroke-width="1.5"/><circle cx="9" cy="8" r="3" fill="currentColor"/><circle cx="9" cy="22" r="3" fill="currentColor"/></svg>Обидва</button>
                 </div>
+                <p class="vx-hint" id="vxSecNote"></p>
+                <div class="vx-seclane" id="vxSecLane" aria-label="Хто на екрані по секундах"></div>
+                <div class="vx-secruler" id="vxSecRuler" aria-hidden="true"></div>
                 <div class="vx-secrow">
                   <span class="vx-secfld">Від <button type="button" class="ed-btn sm" data-n="from-" aria-label="Від раніше">‹</button><input id="vxSecFrom" inputmode="decimal" aria-label="Від, секунд"><button type="button" class="ed-btn sm" data-n="from+" aria-label="Від пізніше">›</button></span>
                   <span class="vx-secfld">до <button type="button" class="ed-btn sm" data-n="to-" aria-label="До раніше">‹</button><input id="vxSecTo" inputmode="decimal" aria-label="До, секунд"><button type="button" class="ed-btn sm" data-n="to+" aria-label="До пізніше">›</button></span>
@@ -1147,6 +1149,8 @@
                   <div class="vx-seg" id="vxFocusPick">
                     <button type="button" data-v="auto" title="Кадр сам показує того, хто говорить; говорять обоє: екран навпіл">Хто говорить</button>
                     <button type="button" data-v="left">Лівого</button>
+                    <button type="button" data-v="p1" hidden>Середнього</button>
+                    <button type="button" data-v="p2" hidden>Третього</button>
                     <button type="button" data-v="right">Правого</button>
                     <button type="button" data-v="both">Обох навпіл</button>
                   </div>

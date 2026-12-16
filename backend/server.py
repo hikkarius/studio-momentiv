@@ -1498,6 +1498,22 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     # Who talks comes from Light-ASD (lips + sound) when it can run; a file made without it is made again.
     asd = active_speaker.available()
 
+    def _score_many(f: Path, faces: Dict[str, Any], s0: float, e0: float) -> Dict[str, Any]:
+        """A file scored when Light-ASD looked only at shots with exactly two people: shots with three or four
+        get their scores now (the faces themselves are kept), once, and the file is marked."""
+        if any(len(fs) >= 3 for _, fs in vertical_render.people_by_time(faces)):
+            try:
+                faces = active_speaker.score_faces(source_path, s0, e0, faces)
+            except Exception as e:
+                log.warning(f"Light-ASD (3+ people) failed for clip {idx}: {e}")
+                return faces
+        faces["many"] = True
+        try:
+            f.write_text(json.dumps(faces), encoding="utf-8")
+        except OSError:
+            pass
+        return faces
+
     def covering() -> Optional[Dict[str, Any]]:
         for f in vdir.glob(f"faces4_{idx}_*.json"):
             try:
@@ -1512,6 +1528,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
                 continue
             if asd and faces.get("speaker") not in ("light-asd", "mouth"):
                 continue
+            if asd and faces.get("speaker") == "light-asd" and not faces.get("many"):
+                faces = _score_many(f, faces, s0, e0)
             return faces if abs(s0 - start) < 0.01 and abs(e0 - end) < 0.01 else _slice_faces(faces, start - s0, end - start)
         return None
 
@@ -1537,6 +1555,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         if asd:
             try:
                 faces = active_speaker.score_faces(source_path, s0, e0, faces)
+                faces["many"] = True  # scored for every shot with two or more people (not only two)
             except Exception as e:  # the mouth movement still tells who talks, only less surely
                 log.warning(f"Light-ASD failed for clip {idx}: {e}")
                 faces["speaker"] = "mouth"

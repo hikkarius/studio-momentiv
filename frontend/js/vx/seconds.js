@@ -12,7 +12,8 @@ VxParts.seconds = (K) => {
   // between two marks (or two cuts the user made); editing a segment writes the marks that give exactly that.
   const SEC_MIN = 0.3;
   const r1 = (x) => Math.round(x * 10) / 10;
-  const SEC_NAMES = { auto: "Авто", left: "Лівий", right: "Правий", both: "Обидва", swap: "Обидва ⇅" };
+  const WHO_NEED = { p1: 1, p2: 2 };  // people beyond two a choice needs in the shot
+  const SEC_NAMES = { auto: "Авто", left: "Лівий", p1: "Середній", p2: "Третій", right: "Правий", both: "Обидва", swap: "Обидва ⇅" };
   function normMarks(list) {
     const sorted = list.map(([t, w]) => [t < SEC_MIN ? 0 : r1(t), w]).sort((a, b) => a[0] - b[0]);
     const uniq = [];
@@ -76,13 +77,26 @@ VxParts.seconds = (K) => {
     st.secKey = "";
     setFocusList(list);
   }
+  /** A person picked for t0..t1: a frame moved sideways by hand there aimed at whoever was on screen before
+   *  (the shift is counted from the automatic crop), so it is dropped; its height and zoom stay.
+   *  Returns the frames to save, or undefined when nothing changes. */
+  function dropShift(t0, t1, who) {
+    if (who === "swap") return undefined;  // only turned over: the same people
+    let changed = false;
+    const frames = secFrames().map((f) => {
+      if (f.t1 <= t0 + 0.05 || f.t0 >= t1 - 0.05) return f;
+      for (const k of Object.keys(f.halves)) if (f.halves[k][0]) { f.halves[k][0] = 0; changed = true; }
+      return f;
+    }).filter((f) => Object.values(f.halves).some(([dx, dy, z]) => dx || dy || z !== 1));
+    return changed ? frames : undefined;
+  }
   function secSetWho(i, who) {
     const segs = secCurSegs(), s = segs[i];
     if (!s) return;
     const cuts = secCuts().filter((t) => Math.abs(t - s.t0) > 0.05 && Math.abs(t - s.t1) > 0.05);
     if (s.t0 > 0.05) cuts.push(s.t0);
     if (s.t1 < secDur() - 0.05) cuts.push(s.t1);
-    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts);
+    secCommit(paintRange(secList(), s.t0, s.t1, who, secDur()), cuts, dropShift(s.t0, s.t1, who));
   }
   /** Moves the border between segment i and the next. */
   function secMoveBorder(i, tNew) {
@@ -150,7 +164,7 @@ VxParts.seconds = (K) => {
     const runs = [];
     let from = null;
     for (let t = s.t0; t < s.t1 - 1e-6; t += 0.25) {
-      const two = peopleAt(t).length >= 2;
+      const np = peopleAt(t).length, two = np >= 2 + (WHO_NEED[s.who] || 0);
       const ok = s.who === "both" || s.who === "swap" ? layKindAt(t + 0.01) === "split" || two : two;
       if (!ok && from === null) from = t;
       if (ok && from !== null) { runs.push([from, t]); from = null; }
@@ -187,9 +201,12 @@ VxParts.seconds = (K) => {
     renderRuler(dur);
     {
       const n = peopleAt(t).length, kind = layKindAt(t + 0.01);
-      const text = n >= 2 ? "В кадрі двоє" : n === 1 ? "Тут одна людина: кадр стежить за нею" : kind === "blur" ? "Облич не видно: показую весь кадр" : "Облич не видно";
+      const text = n >= 4 ? "В кадрі четверо" : n === 3 ? "В кадрі троє" : n === 2 ? "В кадрі двоє" : n === 1 ? "Тут одна людина: кадр стежить за нею" : kind === "blur" ? "Облич не видно: показую весь кадр" : "Облич не видно";
       const badge = $("vxSecBadge");
       if (badge.textContent !== text) { badge.textContent = text; badge.dataset.n = String(Math.min(2, n)); }
+      const p1 = document.querySelector("#vxSecTiles button[data-v=p1]");  // «Другий» with four people on screen now, «Середній» with three
+      tileSlots($("vxSecTiles"), n);
+      if (p1 && !p1.hidden && n >= 3) { const lbl = n >= 4 ? "Другий" : "Середній"; if (p1.lastChild.textContent !== lbl) p1.lastChild.textContent = lbl; }
       const here = segs.find((x) => t >= x.t0 && t < x.t1) || segs[segs.length - 1];
       const ok = t > here.t0 + SEC_MIN && t < here.t1 - SEC_MIN;
       const sp = $("vxSecSplit");
@@ -220,8 +237,10 @@ VxParts.seconds = (K) => {
     $("vxSecDel").disabled = shown.length < 2;
     const gaps = secGaps(s), lost = gaps.reduce((x, [a, b]) => x + (b - a), 0), len = s.t1 - s.t0;
     const nm = s.who === "both" || s.who === "swap" ? "«Обидва»" : "вибір";
-    let twoAny = false;
-    for (let x = s.t0; x < s.t1 - 1e-6 && !twoAny; x += 0.25) twoAny = peopleAt(x).length >= 2;
+    let most = 0;
+    for (let x = s.t0; x < s.t1 - 1e-6; x += 0.25) most = Math.max(most, peopleAt(x).length);
+    const twoAny = most >= 2;
+    showMany($("vxSecTiles"), most, peopleAt(t).length);
     st.secOneOnly = !twoAny;  // nobody to choose between in this stretch: Лівий / Правий / Обидва are off
     document.querySelectorAll("#vxSecTiles button").forEach((b) => {
       const off = !twoAny && b.dataset.v !== "auto";
@@ -260,6 +279,29 @@ VxParts.seconds = (K) => {
     const sy = Math.max(0, Math.min(vh - ch, (0.5 + dy) * vh - ch / 2));
     return [[sx / vw, sy / vh, cw / vw, ch / vh, "one"]];
   }
+  /** Person i of n (left to right) as a «Кого показувати» choice: left, p1, p2, right. */
+  const sideOf = (i, n) => (i === 0 ? "left" : i === n - 1 ? "right" : `p${i}`);
+  /** The label on a face: with four people the 2nd from the left is «Другий», not «Середній». */
+  const sideName = (side, n) => (side === "p1" && n >= 4 ? "Другий" : SEC_NAMES[side]);
+  const SLOTS = { 2: { left: 5, right: 13 }, 3: { left: 4.5, p1: 9, right: 13.5 }, 4: { left: 4, p1: 7.3, p2: 10.7, right: 14 } };
+  /** The little phone in each tile shows where that person stands: slots follow how many people are on screen now. */
+  function tileSlots(box, count) {
+    const slots = SLOTS[Math.max(2, Math.min(4, count))];
+    for (const k of ["left", "p1", "p2", "right"]) {
+      const c = box.querySelector(`button[data-v=${k}] svg circle`);
+      if (c && slots[k] != null && c.getAttribute("cx") !== String(slots[k])) c.setAttribute("cx", String(slots[k]));
+    }
+  }
+  /** The 2nd/3rd-person buttons are there only when the stretch has three / four people; the 2nd one is
+   *  «Другий» when four people are on screen right now (now), «Середній» with three. */
+  function showMany(box, most, now) {
+    box.querySelectorAll("button[data-v=p1], button[data-v=p2]").forEach((b) => {
+      const off = most < 2 + WHO_NEED[b.dataset.v];
+      if (b.hidden !== off) b.hidden = off;
+      if (b.dataset.v === "p1") b.lastChild.textContent = (now || most) >= 4 ? "Другий" : "Середній";
+    });
+    tileSlots(box, now || most);
+  }
   /** Faces at clip time t from the plan's samples: left to right. */
   function peopleAt(t) {
     const list = (st.plan && st.plan.people) || [];
@@ -280,13 +322,14 @@ VxParts.seconds = (K) => {
     st.secDraw = key;
     cv.getContext("2d").drawImage(pv, 0, 0, cv.width, cv.height);
     const box = (r, cls, label, i) => `<${i == null ? "div" : "button type=\"button\" data-p=\"" + i + "\""} class="${cls}" style="left:${r[0] * 100}%;top:${r[1] * 100}%;width:${r[2] * 100}%;height:${r[3] * 100}%">${label ? `<span>${label}</span>` : ""}</${i == null ? "div" : "button"}>`;
-    const people = peopleAt(t), two = people.length === 2;
+    const people = peopleAt(t), two = people.length >= 2;
     const segs = secCurSegs(), s = segs[secSel(segs)];
     const html = cropRects(t, pv.videoWidth, pv.videoHeight).map((r) => box(r, "crop").replace("class=\"crop\"", `class="crop${r[4] ? " drag" : ""}" data-k="${r[4] || ""}"`).replace("</div>", r[4] ? "<i data-h=\"se\"></i></div>" : "</div>")).join("")
       + people.map(([cx, cy, w, h], i) => {
-        const side = two ? (i === 0 ? "left" : "right") : "one";
+        const side = two ? sideOf(i, people.length) : "one";
         const r = [Math.max(0, cx - w / 2), Math.max(0, cy - h / 2), w, h];
-        return box(r, `person ${side}${s && s.who === side ? " on" : ""}`, two ? SEC_NAMES[side] : "Людина", two ? side : null).replace("<button", `<button aria-label="${SEC_NAMES[side] || "Людина"}"`);
+        const nm = two ? sideName(side, people.length) : "Людина";
+        return box(r, `person ${side}${s && s.who === side ? " on" : ""}`, nm, two ? side : null).replace("<button", `<button aria-label="${nm}"`);
       }).join("");
     $("vxSecBx").innerHTML = html;
   }
@@ -435,8 +478,9 @@ VxParts.seconds = (K) => {
     laneSeg = s;
     btn.classList.add("on");
     ctx.seek(ctx.clip().start_sec + s.t0 + Math.min(0.1, (s.t1 - s.t0) / 2));  // the phone shows the stretch being changed
-    let n = 0, two = 0;
-    for (let t = s.t0 + 0.1; t < s.t1; t += 0.25) { n++; if (peopleAt(t).length >= 2) two++; }
+    let n = 0, two = 0, most = 0;
+    for (let t = s.t0 + 0.1; t < s.t1; t += 0.25) { n++; const np = peopleAt(t).length; most = Math.max(most, np); if (np >= 2) two++; }
+    showMany($("vxLaneTiles"), most, peopleAt(s.t0 + 0.1).length);
     const split = s.who === "both" || s.who === "swap";
     const now = s.pick === "swap" ? "both" : s.pick;
     const pop = $("vxLanePop");
@@ -462,7 +506,7 @@ VxParts.seconds = (K) => {
     const s = laneSeg, dur = secDur();
     if (!s) return;
     laneClose();
-    secCommit(paintRange(secList(), laneMark(s.t0, dur), laneMark(s.t1, dur), who, dur), secCuts());
+    secCommit(paintRange(secList(), laneMark(s.t0, dur), laneMark(s.t1, dur), who, dur), secCuts(), dropShift(s.t0, s.t1, who));
   }
   function wireLane() {
     $("vxLaneTiles").innerHTML = $("vxSecTiles").innerHTML;  // the same four choices as in «Кадр по секундах»
