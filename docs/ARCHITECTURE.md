@@ -48,6 +48,7 @@
 
 | Що | Де |
 |---|---|
+| «Очистити непотрібне» (Налаштування → Диск): перегляд і прибирання сміття та старих 9:16 | `storage.plan_safe_cleanup` / `safe_cleanup`, `GET`/`POST /api/storage/safe-cleanup` у `queue_routes.py`, `Settings.safeClean` |
 | Налаштування: типові / користувача / ключ | `config.yaml` / `user_settings.json` / `.env` (`GEMINI_API_KEY`); читає `config_loader.py`, схема `config_schema.py` |
 | База (проєкти, кліпи, папки, налаштування кліпів) | `studio_data.db` (SQLite, WAL), код `backend/db.py` |
 | Завантажені відео, музика користувача | `web_uploads/`, `web_uploads/music/` |
