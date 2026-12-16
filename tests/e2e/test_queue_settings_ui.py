@@ -229,6 +229,22 @@ def test_language_choice_on_home_goes_into_queue(page, studio, project):
     assert not page.errors
 
 
+def test_add_window_picks_what_to_search_for(page, studio, project):
+    page.goto(studio["url"] + "/")
+    page.click("#homeOptsEdit")
+    page.select_option("#heroFilter", "Actionable Advice")
+    page.fill("#urlInput", "https://youtu.be/advice-talk")
+    page.click("#urlDownloadBtn")
+    # the window starts with what is picked on the home page, and the pick made there goes into the queue
+    page.wait_for_selector(".add-dialog #addFilter")
+    assert page.input_value("#addFilter") == "Actionable Advice"
+    page.select_option("#addFilter", "Storytelling")
+    page.click(".add-dialog [data-a='yes']")
+    page.locator("#queueList .q-item").first.wait_for()
+    assert [i["filter_mode"] for i in db.list_queue_items()] == ["Емоційні / Історії (Storytelling)"]
+    assert not page.errors
+
+
 # ─── Free disk space ─────────────────────────────────────────────────────────
 
 GB = 1024 ** 3
