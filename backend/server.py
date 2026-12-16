@@ -2385,6 +2385,22 @@ def move_clip_seam(project_id: str, clip_index: int, payload: SeamRequest):
     return {"status": "moved", "clips": pieces}
 
 
+class DropPieceRequest(BaseModel):
+    piece: int = Field(ge=1, le=20)  # which piece of the glued clip, 1 = the first in time
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/drop-piece")
+def drop_glued_piece(project_id: str, clip_index: int, payload: DropPieceRequest):
+    """«Прибрати кліп N»: a glued clip loses one of its pieces; the others stay glued."""
+    _get_project_and_clip(project_id, clip_index)
+    clip = db.drop_glued_piece(project_id, clip_index, payload.piece)
+    if not clip:
+        raise HTTPException(status_code=400, detail="У цьому кліпі немає такого шматка.")
+    _drop_clip_files(project_id, clip_index, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "dropped", "clip": clip}
+
+
 class UnglueRequest(BaseModel):
     at: float  # any moment inside the seam (absolute seconds)
 

@@ -1676,15 +1676,18 @@ const Editor = (() => {
     pop.innerHTML = `<div class="cap">⛓ Стик · кліп ${k + 1} → кліп ${k + 2}</div>
       <button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Послухати перехід</button>
       <button class="ed-btn" type="button" role="menuitem" data-p="unglue">✂ Розʼєднати тут</button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 1}">🗑 Прибрати кліп ${k + 1} (ліворуч)</button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 2}">🗑 Прибрати кліп ${k + 2} (праворуч)</button>
       <div class="cap">Між ними вирізано ${durLabel(b - a)} відео</div>`;
     const r = el.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(r.left - 100, window.innerWidth - 240))}px`;
-    pop.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 150)}px`;
+    pop.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 220)}px`;
     pop.addEventListener("click", (ev) => {
       const act = ev.target.closest("[data-p]")?.dataset.p;
       if (!act) return;
       closePop();
       if (act === "play") playClip(Math.max(c.start_sec, a - 3));
+      else if (act === "drop") { const n = Number(ev.target.closest("[data-k]").dataset.k); reshape(`/api/projects/${pid()}/clips/${c.clip_index}/drop-piece`, { piece: n }, `🗑 Кліп ${n} прибрано`, c.clip_index); }
       else reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
     });
     $("editor").appendChild(pop);

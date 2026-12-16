@@ -194,3 +194,18 @@ def test_cut_pauses_on_a_glued_clip_keeps_the_seam_and_skips_the_video_between(m
     assert seam in cuts and all(not (seam[0] < a < seam[1]) for a, b in cuts if [a, b] != seam)
     prev = client.get("/api/projects/p_r/clips/1/pauses/preview").json()["tempos"]
     assert all(t["removed_sec"] < 60 for t in prev.values())  # not the minutes between the pieces
+
+
+def test_drop_one_piece_of_a_glued_clip():
+    _project()
+    client.patch("/api/projects/p_r/clips/3", json={"cuts": [[410.0, 411.0]]})
+    client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3})
+    r = client.post("/api/projects/p_r/clips/1/drop-piece", json={"piece": 1})
+    assert r.status_code == 200
+    c = r.json()["clip"]
+    assert (c["start_sec"], c["end_sec"], c["cuts"]) == (400.0, 430.0, [[410.0, 411.0]])  # only the far piece is left
+    assert client.post("/api/projects/p_r/clips/1/drop-piece", json={"piece": 1}).status_code == 400  # not glued any more
+    _project("p_r3")
+    client.post("/api/projects/p_r3/clips/1/merge", json={"with_index": 3})
+    c = client.post("/api/projects/p_r3/clips/1/drop-piece", json={"piece": 2}).json()["clip"]
+    assert (c["start_sec"], c["end_sec"]) == (100.0, 220.0) and all(b - a < 10 for a, b in c["cuts"])
