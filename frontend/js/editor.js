@@ -271,10 +271,10 @@ const Editor = (() => {
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
       const html = (pc) => `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
-          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
-        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
-        <div class="ed-rm"><span>${isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
+          <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
+        <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
+        <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
       if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
@@ -309,6 +309,7 @@ const Editor = (() => {
       g.forEach((j) => { done.add(j); wrap.querySelector("ul").appendChild(lis.get(j)); });
       L.appendChild(wrap);
     });
+    L.classList.toggle("has-grp", !!L.querySelector(".ed-grp"));
     if (!vis.length) {
       const empty = { new: "Вірусних кліпів не лишилось: усі розібрано.", keep: "У роботі поки нічого. Познач кліп «В роботі» в меню статусу.",
         done: "Виконаних ще немає.", drop: "Відкинутих кліпів немає.", reserve: "У запасі порожньо: усі кліпи на полиці «Вірусні»." };
@@ -395,7 +396,7 @@ const Editor = (() => {
     if (document.activeElement !== $("edClipTitle")) $("edClipTitle").textContent = c.title || "";
     $("edScore").innerHTML = c.virality_score != null ? `<span title="Місце серед кліпів цього відео: 99 найкращий, 40 найслабший. ШІ дав ${esc(c.virality_score)}">оцінка ШІ <b>★ ${esc(scoreOf(c))}</b></span>` : "";
     $("edPromote").hidden = !(c.reserve && !c.review_status);
-    $("vxNo").textContent = `№${c.num} · ${durLabel(playLen(c))}${inParts(c) ? " · 2 частини" : ""}`;
+    $("vxNo").textContent = `№${c.num} · ${durLabel(playLen(c))}${inParts(c) ? " · 2 частини" : ""}${gluePieces(c).length > 1 ? ` · ⛓ ${gluePieces(c).length} кліпи` : ""}`;
     $("vxClipNo").textContent = c.title || "";
     ["edStatus", "vxStatus", "edStatusT"].forEach((id) => {
       const b = $(id);
@@ -1720,6 +1721,9 @@ const Editor = (() => {
     $("edMergeNext").hidden = !nx;
     $("edMergePrev").hidden = !pv;
     $("edMergeAny").hidden = st.clips.length < 2;
+    $("edSubSplitW").hidden = $("edSplit2").hidden && $("edSplit3").hidden;
+    $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
+    closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
     m.hidden = false;
@@ -1747,9 +1751,27 @@ const Editor = (() => {
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
+  /** «✂ Розділити ▸» / «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
+  function closeSubmenus(except = null) {
+    document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
+      if (w === except) return;
+      w.classList.remove("open", "flip");
+      w.querySelector(":scope > button").setAttribute("aria-expanded", "false");
+    });
+  }
+  function openSubmenu(w, focusFirst = false) {
+    if (!w || w.hidden) return;
+    closeSubmenus(w);
+    w.classList.add("open");
+    w.querySelector(":scope > button").setAttribute("aria-expanded", "true");
+    const sub = w.querySelector(".ed-submenu");
+    w.classList.toggle("flip", $("edStatusMenu").getBoundingClientRect().right + sub.offsetWidth + 8 > window.innerWidth);
+    if (focusFirst) sub.querySelector("button:not([hidden])")?.focus({ preventScroll: true });
+  }
   function closeStatusMenu() {
     const m = $("edStatusMenu");
     if (!m || m.hidden) return;
+    closeSubmenus();
     const back = m.contains(document.activeElement) ? st.menuBtn : null; // Esc or a pick: the keyboard returns to «Статус ▾»
     m.hidden = true;
     const marked = st.menuClip;
@@ -1773,6 +1795,7 @@ const Editor = (() => {
     let from = c.start_sec;
     seams.forEach(([a, b]) => { out.push({ start: from, end: a }); from = b; });
     out.push({ start: from, end: c.end_sec });
+    out.forEach((pc, k) => { pc.k = k + 1; pc.n = out.length; });
     return out;
   }
   /** How long the clip really plays: its length without the cut-out pauses (and the cut-out gap of two glued clips). */
@@ -2481,6 +2504,8 @@ const Editor = (() => {
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
+      const par = e.target.closest(".ed-subwrap > button");
+      if (par) { const w = par.parentElement; if (w.classList.contains("open")) closeSubmenus(); else openSubmenu(w); return; }
       if (e.target.closest("#edMergeAny")) {
         const r = $("edStatusMenu").getBoundingClientRect();
         closeStatusMenu();
@@ -2502,9 +2527,14 @@ const Editor = (() => {
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
     $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
-      const items = [...$("edStatusMenu").querySelectorAll("button:not([hidden])")];
-      const i = items.indexOf(document.activeElement);
+      const act = document.activeElement;
+      const inSub = act && act.closest(".ed-submenu");
+      const scope = inSub ? inSub : $("edStatusMenu");
+      const items = [...scope.querySelectorAll("button")].filter((b) => !b.hidden && (inSub || !b.closest(".ed-submenu")));
+      const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+      else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }
+      else if ((e.key === "ArrowLeft" || e.key === "Escape") && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
       else if (e.key === "Tab") closeStatusMenu();
     });
     $("edMergePick").addEventListener("click", (e) => {
@@ -2520,6 +2550,10 @@ const Editor = (() => {
       const i = items.indexOf(document.activeElement);
       if (e.key === "Escape") { e.stopPropagation(); closeMergePick(); }
       else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+    });
+    $("edStatusMenu").addEventListener("mouseover", (e) => {
+      const w = e.target.closest(".ed-subwrap");
+      if (w) { if (!w.classList.contains("open")) openSubmenu(w); } else if (e.target.closest(".mi, button")) closeSubmenus();
     });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edMergePick") && !e.target.closest("#edStatusMenu")) closeMergePick(); });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
@@ -2726,7 +2760,7 @@ const Editor = (() => {
 
   /** Step 2 asks: is the newest action a glue / split (then Ctrl+Z / Ctrl+Y is ours)? */
   const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !top.shape) return false; statusGo(back); return true; };
-  return { init, open, close, state, shapeKey, playLen, playPos, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  return { init, open, close, state, shapeKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());

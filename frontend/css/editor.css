@@ -1822,8 +1822,11 @@
 .vx-srt-act { display: flex; justify-content: space-between; margin-top: 14px; }
 
 /* ─── One story cut into parts: a thin gold frame with a light gold fill, in the strip, on the map and on the track ─── */
-.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; gap: 3px; list-style: none; }
-.ed-grp-lab { font: 800 var(--fs-xs) var(--ed-sans); color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
+.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; list-style: none; position: relative; }
+/* the label hangs above the frame, so a group is exactly as high as an ordinary card */
+.ed-list.has-grp { padding-top: 18px; }
+.ed-grp-lab { position: absolute; left: 4px; top: -16px; font: 800 var(--fs-xs) var(--ed-sans); color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
+.ed-grp-cards { flex: 1; }
 .ed-grp-cards { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; border: 2px solid var(--ed-accent); border-radius: calc(var(--r-md) + 2px);
   background: color-mix(in srgb, var(--ed-accent) 9%, transparent); }
 .ed-grp .ed-row { overflow: visible; position: relative; border-color: transparent; border-radius: 0; background: transparent; }
@@ -1874,3 +1877,15 @@
 .ed-track .seam::before { left: 9px; border-left: 4px solid var(--ed-accent); box-shadow: 0 0 0 1px var(--ed-bg); }
 .ed-track .seam em { top: 4px; font-size: var(--fs-sm); padding: 3px 8px; box-shadow: 0 0 0 2px var(--ed-bg); }
 .ed-track .phr.gpart { background: color-mix(in srgb, var(--ed-accent) 14%, var(--ed-panel)); border-color: color-mix(in srgb, var(--ed-accent) 60%, transparent); color: var(--ed-accent-text); opacity: 1; }
+
+/* step 2: where a glued clip jumps to its next piece */
+.vx-seam { position: absolute; top: 50%; transform: translate(-50%, -50%); z-index: 3; width: 18px; height: 18px; display: grid; place-items: center; font-size: 11px; font-style: normal;
+  line-height: 1; border-radius: 50%; background: var(--ed-accent); color: var(--ed-accent-ink); pointer-events: none; box-shadow: 0 0 0 3px var(--ed-panel); }
+
+/* state menu: long items live in a fly-out */
+.ed-subwrap { position: relative; } .ed-subwrap[hidden] { display: none; }
+.ed-subwrap > button .ed-chev { margin-left: auto; font-style: normal; color: var(--ed-muted); }
+.ed-subwrap.open > button { background: var(--ed-panel2); }
+.ed-submenu { display: none; position: absolute; left: calc(100% - 2px); top: -6px; width: 290px; padding: 6px; border-radius: var(--r-lg); background: var(--ed-panel);
+  border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
+.ed-subwrap.open > .ed-submenu { display: block; } .ed-subwrap.flip > .ed-submenu { left: auto; right: calc(100% - 2px); }
