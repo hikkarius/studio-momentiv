@@ -271,13 +271,13 @@ const Editor = (() => {
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
       const html = (pc) => `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
-          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
-        <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
-        <div class="ed-rm"><span>${isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
+          <span class="ed-num">№${c.num}</span>${pc ? `<span class="ed-part" title="Частина ${pc.k} з ${pc.n} склеєного кліпу">Ч${pc.k}/${pc.n}</span>` : ""}${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
+        <div class="ed-rb"><div class="ed-rt">${esc(pc && pc.k > 1 ? `Частина ${pc.k} з ${pc.n}` : c.title)}</div>${trTitle(c) && !(pc && pc.k > 1) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
+        <div class="ed-rm"><span>${pc ? `з ${fmtS(pc.start)}` : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
-      if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
+      if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html({ ...pc, k: k + 1, n: pcs.length }); x.dataset.piece = String(k + 1); return x; });
       // step 2 with nothing in work: a clip opens on step 1, where it can be taken «В роботі»
       const pick = () => { if (vxEmpty()) setMode("table"); select(i); };
       li.addEventListener("click", pick);
@@ -1720,6 +1720,9 @@ const Editor = (() => {
     $("edMergeNext").hidden = !nx;
     $("edMergePrev").hidden = !pv;
     $("edMergeAny").hidden = st.clips.length < 2;
+    $("edGrpCutBtn").hidden = $("edSplit2").hidden && $("edSplit3").hidden;
+    $("edGrpGlueBtn").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
+    ["edGrpCut", "edGrpGlue"].forEach((g) => { $(g).hidden = true; $(g + "Btn").setAttribute("aria-expanded", "false"); }); // the groups open on a click
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
     m.hidden = false;
@@ -2477,6 +2480,15 @@ const Editor = (() => {
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
       const target = st.menuClip || clip();
+      const tg = e.target.closest("[data-grp]");
+      if (tg) { // «Розрізати» / «Склеїти» open their own short list inside the menu
+        const g = $(tg.dataset.grp), open = g.hidden;
+        g.hidden = !open;
+        tg.setAttribute("aria-expanded", String(open));
+        const m = $("edStatusMenu");
+        m.style.top = `${Math.max(8, Math.min(parseFloat(m.style.top) || 8, window.innerHeight - m.offsetHeight - 8))}px`;
+        return;
+      }
       if (e.target.closest("#edPromote")) { promote(target); return; }
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
@@ -2502,7 +2514,7 @@ const Editor = (() => {
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
     $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
-      const items = [...$("edStatusMenu").querySelectorAll("button:not([hidden])")];
+      const items = [...$("edStatusMenu").querySelectorAll("button:not([hidden])")].filter((b) => b.offsetParent);
       const i = items.indexOf(document.activeElement);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "Tab") closeStatusMenu();

@@ -6,6 +6,13 @@ from .test_stories_ui import story, story_project  # noqa: F401  (fixture)
 from .test_ui import open_editor, wait_for
 
 
+
+def open_group(page, name):
+    """The right-click menu keeps «Розрізати» and «Склеїти» folded: open the group before using its items."""
+    b = page.locator(f"#edGrp{name}Btn")
+    if b.get_attribute("aria-expanded") != "true":
+        b.click()
+
 def _clips():
     return db.get_candidate_clips(PROJECT_ID)
 
@@ -14,6 +21,7 @@ def test_split_story_in_three_and_glue_back_from_the_menu(page, studio, story_pr
     open_editor(page, studio)
     row = page.locator("#edList .ed-row", has_text="Історія з митницею")
     row.click(button="right")
+    open_group(page, "Cut"); open_group(page, "Glue")
     assert page.locator("#edSplit2").is_visible() and page.locator("#edSplit3").is_visible()
     assert page.locator("#edMergeNext").is_hidden() and page.locator("#edMergePrev").is_visible()  # the short clip is before it
     page.click("#edSplit3")
@@ -27,10 +35,12 @@ def test_split_story_in_three_and_glue_back_from_the_menu(page, studio, story_pr
     mid = page.locator("#edList .ed-row", has_text="2/3")
     page.evaluate("document.getElementById('edToast').classList.remove('on', 'act')")  # the «↶ Повернути» toast sits over the strip
     mid.click(button="right", force=True)
+    open_group(page, "Glue")
     page.click("#edMergeNext")
     assert wait_for(page, lambda: len(_clips()) == 3)
     page.evaluate("document.getElementById('edToast').classList.remove('on', 'act')")
     page.locator("#edList .ed-row", has_text="1/2").click(button="right", force=True)
+    open_group(page, "Glue")
     page.click("#edMergeNext")
     assert wait_for(page, lambda: any(c["title"] == "Історія з митницею" and (c["start_sec"], c["end_sec"]) == (20.0, 110.0) for c in _clips()))
     assert not page.errors
@@ -40,6 +50,7 @@ def test_menu_hides_split_for_short_clips(page, studio, story_project):
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Короткий момент").click(button="right")
     assert page.locator("#edSplit2").is_hidden() and page.locator("#edSplit3").is_hidden()  # 17 s: no 15 + 15
+    open_group(page, "Glue")
     assert page.locator("#edMergeNext").is_visible()
 
 
@@ -111,6 +122,7 @@ def test_glue_with_any_clip_chosen_from_a_list(page, studio, story_project):
     ])
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    open_group(page, "Glue")
     page.click("#edMergeAny")
     pick = page.locator("#edMergePick")
     pick.wait_for(state="visible")
@@ -134,6 +146,7 @@ def test_glue_list_shows_the_same_shelf_first(page, studio, story_project):
     open_editor(page, studio)
     first = "Перший"
     page.locator("#edList .ed-row", has_text=first).first.click(button="right")
+    open_group(page, "Glue")
     page.click("#edMergeAny")
     pick = page.locator("#edMergePick")
     pick.wait_for(state="visible")
@@ -152,6 +165,7 @@ def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, sto
     ])
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    open_group(page, "Glue")
     page.click("#edMergeAny")
     page.locator("#edMergePick button", has_text="Другий").click()
     assert wait_for(page, lambda: len(_clips()) == 2)
@@ -164,6 +178,7 @@ def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, sto
     assert wait_for(page, lambda: len(_clips()) == 3)
     # the toast button right after a glue does the same
     page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    open_group(page, "Glue")
     page.click("#edMergeAny")
     page.locator("#edMergePick button", has_text="Другий").click()
     assert wait_for(page, lambda: len(_clips()) == 2)
@@ -179,6 +194,7 @@ def test_glued_far_clips_stand_in_one_frame_in_the_strip(page, studio, story_pro
     ])
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    open_group(page, "Glue")
     page.click("#edMergeAny")
     page.locator("#edMergePick button", has_text="Другий").click()
     assert wait_for(page, lambda: len(_clips()) == 1)
@@ -186,4 +202,9 @@ def test_glued_far_clips_stand_in_one_frame_in_the_strip(page, studio, story_pro
     grp.wait_for(state="visible")
     assert "Склеєно" in grp.locator(".ed-grp-lab").inner_text() and "2 кліпи" in grp.locator(".ed-grp-lab").inner_text()
     assert grp.locator(".ed-row").count() == 2
+    cards = grp.locator(".ed-row")
+    assert "Ч1/2" in cards.nth(0).inner_text() and "Ч2/2" in cards.nth(1).inner_text()
+    assert "Частина 2 з 2" in cards.nth(1).inner_text() and "Частина 2" not in cards.nth(0).inner_text()  # the pieces are told apart
+    # the caption floats above the frame: the group is as tall as a card (frame borders only), not a card plus a caption row
+    assert grp.bounding_box()["height"] <= cards.nth(0).bounding_box()["height"] + 6
     assert not page.errors

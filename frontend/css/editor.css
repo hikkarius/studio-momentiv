@@ -468,7 +468,7 @@
 .ed-sort button:hover { color: var(--ed-fg); }
 .ed-sort button[aria-pressed="true"] { background: var(--ed-panel); color: var(--ed-fg); box-shadow: 0 1px 2px rgb(var(--scrim-rgb) / .2); }
 .ed-films { position: relative; }
-.ed-list { list-style: none; margin: 0; padding: 2px; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; scrollbar-width: none; }
+.ed-list { list-style: none; margin: 0; padding: 14px 2px 2px; display: flex; gap: 10px; overflow-x: auto; overflow-y: hidden; scroll-behavior: smooth; scrollbar-width: none; }
 .ed-list::-webkit-scrollbar { display: none; }
 .ed-list { cursor: grab; user-select: none; }
 .ed-list.dragging { cursor: grabbing; scroll-behavior: auto; }
@@ -762,11 +762,18 @@
 .ed-sbtn[data-s="drop"] { border-color: var(--ed-drop); background: var(--ed-drop-soft); }
 .ed-sbtn.sm { padding: 6px 12px; font-size: var(--fs-md); }
 .ed-stage-head .ed-sbtn { flex: none; padding: 4px 11px; font-size: var(--fs-sm); }
-.ed-smenu { position: fixed; z-index: 90; width: 300px; padding: 6px; border-radius: var(--r-lg); background: var(--ed-panel); border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
+.ed-smenu { position: fixed; z-index: 90; width: 260px; padding: 5px; border-radius: var(--r-lg); background: var(--ed-panel); border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
 .ed-smenu[hidden] { display: none; }
 .ed-smenu button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 12px; border: 0; border-radius: var(--r-md); background: none; color: var(--ed-fg); cursor: pointer; text-align: left; font: inherit; }
 .ed-smenu button:hover, .ed-smenu button:focus-visible { background: var(--ed-panel2); outline: none; }
 .ed-smenu button[aria-checked="true"] { background: var(--ed-panel2); box-shadow: inset 3px 0 0 var(--ed-accent); }
+.ed-smenu button[role=menuitemradio] small { display: none; } /* the four states are one-liners: the hint is the keys and the colours */
+.ed-smenu button { padding-block: 7px; }
+.ed-smenu .ed-arr { margin-left: auto; font-style: normal; color: var(--ed-faint); }
+.ed-smenu button[aria-expanded="true"] .ed-arr { transform: rotate(90deg); }
+.ed-sgrp { margin: 0 0 2px 22px; padding-left: 8px; border-left: 2px solid var(--ed-accent); }
+.ed-sgrp[hidden] { display: none; }
+.ed-sgrp button { padding-block: 6px; }
 .ed-smenu span { display: flex; flex-direction: column; } .ed-smenu b { font-size: var(--fs-md); } .ed-smenu small { color: var(--ed-muted); font-size: var(--fs-sm); }
 .ed-mpick { width: 340px; max-height: min(70vh, 460px); overflow-y: auto; }
 .ed-mpick h4 { margin: 4px 12px 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); }
@@ -1822,9 +1829,9 @@
 .vx-srt-act { display: flex; justify-content: space-between; margin-top: 14px; }
 
 /* ─── One story cut into parts: a thin gold frame with a light gold fill, in the strip, on the map and on the track ─── */
-.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; gap: 3px; list-style: none; }
-.ed-grp-lab { font: 800 var(--fs-xs) var(--ed-sans); color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
-.ed-grp-cards { list-style: none; margin: 0; padding: 0; display: flex; gap: 0; border: 2px solid var(--ed-accent); border-radius: calc(var(--r-md) + 2px);
+.ed-list > .ed-grp { flex: none; display: flex; flex-direction: column; list-style: none; position: relative; } /* the caption floats above the frame, so the group is as tall as a single card */
+.ed-grp-lab { position: absolute; left: 4px; bottom: 100%; margin-bottom: 1px; font: 800 var(--fs-xs) var(--ed-sans); line-height: 13px; color: var(--ed-accent-text); padding: 0 2px; white-space: nowrap; }
+.ed-grp-cards { flex: 1; list-style: none; margin: 0; padding: 0; display: flex; gap: 0; border: 2px solid var(--ed-accent); border-radius: calc(var(--r-md) + 2px);
   background: color-mix(in srgb, var(--ed-accent) 9%, transparent); }
 .ed-grp .ed-row { overflow: visible; position: relative; border-color: transparent; border-radius: 0; background: transparent; }
 .ed-grp .ed-row:first-child { border-radius: var(--r-md) 0 0 var(--r-md); }
