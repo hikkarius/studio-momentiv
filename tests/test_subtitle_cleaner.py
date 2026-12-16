@@ -162,6 +162,23 @@ def _project(src):
     return pid
 
 
+def test_long_span_with_glue_gap_counts_played_length(monkeypatch):
+    monkeypatch.setattr(sc, "clip_audio_spans", lambda *a, **k: b"mp3")
+    seen = []
+    words = [{"id": "a", "start": 1.0, "end": 1.5, "word": "one"}, {"id": "b", "start": 400.0, "end": 400.5, "word": "two"}]
+    # span 0..500 s, but 380 s of it is the glue seam: only 120 s play
+    out = sc.clean_clip("x.mp4", 0, 500, words, "uk", ask=lambda a, p: (seen.append(p) or [], "m"), cuts=[(20.0, 400.0)])
+    assert out["words"] == 2
+    assert "0:01.0" in seen[0] and "0:20.0" in seen[0]   # second word in play time, not 6:40
+    with pytest.raises(sc.CleanError):
+        sc.clean_clip("x.mp4", 0, 500, words, "uk", ask=lambda a, p: ([], "m"), cuts=[(20.0, 100.0)])
+
+
+def test_kept_spans():
+    assert sc.kept_spans(0, 10, []) == [(0, 10)]
+    assert sc.kept_spans(0, 10, [(2, 3), (8, 9)]) == [(0, 2), (3, 8), (9, 10)]
+
+
 def test_endpoint_passes_clip_bounds_and_language(monkeypatch, tmp_path):
     src = tmp_path / "v.mp4"
     src.write_bytes(b"x")
@@ -169,7 +186,7 @@ def test_endpoint_passes_clip_bounds_and_language(monkeypatch, tmp_path):
     seen = {}
     monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: ([], [], "es"))
 
-    def fake_clean(source, start, end, words, lang):
+    def fake_clean(source, start, end, words, lang, cuts=None):
         seen.update(source=source, start=start, end=end, words=words, lang=lang)
         return {"next": {}, "rows": [], "changed": 0, "model": "m", "words": 1}
     monkeypatch.setattr(server.subtitle_cleaner, "clean_clip", fake_clean)

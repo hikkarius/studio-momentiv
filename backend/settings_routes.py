@@ -36,6 +36,7 @@ FILTER_CHOICES = [
     {"value": "Viral Hooks", "label": "🔥 Вірусні гачки"},
     {"value": "Actionable Advice", "label": "💡 Експертні поради"},
     {"value": "Storytelling", "label": "🎭 Емоційні історії"},
+    {"value": "Comedy", "label": "🎤 Стендап і гумор"},
 ]
 # Only these settings can be changed from the browser
 _EDITABLE_SETTINGS = {
