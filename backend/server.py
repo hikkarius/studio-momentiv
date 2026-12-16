@@ -1155,7 +1155,8 @@ def clean_subtitles(project_id: str, clip_index: int, req: CleanSubtitlesRequest
     from languages import language_name
     try:
         return subtitle_cleaner.clean_clip(source, float(clip["start_sec"]), float(clip["end_sec"]),
-                                           [w.model_dump() for w in req.words], language_name(lang))
+                                           [w.model_dump() for w in req.words], language_name(lang),
+                                           cuts=_clip_cuts(clip))
     except subtitle_cleaner.CleanError as e:
         raise HTTPException(status_code=503, detail=str(e))
 
