@@ -922,18 +922,22 @@ def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, par
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/thumbnail")
-def get_clip_thumbnail(project_id: str, clip_index: int):
-    """A small picture of the clip for the clip strip: a frame from its first seconds, made once per bounds."""
+def get_clip_thumbnail(project_id: str, clip_index: int, at: Optional[float] = None):
+    """A small picture of the clip for the clip strip: a frame from its first seconds, made once per bounds.
+    `at` (seconds of the video) gives the picture of a later piece of a glued clip."""
     thumb_dir = _safe_project_output_dir(project_id) / "clip_thumbs"
     proj, target_clip = _get_project_and_clip(project_id, clip_index)
     start = float(target_clip.get("start_sec") or 0.0)
     end = float(target_clip.get("end_sec") or start)
-    thumb_path = thumb_dir / f"{int(clip_index)}_{int(round(start * 10))}.jpg"
+    piece = at if at is not None and start <= at < end else None
+    thumb_path = thumb_dir / (f"{int(clip_index)}_{int(round(start * 10))}.jpg" if piece is None
+                              else f"{int(clip_index)}_{int(round(start * 10))}_{int(round(piece * 10))}.jpg")
     if not thumb_path.exists():
         source_path = proj.get("source_path", "")
         if source_path and os.path.exists(source_path):
-            at = start + min(2.0, max(0.0, (end - start) / 3))
-            generate_video_thumbnail(source_path, str(thumb_path), at_sec=at)
+            first = start if piece is None else piece
+            frame_at = first + min(2.0, max(0.0, (end - first) / 3))
+            generate_video_thumbnail(source_path, str(thumb_path), at_sec=frame_at)
     if thumb_path.exists():
         return FileResponse(str(thumb_path), media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
     raise HTTPException(status_code=404, detail="Прев'ю недоступне.")
