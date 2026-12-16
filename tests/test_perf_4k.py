@@ -68,6 +68,8 @@ def _fresh_gpu_memory(monkeypatch):
     monkeypatch.setattr(hwdec, "_gpu_bad", set())
     monkeypatch.setattr(hwdec, "_cuda_scale_good", set())
     monkeypatch.setattr(hwdec, "_cuda_scale_bad", set())
+    monkeypatch.setattr(hwdec, "_bad_until", {})
+    monkeypatch.setattr(hwdec.time, "sleep", lambda s: None)
     monkeypatch.setattr(hwdec, "HWDEC", {"on": False})
 
 
@@ -99,9 +101,9 @@ def test_gpu_without_av1_decoding_is_skipped_after_a_quick_test(monkeypatch):
         return subprocess.CompletedProcess(cmd, 1 if "-hwaccel" in cmd else 0, b"", b"")
     monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
     assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
-    assert len(calls) == 1 and "-xerror" in calls[0] and "-frames:v" in calls[0]
+    assert len(calls) == 2 and "-xerror" in calls[0] and "-frames:v" in calls[0]  # tested twice (a busy GPU), then remembered
     hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x.webm"], timeout=5, source="x.webm")
-    assert calls[1:] == [["ffmpeg", "-c:v", "libdav1d", "-i", "x.webm"]]  # tested once, remembered
+    assert calls[2:] == [["ffmpeg", "-c:v", "libdav1d", "-i", "x.webm"]]  # tested once, remembered
 
 
 def test_a_codec_the_gpu_failed_on_stays_on_the_cpu(monkeypatch):
@@ -118,6 +120,40 @@ def test_a_codec_the_gpu_failed_on_stays_on_the_cpu(monkeypatch):
     calls.clear()
     hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5, source="x.mp4")
     assert calls == [["ffmpeg", "-i", "x"]]
+
+
+def test_a_gpu_that_failed_once_is_tried_again_later(monkeypatch):
+    """One hiccup must not leave the processor decoding 4K until the studio restarts (renders were 2-4x slower)."""
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    clock = [1000.0]
+    monkeypatch.setattr(hwdec.time, "monotonic", lambda: clock[0])
+    hwdec.gpu_failed("x.mp4")
+    assert hwdec.decode_tries("x.mp4") == [[]]
+    clock[0] += hwdec.RECHECK_AFTER - 1
+    assert hwdec.decode_tries("x.mp4") == [[]]
+    clock[0] += 2
+    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "auto"], []]
+    assert not hwdec._gpu_bad and not hwdec._bad_until
+
+
+def test_av1_gpu_test_is_repeated_once_and_rechecked_after_a_failure(monkeypatch):
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "av1")
+    monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libdav1d", "av1"})
+    monkeypatch.setitem(hwdec.HWDEC, "on", True)
+    clock = [1000.0]
+    monkeypatch.setattr(hwdec.time, "monotonic", lambda: clock[0])
+    results = iter([1, 0])  # the first test decode fails (GPU busy), the second passes
+
+    monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, next(results), b"", b""))
+    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "auto", "-c:v", "av1"]  # not written off by one failure
+    # a GPU that fails every test is skipped for a while, then tried again
+    hwdec._gpu_good.clear()
+    monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"busy"))
+    assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
+    clock[0] += hwdec.RECHECK_AFTER + 1
+    monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, b"", b""))
+    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "auto", "-c:v", "av1"]
 
 
 def test_a_run_that_fails_everywhere_keeps_the_gpu(monkeypatch):
