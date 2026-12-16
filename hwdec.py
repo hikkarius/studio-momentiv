@@ -7,7 +7,8 @@ A 4K AV1 or VP9 source costs most in decoding. Every decoder gives the very same
   by itself.
 - CPU and AV1: libdav1d. Left to itself the Windows ffmpeg build picks libaom, many times slower on 4K (a 30 s
   clip could take minutes).
-Any run that fails with the GPU is repeated on the CPU, and that codec stays on the CPU until the studio restarts.
+Any run that fails with the GPU is repeated on the CPU, and that codec stays on the CPU for RECHECK_AFTER seconds, then
+the GPU is tried again (one hiccup used to leave the processor decoding until the studio restarted: 2-4 times slower).
 Not every NVIDIA card decodes AV1 (only RTX 30xx and newer): on a GTX 1650 the GPU run of an AV1 source failed only
 after ~90 s, every render. So before the first AV1 run a few frames are decoded as a test (_gpu_decodes).
 """
@@ -17,6 +18,7 @@ import logging
 import os
 import subprocess
 import threading
+import time
 from typing import Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger("shorts_core")
@@ -30,6 +32,8 @@ _gpu_good: set = set()  # codecs the GPU decoded here
 _gpu_bad: set = set()   # codecs it failed on: the CPU from now on
 _cuda_scale_good: set = set()  # codecs where frames can stay on the GPU and be scaled there (scale_cuda)
 _cuda_scale_bad: set = set()
+RECHECK_AFTER = 600.0  # s; a «the GPU can't» verdict is forgotten after this long and the GPU is tried again
+_bad_until: Dict[Tuple[str, str], float] = {}  # ("gpu" | "cuda", codec) -> monotonic time the verdict expires
 
 
 def available_decoders() -> set:
@@ -44,6 +48,15 @@ def available_decoders() -> set:
             except (OSError, subprocess.SubprocessError):
                 _decoders = set()
         return _decoders
+
+
+def _forget_expired() -> None:
+    """Drops the «bad» verdicts old enough to be checked again (call with _lock held)."""
+    now = time.monotonic()
+    for key, until in list(_bad_until.items()):
+        if now >= until:
+            del _bad_until[key]
+            (_gpu_bad if key[0] == "gpu" else _cuda_scale_bad).discard(key[1])
 
 
 def video_codec(source: str) -> str:
@@ -72,32 +85,43 @@ def _gpu_args(codec: str) -> List[str]:
 def _gpu_decodes(source: str, codec: str) -> bool:
     """Whether the GPU decodes this codec here. Only AV1 is tested up front: for the other codecs ffmpeg quietly
     falls back to the CPU by itself, but its own «av1» decoder has no CPU path and just fails, slowly."""
-    if codec != "av1":
-        return codec not in _gpu_bad
     with _lock:
+        _forget_expired()
+        if codec != "av1":
+            return codec not in _gpu_bad
         if codec in _gpu_bad or codec in _gpu_good:
             return codec in _gpu_good
-    try:
-        ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_gpu_args(codec), "-i", source,
-                             "-map", "0:v:0", "-frames:v", "3", "-f", "null", "-"],
-                            capture_output=True, timeout=30).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        ok = False
-    mark_gpu(codec, ok)
+    ok, why = False, ""
+    for attempt in range(2):  # one failed test proves little: the GPU may just be busy this second
+        try:
+            proc = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_gpu_args(codec), "-i", source,
+                                   "-map", "0:v:0", "-frames:v", "3", "-f", "null", "-"],
+                                  capture_output=True, timeout=45)
+            ok = proc.returncode == 0
+            why = (proc.stderr or b"").decode("utf-8", "replace").strip()[-200:]
+        except (OSError, subprocess.SubprocessError) as e:
+            ok, why = False, str(e)
+        if ok:
+            break
+        if attempt == 0:
+            time.sleep(1.0)
+    mark_gpu(codec, ok, why)
     return ok
 
 
-def mark_gpu(codec: str, ok: bool) -> None:
-    """Remembers until restart whether the GPU decodes this codec."""
+def mark_gpu(codec: str, ok: bool, why: str = "") -> None:
+    """Remembers whether the GPU decodes this codec: «yes» until restart, «no» for RECHECK_AFTER seconds."""
     with _lock:
         if ok:
             _gpu_good.add(codec)
             return
+        _bad_until[("gpu", codec)] = time.monotonic() + RECHECK_AFTER
         if codec in _gpu_bad:
             return
         _gpu_bad.add(codec)
         _gpu_good.discard(codec)
-    log.warning(f"The GPU does not decode {codec or 'this video'} here: the processor decodes it from now on")
+    log.warning(f"The GPU does not decode {codec or 'this video'} right now: the processor decodes it for the next "
+                f"{RECHECK_AFTER / 60:.0f} min" + (f" ({why})" if why else ""))
 
 
 def gpu_failed(source: Optional[str]) -> None:
@@ -112,18 +136,30 @@ def _cuda_args(codec: str) -> List[str]:
 def _cuda_scale_works(source: str, codec: str) -> bool:
     """Whether frames of this codec can stay on the GPU and be scaled there (a few frames are tried once)."""
     with _lock:
+        _forget_expired()
         if codec in _cuda_scale_bad or codec in _cuda_scale_good:
             return codec in _cuda_scale_good
-    try:
-        ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_cuda_args(codec), "-t", "0.3",
-                             "-i", source, "-an", "-vf", "scale_cuda=64:36,hwdownload,format=nv12", "-f", "null", "-"],
-                            capture_output=True, timeout=30).returncode == 0
-    except (OSError, subprocess.SubprocessError):
-        ok = False
+    ok = False
+    for attempt in range(2):  # see _gpu_decodes: a busy GPU must not switch GPU scaling off
+        try:
+            ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-xerror", *_cuda_args(codec), "-t", "0.3",
+                                 "-i", source, "-an", "-vf", "scale_cuda=64:36,hwdownload,format=nv12", "-f", "null", "-"],
+                                capture_output=True, timeout=45).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            ok = False
+        if ok:
+            break
+        if attempt == 0:
+            time.sleep(1.0)
     with _lock:
-        (_cuda_scale_good if ok else _cuda_scale_bad).add(codec)
+        if ok:
+            _cuda_scale_good.add(codec)
+        else:
+            _cuda_scale_bad.add(codec)
+            _bad_until[("cuda", codec)] = time.monotonic() + RECHECK_AFTER
     if not ok:
-        log.warning(f"Scaling on the GPU does not work for {codec or 'this video'} here: the processor scales it")
+        log.warning(f"Scaling on the GPU does not work for {codec or 'this video'} right now: the processor scales it "
+                    f"for the next {RECHECK_AFTER / 60:.0f} min")
     return ok
 
 
@@ -133,7 +169,9 @@ def cuda_scale_failed(source: Optional[str]) -> None:
     with _lock:
         _cuda_scale_good.discard(codec)
         _cuda_scale_bad.add(codec)
-    log.warning(f"Scaling on the GPU failed for {codec or 'this video'}: the processor scales it from now on")
+        _bad_until[("cuda", codec)] = time.monotonic() + RECHECK_AFTER
+    log.warning(f"Scaling on the GPU failed for {codec or 'this video'}: the processor scales it for the next "
+                f"{RECHECK_AFTER / 60:.0f} min")
 
 
 def scale(dec: List[str], w: int, h: int, fmt: str) -> str:
