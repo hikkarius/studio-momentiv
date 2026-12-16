@@ -205,6 +205,7 @@ VxParts.seconds = (K) => {
       const badge = $("vxSecBadge");
       if (badge.textContent !== text) { badge.textContent = text; badge.dataset.n = String(Math.min(2, n)); }
       const p1 = document.querySelector("#vxSecTiles button[data-v=p1]");  // «Другий» with four people on screen now, «Середній» with three
+      tileSlots($("vxSecTiles"), n);
       if (p1 && !p1.hidden && n >= 3) { const lbl = n >= 4 ? "Другий" : "Середній"; if (p1.lastChild.textContent !== lbl) p1.lastChild.textContent = lbl; }
       const here = segs.find((x) => t >= x.t0 && t < x.t1) || segs[segs.length - 1];
       const ok = t > here.t0 + SEC_MIN && t < here.t1 - SEC_MIN;
@@ -282,6 +283,15 @@ VxParts.seconds = (K) => {
   const sideOf = (i, n) => (i === 0 ? "left" : i === n - 1 ? "right" : `p${i}`);
   /** The label on a face: with four people the 2nd from the left is «Другий», not «Середній». */
   const sideName = (side, n) => (side === "p1" && n >= 4 ? "Другий" : SEC_NAMES[side]);
+  const SLOTS = { 2: { left: 5, right: 13 }, 3: { left: 4.5, p1: 9, right: 13.5 }, 4: { left: 4, p1: 7.3, p2: 10.7, right: 14 } };
+  /** The little phone in each tile shows where that person stands: slots follow how many people are on screen now. */
+  function tileSlots(box, count) {
+    const slots = SLOTS[Math.max(2, Math.min(4, count))];
+    for (const k of ["left", "p1", "p2", "right"]) {
+      const c = box.querySelector(`button[data-v=${k}] svg circle`);
+      if (c && slots[k] != null && c.getAttribute("cx") !== String(slots[k])) c.setAttribute("cx", String(slots[k]));
+    }
+  }
   /** The 2nd/3rd-person buttons are there only when the stretch has three / four people; the 2nd one is
    *  «Другий» when four people are on screen right now (now), «Середній» with three. */
   function showMany(box, most, now) {
@@ -290,6 +300,7 @@ VxParts.seconds = (K) => {
       if (b.hidden !== off) b.hidden = off;
       if (b.dataset.v === "p1") b.lastChild.textContent = (now || most) >= 4 ? "Другий" : "Середній";
     });
+    tileSlots(box, now || most);
   }
   /** Faces at clip time t from the plan's samples: left to right. */
   function peopleAt(t) {
