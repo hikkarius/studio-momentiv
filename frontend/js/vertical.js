@@ -1091,9 +1091,26 @@ const Vertical = (() => {
   }
 
   // ─── Filmstrip under the phone ─────────────────────────────────────────────
+  /** A ⛓ mark on the scrub strip where a glued clip jumps to its next piece (the clip's saved cuts longer than 10 s). */
+  function seamMarks(strip, dur) {
+    const c = ctx.clip(), pcs = c ? Editor.gluePieces(c) : [];
+    const key = pcs.length > 1 ? `${c.clip_index}:${pcs.map((p) => p.end.toFixed(1)).join()}:${dur.toFixed(1)}` : "";
+    if (strip.dataset.seams === key) return;
+    strip.dataset.seams = key;
+    strip.querySelectorAll(".vx-seam").forEach((e) => e.remove());
+    pcs.slice(0, -1).forEach((p) => {
+      const e = document.createElement("i");
+      e.className = "vx-seam";
+      e.textContent = "⛓";
+      e.title = "Тут кліп переходить до наступної частини";
+      e.style.left = `${Math.min(100, Math.max(0, ((p.end - c.start_sec) / Math.max(0.1, dur)) * 100))}%`;
+      strip.append(e);
+    });
+  }
   function setPlayhead(t, dur) {
     const sp = $("vxSph"), strip = $("vxStrip");
     sp.style.left = `${Math.min(100, Math.max(0, (t / Math.max(0.1, dur)) * 100))}%`;
+    seamMarks(strip, dur);
     strip.setAttribute("aria-valuemax", dur.toFixed(1));
     strip.setAttribute("aria-valuenow", t.toFixed(1));
   }
