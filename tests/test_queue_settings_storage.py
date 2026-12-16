@@ -382,3 +382,30 @@ def test_parallel_settings_saves_keep_every_choice(tmp_path, monkeypatch):
     saved = config_loader._read_user_settings()
     assert saved["whisper"]["language"] == "es"
     assert saved["clips"]["default_max_len"] == 41
+
+
+def test_safe_cleanup_preview_and_protection():
+    """«Очистити непотрібне»: preview deletes nothing; busy, «В роботі» and recent projects keep their files."""
+    for pid in ("proj_old", "proj_busy", "proj_kept", "proj_new"):
+        _project(pid)
+        v = server.OUTPUT_DIR / pid / "vertical"
+        v.mkdir(parents=True)
+        (v / "v.mp4").write_bytes(b"x" * 100)
+        (server.OUTPUT_DIR / pid / "slices").mkdir()
+        (server.OUTPUT_DIR / pid / "slices" / "c.mp4").write_bytes(b"x" * 50)
+        if pid != "proj_new":
+            _old(server.OUTPUT_DIR / pid, days=30)
+    db.save_candidate_clips("proj_kept", [{"start": 1, "end": 20, "title": "t", "hook": "h", "reason": "r"}])
+    db.update_clip_fields("proj_kept", 1, review_status="keep")
+    with patch.object(db, "busy_project_ids", return_value=["proj_busy"]):
+        pre = client.get("/api/storage/safe-cleanup?days=14").json()
+        assert pre["vertical_bytes"] == 100 and pre["vertical_videos"] == ["proj_old.mp4"]
+        assert (server.OUTPUT_DIR / "proj_old" / "vertical" / "v.mp4").exists()   # preview deletes nothing
+        r = client.post("/api/storage/safe-cleanup", json={"days": 14}).json()
+    assert r["freed_bytes"] == 100
+    assert not (server.OUTPUT_DIR / "proj_old" / "vertical").exists()
+    for pid in ("proj_busy", "proj_kept", "proj_new"):
+        assert (server.OUTPUT_DIR / pid / "vertical" / "v.mp4").exists()
+    for pid in ("proj_old", "proj_busy", "proj_kept", "proj_new"):
+        assert (server.OUTPUT_DIR / pid / "slices" / "c.mp4").exists()
+    assert client.get("/api/storage/safe-cleanup?days=0").status_code == 422

@@ -618,6 +618,13 @@
               </div>
               <button type="button" class="btn btn-primary" id="btnCleanDone" onclick="Settings.openRemoveDialog()">Видалити</button>
             </div>
+            <div class="disk-done" id="diskSafePlate">
+              <div class="dd-l">
+                <b>Очистити непотрібне <span id="diskSafeSize"></span></b>
+                <small>Безпечно: спершу покаже, що саме піде. Лише сміття і вертикальні кліпи відео, які не відкривали 14 днів і де нічого немає «В роботі». Оригінали, кліпи 16:9, текст і налаштування не чіпає.</small>
+              </div>
+              <button type="button" class="btn btn-primary" id="btnSafeClean" onclick="Settings.safeClean()">Очистити</button>
+            </div>
             <div class="set-box">
               <div class="set-line">
                 <div class="set-l"><b>Прибрати сміття <span id="diskJunk"></span></b><small>Недокачані файли, тимчасовий звук, залишки видалених відео. Нічого потрібного.</small></div>

@@ -7,7 +7,7 @@ from __future__ import annotations
 import logging
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
 from backend import db, keep_awake, queue_runner, storage
@@ -190,6 +190,23 @@ def cleanup_storage(payload: StorageCleanupRequest):
         server._validate_project_id(pid)
     result = storage.cleanup(server.UPLOADS_DIR, server.OUTPUT_DIR, junk=payload.junk, clips=payload.clips,
                              older_than_days=payload.older_than_days, project_ids=payload.project_ids)
+    return {**result, "storage": storage.scan(server.UPLOADS_DIR, server.OUTPUT_DIR)}
+
+
+@router.get("/api/storage/safe-cleanup")
+def safe_cleanup_preview(days: int = Query(storage.SAFE_DEFAULT_DAYS, ge=1, le=3650)):
+    """«Очистити непотрібне»: what would go and how much space it frees (deletes nothing)."""
+    plan = storage.plan_safe_cleanup(server.UPLOADS_DIR, server.OUTPUT_DIR, days, busy=db.busy_project_ids())
+    return storage.public_plan(plan)
+
+
+class SafeCleanupRequest(BaseModel):
+    days: int = Field(default=storage.SAFE_DEFAULT_DAYS, ge=1, le=3650)
+
+
+@router.post("/api/storage/safe-cleanup")
+def safe_cleanup_run(payload: SafeCleanupRequest):
+    result = storage.safe_cleanup(server.UPLOADS_DIR, server.OUTPUT_DIR, payload.days, busy=db.busy_project_ids())
     return {**result, "storage": storage.scan(server.UPLOADS_DIR, server.OUTPUT_DIR)}
 
 
