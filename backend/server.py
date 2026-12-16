@@ -793,7 +793,7 @@ def _part_clip(proj: Dict[str, Any], clip: Dict[str, Any], part: int) -> Dict[st
     start, end = (float(clip["start_sec"]), cut) if part == 1 else (cut, float(clip["end_sec"]))
     return {**clip, "start_sec": start, "end_sec": end, "duration": round(end - start, 2), "part": part,
             "part_label": f"Частина {part}/2", "title": f"{clip.get('title') or 'Історія'} · Частина {part}",
-            "cuts": [c for c in (clip.get("cuts") or []) if not clip.get("cuts_off") and start <= float(c[0]) and float(c[1]) <= end]}
+            "cuts": [c for c in (db.seam_cuts(clip) if clip.get("cuts_off") else clip.get("cuts") or []) if start <= float(c[0]) and float(c[1]) <= end]}
 
 
 def _clip_number(project_id: str, clip: Dict[str, Any]) -> int:
@@ -860,8 +860,8 @@ def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, A
 
 def _clip_cuts(clip: Dict[str, Any]) -> List[tuple]:
     """The clip's pauses to cut, cleaned against its current bounds (none while the user has switched them off)."""
-    if clip.get("cuts_off"):
-        return []
+    if clip.get("cuts_off"):  # pauses off: the seams of a glued clip still stay cut
+        return pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"]))
     return pauses.normalize_cuts(clip.get("cuts"), float(clip["start_sec"]), float(clip["end_sec"]))
 
 
@@ -961,8 +961,8 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
     """Marks a clip as kept/rejected and edits its title, caption and hashtags."""
     proj, current = _get_project_and_clip(project_id, clip_index)
     fields = payload.model_dump(exclude_none=True)
-    if "cuts" in fields:
-        fields["cuts"] = pauses.normalize_cuts(fields["cuts"], float(current["start_sec"]), float(current["end_sec"]))
+    if "cuts" in fields:  # pauses never take away a seam of a glued clip (only «Розʼєднати» does)
+        fields["cuts"] = pauses.normalize_cuts(fields["cuts"] + db.seam_cuts(current), float(current["start_sec"]), float(current["end_sec"]))
     if "mutes" in fields:
         fields["mutes"] = profanity.normalize_mutes(fields["mutes"], float(current["start_sec"]), float(current["end_sec"]))
     if "vertical_opts" in fields:
@@ -1066,13 +1066,29 @@ def _clip_sound(project_id: str, clip_index: int):
     return start, end, levels, words
 
 
+def _find_clip_pauses(project_id: str, clip_index: int, start: float, end: float, levels, words,
+                      min_gap: float, keep: float) -> List[tuple]:
+    """Pauses inside the clip; a glued clip is searched piece by piece (never in the video cut out between its pieces)."""
+    clip = next((c for c in db.get_candidate_clips(project_id) if c["clip_index"] == clip_index), None)
+    seams = db.seam_cuts(clip) if clip else []
+    edges = [start, *[x for s in seams for x in s], end]
+    out: List[tuple] = []
+    if not seams:
+        return pauses.find_pauses(start, end, levels=levels, words=words, min_gap=min_gap, keep=keep)
+    for a, b in zip(edges[::2], edges[1::2]):
+        lv = levels[int((a - start) * pauses.LEVEL_RATE):int((b - start) * pauses.LEVEL_RATE)] if levels else levels  # levels count from `start`
+        out += pauses.find_pauses(a, b, levels=lv, words=words, min_gap=min_gap, keep=keep)
+    return out
+
+
 @app.post("/api/projects/{project_id}/clips/{clip_index}/pauses")
 def cut_clip_pauses(project_id: str, clip_index: int, payload: PausesRequest):
-    """«Прибрати паузи»: finds pauses longer than min_gap inside the clip and saves them as cuts."""
+    """«Прибрати паузи»: finds pauses longer than min_gap inside the clip and saves them as cuts (the seams of a glued clip stay)."""
     start, end, levels, words = _clip_sound(project_id, clip_index)
     keep = min(payload.keep, payload.min_gap - 0.1)
-    cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=payload.min_gap, keep=keep)
-    updated = db.update_clip_fields(project_id, clip_index, cuts=cuts, cuts_off=False)
+    cuts = _find_clip_pauses(project_id, clip_index, start, end, levels, words, payload.min_gap, keep)
+    _, clip = _get_project_and_clip(project_id, clip_index)
+    updated = db.update_clip_fields(project_id, clip_index, cuts=pauses.normalize_cuts(cuts + db.seam_cuts(clip), start, end), cuts_off=False)
     return {"cuts": [list(c) for c in cuts], "count": len(cuts), "removed_sec": pauses.removed(cuts),
             "clip": updated, "by": "audio" if levels else "words"}
 
@@ -1127,7 +1143,7 @@ def preview_clip_pauses(project_id: str, clip_index: int):
     start, end, levels, words = _clip_sound(project_id, clip_index)
     out = {}
     for name, (gap, keep) in pauses.TEMPOS.items():
-        cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=gap, keep=keep)
+        cuts = _find_clip_pauses(project_id, clip_index, start, end, levels, words, gap, keep)
         out[name] = {"min_gap": gap, "keep": keep, "count": len(cuts), "removed_sec": pauses.removed(cuts)}
     return {"tempos": out}
 
@@ -1167,6 +1183,8 @@ def make_title_ideas(project_id: str, clip_index: int):
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     words = cached[1] if cached else []
     lang = (cached[2] if cached else "") or "uk"
+    seams = db.seam_cuts(clip)  # a glued clip: not the words of the video cut out between its pieces
+    words = [w for w in words if not any(a < float(w.get("start", 0)) < b for a, b in seams)]
     text = title_ideas.clip_text_from_words(words, float(clip["start_sec"]), float(clip["end_sec"]))
     try:
         variants = title_ideas.suggest_titles(text, str(clip.get("title") or ""), lang, taste=db.title_choices(),
@@ -2365,6 +2383,22 @@ def move_clip_seam(project_id: str, clip_index: int, payload: SeamRequest):
         _drop_clip_files(project_id, i, vertical=True)
     _sync_metadata_json(project_id)
     return {"status": "moved", "clips": pieces}
+
+
+class UnglueRequest(BaseModel):
+    at: float  # any moment inside the seam (absolute seconds)
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/unglue")
+def unglue_clip(project_id: str, clip_index: int, payload: UnglueRequest):
+    """«Розʼєднати»: a clip glued from far-apart clips falls apart at one seam into two clips again."""
+    _get_project_and_clip(project_id, clip_index)
+    pieces = db.unglue_clip(project_id, clip_index, payload.at)
+    if not pieces:
+        raise HTTPException(status_code=400, detail="Тут немає стику склеєних кліпів.")
+    _drop_clip_files(project_id, clip_index, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "unglued", "clips": pieces}
 
 
 class MergeClipRequest(BaseModel):

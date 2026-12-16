@@ -1889,3 +1889,12 @@
 .ed-submenu { display: none; position: absolute; left: calc(100% - 2px); top: -6px; width: 290px; padding: 6px; border-radius: var(--r-lg); background: var(--ed-panel);
   border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
 .ed-subwrap.open > .ed-submenu { display: block; } .ed-subwrap.flip > .ed-submenu { left: auto; right: calc(100% - 2px); }
+
+/* A glued clip on the step-1 track: the video cut out between its pieces folds into a narrow «стик» (CapCut-like join) */
+.ed-track .fold { position: absolute; top: 0; bottom: 0; width: 22px; margin-left: -11px; z-index: 7; cursor: pointer; }
+.ed-track .fold::before { content: ""; position: absolute; left: 9px; top: 0; bottom: 0; width: 4px; border-radius: 2px;
+  background: repeating-linear-gradient(180deg, var(--ed-accent) 0 6px, transparent 6px 10px); opacity: .85; }
+.ed-track .fold b { position: absolute; left: 50%; top: calc(var(--wt) + 3px); transform: translateX(-50%); width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; font-size: 13px; background: var(--ed-accent); color: var(--ed-accent-ink); box-shadow: 0 0 0 3px var(--ed-panel); }
+.ed-track .fold:hover b, .ed-track .fold:focus-visible b { transform: translateX(-50%) scale(1.12); }
+.ed-track .partlab.glab { border: 1px solid var(--ed-accent); color: var(--ed-accent-text); }

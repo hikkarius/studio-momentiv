@@ -158,3 +158,39 @@ def test_clip_rows_snapshot_restores_a_glue_and_a_split():
     assert [c["story_group"] for c in db.get_candidate_clips("p_r")] == [None, None, None]
     assert client.post("/api/projects/p_r/clip-rows", json={"rows": [{"x": 1}]}).status_code == 400
     assert client.get("/api/projects/nope/clip-rows").status_code in (400, 404)
+
+
+def test_seam_of_a_glued_clip_survives_pauses_off_and_returned_and_unglue_splits_it():
+    _project()
+    client.patch("/api/projects/p_r/clips/1", json={"cuts": [[150.0, 151.0]]})
+    glued = client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3}).json()["clip"]
+    assert any(b - a > 100 for a, b in glued["cuts"])
+    seam = next([a, b] for a, b in glued["cuts"] if b - a > 10)
+    # «Усі паузи повернуто» sends no cuts: the seam stays (it is the clip's shape, not a pause)
+    c = client.patch("/api/projects/p_r/clips/1", json={"cuts": []}).json()["clip"]
+    assert c["cuts"] == [seam]
+    # pauses switched off: the seam is still cut in what is rendered
+    client.patch("/api/projects/p_r/clips/1", json={"cuts": [[150.0, 151.0]]})
+    c = client.patch("/api/projects/p_r/clips/1", json={"cuts_off": True}).json()["clip"]
+    assert server._clip_cuts(c) == [tuple(seam)]
+    # «Розʼєднати тут»: two independent clips again, each with its own pauses
+    r = client.post("/api/projects/p_r/clips/1/unglue", json={"at": (seam[0] + seam[1]) / 2})
+    assert r.status_code == 200
+    a, b = sorted(r.json()["clips"], key=lambda x: x["start_sec"])
+    assert (a["start_sec"], a["end_sec"], b["start_sec"], b["end_sec"]) == (100.0, seam[0], seam[1], 430.0)
+    assert a["cuts"] == [[150.0, 151.0]] and b["cuts"] == [] and not b["story_group"]
+    assert client.post("/api/projects/p_r/clips/1/unglue", json={"at": 160.0}).status_code == 400  # no seam there
+
+
+def test_cut_pauses_on_a_glued_clip_keeps_the_seam_and_skips_the_video_between(monkeypatch):
+    _project()
+    glued = client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3}).json()["clip"]
+    seam = next([a, b] for a, b in glued["cuts"] if b - a > 10)
+    words = _words(100.0, 430.0, pause_at=300.0)  # long pauses also inside the cut-out video (≈300 s)
+    monkeypatch.setattr(server, "_clip_sound", lambda pid, i: (100.0, 430.0, None, words))
+    r = client.post("/api/projects/p_r/clips/1/pauses", json={"min_gap": 0.5, "keep": 0.2})
+    assert r.status_code == 200
+    cuts = r.json()["clip"]["cuts"]
+    assert seam in cuts and all(not (seam[0] < a < seam[1]) for a, b in cuts if [a, b] != seam)
+    prev = client.get("/api/projects/p_r/clips/1/pauses/preview").json()["tempos"]
+    assert all(t["removed_sec"] < 60 for t in prev.values())  # not the minutes between the pieces

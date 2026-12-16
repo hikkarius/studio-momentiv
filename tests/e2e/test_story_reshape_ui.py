@@ -203,3 +203,27 @@ def test_glued_far_clips_stand_in_one_frame_in_the_strip(page, studio, story_pro
     h = page.evaluate("[...document.querySelectorAll('#edList .ed-row')].map(r => Math.round(r.getBoundingClientRect().height))")
     assert len(set(h)) == 1, h  # every card in the strip has the same height
     assert not page.errors
+
+
+def test_glued_clip_shows_a_stik_on_the_track_and_unglues_from_it(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 60.0, "end": 78.0, "score": 70, "title": "Другий"},
+    ])
+    db.merge_clips(PROJECT_ID, 1, 2)
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").first.click()
+    fold = page.locator("#edTrack .fold")
+    fold.wait_for(state="visible")
+    assert page.locator("#edTrack .cut").count() == 0  # no long hatched cut for the 40 s between the pieces
+    labs = page.locator("#edTrack .partlab.glab").all_inner_texts()
+    assert labs[0].startswith("Кліп 1 з 2") and labs[1].startswith("Кліп 2 з 2")
+    # the two pieces take the track, the стик is narrow: the 40 s cut out are folded
+    box, tr = fold.bounding_box(), page.locator("#edTrack").bounding_box()
+    assert tr["x"] + tr["width"] * 0.3 < box["x"] < tr["x"] + tr["width"] * 0.7
+    fold.click()
+    page.locator("#edPop button[data-p='unglue']").click()
+    assert wait_for(page, lambda: len(_clips()) == 2)
+    a, b = sorted(_clips(), key=lambda c: c["start_sec"])
+    assert (a["start_sec"], a["end_sec"], b["start_sec"], b["end_sec"]) == (5.0, 20.0, 60.0, 78.0)
+    assert not page.errors

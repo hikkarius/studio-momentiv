@@ -173,7 +173,7 @@ const Editor = (() => {
     if (!A || !B) return;
     const t = Math.max(A.start_sec + MIN_PIECE, Math.min(B.end_sec - MIN_PIECE, trackTime({ clientX: x })));
     d.t = Math.round(t * 100) / 100;
-    d.el.style.left = `${((d.t - st.zoom.lo) / (st.zoom.hi - st.zoom.lo)) * 100}%`;
+    d.el.style.left = `${((tv(d.t) - st.zoom.lo) / (st.zoom.hi - st.zoom.lo)) * 100}%`;
     d.el.querySelector("em").firstChild.nodeValue = `✂ ${fmt(d.t)}`;
   }
   async function finishSeam() {
@@ -464,7 +464,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const inClip = t >= c.start_sec - 0.05 && t <= c.end_sec + 0.05;
-    $("edTc").innerHTML = inClip ? `<b>${fmt(Math.max(0, t - c.start_sec))}</b> / ${fmt(len(c))}` : `<b>${fmt(t)}</b> поза кліпом`;
+    $("edTc").innerHTML = inClip ? `<b>${fmt(playPos(c, Math.max(0, t - c.start_sec)))}</b> / ${fmt(playLen(c))}` : `<b>${fmt(t)}</b> поза кліпом`; // what the viewer sees: cut-out parts do not count
   }
 
   // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
@@ -625,15 +625,49 @@ const Editor = (() => {
   const VIEW_PAD = 10;    // the room the track shows when a clip opens
   function computeZoom() {
     const c = clip();
-    return { lo: Math.max(0, c.start_sec - ROOM), hi: Math.min(st.project.duration || c.end_sec + ROOM, c.end_sec + ROOM) };
+    return { lo: tv(Math.max(0, c.start_sec - ROOM)), hi: tv(Math.min(st.project.duration || c.end_sec + ROOM, c.end_sec + ROOM)) };
   }
   /** What the track shows when a clip opens (and on ⤢): the clip with a little room, so the scrollbar shows there is more. */
   function defaultView() {
     const c = clip(), R = computeZoom();
-    const m = groupOf(c), a = m.length > 1 ? m[0].start_sec : c.start_sec, b = m.length > 1 ? m[m.length - 1].end_sec : c.end_sec;
+    const m = groupOf(c), a = tv(m.length > 1 ? m[0].start_sec : c.start_sec), b = tv(m.length > 1 ? m[m.length - 1].end_sec : c.end_sec);
     const pad = Math.min(VIEW_PAD, Math.max(4, (b - a) * 0.25));
     return { lo: Math.max(R.lo, a - pad), hi: Math.min(R.hi, b + pad) };
   }
+
+  // ─── A glued clip on the track: the video cut out between its pieces folds into a narrow «стик» ───
+  // The track (st.zoom) counts «track seconds»: real seconds of the video, except that each seam of the open clip
+  // takes only FOLD_W of them. tv() turns a moment of the video into track seconds, vt() back; both are monotonic,
+  // so every drag and click keeps working in real time.
+  const FOLD_W = 0.8;
+  let foldMemo = { c: null, cuts: null, s: 0, e: 0, v: [] };
+  function folds() {
+    const c = clip();
+    if (!c) return [];
+    const m = foldMemo;
+    if (m.c !== c || m.cuts !== c.cuts || m.s !== c.start_sec || m.e !== c.end_sec) foldMemo = { c, cuts: c.cuts, s: c.start_sec, e: c.end_sec, v: seamsOf(c) };
+    return foldMemo.v;
+  }
+  function tv(t) {
+    let s = 0;
+    for (const [a, b] of folds()) {
+      if (t >= b) { s += b - a - FOLD_W; continue; }
+      if (t > a) return a - s + (FOLD_W * (t - a)) / (b - a);
+      break;
+    }
+    return t - s;
+  }
+  function vt(v) {
+    let s = 0;
+    for (const [a, b] of folds()) {
+      const va = a - s;
+      if (v <= va) break;
+      if (v < va + FOLD_W) return a + ((v - va) / FOLD_W) * (b - a);
+      s += b - a - FOLD_W;
+    }
+    return v + s;
+  }
+  const inFold = (t) => folds().some(([a, b]) => t > a + 0.01 && t < b - 0.01);
 
   /** Splits the words into phrases at pauses and sentence ends (a phrase stays under ~6 s, a short sentence joins the next), as [first, last] word indexes. */
   function phrasesOf(words) {
@@ -652,16 +686,17 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     if (!st.drag && !st.zoomManual) st.zoom = defaultView();
-    const { lo, hi } = st.zoom;
+    const { lo: vlo, hi: vhi } = st.zoom;
+    const lo = vt(vlo), hi = vt(vhi); // the view in real seconds of the video (for what is in sight)
     const T = $("edTrack");
     const W = T.clientWidth || 600;
-    const p = (t) => ((t - lo) / (hi - lo)) * 100;
+    const p = (t) => ((tv(t) - vlo) / (vhi - vlo)) * 100;
     let h = `<canvas class="wave" aria-hidden="true"></canvas>`;
     const gp = partOf(c), gA = gp ? gp.m[0].start_sec : 0, gB = gp ? gp.m[gp.n - 1].end_sec : 0;
     // phrase cards (split at pauses), each laid out on time: the text, then its start time; every word is clickable
     phrasesOf(st.words).forEach(([j0, j1]) => {
       const a = st.words[j0].start, b = st.words[j1].end;
-      if (b < lo || a > hi) return;
+      if (b < lo || a > hi || inFold((a + b) / 2)) return; // nothing of the video cut out between glued pieces
       const left = p(a), width = Math.max(0.4, p(b) - left);
       const px = (width / 100) * W;
       const inside = a < c.end_sec && b > c.start_sec;
@@ -685,7 +720,7 @@ const Editor = (() => {
     };
     const off = !!c.cuts_off;
     savedCuts(c).forEach(([a, b], k) => {
-      if (b < lo || a > hi) return;
+      if (b < lo || a > hi || b - a > MERGE_MAX_GAP) return; // a seam is drawn as a стик below
       if (off) { h += gapMark(a, b, " off", `data-k="${k}"`, "Паузи вимкнено. Клік: увімкнути"); return; }
       h += gapMark(a, b, "", `data-k="${k}"`, `Вирізано ${fmt1(b - a)} с. Клік: повернути. Краї можна тягнути`);
       h += `<div class="ch" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: початок вирізки"></div>`
@@ -736,6 +771,18 @@ const Editor = (() => {
       h += `<div class="partlab" style="left:${(p(Math.max(lo, c.start_sec)) + p(cut)) / 2}%">Частина 1 · ${fmtS(cut - c.start_sec)}</div>`;
       h += `<div class="partlab" style="left:${(p(cut) + p(Math.min(hi, c.end_sec))) / 2}%">Частина 2 · ${fmtS(c.end_sec - cut)}</div>`;
     }
+    const pcs = gluePieces(c);
+    if (pcs.length) { // a glued clip: «Кліп 1 з 2» over each piece and a стик between them instead of the minutes cut out
+      pcs.forEach((pc) => {
+        if (pc.end < lo || pc.start > hi) return;
+        const played = pc.end - pc.start - cutsOf(c).filter((x) => !isSeam(x) && x[0] >= pc.start && x[1] <= pc.end).reduce((t, [a, b]) => t + (b - a), 0);
+        h += `<div class="partlab glab" style="left:${(p(Math.max(lo, pc.start)) + p(Math.min(hi, pc.end))) / 2}%">Кліп ${pc.k} з ${pc.n} · ${fmtS(played)}</div>`;
+      });
+      seamsOf(c).forEach(([a, b], k) => {
+        if (b < lo || a > hi) return;
+        h += `<div class="fold" data-fa="${a}" data-fb="${b}" style="left:${(p(a) + p(b)) / 2}%" title="Стик: кінець кліпу ${k + 1} (${fmt(a)}) → початок кліпу ${k + 2} (${fmt(b)}). Відео між ними не входить. Клік: меню"><b>⛓</b></div>`;
+      });
+    }
     insideOf(c).forEach((x) => { // a short clip that already covers part of this story
       const a = Math.max(lo, x.start_sec), b = Math.min(hi, x.end_sec);
       if (b <= a) return;
@@ -776,9 +823,9 @@ const Editor = (() => {
   /** Zoom keeps the white playhead in place (or the middle, when the playhead is out of view). */
   function zoomBy(f) {
     const { lo, hi } = st.zoom;
-    const t = video().currentTime || 0;
+    const t = tv(video().currentTime || 0);
     const a = t >= lo && t <= hi ? t : (lo + hi) / 2;
-    const dur = st.project.duration || hi;
+    const dur = st.project.duration ? tv(st.project.duration) : hi;
     const span = Math.max(MIN_SPAN, Math.min(dur, (hi - lo) * f));
     setZoom(a - (a - lo) * (span / (hi - lo)), span);
   }
@@ -798,11 +845,12 @@ const Editor = (() => {
     const c = clip();
     if (!M || !c) return;
     const { lo, hi } = mapRange();
-    const p = (t) => ((t - lo) / (hi - lo)) * 100;
+    const p = (t) => ((tv(t) - lo) / (hi - lo)) * 100;
+    const pv = (v) => ((v - lo) / (hi - lo)) * 100; // the view is in track seconds already
     if (!M.querySelector("canvas")) M.innerHTML = `<canvas aria-hidden="true"></canvas><div class="clip"></div><div class="win" title="Тягни: рухати доріжку. Тягни краї: масштаб"></div><div class="ph"></div>`;
     const cl = M.querySelector(".clip"), win = M.querySelector(".win");
     cl.style.left = `${p(c.start_sec)}%`; cl.style.width = `${p(c.end_sec) - p(c.start_sec)}%`;
-    win.style.left = `${p(st.zoom.lo)}%`; win.style.width = `${p(st.zoom.hi) - p(st.zoom.lo)}%`;
+    win.style.left = `${pv(st.zoom.lo)}%`; win.style.width = `${pv(st.zoom.hi) - pv(st.zoom.lo)}%`;
     M.classList.toggle("zoomed", st.zoomManual);
     const sl = $("edZoomRange");
     if (sl) sl.value = spanToSlider(st.zoom.hi - st.zoom.lo);
@@ -843,6 +891,7 @@ const Editor = (() => {
   /** While playing a zoomed-in track, it turns the page when the playhead reaches the right edge. */
   function followPlayhead(t) {
     if (!st.zoomManual || st.drag || st.scrub || st.mapDrag || video().paused) return;
+    t = tv(t);
     const { lo, hi } = st.zoom;
     const span = hi - lo;
     if (t > hi - span * 0.04 || t < lo) setZoom(t - span * 0.1, span);
@@ -865,15 +914,17 @@ const Editor = (() => {
   /** Time ruler in the gap between the phrase cards and the wave: a tick every second (or more when zoomed out), labels every 5 s or more. */
   function renderRuler() {
     const c = clip();
-    const { lo, hi } = st.zoom;
-    const span = hi - lo;
+    const { lo: vlo, hi: vhi } = st.zoom;
+    const span = vhi - vlo, lo = vt(vlo), hi = vt(vhi);
     const [minor, major] = span <= 70 ? [1, 5] : span <= 200 ? [2, 10] : [10, 60];
-    const p = (t) => ((t - lo) / span) * 100;
+    const p = (t) => ((tv(t) - vlo) / span) * 100;
+    const seams = folds().map(([a, b]) => p((a + b) / 2));  // each piece of a glued clip keeps its own times; no label right at a стик
     let h = "";
     for (let t = Math.ceil(lo / minor) * minor; t <= hi; t += minor) {
+      if (inFold(t)) { const nb = folds().find(([a, b]) => t > a && t < b); t = Math.ceil(nb[1] / minor) * minor - minor; continue; }
       const big = t % major === 0, inClip = t >= c.start_sec && t <= c.end_sec;
       h += `<i class="${big ? "big" : ""}${inClip ? " in" : ""}" style="left:${p(t)}%"></i>`;
-      if (big) h += `<b class="${inClip ? "in " : ""}${p(t) > 97 ? "r" : ""}" style="left:${p(t)}%">${fmtS(t)}</b>`;
+      if (big && !seams.some((x) => Math.abs(x - p(t)) < 3)) h += `<b class="${inClip ? "in " : ""}${p(t) > 97 ? "r" : ""}" style="left:${p(t)}%">${fmtS(t)}</b>`;
     }
     const u0 = Math.max(0, p(c.start_sec)), u1 = Math.min(100, p(c.end_sec)); // the clip's own stretch of the line
     if (u1 > u0) h += `<u style="left:${u0}%;width:${u1 - u0}%"></u>`;
@@ -905,7 +956,8 @@ const Editor = (() => {
     const floor = L.floor, top = L.top;
     const step = 3;
     for (let x = 0; x < W; x += step) {
-      const t0 = lo + (x / W) * (hi - lo), t1 = lo + ((x + step) / W) * (hi - lo);
+      const t0 = vt(lo + (x / W) * (hi - lo)), t1 = vt(lo + ((x + step) / W) * (hi - lo));
+      if (inFold((t0 + t1) / 2)) continue; // the стик of a glued clip: the video cut out between the pieces is not drawn
       const i0 = Math.floor((t0 - L.start) * L.rate), i1 = Math.max(i0 + 1, Math.ceil((t1 - L.start) * L.rate));
       if (i1 <= 0 || i0 >= L.db.length) continue;
       let m = -120;
@@ -937,16 +989,16 @@ const Editor = (() => {
 
   function placePlayhead(t) {
     const mp = $("edMap")?.querySelector(".ph");
-    if (mp) { const { lo, hi } = mapRange(); mp.style.left = `${((t - lo) / (hi - lo)) * 100}%`; }
+    if (mp) { const { lo, hi } = mapRange(); mp.style.left = `${((tv(t) - lo) / (hi - lo)) * 100}%`; }
     const ph = $("edPh");
     if (ph) ph.style.left = `${(t / (st.project.duration || 1)) * 100}%`;
     const T = $("edTrack");
     if (T) T.querySelectorAll(".phr").forEach((el) => el.classList.toggle("now", t >= Number(el.dataset.a) - 0.05 && t < Number(el.dataset.b) + 0.15));
     const z = $("edZph");
     if (z) {
-      const { lo, hi } = st.zoom;
-      z.style.display = t >= lo && t <= hi ? "" : "none";
-      z.style.left = `${((t - lo) / (hi - lo)) * 100}%`;
+      const { lo, hi } = st.zoom, v = tv(t);
+      z.style.display = v >= lo && v <= hi ? "" : "none";
+      z.style.left = `${((v - lo) / (hi - lo)) * 100}%`;
     }
   }
 
@@ -1300,7 +1352,7 @@ const Editor = (() => {
   function trackTime(e) {
     const r = $("edTrack").getBoundingClientRect();
     const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-    return st.zoom.lo + f * (st.zoom.hi - st.zoom.lo);
+    return vt(st.zoom.lo + f * (st.zoom.hi - st.zoom.lo));
   }
   /**
    * Pointer on the track: a yellow edge drags the clip bound; anything else scrubs the video while you drag.
@@ -1311,6 +1363,8 @@ const Editor = (() => {
     e.preventDefault();
     const xEl = e.target.closest(".seam .x");
     if (xEl) { mergeSeam(Number(xEl.dataset.a), Number(xEl.dataset.b)); return; }
+    const foldEl = e.target.closest(".fold");
+    if (foldEl) { openFoldMenu(Number(foldEl.dataset.fa), Number(foldEl.dataset.fb), foldEl); return; }
     const seamEl = e.target.closest(".seam");
     if (seamEl) {
       video().pause();
@@ -1469,7 +1523,7 @@ const Editor = (() => {
     const a = Math.max(c.start_sec, Math.min(st.newcut.t0, st.newcut.t1)), b = Math.min(c.end_sec, Math.max(st.newcut.t0, st.newcut.t1));
     let el = $("edTrack").querySelector(".cutsel");
     if (!el) { el = document.createElement("div"); el.className = "cutsel"; $("edTrack").appendChild(el); }
-    const p = (t) => ((t - lo) / (hi - lo)) * 100;
+    const p = (t) => ((tv(t) - lo) / (hi - lo)) * 100;
     el.style.left = p(a) + "%";
     el.style.width = Math.max(0, p(b) - p(a)) + "%";
     el.dataset.len = b > a ? fmt1(b - a) + " с" : "";
@@ -1609,6 +1663,34 @@ const Editor = (() => {
     pop.querySelector("button").focus();
   }
   function closePop() { if (st.pop) { st.pop.remove(); st.pop = null; } }
+
+  /** Click on a стик of a glued clip: listen to the jump, or take the clip apart there again. */
+  function openFoldMenu(a, b, el) {
+    closePop();
+    video().pause();
+    const c = clip(), pcs = gluePieces(c), k = pcs.findIndex((pc) => Math.abs(pc.end - a) < 0.02);
+    const pop = document.createElement("div");
+    pop.className = "ed-wpop";
+    pop.id = "edPop";
+    pop.setAttribute("role", "menu");
+    pop.innerHTML = `<div class="cap">⛓ Стик · кліп ${k + 1} → кліп ${k + 2}</div>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Послухати перехід</button>
+      <button class="ed-btn" type="button" role="menuitem" data-p="unglue">✂ Розʼєднати тут</button>
+      <div class="cap">Між ними вирізано ${durLabel(b - a)} відео</div>`;
+    const r = el.getBoundingClientRect();
+    pop.style.left = `${Math.max(8, Math.min(r.left - 100, window.innerWidth - 240))}px`;
+    pop.style.top = `${Math.min(r.bottom + 6, window.innerHeight - 150)}px`;
+    pop.addEventListener("click", (ev) => {
+      const act = ev.target.closest("[data-p]")?.dataset.p;
+      if (!act) return;
+      closePop();
+      if (act === "play") playClip(Math.max(c.start_sec, a - 3));
+      else reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
+    });
+    $("editor").appendChild(pop);
+    st.pop = pop;
+    pop.querySelector("button").focus();
+  }
 
   // ─── Post texts & status ───────────────────────────────────────────────────
   async function patch(fields, quiet = false, c = clip()) {
@@ -1786,10 +1868,13 @@ const Editor = (() => {
   /** The clip's cut pauses that still lie inside its bounds. */
   const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
   /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
-  const cutsOf = (c) => (c?.cuts_off ? [] : savedCuts(c));
+  const cutsOf = (c) => (c?.cuts_off ? seamsOf(c) : savedCuts(c)); // the seams of a glued clip stay cut even with pauses off
+  /** The seams of a glued clip: its saved cuts longer than MERGE_MAX_GAP (twin of db.seam_cuts). They are its shape, not pauses. */
+  const isSeam = ([a, b]) => b - a > MERGE_MAX_GAP;
+  const seamsOf = (c) => savedCuts(c).filter(isSeam).sort((x, y) => x[0] - y[0]);
   /** The pieces of a clip glued from far-apart clips: its saved cuts longer than MERGE_MAX_GAP are the seams. [] for an ordinary clip. */
   function gluePieces(c) {
-    const seams = savedCuts(c).filter(([a, b]) => b - a > MERGE_MAX_GAP).sort((x, y) => x[0] - y[0]);
+    const seams = seamsOf(c);
     if (!seams.length) return [];
     const out = [];
     let from = c.start_sec;
@@ -1898,12 +1983,13 @@ const Editor = (() => {
   function renderPauses() {
     const c = clip();
     if (!c) return;
-    const cuts = cutsOf(c);
-    const saved = savedCuts(c);
+    const cuts = cutsOf(c).filter((x) => !isSeam(x)); // the pauses only: the seams of a glued clip are not pauses
+    const saved = savedCuts(c).filter((x) => !isSeam(x));
     const off = !!c.cuts_off && saved.length > 0;
     const fl = fillersOf(c);
-    const rm = removedOf(c);
-    $("edLen").textContent = cuts.length ? `${fmt1(len(c) - rm)} с` : durLabel(len(c)); // what really plays, not the length with the cut-out parts
+    const rm = cuts.reduce((t, [a, b]) => t + (b - a), 0);
+    const base = len(c) - seamsOf(c).reduce((t, [a, b]) => t + (b - a), 0); // a glued clip: its pieces only, without the video between them
+    $("edLen").textContent = cutsOf(c).length ? `${fmt1(playLen(c))} с` : durLabel(len(c)); // what really plays, not the length with the cut-out parts
     if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
     renderTraceChip();
     const btn = $("edPauses");
@@ -1942,15 +2028,15 @@ const Editor = (() => {
       const cutBtn = none ? "" : cuts.length
         ? `<button type="button" class="edp-cutbtn" data-a="cut" disabled>${icon("check")}Паузи прибрано · −${fmt1(rm)} с</button>`
         : `<button type="button" class="edp-cutbtn" data-a="cut">${icon("scissors")}Прибрати паузи</button>`;
-      const after = cuts.length ? len(c) - rm : pvm && pvm.count ? len(c) - pvm.removed_sec : null;
-      const sum = after === null ? "" : `<p class="edp-sum">Кліп стане <b>${fmt1(after)} с</b> замість ${fmt1(len(c))} с</p>`;
+      const after = cuts.length ? base - rm : pvm && pvm.count ? base - pvm.removed_sec : null;
+      const sum = after === null ? "" : `<p class="edp-sum">Кліп стане <b>${fmt1(after)} с</b> замість ${fmt1(base)} с</p>`;
       const result = cut && cuts.length ? `<div class="edp-resrow"><span>прибрано <b>${cuts.length} ${word(cuts.length)} · −${fmt1(rm)} с</b></span>${undoPill("all", "Повернути все")}</div>` : "";
       bar.innerHTML = head + cards + cutBtn + (cuts.length ? "" : sum) + result + `<div class="edp-rows">${own}${fillerRow}${tg}</div>`
         + (st.cutMode ? `<p class="edp-note">Потягни по доріжці, щоб вирізати шматок</p>` : "");
     }
     const nMu = mutesOf(c).length;
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
-    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(len(c) - rm)} с` : nMu ? `${durLabel(len(c))}<span class="q"> · слова без звуку</span>` : `${durLabel(len(c))}<span class="q"> · оригінальна якість</span>`;
+    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(base - rm)} с` : nMu ? `${durLabel(base)}<span class="q"> · слова без звуку</span>` : `${durLabel(base)}<span class="q"> · оригінальна якість</span>`;
     $("edMp4Raw").hidden = !cuts.length && !nMu;
     // a story: «Ціла історія», or one button per part
     const parts = inParts(c);
@@ -2129,6 +2215,7 @@ const Editor = (() => {
   }
 
   async function savePauses(c, cuts, msg) {
+    cuts = mergeCuts([...cuts.filter((x) => !isSeam(x)), ...seamsOf(c)]); // pauses never take a seam away (only «Розʼєднати» does)
     const prev = c.cuts;
     const prevOff = c.cuts_off;
     c.cuts = cuts;
@@ -2430,7 +2517,7 @@ const Editor = (() => {
       Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf });
     }
     document.addEventListener("keydown", onKey);
-    document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop")) closePop(); });
+    document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderOverview(); renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
     // Grab the strip with the mouse and drag it left or right. A real drag does not open the clip under the cursor.
