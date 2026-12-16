@@ -270,15 +270,22 @@ const Editor = (() => {
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
-      li.innerHTML = `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
-          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
+      const html = (pc) => `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
+          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
+      li.innerHTML = html(null);
+      const pcs = gluePieces(c);
+      if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
       // step 2 with nothing in work: a clip opens on step 1, where it can be taken «В роботі»
       const pick = () => { if (vxEmpty()) setMode("table"); select(i); };
       li.addEventListener("click", pick);
       li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pick(); } });
+      (li._pieces || []).forEach((x) => {
+        x.addEventListener("click", pick);
+        x.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); e.stopPropagation(); pick(); } });
+      });
       lis.set(i, li);
     });
     // the pieces of one cut-up story stand together in one gold frame (in step 2 too)
@@ -286,6 +293,15 @@ const Editor = (() => {
     vis.forEach((i) => {
       if (done.has(i)) return;
       const g = groupOf(st.clips[i]).map((m) => st.clips.indexOf(m)).filter((j) => lis.has(j));
+      if (g.length < 2 && lis.get(i)?._pieces) { // clips glued together: the pieces stand in one gold frame, any of them opens the clip
+        done.add(i);
+        const pcs = lis.get(i)._pieces, w = document.createElement("li");
+        w.className = "ed-grp";
+        w.innerHTML = `<div class="ed-grp-lab">⛓ Склеєно · ${pcs.length} ${pcs.length < 5 ? "кліпи" : "кліпів"} в одному · разом ${durLabel(playLen(st.clips[i]))}</div><ul class="ed-grp-cards"></ul>`;
+        pcs.forEach((x) => w.querySelector("ul").appendChild(x));
+        L.appendChild(w);
+        return;
+      }
       if (g.length < 2) { done.add(i); L.appendChild(lis.get(i)); return; }
       const wrap = document.createElement("li");
       wrap.className = "ed-grp";
@@ -1749,6 +1765,16 @@ const Editor = (() => {
   const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
   /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
   const cutsOf = (c) => (c?.cuts_off ? [] : savedCuts(c));
+  /** The pieces of a clip glued from far-apart clips: its saved cuts longer than MERGE_MAX_GAP are the seams. [] for an ordinary clip. */
+  function gluePieces(c) {
+    const seams = savedCuts(c).filter(([a, b]) => b - a > MERGE_MAX_GAP).sort((x, y) => x[0] - y[0]);
+    if (!seams.length) return [];
+    const out = [];
+    let from = c.start_sec;
+    seams.forEach(([a, b]) => { out.push({ start: from, end: a }); from = b; });
+    out.push({ start: from, end: c.end_sec });
+    return out;
+  }
   /** How long the clip really plays: its length without the cut-out pauses (and the cut-out gap of two glued clips). */
   const playLen = (c) => len(c) - cutsOf(c).reduce((a, [x, y]) => a + (y - x), 0);
   /** A moment of the source video (seconds from the clip start) as the viewer counts it: cut-out parts before it do not count. */

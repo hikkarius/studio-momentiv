@@ -170,3 +170,20 @@ def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, sto
     page.locator("#edToast .ed-toast-undo").click()
     assert wait_for(page, lambda: len(_clips()) == 3)
     assert not page.errors
+
+
+def test_glued_far_clips_stand_in_one_frame_in_the_strip(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+    ])
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    page.click("#edMergeAny")
+    page.locator("#edMergePick button", has_text="Другий").click()
+    assert wait_for(page, lambda: len(_clips()) == 1)
+    grp = page.locator("#edList .ed-grp")
+    grp.wait_for(state="visible")
+    assert "Склеєно" in grp.locator(".ed-grp-lab").inner_text() and "2 кліпи" in grp.locator(".ed-grp-lab").inner_text()
+    assert grp.locator(".ed-row").count() == 2
+    assert not page.errors
