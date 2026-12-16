@@ -54,7 +54,7 @@ const Queue = (() => {
   /**
    * Asks, before anything is downloaded or sent, how this video (or these videos) should be handled.
    * `kind` is "links" or "files"; `names` are shown at the top. Resolves to the chosen options
-   * ({clips_count, language, framing, quality}) or null when cancelled.
+   * ({clips_count, language, filter_mode, framing, quality}) or null when cancelled.
    */
   async function askAdd(kind, names) {
     // the window must show the saved language, even if the page read the settings long ago or not at all
@@ -88,6 +88,7 @@ const Queue = (() => {
             <label>Мова відео<select id="addLang" class="input-select">${selectOptions("heroLang", $("heroLang").value)}</select></label>
             <label>Скільки кліпів<select id="addClips" class="input-select">${selectOptions("heroClips", $("heroClips").value)}</select></label>
           </div>
+          ${$("heroFilter") ? `<label class="add-q add-find">Що шукати<select id="addFilter" class="input-select">${selectOptions("heroFilter", $("heroFilter").value)}</select></label>` : ""}
           <div class="add-h" id="addFrameLbl">Кадрування вертикальних кліпів 9:16</div>
           <div class="add-tiles" role="radiogroup" aria-labelledby="addFrameLbl">
             ${FRAMINGS.map((f) => `<button type="button" role="radio" class="add-tile" data-f="${f.id}" aria-checked="${f.id === framing}">
@@ -115,6 +116,7 @@ const Queue = (() => {
         const out = {
           clips_count: parseInt(back.querySelector("#addClips").value, 10) || 0,
           language: back.querySelector("#addLang").value,
+          filter_mode: (back.querySelector("#addFilter") || {}).value || $("heroFilter").value,
           framing,
           quality: q ? q.value : "",
         };
@@ -123,7 +125,9 @@ const Queue = (() => {
           try { localStorage.setItem(FRAMING_KEY, framing); } catch (_) { /* no storage */ }
           const clips = $("heroClips");
           if (clips) { clips.value = out.clips_count ? String(out.clips_count) : "0"; clips.dispatchEvent(new Event("change")); }
-          const patch = { whisper: { language: out.language }, studio: { default_clips: out.clips_count || 0 } };
+          const hf = $("heroFilter");
+          if (hf) { hf.value = out.filter_mode; hf.dataset.touched = ""; delete hf.dataset.touched; hf.dispatchEvent(new Event("change")); }
+          const patch = { whisper: { language: out.language }, studio: { default_clips: out.clips_count || 0, default_filter: out.filter_mode } };
           if (q) patch.studio.download_quality = q.value;
           fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
             .then(async (res) => {
