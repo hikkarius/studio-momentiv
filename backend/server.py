@@ -2364,22 +2364,23 @@ def move_clip_seam(project_id: str, clip_index: int, payload: SeamRequest):
 
 
 class MergeClipRequest(BaseModel):
-    with_index: Optional[int] = None  # the neighbour to glue; default: the next clip in time
+    with_index: Optional[int] = None  # any other clip of the video to glue; default: the next clip in time
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/merge")
 def merge_clip(project_id: str, clip_index: int, payload: MergeClipRequest):
-    """Glues the clip to its neighbour (the next one in time, or `with_index`) into one longer clip."""
+    """Glues the clip to the next one in time, or to any clip `with_index`, into one longer clip."""
     _, clip = _get_project_and_clip(project_id, clip_index)
     clips = db.get_candidate_clips(project_id)
     if payload.with_index is not None:
         other = next((c for c in clips if c["clip_index"] == payload.with_index), None)
         if not other:
             raise HTTPException(status_code=404, detail="Сусідній кліп не знайдено.")
-        first, second = sorted((clip, other), key=lambda c: c["start_sec"])
-        ok = db.merge_neighbour(clips, first, True)
-        if not ok or ok["clip_index"] != second["clip_index"]:
-            other = None
+        if other["clip_index"] == clip["clip_index"]:
+            raise HTTPException(status_code=400, detail="Не можна склеїти кліп із ним самим.")
+        problem = db.merge_problem(clip, other)
+        if problem:
+            raise HTTPException(status_code=400, detail=problem)
     else:
         other = db.merge_neighbour(clips, clip, True)
     if not other:

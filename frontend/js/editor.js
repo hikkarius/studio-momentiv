@@ -53,6 +53,49 @@ const Editor = (() => {
     if (b.start_sec - a.end_sec > MERGE_MAX_GAP || Math.max(a.end_sec, b.end_sec) - Math.min(a.start_sec, b.start_sec) > MERGE_MAX_LEN) return null;
     return n;
   }
+  const MERGE_MAX_SPAN = 1800; // twin of db.merge_problem
+  /** Why c and o cannot be glued (any two clips of the video), in Ukrainian; null when they can. */
+  function mergeProblem(c, o) {
+    const [a, b] = c.start_sec <= o.start_sec ? [c, o] : [o, c];
+    const gap = Math.max(0, b.start_sec - a.end_sec);
+    const span = Math.max(a.end_sec, b.end_sec) - a.start_sec;
+    if (span > MERGE_MAX_SPAN) return "забагато відео між ними";
+    if (span - (gap > MERGE_MAX_GAP ? gap : 0) > MERGE_MAX_LEN) return "разом понад 4 хв";
+    return null;
+  }
+  const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
+  /** «Склеїти з іншим кліпом…»: a list of the video's other clips by time; a click glues. Opens where the state menu was. */
+  function openMergePick(target, box) {
+    const m = $("edMergePick");
+    m.replaceChildren();
+    const h = document.createElement("h4");
+    h.textContent = `Склеїти №${target.num} з…`;
+    m.append(h);
+    st.clips.filter((o) => o !== target).sort((x, y) => x.start_sec - y.start_sec).forEach((o) => {
+      const why = mergeProblem(target, o);
+      const gap = o.start_sec >= target.end_sec ? o.start_sec - target.end_sec : target.start_sec >= o.end_sec ? target.start_sec - o.end_sec : 0;
+      const b = document.createElement("button");
+      b.type = "button";
+      b.setAttribute("role", "menuitem");
+      b.dataset.i = String(o.clip_index);
+      b.disabled = !!why;
+      const n = document.createElement("span"); n.className = "mp-n"; n.textContent = `№${o.num}`;
+      const t = document.createElement("span"); t.className = "mp-t";
+      const tt = document.createElement("b"); tt.textContent = o.title || "Без назви";
+      const sm = document.createElement("small");
+      sm.textContent = `${clock(o.start_sec)}–${clock(o.end_sec)} · ${why ? "не вийде: " + why : gap > MERGE_MAX_GAP ? `проміжок ${Math.round(gap)} с вирізається` : "поруч"}`;
+      t.append(tt, sm);
+      b.append(n, t);
+      m.append(b);
+    });
+    m.hidden = false;
+    const w = m.offsetWidth, hh = m.offsetHeight;
+    m.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - w - 8))}px`;
+    m.style.top = `${Math.max(8, Math.min(box.top, window.innerHeight - hh - 8))}px`;
+    st.mergeFrom = target;
+    (m.querySelector("button:not(:disabled)") || m).focus?.({ preventScroll: true });
+  }
+  function closeMergePick() { const m = $("edMergePick"); if (m) { m.hidden = true; st.mergeFrom = null; } }
   /** Split or glue a clip, then reload the video's clips and open the first piece. */
   async function reshape(url, body, msg, pick = null) {
     closeStatusMenu();
@@ -1624,6 +1667,7 @@ const Editor = (() => {
     const nx = mergeNeighbour(c, true), pv = mergeNeighbour(c, false);
     $("edMergeNext").hidden = !nx;
     $("edMergePrev").hidden = !pv;
+    $("edMergeAny").hidden = st.clips.length < 2;
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
     m.hidden = false;
@@ -2371,6 +2415,12 @@ const Editor = (() => {
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
+      if (e.target.closest("#edMergeAny")) {
+        const r = $("edStatusMenu").getBoundingClientRect();
+        closeStatusMenu();
+        openMergePick(target, r);
+        return;
+      }
       if (e.target.closest("#edMergeNext") || e.target.closest("#edMergePrev")) {
         const other = mergeNeighbour(target, !!e.target.closest("#edMergeNext"));
         if (other) reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/merge`, { with_index: other.clip_index }, "Склеєно в один кліп");
@@ -2391,6 +2441,20 @@ const Editor = (() => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "Tab") closeStatusMenu();
     });
+    $("edMergePick").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-i]");
+      const from = st.mergeFrom;
+      if (!b || b.disabled || !from) return;
+      closeMergePick();
+      reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${from.clip_index}/merge`, { with_index: Number(b.dataset.i) }, "Склеєно в один кліп");
+    });
+    $("edMergePick").addEventListener("keydown", (e) => {
+      const items = [...$("edMergePick").querySelectorAll("button:not(:disabled)")];
+      const i = items.indexOf(document.activeElement);
+      if (e.key === "Escape") { e.stopPropagation(); closeMergePick(); }
+      else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
+    });
+    document.addEventListener("click", (e) => { if (!e.target.closest("#edMergePick") && !e.target.closest("#edStatusMenu")) closeMergePick(); });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());

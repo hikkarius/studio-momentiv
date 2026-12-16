@@ -547,7 +547,8 @@ def update_clip_bounds(
 MIN_PIECE = 5.0  # a piece the author cuts by hand is never shorter than this
 STORY_KIND_MIN = 60.0  # a piece at least this long stays «Довга історія»; shorter ones become ordinary clips
 MERGE_MAX_GAP = 10.0  # clips further apart than this (seconds of video between them) are not neighbours
-MERGE_MAX_LEN = 240.0  # a glued clip never gets longer than this
+MERGE_MAX_LEN = 240.0  # what a glued clip plays (without the cut-out gap) never gets longer than this
+MERGE_MAX_SPAN = 1800.0  # clips further apart than this (first start .. last end) are not glued
 
 
 def _part_suffix(title: str) -> str:
@@ -665,6 +666,19 @@ def merge_neighbour(clips: List[Dict[str, Any]], clip: Dict[str, Any], forward: 
     return n
 
 
+def merge_problem(a: Dict[str, Any], b: Dict[str, Any]) -> Optional[str]:
+    """Why two clips (any two, not only neighbours) cannot be glued into one, in Ukrainian; None when they can."""
+    a, b = sorted((a, b), key=lambda c: c["start_sec"])
+    gap = max(0.0, b["start_sec"] - a["end_sec"])
+    span = max(a["end_sec"], b["end_sec"]) - a["start_sec"]
+    if span > MERGE_MAX_SPAN:
+        return f"Між кліпами забагато відео (разом понад {int(MERGE_MAX_SPAN // 60)} хв)."
+    played = span - (gap if gap > MERGE_MAX_GAP else 0.0)
+    if played > MERGE_MAX_LEN:
+        return f"Разом вийде понад {int(MERGE_MAX_LEN // 60)} хв."
+    return None
+
+
 def merge_clips(project_id: str, first_index: int, second_index: int) -> Optional[Dict[str, Any]]:
     """Glues two neighbouring clips into one (it keeps the earlier clip's number and state); the other one is removed."""
     with get_db() as conn:
@@ -679,10 +693,14 @@ def merge_clips(project_id: str, first_index: int, second_index: int) -> Optiona
         title = _part_suffix(a["title"]) or a["title"]
         cuts = sorted([[x, y] for x, y in (a["cuts"] or []) + (b["cuts"] or [])])
         mutes = sorted((a["mutes"] or []) + (b["mutes"] or []), key=lambda m: m[0])
+        gap_cut = 0.0
+        if b["start_sec"] - a["end_sec"] > MERGE_MAX_GAP:  # clips far apart: the video between them is cut out, the two play one after another
+            cuts = sorted(cuts + [[a["end_sec"], b["start_sec"]]])
+            gap_cut = b["start_sec"] - a["end_sec"]
         conn.execute(
             "UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, title = ?, kind = ?, split_sec = NULL, "
             "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
-            (start, end, dur, title, _kind_for(dur, True), json.dumps(cuts), json.dumps(mutes), project_id, a["clip_index"]))
+            (start, end, dur, title, _kind_for(dur - gap_cut, True), json.dumps(cuts), json.dumps(mutes), project_id, a["clip_index"]))
         conn.execute("DELETE FROM candidate_clips WHERE project_id = ? AND clip_index = ?", (project_id, b["clip_index"]))
         group = a.get("story_group") or b.get("story_group")
         conn.execute("UPDATE candidate_clips SET story_group = ? WHERE project_id = ? AND clip_index = ?",

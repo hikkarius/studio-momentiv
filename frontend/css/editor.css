@@ -768,6 +768,12 @@
 .ed-smenu button:hover, .ed-smenu button:focus-visible { background: var(--ed-panel2); outline: none; }
 .ed-smenu button[aria-checked="true"] { background: var(--ed-panel2); box-shadow: inset 3px 0 0 var(--ed-accent); }
 .ed-smenu span { display: flex; flex-direction: column; } .ed-smenu b { font-size: var(--fs-md); } .ed-smenu small { color: var(--ed-muted); font-size: var(--fs-sm); }
+.ed-mpick { width: 340px; max-height: min(70vh, 460px); overflow-y: auto; }
+.ed-mpick h4 { margin: 4px 12px 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); }
+.ed-mpick button:disabled { opacity: .45; cursor: not-allowed; }
+.ed-mpick button:disabled:hover { background: none; }
+.ed-mpick .mp-n { flex: none; min-width: 2.2em; display: block; font: 600 var(--fs-sm) var(--ed-mono); color: var(--ed-faint); }
+.ed-mpick .mp-t { min-width: 0; } .ed-mpick .mp-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-smenu kbd { margin-left: auto; font: 600 var(--fs-xs) var(--ed-mono); border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 1px 6px; color: var(--ed-faint); background: none; }
 .ed-ov .c.done { background: var(--ed-done); } .ed-ov .c.done .lab { color: var(--white); }
 .ed-ov .c.keep { background: var(--ed-accent); } .ed-ov .c.keep .lab { color: var(--ed-accent-ink); }
