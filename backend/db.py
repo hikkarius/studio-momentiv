@@ -551,6 +551,86 @@ MERGE_MAX_LEN = 240.0  # what a glued clip plays (without the cut-out gap) never
 MERGE_MAX_SPAN = 1800.0  # clips further apart than this (first start .. last end) are not glued
 
 
+def seam_cuts(clip: Dict[str, Any]) -> List[List[float]]:
+    """The seams of a clip glued from far-apart clips: its saved cuts longer than MERGE_MAX_GAP (the video between the pieces).
+    They are part of the clip's shape, not pauses: they stay cut while the pauses are switched off or all returned."""
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    return sorted([float(x), float(y)] for x, y in (clip.get("cuts") or [])
+                  if start <= float(x) and float(y) <= end and float(y) - float(x) > MERGE_MAX_GAP)
+
+
+def drop_glued_piece(project_id: str, clip_index: int, piece: int) -> Optional[Dict[str, Any]]:
+    """
+    «Прибрати кліп N»: takes one piece (1-based, in time order) out of a glued clip; the rest stay glued.
+    The clip keeps its number, state and settings. None when the clip is not glued or `piece` is out of range.
+    """
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index = ?",
+                           (project_id, clip_index)).fetchone()
+        if not row:
+            return None
+        src = _clip_row(row)
+        seams = seam_cuts(src)
+        if not seams or not 1 <= piece <= len(seams) + 1:
+            return None
+        edges = [float(src["start_sec"]), *[x for sm in seams for x in sm], float(src["end_sec"])]
+        pieces = [(a, b) for a, b in zip(edges[::2], edges[1::2])]
+        del pieces[piece - 1]
+        start, end = pieces[0][0], pieces[-1][1]
+        inside = lambda x, y: any(a <= x and y <= b for a, b in pieces)  # noqa: E731
+        cuts = [[float(x), float(y)] for x, y in (src["cuts"] or []) if inside(float(x), float(y))]
+        cuts += [[pieces[k][1], pieces[k + 1][0]] for k in range(len(pieces) - 1)]  # the seams between what is left
+        mutes = [m for m in (src["mutes"] or []) if inside(float(m[0]), float(m[1]))]
+        dur = round(end - start, 2)
+        played = sum(b - a for a, b in pieces)
+        conn.execute("UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, kind = ?, split_sec = NULL, "
+                     "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
+                     (start, end, dur, _kind_for(played, True), json.dumps(sorted(cuts)), json.dumps(mutes), project_id, clip_index))
+        rows = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()
+    return next((c for c in with_ranks([_clip_row(r) for r in rows]) if c["clip_index"] == clip_index), None)
+
+
+def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Dict[str, Any]]]:
+    """
+    Undoes one seam of a glued clip: the piece before the seam keeps the clip's number, the piece after it becomes a new
+    clip of its own (same state, texts and 9:16 settings). `at` is any moment inside the seam. Returns both or None.
+    """
+    with get_db() as conn:
+        row = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index = ?",
+                           (project_id, clip_index)).fetchone()
+        if not row:
+            return None
+        src = _clip_row(row)
+        seam = next(([a, b] for a, b in seam_cuts(src) if a - 0.01 <= float(at) <= b + 0.01), None)
+        if not seam:
+            return None
+        title = _part_suffix(src["title"]) or src["title"]
+        idx = conn.execute("SELECT COALESCE(MAX(clip_index), 0) AS m FROM candidate_clips WHERE project_id = ?",
+                           (project_id,)).fetchone()["m"] + 1
+        out = []
+        for k, (a, b) in enumerate(((float(src["start_sec"]), seam[0]), (seam[1], float(src["end_sec"])))):
+            cuts = [[x, y] for x, y in (src["cuts"] or []) if a <= float(x) and float(y) <= b]
+            mutes = [m for m in (src["mutes"] or []) if a <= float(m[0]) and float(m[1]) <= b]
+            dur = round(b - a, 2)
+            played = dur - sum(y - x for x, y in cuts if y - x > MERGE_MAX_GAP)
+            vals = dict(start_sec=a, end_sec=b, duration=dur, title=title, kind=_kind_for(played, True), split_sec=None,
+                        story_view="whole", cuts=json.dumps(cuts), mutes=json.dumps(mutes))
+            if k == 0:
+                sets = ", ".join(f"{c} = ?" for c in vals)
+                conn.execute(f"UPDATE candidate_clips SET {sets} WHERE project_id = ? AND clip_index = ?",
+                             (*vals.values(), project_id, clip_index))
+                out.append(clip_index)
+            else:
+                data = dict(row)
+                data.update(vals)
+                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None)
+                conn.execute(f"INSERT INTO candidate_clips ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
+                             tuple(data.values()))
+                out.append(idx)
+        rows = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()
+    return [c for c in with_ranks([_clip_row(r) for r in rows]) if c["clip_index"] in out]
+
+
 def _part_suffix(title: str) -> str:
     return re.sub(r"\s*·\s*(?:Частина\s*)?\d+/\d+$", "", title or "").strip()
 

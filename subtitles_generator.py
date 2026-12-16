@@ -247,7 +247,8 @@ def create_all_subtitles_zip(
                 start_sec=start_s,
                 end_sec=end_s,
                 target_words_per_cue=3,
-                cuts=None if c.get("cuts_off") else c.get("cuts"),
+                # pauses off: only the seams of a glued clip (cuts over 10 s) stay cut, as in backend/db.seam_cuts
+                cuts=[x for x in (c.get("cuts") or []) if float(x[1]) - float(x[0]) > 10.0] if c.get("cuts_off") else c.get("cuts"),
                 mutes=None if c.get("mutes_off") else c.get("mutes"),
             )
             arcname = f"clip_{idx:02d}_{int(start_s)}s_{safe_title}.srt"
