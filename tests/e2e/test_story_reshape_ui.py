@@ -203,3 +203,26 @@ def test_glued_far_clips_stand_in_one_frame_in_the_strip(page, studio, story_pro
     h = page.evaluate("[...document.querySelectorAll('#edList .ed-row')].map(r => Math.round(r.getBoundingClientRect().height))")
     assert len(set(h)) == 1, h  # every card in the strip has the same height
     assert not page.errors
+
+
+def test_remove_one_piece_of_a_glued_clip_from_the_menu_and_undo_it(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+    ])
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    assert page.locator("#edSubDropW").is_hidden()  # a plain clip has nothing to drop
+    page.hover("#edSubGlue")
+    page.click("#edMergeAny")
+    page.locator("#edMergePick button", has_text="Другий").click()
+    assert wait_for(page, lambda: len(_clips()) == 1)
+    page.locator("#edList .ed-row").first.click(button="right")
+    page.hover("#edSubDrop")
+    assert page.locator("#edDropList button").count() == 2
+    page.locator("#edDropList button").first.click()  # drop piece 1: the clip starts where piece 2 does
+    assert wait_for(page, lambda: (_clips()[0]["start_sec"], _clips()[0]["end_sec"]) == (40.0, 58.0))
+    assert page.locator("#edList .ed-grp").count() == 0  # one piece left: an ordinary card again
+    page.locator("#edToast .ed-toast-undo").click()
+    assert wait_for(page, lambda: (_clips()[0]["start_sec"], _clips()[0]["end_sec"]) == (5.0, 58.0))
+    assert not page.errors

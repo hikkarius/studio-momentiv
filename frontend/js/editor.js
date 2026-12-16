@@ -60,7 +60,8 @@ const Editor = (() => {
     const gap = Math.max(0, b.start_sec - a.end_sec);
     const span = Math.max(a.end_sec, b.end_sec) - a.start_sec;
     if (span > MERGE_MAX_SPAN) return "забагато відео між ними";
-    if (span - (gap > MERGE_MAX_GAP ? gap : 0) > MERGE_MAX_LEN) return "разом понад 4 хв";
+    const own = (x) => { const p = gluePieces(x); return p.slice(1).reduce((t, q, k) => t + q.start - p[k].end, 0); }; // gaps a glued clip already has cut out
+    if (span - (gap > MERGE_MAX_GAP ? gap : 0) - own(a) - own(b) > MERGE_MAX_LEN) return "разом понад 4 хв";
     return null;
   }
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -1723,6 +1724,16 @@ const Editor = (() => {
     $("edMergeAny").hidden = st.clips.length < 2;
     $("edSubSplitW").hidden = $("edSplit2").hidden && $("edSplit3").hidden;
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
+    const pcs = gluePieces(c); // «Прибрати частину»: only for a glued clip, one line per piece
+    $("edSubDropW").hidden = pcs.length < 2;
+    $("edDropList").replaceChildren(...pcs.map((pc, k) => {
+      const b = document.createElement("button"), t = document.createElement("span"), bb = document.createElement("b"), sm = document.createElement("small");
+      b.type = "button"; b.setAttribute("role", "menuitem"); b.dataset.drop = String(k);
+      bb.textContent = `✕ Частина ${k + 1} з ${pcs.length}`;
+      sm.textContent = `${fmtS(pc.end - pc.start)} · з ${fmtS(pc.start)}`;
+      t.append(bb, sm); b.append(t);
+      return b;
+    }));
     closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
@@ -2504,6 +2515,12 @@ const Editor = (() => {
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
+      const dp = e.target.closest("[data-drop]");
+      if (dp) {
+        const k = Number(dp.dataset.drop), n = gluePieces(target).length;
+        reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/remove-piece`, { piece: k }, `Частину ${k + 1} з ${n} прибрано`, target.clip_index);
+        return;
+      }
       const par = e.target.closest(".ed-subwrap > button");
       if (par) { const w = par.parentElement; if (w.classList.contains("open")) closeSubmenus(); else openSubmenu(w); return; }
       if (e.target.closest("#edMergeAny")) {

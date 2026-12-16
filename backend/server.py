@@ -2431,6 +2431,22 @@ def restore_clip_rows(project_id: str, payload: ClipRowsRequest):
     return {"status": "restored", "changed": changed}
 
 
+class RemovePieceRequest(BaseModel):
+    piece: int  # 0-based, by time
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/remove-piece")
+def remove_clip_piece(project_id: str, clip_index: int, payload: RemovePieceRequest):
+    """Drops one piece of a glued clip (the rest stays glued, or becomes an ordinary clip)."""
+    _get_project_and_clip(project_id, clip_index)
+    clip = db.remove_glue_piece(project_id, clip_index, payload.piece)
+    if not clip:
+        raise HTTPException(status_code=400, detail="У цього кліпа немає такої частини, або він не склеєний.")
+    _drop_clip_files(project_id, clip_index, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "removed", "clip": clip}
+
+
 def _sync_metadata_json(project_id: str) -> None:
     json_path = _safe_project_output_dir(project_id) / "metadata.json"
     if json_path.exists():

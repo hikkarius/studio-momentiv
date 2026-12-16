@@ -158,3 +158,38 @@ def test_clip_rows_snapshot_restores_a_glue_and_a_split():
     assert [c["story_group"] for c in db.get_candidate_clips("p_r")] == [None, None, None]
     assert client.post("/api/projects/p_r/clip-rows", json={"rows": [{"x": 1}]}).status_code == 400
     assert client.get("/api/projects/nope/clip-rows").status_code in (400, 404)
+
+
+def _glued_three():
+    _project()
+    db.save_candidate_clips("p_r", [
+        {"start": 100.0, "end": 130.0, "title": "Один", "score": 90},
+        {"start": 300.0, "end": 330.0, "title": "Два", "score": 80},
+        {"start": 500.0, "end": 530.0, "title": "Три", "score": 70},
+    ])
+    assert client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 2}).status_code == 200
+    assert client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3}).status_code == 200
+    return db.get_candidate_clips("p_r")[0]
+
+
+def test_remove_a_piece_of_a_glued_clip():
+    c = _glued_three()
+    assert len(db.glue_seams(c)) == 2
+    rows = client.get("/api/projects/p_r/clip-rows").json()["rows"]
+    # the middle piece: its two seams fold into one wider gap, the ends stay
+    r = client.post("/api/projects/p_r/clips/1/remove-piece", json={"piece": 1})
+    assert r.status_code == 200
+    c = r.json()["clip"]
+    assert (c["start_sec"], c["end_sec"]) == (100.0, 530.0) and db.glue_seams(c) == [[130.0, 500.0]]
+    # the first piece: the clip now starts at the second one and is no longer glued once one piece is left
+    c = client.post("/api/projects/p_r/clips/1/remove-piece", json={"piece": 0}).json()["clip"]
+    assert (c["start_sec"], c["end_sec"]) == (500.0, 530.0) and db.glue_seams(c) == []
+    assert client.post("/api/projects/p_r/clips/1/remove-piece", json={"piece": 0}).status_code == 400  # nothing glued left
+    # Ctrl+Z restores all three pieces from the snapshot
+    client.post("/api/projects/p_r/clip-rows", json={"rows": rows})
+    c = db.get_candidate_clips("p_r")[0]
+    assert len(db.glue_seams(c)) == 2
+    # the last piece
+    c = client.post("/api/projects/p_r/clips/1/remove-piece", json={"piece": 2}).json()["clip"]
+    assert (c["start_sec"], c["end_sec"]) == (100.0, 330.0) and db.glue_seams(c) == [[130.0, 300.0]]
+    assert client.post("/api/projects/p_r/clips/1/remove-piece", json={"piece": 5}).status_code == 400
