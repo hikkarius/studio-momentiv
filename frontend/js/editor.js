@@ -442,8 +442,9 @@ const Editor = (() => {
     $("edStory").hidden = !whole;
     if (!whole) return;
     const cut = splitOf(c);
-    $("edStoryWhole").textContent = `${fmtS(len(c))} одним кліпом`;
-    $("edStoryParts").textContent = `${fmtS(cut - c.start_sec)} + ${fmtS(c.end_sec - cut)}`;
+    const played = playLen(c), first = playPos(c, cut - c.start_sec); // what plays: the cut-out pauses and glued gaps do not count
+    $("edStoryWhole").textContent = `${fmtS(played)} одним кліпом`;
+    $("edStoryParts").textContent = `${fmtS(first)} + ${fmtS(played - first)}`;
     $("edStoryView").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (inParts(c) ? "parts" : "whole"))));
     const inner = insideOf(c);
     const innerTxt = !inner.length ? ""

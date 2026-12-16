@@ -266,3 +266,21 @@ def test_third_far_clip_can_join_a_glued_clip_and_the_track_shows_three_pieces(p
     assert page.locator("#edTrack .partlab.glab").count() == 3
     assert page.locator("#edWords .ed-wseam").all_inner_texts() == ["⛓ Кліп 2", "⛓ Кліп 3"]
     assert not page.errors
+
+
+def test_story_switch_of_a_glued_clip_counts_what_plays(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 45.0, "score": 80, "title": "Перший"},
+        {"start": 70.0, "end": 110.0, "score": 70, "title": "Другий"},
+    ])
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    page.hover("#edSubGlue")
+    page.click("#edMergeAny")
+    page.locator("#edMergePick button", has_text="Другий").click()
+    assert wait_for(page, lambda: len(_clips()) == 1)
+    page.locator("#edList .ed-row").first.click()
+    page.wait_for_selector("#edStory:not([hidden])")
+    # 40 s + 40 s play: the 25 s of video between them is cut out, so it is not in the numbers (1:20, not 1:45)
+    assert "1:20" in page.locator("#edStoryWhole").inner_text()
+    assert not page.errors
