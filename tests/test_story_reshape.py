@@ -84,11 +84,31 @@ def test_merge_glues_neighbours_into_one_and_split_merge_roundtrips():
     assert (r.json()["clip"]["start_sec"], r.json()["clip"]["end_sec"]) == (100.0, 270.0)
 
 
-def test_far_or_too_long_clips_do_not_merge():
+def test_far_clips_are_not_neighbours_but_can_be_glued_by_choice():
     _project()
     assert db.merge_neighbour(db.get_candidate_clips("p_r"), db.get_candidate_clips("p_r")[1], True) is None  # 130 s away
+    # a chosen far clip: the video between them is cut out, the two play one after another
     r = client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 3})
-    assert r.status_code == 400
+    assert r.status_code == 200, r.text
+    m = r.json()["clip"]
+    assert (m["start_sec"], m["end_sec"]) == (100.0, 430.0)
+    assert [220.0, 400.0] in m["cuts"] and [110.0, 111.0] in m["cuts"]  # own cuts stay, the gap is cut out
+    assert m["kind"] == "story"  # 120 + 30 s played
+    # the later clip may be the one that is open
+    _project("p_r2")
+    r = client.post("/api/projects/p_r2/clips/3/merge", json={"with_index": 2})
+    assert r.status_code == 200 and r.json()["clip"]["clip_index"] == 2 and r.json()["clip"]["end_sec"] == 430.0
+
+
+def test_merge_limits_and_bad_requests():
+    _project()
+    assert client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 1}).status_code == 400  # itself
+    assert client.post("/api/projects/p_r/clips/1/merge", json={"with_index": 99}).status_code == 404
+    far = {"start_sec": 3000.0, "end_sec": 3030.0}
+    near = {"start_sec": 100.0, "end_sec": 130.0}
+    assert "забагато" in db.merge_problem(near, far)
+    assert "понад 4 хв" in db.merge_problem({"start_sec": 0.0, "end_sec": 200.0}, {"start_sec": 205.0, "end_sec": 300.0})
+    assert db.merge_problem({"start_sec": 0.0, "end_sec": 200.0}, {"start_sec": 900.0, "end_sec": 930.0}) is None  # gap cut out: 230 s
 
 
 def test_pieces_share_a_group_and_titles_follow_the_order():

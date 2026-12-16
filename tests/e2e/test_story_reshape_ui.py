@@ -98,3 +98,24 @@ def test_click_on_a_muted_part_of_the_track_switches_focus(page, studio, story_p
     page.wait_for_function(f"Editor.state().clipIndex === {second['clip_index']}")
     assert page.locator("#edTrack .pband.on").count() == 1 and page.locator("#edTrack .pband.dim").count() == 1
     assert not page.errors
+
+
+def test_glue_with_any_clip_chosen_from_a_list(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+        {"start": 62.0, "end": 80.0, "score": 60, "title": "Третій"},
+        {"start": 85.0, "end": 119.0, "score": 50, "title": "Четвертий"},
+    ])
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    page.click("#edMergeAny")
+    pick = page.locator("#edMergePick")
+    pick.wait_for(state="visible")
+    assert pick.locator("button").count() == 3 and page.locator("#edStatusMenu").is_hidden()
+    assert "вирізається" in pick.locator("button", has_text="Третій").inner_text()
+    pick.locator("button", has_text="Третій").click()
+    assert wait_for(page, lambda: len(_clips()) == 3)
+    glued = next(c for c in _clips() if c["title"] == "Перший")
+    assert (glued["start_sec"], glued["end_sec"]) == (5.0, 80.0) and [20.0, 62.0] in glued["cuts"]
+    assert not page.errors
