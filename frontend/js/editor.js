@@ -65,13 +65,16 @@ const Editor = (() => {
   }
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
   /** «Склеїти з іншим кліпом…»: a list of the video's other clips by time; a click glues. Opens where the state menu was. */
-  function openMergePick(target, box) {
+  function openMergePick(target, box, all = false) {
     const m = $("edMergePick");
     m.replaceChildren();
     const h = document.createElement("h4");
-    h.textContent = `Склеїти №${target.num} з…`;
+    const rest = st.clips.filter((o) => o !== target);
+    const same = all ? rest : rest.filter((o) => shelfOf(o) === shelfOf(target)); // by default: the clips on the same shelf («В роботі» with «В роботі»)
+    const shelf = { keep: "В роботі", "": "Нові", reserve: "Запас", done: "Виконані", drop: "Не беру" }[shelfOf(target) === "new" ? "" : shelfOf(target)];
+    h.textContent = all ? `Склеїти №${target.num} з… (усі кліпи відео)` : `Склеїти №${target.num} з… (${shelf})`;
     m.append(h);
-    st.clips.filter((o) => o !== target).sort((x, y) => x.start_sec - y.start_sec).forEach((o) => {
+    same.sort((x, y) => x.start_sec - y.start_sec).forEach((o) => {
       const why = mergeProblem(target, o);
       const gap = o.start_sec >= target.end_sec ? o.start_sec - target.end_sec : target.start_sec >= o.end_sec ? target.start_sec - o.end_sec : 0;
       const b = document.createElement("button");
@@ -88,7 +91,20 @@ const Editor = (() => {
       b.append(n, t);
       m.append(b);
     });
+    if (!all && same.length < rest.length) {
+      const more = document.createElement("button");
+      more.type = "button";
+      more.dataset.all = "1";
+      more.setAttribute("role", "menuitem");
+      const mt = document.createElement("span"); mt.className = "mp-t";
+      const mb = document.createElement("b"); mb.textContent = same.length ? "Показати всі кліпи відео" : `Немає інших кліпів зі статусом «${shelf}» — показати всі`;
+      const ms = document.createElement("small"); ms.textContent = `ще ${rest.length - same.length} з іншими статусами`;
+      mt.append(mb, ms);
+      more.append(mt);
+      m.append(more);
+    }
     m.hidden = false;
+    st.mergeBox = box;
     const w = m.offsetWidth, hh = m.offsetHeight;
     m.style.left = `${Math.max(8, Math.min(box.left, window.innerWidth - w - 8))}px`;
     m.style.top = `${Math.max(8, Math.min(box.top, window.innerHeight - hh - 8))}px`;
@@ -2442,8 +2458,9 @@ const Editor = (() => {
       else if (e.key === "Tab") closeStatusMenu();
     });
     $("edMergePick").addEventListener("click", (e) => {
-      const b = e.target.closest("button[data-i]");
       const from = st.mergeFrom;
+      if (from && e.target.closest("button[data-all]")) { openMergePick(from, st.mergeBox, true); return; }
+      const b = e.target.closest("button[data-i]");
       if (!b || b.disabled || !from) return;
       closeMergePick();
       reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${from.clip_index}/merge`, { with_index: Number(b.dataset.i) }, "Склеєно в один кліп");

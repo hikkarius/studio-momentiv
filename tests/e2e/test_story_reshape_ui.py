@@ -119,3 +119,24 @@ def test_glue_with_any_clip_chosen_from_a_list(page, studio, story_project):
     glued = next(c for c in _clips() if c["title"] == "Перший")
     assert (glued["start_sec"], glued["end_sec"]) == (5.0, 80.0) and [20.0, 62.0] in glued["cuts"]
     assert not page.errors
+
+
+def test_glue_list_shows_the_same_shelf_first(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+        {"start": 62.0, "end": 80.0, "score": 60, "title": "Третій"},
+    ])
+    third = next(c for c in _clips() if c["title"] == "Третій")
+    db.update_clip_fields(PROJECT_ID, third["clip_index"], review_status="keep")  # the other two stay «Нові»
+    open_editor(page, studio)
+    first = "Перший"
+    page.locator("#edList .ed-row", has_text=first).first.click(button="right")
+    page.click("#edMergeAny")
+    pick = page.locator("#edMergePick")
+    pick.wait_for(state="visible")
+    assert "Нові" in pick.locator("h4").inner_text()
+    assert pick.locator("button[data-i]").count() == 1 and pick.locator("button[data-all]").is_visible()
+    pick.locator("button[data-all]").click()
+    assert pick.locator("button[data-i]").count() == 2 and pick.locator("button[data-all]").count() == 0
+    assert not page.errors
