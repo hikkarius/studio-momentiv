@@ -302,6 +302,57 @@ def cleanup(
     return {"freed_bytes": freed, "removed": removed}
 
 
+SAFE_DEFAULT_DAYS = 14
+
+
+def plan_safe_cleanup(uploads: Path, output: Path, days: int = SAFE_DEFAULT_DAYS,
+                      busy: Iterable[str] = ()) -> Dict[str, Any]:
+    """
+    «Очистити непотрібне»: what the one-button clean-up would delete, without deleting anything.
+    Only junk (half-finished downloads, temporary files, folders of deleted videos) and the 9:16 renders (vertical/)
+    of projects untouched for `days` days, not in the queue and without clips «В роботі».
+    Never: source videos, clean 16:9 clips, the database, settings, transcripts, backups.
+    """
+    projects = db.list_all_projects()
+    busy = set(busy)
+    cutoff = time.time() - max(1, days) * 86400
+    items: List[Dict[str, Any]] = []
+    for path in _junk(uploads, output, projects, with_transcripts=False):
+        items.append({"kind": "junk", "name": path.name, "path": path, "bytes": _size(path)})
+    out_root = output.resolve()
+    for p in projects:
+        if p["id"] in busy or p.get("kept_count"):
+            continue
+        d = output / p["id"] / "vertical"
+        try:
+            inside = d.is_dir() and d.resolve().is_relative_to(out_root)
+        except OSError:
+            inside = False
+        if not inside or _mtime(output / p["id"]) > cutoff:
+            continue
+        size = _size(d)
+        if size:
+            items.append({"kind": "vertical", "name": p.get("title") or p["id"], "path": d, "bytes": size})
+    return {"days": days, "items": items, "bytes": sum(i["bytes"] for i in items)}
+
+
+def safe_cleanup(uploads: Path, output: Path, days: int = SAFE_DEFAULT_DAYS, busy: Iterable[str] = ()) -> Dict[str, Any]:
+    plan = plan_safe_cleanup(uploads, output, days, busy)
+    freed = sum(_remove(i["path"]) for i in plan["items"])
+    if freed:
+        log.info(f"Очистити непотрібне: звільнено {freed / 1e6:.1f} МБ ({len(plan['items'])} об'єктів).")
+    return {"freed_bytes": freed, "removed": len(plan["items"])}
+
+
+def public_plan(plan: Dict[str, Any]) -> Dict[str, Any]:
+    """The plan for the screen: no file paths, only what to show."""
+    return {"days": plan["days"], "bytes": plan["bytes"],
+            "junk_bytes": sum(i["bytes"] for i in plan["items"] if i["kind"] == "junk"),
+            "vertical_bytes": sum(i["bytes"] for i in plan["items"] if i["kind"] == "vertical"),
+            "vertical_videos": [i["name"] for i in plan["items"] if i["kind"] == "vertical"][:20],
+            "count": len(plan["items"])}
+
+
 def auto_cleanup(uploads: Path, output: Path) -> Optional[Dict[str, Any]]:
     """Runs on studio start when «Автоприбирання» is on in the settings."""
     days = int(CONFIG.get("studio", {}).get("cleanup_days") or 0)

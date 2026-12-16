@@ -597,6 +597,7 @@ const Settings = (() => {
     $("diskJunk").textContent = t.junk ? `· ${fmtBytes(t.junk)}` : "· чисто";
     $("btnCleanJunk").disabled = !t.junk;
     $("diskClips").textContent = `· ${fmtBytes(t.clips + t.vertical)}`;
+    $("diskSafeSize").textContent = t.junk ? `· сміття ${fmtBytes(t.junk)}` : "";
     $("diskDonePlate").hidden = !disk.finished_count;
     $("diskDoneCount").textContent = `· ${disk.finished_count} відео`;
     $("btnCleanDone").textContent = `Видалити · звільнить ${fmtBytes(disk.finished_bytes)}`;
@@ -632,6 +633,29 @@ const Settings = (() => {
     disk = data.storage;
     renderDisk();
     showToast(data.freed_bytes ? `${what}: звільнено ${fmtBytes(data.freed_bytes)}` : "Нічого прибирати не було.", "success");
+  }
+
+  /** «Очистити непотрібне»: the preview first (nothing is deleted), then one confirmation. */
+  async function safeClean() {
+    const pre = await fetch("/api/storage/safe-cleanup");
+    if (!pre.ok) { showToast(await errorText(pre), "error"); return; }
+    const plan = await pre.json();
+    if (!plan.count) { showToast("Нічого зайвого немає: усе потрібне або недавнє.", "success"); return; }
+    const parts = [];
+    if (plan.junk_bytes) parts.push(`сміття — ${fmtBytes(plan.junk_bytes)}`);
+    if (plan.vertical_bytes) parts.push(`вертикальні кліпи ${plan.vertical_videos.length} відео — ${fmtBytes(plan.vertical_bytes)}`);
+    const text = `Буде видалено: ${parts.join("; ")}. Звільниться ${fmtBytes(plan.bytes)}. Оригінали, кліпи 16:9 і позначки лишаються, вертикальні файли зробляться знову при скачуванні.`;
+    if (!(await askConfirm(text, { ok: "Очистити", title: "Очистити непотрібне?" }))) return;
+    const res = await fetch("/api/storage/safe-cleanup", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ days: plan.days }),
+    });
+    if (!res.ok) { showToast(await errorText(res), "error"); return; }
+    const data = await res.json();
+    disk = data.storage;
+    renderDisk();
+    showToast(`Звільнено ${fmtBytes(data.freed_bytes)}`, "success");
   }
 
   function cleanJunk() {
@@ -764,5 +788,5 @@ const Settings = (() => {
 
   document.addEventListener("DOMContentLoaded", init);
 
-  return { open, close, setTab, checkModels, backupNow, saveKey, checkSavedKey, showKeyInput, update, resetAll, cleanJunk, cleanClips, openRemoveDialog, closeRemoveDialog, confirmRemove, fmtBytes, reload: load };
+  return { open, close, setTab, checkModels, backupNow, saveKey, checkSavedKey, showKeyInput, update, resetAll, cleanJunk, safeClean, cleanClips, openRemoveDialog, closeRemoveDialog, confirmRemove, fmtBytes, reload: load };
 })();

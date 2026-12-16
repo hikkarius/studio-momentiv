@@ -193,6 +193,34 @@ def test_disk_tab_shows_sizes_and_cleans_clip_files(page, studio, project):
     assert not page.errors
 
 
+def test_safe_cleanup_button_previews_asks_and_deletes(page, studio, project):
+    import os, time
+    d = server.OUTPUT_DIR / PROJECT_ID / "vertical"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "v.mp4").write_bytes(b"\0" * 2_000_000)
+    old = time.time() - 40 * 86400
+    for root, _dirs, files in os.walk(server.OUTPUT_DIR / PROJECT_ID):
+        for f in files:
+            os.utime(os.path.join(root, f), (old, old))
+    os.utime(d, (old, old))
+    os.utime(server.OUTPUT_DIR / PROJECT_ID, (old, old))
+    page.goto(studio["url"] + "/")
+    page.click("#btnOpenSettings")
+    page.click(".settings-tabs [data-tab=disk]")
+    page.click("#btnSafeClean")
+    dialog = page.locator("text=Буде видалено")
+    dialog.wait_for()
+    assert "вертикальні кліпи" in dialog.inner_text()
+    assert d.exists()                       # the preview deletes nothing
+    page.get_by_role("button", name="Очистити", exact=True).last.click()
+    for _ in range(50):
+        if not d.exists():
+            break
+        page.wait_for_timeout(100)
+    assert not d.exists()
+    assert not page.errors
+
+
 def test_first_run_asks_for_gemini_key(page, studio, monkeypatch, tmp_path):
     import os
     import config_loader
