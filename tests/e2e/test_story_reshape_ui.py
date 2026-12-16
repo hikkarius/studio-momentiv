@@ -245,3 +245,24 @@ def test_drop_a_piece_of_a_glued_clip_from_the_stik_menu(page, studio, story_pro
     page.keyboard.press("Control+z")
     assert wait_for(page, lambda: (_clips()[0]["start_sec"], _clips()[0]["end_sec"]) == (5.0, 78.0))
     assert not page.errors
+
+
+def test_third_far_clip_can_join_a_glued_clip_and_the_track_shows_three_pieces(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 55.0, "score": 70, "title": "Другий"},
+        {"start": 90.0, "end": 105.0, "score": 60, "title": "Третій"},
+    ])
+    db.merge_clips(PROJECT_ID, 1, 2)
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").first.click(button="right")
+    page.hover("#edSubGlue")
+    page.click("#edMergeAny")
+    btn = page.locator("#edMergePick button", has_text="Третій")
+    assert btn.is_enabled()
+    btn.click()
+    assert wait_for(page, lambda: len(_clips()) == 1 and _clips()[0]["end_sec"] == 105.0)
+    page.wait_for_function("document.querySelectorAll('#edTrack .fold').length === 2")
+    assert page.locator("#edTrack .partlab.glab").count() == 3
+    assert page.locator("#edWords .ed-wseam").all_inner_texts() == ["⛓ Кліп 2", "⛓ Кліп 3"]
+    assert not page.errors

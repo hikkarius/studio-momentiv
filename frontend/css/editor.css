@@ -1898,3 +1898,5 @@
   display: grid; place-items: center; font-size: 13px; background: var(--ed-accent); color: var(--ed-accent-ink); box-shadow: 0 0 0 3px var(--ed-panel); }
 .ed-track .fold:hover b, .ed-track .fold:focus-visible b { transform: translateX(-50%) scale(1.12); }
 .ed-track .partlab.glab { border: 1px solid var(--ed-accent); color: var(--ed-accent-text); }
+.ed-wseam { display: inline-block; margin: 2px 4px 2px 0; padding: 0 8px; border-radius: var(--r-pill); font: 800 var(--fs-xs) var(--ed-sans);
+  background: var(--ed-accent); color: var(--ed-accent-ink); vertical-align: middle; }

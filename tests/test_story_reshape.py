@@ -209,3 +209,26 @@ def test_drop_one_piece_of_a_glued_clip():
     client.post("/api/projects/p_r3/clips/1/merge", json={"with_index": 3})
     c = client.post("/api/projects/p_r3/clips/1/drop-piece", json={"piece": 2}).json()["clip"]
     assert (c["start_sec"], c["end_sec"]) == (100.0, 220.0) and all(b - a < 10 for a, b in c["cuts"])
+
+
+def test_glue_a_third_far_clip_counts_only_what_plays_and_a_clip_inside_the_gap_gets_its_own_piece():
+    pid = "p_r4"
+    src = server.UPLOADS_DIR / "r4.mp4"
+    Path(src).write_bytes(b"\0" * 2048)
+    db.create_project(pid, "Відео", str(src), 3000.0)
+    db.save_candidate_clips(pid, [
+        {"start": 100.0, "end": 130.0, "title": "A", "score": 90},
+        {"start": 400.0, "end": 430.0, "title": "B", "score": 80},
+        {"start": 700.0, "end": 730.0, "title": "C", "score": 70},
+        {"start": 250.0, "end": 270.0, "title": "D", "score": 60},
+    ])
+    assert client.post(f"/api/projects/{pid}/clips/1/merge", json={"with_index": 2}).status_code == 200
+    # the glued clip spans 330 s but plays 60 s: a third far clip still fits under 4 min
+    r = client.post(f"/api/projects/{pid}/clips/1/merge", json={"with_index": 3})
+    assert r.status_code == 200, r.json()
+    c = r.json()["clip"]
+    assert [x for x in c["cuts"] if x[1] - x[0] > 10] == [[130.0, 400.0], [430.0, 700.0]]
+    # a clip lying inside a seam becomes a piece of its own, the seam splits around it
+    c = client.post(f"/api/projects/{pid}/clips/1/merge", json={"with_index": 4}).json()["clip"]
+    assert [x for x in c["cuts"] if x[1] - x[0] > 10] == [[130.0, 250.0], [270.0, 400.0], [430.0, 700.0]]
+    assert sum(y - x for x, y in db.glue_layout(c, c)) == 110.0
