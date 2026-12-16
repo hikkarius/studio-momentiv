@@ -442,10 +442,13 @@ const Vertical = (() => {
     }
   }
 
-  function writeTemplate(o) {
+  function writeTemplate(o, keepHook = false) {
     const t = {};
     const old = readTemplate();
     TEMPLATE_FIELDS.forEach((k) => { t[k] = o[k]; });
+    // «Показувати заголовок» is a choice of this clip: switching it here must not switch it for clips nobody opened.
+    // Only the button «Для всіх кліпів» (hookForAll) changes what the other and new clips get.
+    if (!keepHook) { if (old.hook === undefined) delete t.hook; else t.hook = old.hook; }
     if (t.fx) t.fx = { ...t.fx, plate: null }; // the plate belongs to one clip
     if (t.frame === "stream") t.frame = old.frame && old.frame !== "stream" ? old.frame : "auto";
     try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(t)); } catch (_) {}
@@ -922,6 +925,23 @@ const Vertical = (() => {
     renderNote();
     writeTemplate(st.opts);
     save();
+  }
+
+  /** «Для всіх кліпів»: this clip's «Показувати заголовок» (on or off) goes to every clip «В роботі» of the video and to new clips. */
+  async function hookForAll() {
+    if (!st.opts) return;
+    const on = !!st.opts.hook;
+    const rest = kept().filter((c) => c.clip_index !== ctx.clip().clip_index);
+    const text = `${on ? "Показувати" : "Прибрати"} заголовок на ${rest.length} ${rest.length === 1 ? "іншому кліпі" : "інших кліпах"} «В роботі»? Нові кліпи теж ${on ? "матимуть його" : "будуть без нього"}.`;
+    if (!(await window.askConfirm(text, { ok: "Для всіх", title: "Заголовок на відео" }))) return;
+    await flush();
+    writeTemplate(st.opts, true);
+    for (const c of rest) {
+      const next = JSON.parse(JSON.stringify(optsFor(c)));
+      next.hook = on;
+      await ctx.patch({ vertical_opts: next }, true, c);
+    }
+    ctx.toast(`Готово: заголовок ${on ? "увімкнено" : "вимкнено"} для всіх кліпів «В роботі»`);
   }
 
   function save() {
@@ -2113,6 +2133,7 @@ const Vertical = (() => {
     $("vxPos").addEventListener("input", (e) => { $("vxCap").style.top = `${e.target.value}%`; });
     $("vxPos").addEventListener("change", (e) => setOpt("pos", Number(e.target.value)));
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
+    $("vxHookAll").addEventListener("click", hookForAll);
     $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); $("vxSizeV").textContent = `${e.target.value}%`; st.capKey = ""; });
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
     $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); if (st.opts) syncHookWrap({ ...st.opts, hook_size: e.target.value / 100 }, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); });
