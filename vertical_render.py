@@ -1378,6 +1378,8 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
         return []
     top = max(p["h"] for p in people)
     people = [p for p in people if p["h"] >= 0.45 * top and p["h"] >= 0.05]
+    if not people:  # every face is tiny (a far-away shot): nobody to frame
+        return []
     people = sorted(people, key=lambda p: p["h"] * p["w"], reverse=True)
     row = sum(p["cy"] for p in people[:2]) / len(people[:2])  # people sit on one row: a face far above or below it is a poster, not a guest
     extra = [p for p in people[2:] if p["h"] >= 0.6 * top and len(p["hits"]) >= 0.5 * len(shot) and abs(p["cy"] - row) <= top]

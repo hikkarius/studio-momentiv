@@ -247,6 +247,12 @@ def test_wide_shot_broken_track_still_splits_on_the_two_men(monkeypatch):
     assert lay.kind == "split" and sorted(round(c[0], 2) for c in lay.split) == [0.27, 0.76]
 
 
+def test_only_tiny_faces_do_not_crash_the_plan():
+    """A far-away shot with only specks for faces gave ZeroDivisionError → «Internal Server Error» in the preview."""
+    tiny = [[0.25 * i, [face(0.5, 0.3, h=0.03)]] for i in range(10)]
+    assert plan(tiny, 10) is not None
+
+
 def test_people_samples_are_a_small_summary_of_the_faces():
     from backend.server import _people_samples
     big = [0.3, 0.4, 0.07, 0.18, 0.9, 0.2]
