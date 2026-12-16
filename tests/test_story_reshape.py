@@ -137,3 +137,24 @@ def test_moving_a_seam_changes_both_neighbours_and_keeps_them_long_enough():
     for at in (102.0, 218.0):  # a piece would get shorter than 5 s
         assert client.post(f"/api/projects/p_r/clips/{a['clip_index']}/seam",
                            json={"next_index": b["clip_index"], "at": at}).status_code == 400
+
+
+def test_clip_rows_snapshot_restores_a_glue_and_a_split():
+    _project()
+    before = client.get("/api/projects/p_r/clip-rows").json()["rows"]
+    client.post("/api/projects/p_r/clips/1/merge", json={})
+    after = client.get("/api/projects/p_r/clip-rows").json()["rows"]
+    assert len(before) == 3 and len(after) == 2
+    r = client.post("/api/projects/p_r/clip-rows", json={"rows": before})
+    assert r.status_code == 200 and 1 in r.json()["changed"] and 2 in r.json()["changed"]
+    assert client.get("/api/projects/p_r/clip-rows").json()["rows"] == before
+    assert [c["clip_index"] for c in db.get_candidate_clips("p_r")] == [1, 2, 3]
+    client.post("/api/projects/p_r/clip-rows", json={"rows": after})  # redo
+    assert client.get("/api/projects/p_r/clip-rows").json()["rows"] == after
+    # a split: back to one clip, the group is gone again
+    client.post("/api/projects/p_r/clip-rows", json={"rows": before})
+    client.post("/api/projects/p_r/clips/1/split", json={"parts": 2})
+    client.post("/api/projects/p_r/clip-rows", json={"rows": before})
+    assert [c["story_group"] for c in db.get_candidate_clips("p_r")] == [None, None, None]
+    assert client.post("/api/projects/p_r/clip-rows", json={"rows": [{"x": 1}]}).status_code == 400
+    assert client.get("/api/projects/nope/clip-rows").status_code in (400, 404)

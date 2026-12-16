@@ -25,9 +25,11 @@ def test_split_story_in_three_and_glue_back_from_the_menu(page, studio, story_pr
 
     # glue the middle part to the next one, then the result to the previous one
     mid = page.locator("#edList .ed-row", has_text="2/3")
+    page.evaluate("document.getElementById('edToast').classList.remove('on', 'act')")  # the «↶ Повернути» toast sits over the strip
     mid.click(button="right", force=True)
     page.click("#edMergeNext")
     assert wait_for(page, lambda: len(_clips()) == 3)
+    page.evaluate("document.getElementById('edToast').classList.remove('on', 'act')")
     page.locator("#edList .ed-row", has_text="1/2").click(button="right", force=True)
     page.click("#edMergeNext")
     assert wait_for(page, lambda: any(c["title"] == "Історія з митницею" and (c["start_sec"], c["end_sec"]) == (20.0, 110.0) for c in _clips()))
@@ -118,4 +120,53 @@ def test_glue_with_any_clip_chosen_from_a_list(page, studio, story_project):
     assert wait_for(page, lambda: len(_clips()) == 3)
     glued = next(c for c in _clips() if c["title"] == "Перший")
     assert (glued["start_sec"], glued["end_sec"]) == (5.0, 80.0) and [20.0, 62.0] in glued["cuts"]
+    assert not page.errors
+
+
+def test_glue_list_shows_the_same_shelf_first(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+        {"start": 62.0, "end": 80.0, "score": 60, "title": "Третій"},
+    ])
+    third = next(c for c in _clips() if c["title"] == "Третій")
+    db.update_clip_fields(PROJECT_ID, third["clip_index"], review_status="keep")  # the other two stay «Нові»
+    open_editor(page, studio)
+    first = "Перший"
+    page.locator("#edList .ed-row", has_text=first).first.click(button="right")
+    page.click("#edMergeAny")
+    pick = page.locator("#edMergePick")
+    pick.wait_for(state="visible")
+    assert "Нові" in pick.locator("h4").inner_text()
+    assert pick.locator("button[data-i]").count() == 1 and pick.locator("button[data-all]").is_visible()
+    pick.locator("button[data-all]").click()
+    assert pick.locator("button[data-i]").count() == 2 and pick.locator("button[data-all]").count() == 0
+    assert not page.errors
+
+
+def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, story_project):
+    db.save_candidate_clips(PROJECT_ID, [
+        {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
+        {"start": 40.0, "end": 58.0, "score": 70, "title": "Другий"},
+        {"start": 62.0, "end": 80.0, "score": 60, "title": "Третій"},
+    ])
+    open_editor(page, studio)
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    page.click("#edMergeAny")
+    page.locator("#edMergePick button", has_text="Другий").click()
+    assert wait_for(page, lambda: len(_clips()) == 2)
+    page.keyboard.press("Control+KeyZ")
+    assert wait_for(page, lambda: len(_clips()) == 3)
+    assert next(c for c in _clips() if c["title"] == "Перший")["end_sec"] == 20.0
+    page.keyboard.press("Control+KeyY")
+    assert wait_for(page, lambda: len(_clips()) == 2)
+    page.keyboard.press("Control+KeyZ")
+    assert wait_for(page, lambda: len(_clips()) == 3)
+    # the toast button right after a glue does the same
+    page.locator("#edList .ed-row", has_text="Перший").click(button="right")
+    page.click("#edMergeAny")
+    page.locator("#edMergePick button", has_text="Другий").click()
+    assert wait_for(page, lambda: len(_clips()) == 2)
+    page.locator("#edToast .ed-toast-undo").click()
+    assert wait_for(page, lambda: len(_clips()) == 3)
     assert not page.errors
