@@ -50,17 +50,25 @@ const Editor = (() => {
     const n = rest[0];
     if (!n) return null;
     const [a, b] = forward ? [c, n] : [n, c];
-    if (b.start_sec - a.end_sec > MERGE_MAX_GAP || Math.max(a.end_sec, b.end_sec) - Math.min(a.start_sec, b.start_sec) > MERGE_MAX_LEN) return null;
+    if (b.start_sec - a.end_sec > MERGE_MAX_GAP || glueLayout(a, b).reduce((t, [x, y]) => t + y - x, 0) > MERGE_MAX_LEN) return null;
     return n;
+  }
+  /** Twin of db.glue_layout: the pieces two clips (each maybe glued already) play once glued; gaps up to 10 s play too. */
+  function glueLayout(a, b) {
+    const own = (c) => { const p = gluePieces(c); return p.length ? p.map((x) => [x.start, x.end]) : [[c.start_sec, c.end_sec]]; };
+    const out = [];
+    [...own(a), ...own(b)].sort((x, y) => x[0] - y[0] || x[1] - y[1]).forEach(([x, y]) => {
+      if (out.length && x <= out[out.length - 1][1] + MERGE_MAX_GAP) out[out.length - 1][1] = Math.max(out[out.length - 1][1], y);
+      else out.push([x, y]);
+    });
+    return out;
   }
   const MERGE_MAX_SPAN = 1800; // twin of db.merge_problem
   /** Why c and o cannot be glued (any two clips of the video), in Ukrainian; null when they can. */
   function mergeProblem(c, o) {
-    const [a, b] = c.start_sec <= o.start_sec ? [c, o] : [o, c];
-    const gap = Math.max(0, b.start_sec - a.end_sec);
-    const span = Math.max(a.end_sec, b.end_sec) - a.start_sec;
-    if (span > MERGE_MAX_SPAN) return "забагато відео між ними";
-    if (span - (gap > MERGE_MAX_GAP ? gap : 0) > MERGE_MAX_LEN) return "разом понад 4 хв";
+    const pcs = glueLayout(c, o);
+    if (pcs[pcs.length - 1][1] - pcs[0][0] > MERGE_MAX_SPAN) return "забагато відео між ними";
+    if (pcs.reduce((t, [x, y]) => t + y - x, 0) > MERGE_MAX_LEN) return "разом понад 4 хв";
     return null;
   }
   const clock = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
@@ -527,8 +535,12 @@ const Editor = (() => {
       return;
     }
     W.innerHTML = "";
-    let first = null;
+    let first = null, seen = 0;
+    const fl = folds();
     st.words.forEach((w, j) => {
+      if (inFold(w.start)) return; // a glued clip: not the words of the video cut out between its pieces
+      const k = fl.filter(([, fb]) => w.start >= fb - 0.01).length; // after how many стики
+      if (k > seen) { seen = k; const m = document.createElement("span"); m.className = "ed-wseam"; m.textContent = `⛓ Кліп ${k + 1}`; W.append(m, " "); }
       const out = w.start < c.start_sec - 0.05 || w.start >= c.end_sec;
       const sp = document.createElement("span");
       sp.className = "ed-w" + (out ? " out" : "");
@@ -672,10 +684,12 @@ const Editor = (() => {
   /** Splits the words into phrases at pauses and sentence ends (a phrase stays under ~6 s, a short sentence joins the next), as [first, last] word indexes. */
   function phrasesOf(words) {
     const out = [];
+    const fl = folds();
     let j0 = 0;
     for (let j = 1; j <= words.length; j++) {
       const w = words[j], prev = words[j - 1];
       const brk = !w || w.start - prev.end > 0.5 || w.start - words[j0].start > 6
+        || fl.some(([fa, fb]) => (prev.start <= fa && w.start > fa) || (prev.start < fb && w.start >= fb)) // a стик of a glued clip ends a phrase
         || (/[.!?…]$/.test(prev.word.trim()) && prev.end - words[j0].start > 1.5);
       if (brk) { out.push([j0, j - 1]); j0 = j; }
     }

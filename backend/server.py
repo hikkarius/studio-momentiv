@@ -881,7 +881,8 @@ def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
 
 def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False) -> tuple[str, str]:
     """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice."""
-    cuts = [] if raw else _clip_cuts(clip)
+    # raw = no pauses cut and no words muted; the seams of a glued clip are still cut (the video between its pieces is not the clip)
+    cuts = pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"])) if raw else _clip_cuts(clip)
     mutes = [] if raw else _clip_mutes(clip)
     if not cuts and not mutes:
         return _ensure_clip_slice(project_id, proj, clip)

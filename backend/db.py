@@ -590,6 +590,26 @@ def drop_glued_piece(project_id: str, clip_index: int, piece: int) -> Optional[D
     return next((c for c in with_ranks([_clip_row(r) for r in rows]) if c["clip_index"] == clip_index), None)
 
 
+def _played_pieces(clip: Dict[str, Any]) -> List[tuple]:
+    """The stretches of the video a clip really plays: the whole clip, or the pieces of a glued clip between its seams."""
+    edges = [float(clip["start_sec"]), *[x for sm in seam_cuts(clip) for x in sm], float(clip["end_sec"])]
+    return list(zip(edges[::2], edges[1::2]))
+
+
+def glue_layout(a: Dict[str, Any], b: Dict[str, Any]) -> List[tuple]:
+    """
+    The pieces two clips (each maybe glued already) play once glued, in time order. Pieces that overlap or lie up to
+    MERGE_MAX_GAP apart become one (the short gap plays); further apart they stay pieces with a seam between them.
+    """
+    out: List[list] = []
+    for x, y in sorted(_played_pieces(a) + _played_pieces(b)):
+        if out and x <= out[-1][1] + MERGE_MAX_GAP:
+            out[-1][1] = max(out[-1][1], y)
+        else:
+            out.append([x, y])
+    return [(x, y) for x, y in out]
+
+
 def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Dict[str, Any]]]:
     """
     Undoes one seam of a glued clip: the piece before the seam keeps the clip's number, the piece after it becomes a new
@@ -741,19 +761,18 @@ def merge_neighbour(clips: List[Dict[str, Any]], clip: Dict[str, Any], forward: 
     a, b = (clip, n) if forward else (n, clip)
     if b["start_sec"] - a["end_sec"] > MERGE_MAX_GAP:
         return None
-    if max(a["end_sec"], b["end_sec"]) - min(a["start_sec"], b["start_sec"]) > MERGE_MAX_LEN:
+    if sum(y - x for x, y in glue_layout(a, b)) > MERGE_MAX_LEN:  # what plays, not the seams of a clip glued already
         return None
     return n
 
 
 def merge_problem(a: Dict[str, Any], b: Dict[str, Any]) -> Optional[str]:
     """Why two clips (any two, not only neighbours) cannot be glued into one, in Ukrainian; None when they can."""
-    a, b = sorted((a, b), key=lambda c: c["start_sec"])
-    gap = max(0.0, b["start_sec"] - a["end_sec"])
-    span = max(a["end_sec"], b["end_sec"]) - a["start_sec"]
+    pieces = glue_layout(a, b)
+    span = pieces[-1][1] - pieces[0][0]
     if span > MERGE_MAX_SPAN:
         return f"Між кліпами забагато відео (разом понад {int(MERGE_MAX_SPAN // 60)} хв)."
-    played = span - (gap if gap > MERGE_MAX_GAP else 0.0)
+    played = sum(y - x for x, y in pieces)  # the video cut out between the pieces does not count
     if played > MERGE_MAX_LEN:
         return f"Разом вийде понад {int(MERGE_MAX_LEN // 60)} хв."
     return None
@@ -768,15 +787,17 @@ def merge_clips(project_id: str, first_index: int, second_index: int) -> Optiona
         if first_index == second_index or len(rows) != 2:
             return None
         a, b = sorted(rows.values(), key=lambda c: c["start_sec"])
-        start, end = min(a["start_sec"], b["start_sec"]), max(a["end_sec"], b["end_sec"])
+        pieces = glue_layout(a, b)  # clips far apart (or glued already): the video between the pieces is cut out
+        start, end = pieces[0][0], pieces[-1][1]
         dur = round(end - start, 2)
         title = _part_suffix(a["title"]) or a["title"]
-        cuts = sorted([[x, y] for x, y in (a["cuts"] or []) + (b["cuts"] or [])])
+        inside = lambda x, y: any(p <= x and y <= q for p, q in pieces)  # noqa: E731
+        pause_cuts = [[float(x), float(y)] for x, y in (a["cuts"] or []) + (b["cuts"] or [])
+                      if float(y) - float(x) <= MERGE_MAX_GAP and inside(float(x), float(y))]
+        seams = [[pieces[k][1], pieces[k + 1][0]] for k in range(len(pieces) - 1)]
+        cuts = sorted(pause_cuts + seams)
         mutes = sorted((a["mutes"] or []) + (b["mutes"] or []), key=lambda m: m[0])
-        gap_cut = 0.0
-        if b["start_sec"] - a["end_sec"] > MERGE_MAX_GAP:  # clips far apart: the video between them is cut out, the two play one after another
-            cuts = sorted(cuts + [[a["end_sec"], b["start_sec"]]])
-            gap_cut = b["start_sec"] - a["end_sec"]
+        gap_cut = sum(y - x for x, y in seams)
         conn.execute(
             "UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, title = ?, kind = ?, split_sec = NULL, "
             "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
