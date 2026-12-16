@@ -713,6 +713,37 @@ def merge_clips(project_id: str, first_index: int, second_index: int) -> Optiona
     return next((c for c in with_ranks([_clip_row(r) for r in rows2]) if c["clip_index"] == a["clip_index"]), None)
 
 
+def dump_clip_rows(project_id: str) -> List[Dict[str, Any]]:
+    """Every stored column of every clip of the video, as plain dicts (for «Повернути» after glue / split)."""
+    with get_db() as conn:
+        rows = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? ORDER BY clip_index", (project_id,)).fetchall()
+        return [dict(r) for r in rows]
+
+
+def restore_clip_rows(project_id: str, rows: List[Dict[str, Any]]) -> List[int]:
+    """
+    Puts the video's clips back exactly as `rows` (from dump_clip_rows) say. Returns the clip numbers that changed or vanished
+    or appeared, so the caller can drop their cached files.
+    """
+    with get_db() as conn:
+        cols = [r["name"] for r in conn.execute("PRAGMA table_info(candidate_clips)").fetchall()]
+        old = {r["clip_index"]: dict(r) for r in conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()}
+        clean = []
+        for r in rows:
+            row = {k: v for k, v in r.items() if k in cols}
+            row["project_id"] = project_id
+            if "clip_index" not in row or "id" not in row:
+                raise ValueError("Некоректний знімок кліпів.")
+            row["id"] = f"{project_id}_clip_{int(row['clip_index'])}"
+            clean.append(row)
+        new = {int(r["clip_index"]): r for r in clean}
+        conn.execute("DELETE FROM candidate_clips WHERE project_id = ?", (project_id,))
+        for r in clean:
+            keys = list(r)
+            conn.execute(f"INSERT INTO candidate_clips ({', '.join(keys)}) VALUES ({', '.join('?' * len(keys))})", [r[k] for k in keys])
+        return sorted(i for i in set(old) | set(new) if old.get(i) != new.get(i))
+
+
 REVIEW_STATUSES = ("", "keep", "done", "drop")
 # Statuses whose rendered files are deleted to free disk space (bounds and texts stay).
 FREED_STATUSES = ("done", "drop")

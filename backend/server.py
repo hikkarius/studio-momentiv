@@ -2395,6 +2395,37 @@ def merge_clip(project_id: str, clip_index: int, payload: MergeClipRequest):
     return {"status": "merged", "clip": merged, "removed": second["clip_index"]}
 
 
+def _require_project(project_id: str) -> None:
+    _validate_project_id(project_id)
+    if not db.get_project(project_id):
+        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+
+
+@app.get("/api/projects/{project_id}/clip-rows")
+def get_clip_rows(project_id: str):
+    """A snapshot of all the video's clips; the editor keeps it to undo a glue / split."""
+    _require_project(project_id)
+    return {"rows": db.dump_clip_rows(project_id)}
+
+
+class ClipRowsRequest(BaseModel):
+    rows: List[Dict[str, Any]]
+
+
+@app.post("/api/projects/{project_id}/clip-rows")
+def restore_clip_rows(project_id: str, payload: ClipRowsRequest):
+    """Puts the clips back as a snapshot says (Ctrl+Z / Ctrl+Y after glue, split, moving a seam)."""
+    _require_project(project_id)
+    try:
+        changed = db.restore_clip_rows(project_id, payload.rows)
+    except (ValueError, KeyError, TypeError) as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    for i in changed:
+        _drop_clip_files(project_id, i, vertical=True)
+    _sync_metadata_json(project_id)
+    return {"status": "restored", "changed": changed}
+
+
 def _sync_metadata_json(project_id: str) -> None:
     json_path = _safe_project_output_dir(project_id) / "metadata.json"
     if json_path.exists():

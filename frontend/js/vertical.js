@@ -1061,7 +1061,7 @@ const Vertical = (() => {
     renderFitBox();
     renderFocus(t);
     drawCaption(t, v.paused);
-    const tc = `${fmtT(t)} / ${fmtT(c.end_sec - c.start_sec)}`;
+    const tc = `${fmtT(Editor.playPos(c, t))} / ${fmtT(Editor.playLen(c))}`;
     if ($("vxTc").textContent !== tc) { $("vxTc").textContent = tc; $("vxStrip").setAttribute("aria-valuetext", tc); }
     const dur = c.end_sec - c.start_sec;
     if (!st.scrubbing) setPlayhead(t, dur);
@@ -1788,7 +1788,7 @@ const Vertical = (() => {
       return `<div class="vx-lrow" role="row" data-i="${c.clip_index}">` +
         `<span role="cell"><img class="vx-lthumb" alt="" loading="lazy" src="/api/projects/${ctx.pid()}/clips/${c.clip_index}/thumbnail"></span>` +
         `<span role="cell"><button type="button" class="vx-lname" data-open="${c.clip_index}">№${c.num} ${escapeText(c.title || "")}<small>з ${fmt(c.start_sec)}</small></button></span>` +
-        `<span role="cell" class="vx-lmuted">${fmt(c.end_sec - c.start_sec)}</span>` +
+        `<span role="cell" class="vx-lmuted">${fmt(Editor.playLen(c))}</span>` +
         `<span role="cell" class="vx-lhook">${hook ? escapeText(hook) : `<button type="button" data-hook="${c.clip_index}">${ideas ? "обрати з 3" : "обрати заголовок"}</button>`}</span>` +
         `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —", clipMode(c))}</select></span>` +
         `<span role="cell" class="vx-lstate">${state}</span></div>`;
@@ -2070,7 +2070,7 @@ const Vertical = (() => {
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       const redo = e.code === "KeyY" || e.shiftKey;
-      if (uhGo(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (uhGo(!redo) || Editor.shapeKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {

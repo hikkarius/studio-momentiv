@@ -116,11 +116,17 @@ const Editor = (() => {
   async function reshape(url, body, msg, pick = null) {
     closeStatusMenu();
     try {
+      const opened = clip()?.clip_index;
+      const before = (await api(`/api/projects/${pid()}/clip-rows`)).rows; // for «Повернути» / Ctrl+Z
       const d = await api(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
       const idx = pick ?? (d.clip || d.clips[0]).clip_index;
+      const after = (await api(`/api/projects/${pid()}/clip-rows`)).rows;
       const r = await api(`/api/projects/${pid()}`);
       open(r.project, r.clips, { mode: st.mode, clip: idx });
-      toast(msg);
+      const entry = { shape: true, pid: pid(), before, after, opened, idx, label: msg, tick: ++tick };
+      sLog.push(entry);
+      sRedo.length = 0;
+      toastUndo(msg, () => { const k = sLog.indexOf(entry); if (k >= 0) { sLog.splice(k, 1); sRedo.push(entry); } shapeGo(entry, true); });
     } catch (e) {
       toast("Не вдалося: " + e.message, true);
     }
@@ -265,7 +271,7 @@ const Editor = (() => {
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
       li.innerHTML = `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
-          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(len(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
+          <span class="ed-num">№${c.num}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${esc(c.title)}</div>${trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
           : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(c.start_sec)}${r === "drop" ? " · не беру" : ""}</span><span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span></div></div>`;
@@ -373,7 +379,7 @@ const Editor = (() => {
     if (document.activeElement !== $("edClipTitle")) $("edClipTitle").textContent = c.title || "";
     $("edScore").innerHTML = c.virality_score != null ? `<span title="Місце серед кліпів цього відео: 99 найкращий, 40 найслабший. ШІ дав ${esc(c.virality_score)}">оцінка ШІ <b>★ ${esc(scoreOf(c))}</b></span>` : "";
     $("edPromote").hidden = !(c.reserve && !c.review_status);
-    $("vxNo").textContent = `№${c.num} · ${durLabel(len(c))}${inParts(c) ? " · 2 частини" : ""}`;
+    $("vxNo").textContent = `№${c.num} · ${durLabel(playLen(c))}${inParts(c) ? " · 2 частини" : ""}`;
     $("vxClipNo").textContent = c.title || "";
     ["edStatus", "vxStatus", "edStatusT"].forEach((id) => {
       const b = $(id);
@@ -1138,12 +1144,26 @@ const Editor = (() => {
     el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
   }
 
-  /** Ctrl+Z / Ctrl+Y for a status change: the clip gets its old status back and opens again. */
+  /** Undo / redo of a glue, split or moved seam: the clips of the video go back to the snapshot taken before (or after) it. */
+  async function shapeGo(e, back) {
+    if (e.pid !== pid()) return;
+    try {
+      await api(`/api/projects/${pid()}/clip-rows`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ rows: back ? e.before : e.after }) });
+      const r = await api(`/api/projects/${pid()}`);
+      const want = back ? e.opened : e.idx;
+      open(r.project, r.clips, { mode: st.mode, clip: r.clips.some((c) => c.clip_index === want) ? want : r.clips[0]?.clip_index });
+      toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${e.label}`);
+    } catch (err) {
+      toast("Не вдалося: " + err.message, true);
+    }
+  }
+  /** Ctrl+Z / Ctrl+Y for a status change or a glue / split: the clip gets its old state back and opens again. */
   async function statusGo(back) {
     const e = (back ? sLog : sRedo).pop();
     if (!e) return false;
     (back ? sRedo : sLog).push(e);
     e.tick = ++tick;
+    if (e.shape) { await shapeGo(e, back); return true; }
     const to = back ? e.prev : e.next;
     await mark(to, e.c, { undo: false, log: false });
     toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
@@ -1729,6 +1749,10 @@ const Editor = (() => {
   const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
   /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
   const cutsOf = (c) => (c?.cuts_off ? [] : savedCuts(c));
+  /** How long the clip really plays: its length without the cut-out pauses (and the cut-out gap of two glued clips). */
+  const playLen = (c) => len(c) - cutsOf(c).reduce((a, [x, y]) => a + (y - x), 0);
+  /** A moment of the source video (seconds from the clip start) as the viewer counts it: cut-out parts before it do not count. */
+  const playPos = (c, t) => t - cutsOf(c).reduce((a, [x, y]) => a + Math.max(0, Math.min(t + c.start_sec, y) - x), 0);
   const MIN_CUT = 0.15;
   /** Sorts the cuts and joins the ones that touch or overlap. */
   function mergeCuts(list) {
@@ -1830,7 +1854,7 @@ const Editor = (() => {
     const off = !!c.cuts_off && saved.length > 0;
     const fl = fillersOf(c);
     const rm = removedOf(c);
-    $("edLen").textContent = cuts.length ? `${durLabel(len(c))} → ${fmt1(len(c) - rm)} с` : durLabel(len(c));
+    $("edLen").textContent = cuts.length ? `${fmt1(len(c) - rm)} с` : durLabel(len(c)); // what really plays, not the length with the cut-out parts
     if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
     renderTraceChip();
     const btn = $("edPauses");
@@ -2674,7 +2698,9 @@ const Editor = (() => {
     return { cur: st.cur, clipIndex: c?.clip_index, num: c?.num, start: c?.start_sec, end: c?.end_sec, words: st.words.length, lastWord: st.words.length ? st.words[st.words.length - 1].end : 0, time: video().currentTime, paused: video().paused };
   }
 
-  return { init, open, close, state, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  /** Step 2 asks: is the newest action a glue / split (then Ctrl+Z / Ctrl+Y is ours)? */
+  const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !top.shape) return false; statusGo(back); return true; };
+  return { init, open, close, state, shapeKey, playLen, playPos, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());
