@@ -26,7 +26,8 @@ from core import (
     validate_clips,
 )
 from ai_selector import (
-    GeminiIncompleteError, GeminiQuotaError, GeminiUnavailableError, find_stories, rerank_clips,
+    GeminiIncompleteError, GeminiQuotaError, GeminiUnavailableError, find_clips_in_range, find_stories,
+    rerank_clips,
 )
 from clip_refiner import clip_text, refine_clips, story_split
 from languages import language_label
@@ -294,6 +295,9 @@ def find_clips_for(
             "Транскрипцію збережено, спробуйте ще раз або змініть фільтр."
         )
 
+    valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
+                             min_len, max_len, target_len, progress)
+
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
         full = bool(getattr(app_config.gemini, "rerank_full_text", False))
@@ -312,6 +316,61 @@ def find_clips_for(
             proj, ai_segments, segments, words, detected_lang, canonical_filter)
     # which Gemini model chose the clips (shown on the video card); clip_ai_model() reads it back
     return [{**c, "_model": ai_model} for c in valid_clips] if ai_model else valid_clips
+
+
+GAP_MIN_SEC = 480.0       # a stretch with no clips longer than this gets one more look
+GAP_MAX_COUNT = 3         # at most this many extra requests per video
+GAP_SEC_PER_CLIP = 180.0  # ask for about one clip per 3 minutes of gap
+GAP_MAX_CLIPS = 5
+
+
+def find_gaps(clips: List[Dict[str, Any]], duration: float, min_gap: float = GAP_MIN_SEC,
+              max_gaps: int = GAP_MAX_COUNT) -> List[tuple]:
+    """Stretches (start, end) longer than min_gap with no clip: between clips and from the last clip
+    to the end of the video (the tail comes first). The beginning of the video is not a gap."""
+    ordered = sorted(clips, key=lambda c: c["start"])
+    gaps: List[tuple] = []
+    for a, b in zip(ordered, ordered[1:]):
+        if b["start"] - a["end"] > min_gap:
+            gaps.append((float(a["end"]), float(b["start"])))
+    tail = None
+    if ordered and duration - ordered[-1]["end"] > min_gap:
+        tail = (float(ordered[-1]["end"]), float(duration))
+    gaps.sort(key=lambda g: g[0] - g[1])  # biggest first
+    gaps = ([tail] if tail else []) + gaps
+    return gaps[:max_gaps]
+
+
+def _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
+               min_len, max_len, target_len, progress):
+    """Safety net for long videos: ask Gemini again about stretches that got no clips. Never fails the job."""
+    try:
+        gaps = find_gaps(valid_clips, proj["duration"])
+        added: List[Dict[str, Any]] = []
+        for g_start, g_end in gaps:
+            part = [s for s in segments if s["end"] > g_start and s["start"] < g_end]
+            if not part:
+                continue
+            want = max(1, min(GAP_MAX_CLIPS, round((g_end - g_start) / GAP_SEC_PER_CLIP)))
+            progress(0.88, f"Дивлюся ще раз ділянку {int(g_start // 60)}–{int(g_end // 60)} хв...")
+            try:
+                raw = find_clips_in_range(part, want, min_len, max_len, canonical_filter,
+                                          detected_lang, target_len)
+            except Exception as e:  # noqa: BLE001 - the main result stands without the extra clips
+                log.warning(f"Gap {g_start:.0f}-{g_end:.0f}s: extra search failed ({e}); keeping what we have")
+                continue
+            raw = [c for c in raw if g_start - 5 <= float(c.get("start", -1)) and float(c.get("end", 0)) <= g_end + 5]
+            rough = validate_clips(raw, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+            added += refine_clips(
+                rough, words, video_duration=proj["duration"], count=want, min_len=min_len, max_len=max_len,
+                max_overlap=app_config.clips.max_overlap_sec, segments=part, merge=False)
+        if not added:
+            return valid_clips
+        log.info(f"Gap-fill added {len(added)} clips in {len(gaps)} quiet stretch(es)")
+        return sorted(valid_clips + added, key=lambda c: c["start"])
+    except Exception as e:  # noqa: BLE001
+        log.warning(f"Gap-fill skipped: {e}")
+        return valid_clips
 
 
 def find_stories_for(

@@ -561,7 +561,7 @@ def _call_gemini_single_window(
         )
     else:
         scope = "фрагмента відео"
-        count_rule = f"- Кількість фрагментів: рівно {count}"
+        count_rule = f"- Кількість фрагментів: рівно {count}. Розподіль їх по ВСЬОМУ фрагменту, перевір і кінець, не лише початок"
         hook_rule = ""
     goal = (
         "Шукай ДОВГІ ІСТОРІЇ, які дивляться до кінця: інтрига з перших секунд, напруга росте, сильний фінал.\n"
@@ -808,6 +808,31 @@ def _retry_later(err: Exception) -> bool:
     return str(err) != GEMINI_BAD_KEY_MESSAGE
 
 
+MAX_WINDOW_SEC = 1200.0  # longest stretch of video one Gemini request looks at (20 min)
+
+
+def find_clips_in_range(
+    segments: list[dict],
+    count: int,
+    min_len: int,
+    max_len: int,
+    filter_mode: str,
+    detected_lang: str,
+    target_len: Optional[float] = None,
+    client=None,
+) -> list[dict]:
+    """One extra request for a stretch of the video that got no clips (gap-fill). Raises like a window."""
+    if not segments:
+        return []
+    return _window_with_rate_retry(
+        0, 1,
+        client=client or get_gemini_client(),
+        segments=segments, count=count, min_len=min_len, max_len=max_len,
+        filter_mode=filter_mode, detected_lang=detected_lang, target_len=target_len,
+        gate=None, overload=_OverloadWatch(),
+    )
+
+
 def analyze_and_find_clips(
     client=None,
     segments: list[dict] = None,
@@ -842,7 +867,11 @@ def analyze_and_find_clips(
     max_clips_per_prompt = 15
     chunks_by_chars = math.ceil(total_chars / _MAX_TRANSCRIPT_CHARS) if total_chars > _MAX_TRANSCRIPT_CHARS else 1
     chunks_by_count = math.ceil(count / max_clips_per_prompt) if count > max_clips_per_prompt else 1
-    num_chunks = max(chunks_by_chars, chunks_by_count)
+    # Long videos: a window longer than MAX_WINDOW_SEC makes Gemini take the first strong moments
+    # and leave the end of the window (and of the video) empty, so cap the window by time too.
+    span = float(segments[-1].get("end", 0)) - float(segments[0].get("start", 0))
+    chunks_by_time = math.ceil(span / MAX_WINDOW_SEC) if span > MAX_WINDOW_SEC else 1
+    num_chunks = max(chunks_by_chars, chunks_by_count, chunks_by_time)
 
     if num_chunks <= 1:
         windows = [segments]
