@@ -42,7 +42,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 13  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 14  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -1277,9 +1277,15 @@ def _plan_layout(faces: Dict[str, Any], mode: str = "auto", duration: Optional[f
 FOCUS_CHOICES = ("auto", "left", "right", "both", "swap", "p1", "p2")
 MAX_PEOPLE = 4           # people «Авто» tells apart in one shot
 SPEAKER_RATIO = 1.4      # one mouth moves this much more than the other's: that one talks
+LOGIT_GAP = 2.0         # 3+ people: chances saturate near 1 (0.98 vs 0.83 is no 1.4x), so a lead is also read on the odds scale
 MOUTH_QUIET = 0.25       # both mouths below this (smoothed): nobody visibly talks, keep what is on screen
 MIN_SPEAKER_RUN = 1.5    # s; a shorter turn doesn't move the camera (a "yes" or a laugh of the listener)
 MIN_BLUR_SHOT = 1.0      # s; a shot this long without faces (a graphic, the table) is shown whole
+
+
+def _logit(p: float) -> float:
+    p = min(0.995, max(0.005, p))
+    return math.log(p / (1 - p))
 
 
 def _merge_fragments(tracks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -1381,9 +1387,17 @@ def _people(shot: List[Tuple[float, List[List[float]]]]) -> List[Dict[str, Any]]
     if not people:  # every face is tiny (a far-away shot): nobody to frame
         return []
     people = sorted(people, key=lambda p: p["h"] * p["w"], reverse=True)
-    row = sum(p["cy"] for p in people[:2]) / len(people[:2])  # people sit on one row: a face far above or below it is a poster, not a guest
-    extra = [p for p in people[2:] if p["h"] >= 0.6 * top and len(p["hits"]) >= 0.5 * len(shot) and abs(p["cy"] - row) <= top]
-    return sorted(people[:2] + extra[:MAX_PEOPLE - 2], key=lambda p: p["cx"])
+    # People sit on one row: a face far above or below it is a poster, not a guest. The row is not the middle of
+    # the two biggest faces: a standing host and a seated guest are far apart in height, and a standing woman next
+    # to the host sat outside that middle. A 3rd/4th face counts when it is level with ANY person already kept.
+    kept = people[:2]
+    extra: List[Dict[str, Any]] = []
+    for p in people[2:]:
+        if len(kept) + len(extra) >= MAX_PEOPLE:
+            break
+        if p["h"] >= 0.6 * top and len(p["hits"]) >= 0.5 * len(shot) and min(abs(p["cy"] - q["cy"]) for q in kept + extra) <= top:
+            extra.append(p)
+    return sorted(kept + extra, key=lambda p: p["cx"])
 
 
 def _together(a: Dict[str, Any], b: Dict[str, Any], cw: float) -> bool:
@@ -1444,7 +1458,7 @@ def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Di
             auto.append(None)
             continue
         (a, ka), b = known[0], (known[1] if len(known) > 1 else (0.0, None))
-        if b[1] is None or a >= SPEAKER_RATIO * b[0]:
+        if b[1] is None or a >= SPEAKER_RATIO * b[0] or (k_all >= 3 and _logit(a) - _logit(b[0]) >= LOGIT_GAP):
             auto.append(ka)
         else:
             auto.append(("both", min(ka, b[1]), max(ka, b[1])))

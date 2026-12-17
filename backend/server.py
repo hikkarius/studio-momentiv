@@ -1503,6 +1503,11 @@ def get_vertical_bg(project_id: str, name: str):
 FACES_TRIM_PAD = 5.0  # after a trim the new scan reaches this far past the clip, so the next drags reuse it
 
 
+# Bumped when vertical_render._people changes who counts as a person: a file scored for the older people is
+# scored again once (only a file with three or more people in a shot costs time), the faces themselves are kept.
+ASD_PEOPLE_VERSION = 2
+
+
 def _slice_faces(faces: Dict[str, Any], offset: float, dur: float) -> Dict[str, Any]:
     """Face samples of a wider scan → the clip's own part; times stay relative to the clip's start."""
     lo, hi = offset - 0.01, offset + dur + 0.01
@@ -1526,7 +1531,7 @@ def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[fl
         if asd:
             try:
                 f = active_speaker.score_faces(source_path, a, b, f)
-                f["many"] = True  # scored for every shot with two or more people (not only two)
+                f["many"] = ASD_PEOPLE_VERSION  # scored for every shot with two or more people (not only two)
             except Exception as e:  # the mouth movement still tells who talks, only less surely
                 log.warning(f"Light-ASD failed for clip {idx}: {e}")
                 f["speaker"] = "mouth"
@@ -1549,7 +1554,7 @@ def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[fl
             out["cuts"] = sorted(set(out["cuts"] + [round(last_b - s0, 3), round(off, 3)] + cuts))
             if f.get("speaker") != out.get("speaker"):
                 out["speaker"] = "mouth"
-            out["many"] = bool(out.get("many") and f.get("many"))
+            out["many"] = ASD_PEOPLE_VERSION if out.get("many") == ASD_PEOPLE_VERSION and f.get("many") == ASD_PEOPLE_VERSION else False
         last_b = b
     if len(parts) > 1:
         out["pieces"] = True  # a scan of the pieces only; an older file of the whole span is made again
@@ -1579,7 +1584,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
             except Exception as e:
                 log.warning(f"Light-ASD (3+ people) failed for clip {idx}: {e}")
                 return faces
-        faces["many"] = True
+        faces["many"] = ASD_PEOPLE_VERSION
         try:
             f.write_text(json.dumps(faces), encoding="utf-8")
         except OSError:
@@ -1602,7 +1607,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
                 continue
             if seams and not faces.get("pieces"):
                 continue  # scanned over the whole span, with the video between the pieces
-            if asd and faces.get("speaker") == "light-asd" and not faces.get("many"):
+            if asd and faces.get("speaker") == "light-asd" and faces.get("many") != ASD_PEOPLE_VERSION:
                 faces = _score_many(f, faces, s0, e0)
             return faces if abs(s0 - start) < 0.01 and abs(e0 - end) < 0.01 else _slice_faces(faces, start - s0, end - start)
         return None
