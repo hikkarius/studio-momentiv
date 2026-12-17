@@ -365,8 +365,8 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None, 
                 frac = v
             try:
                 on_progress(frac, msg)
-            except Exception:  # job_runner.Cancelled is not an Exception: it goes through
-                pass
+            except Exception as exc:  # job_runner.Cancelled is not an Exception: it goes through
+                log.debug("Колбек прогресу черги впав: %s", exc)
 
         def video_cb(frac: float, _msg: str) -> None:
             with lock:
