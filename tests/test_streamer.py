@@ -124,6 +124,34 @@ def test_plan_top_fills_the_phone_and_puts_subtitles_on_the_seam():
     assert sp["blur"][0] <= CAM[0] and sp["blur"][2] >= CAM[2]
 
 
+def test_clean_game_box():
+    assert streamer.clean_look({})["game_box"] is None
+    assert streamer.clean_game_box([0.5, 0.1, 0.4, 0.8]) == [0.5, 0.1, 0.4, 0.8]
+    assert streamer.clean_game_box([0.9, 0.9, 0.5, 0.5]) == [0.9, 0.9, 0.1, 0.1]  # kept inside the frame
+    assert streamer.clean_game_box([0, 0, 0.001, 0.001]) == [0.0, 0.0, 0.06, 0.06]
+    for bad in (None, "x", [1, 2, 3], [0, 0, float("inf"), 1], ["a", 0, 1, 1]):
+        assert streamer.clean_game_box(bad) is None
+    assert streamer.clean_look({"game_box": [0.2, 0.2, 0.5, 0.5]})["game_box"] == [0.2, 0.2, 0.5, 0.5]
+    assert streamer.clean_look({"game_box": "junk"}, {"game_box": [0.2, 0.2, 0.5, 0.5]})["game_box"] is None
+
+
+def test_plan_top_with_free_game_box_shows_exactly_the_box():
+    box = [0.5, 0.1, 0.4, 0.8]  # tall and narrow
+    sp = streamer.plan(CAM, FACE, 1920, 1080, {"layout": "top", "game_box": box})
+    cam, game = sp["parts"]
+    assert game["src"] == pytest.approx(box, abs=1e-3)
+    assert cam["dst"][3] + game["dst"][3] == 1920
+
+
+def test_plan_full_and_pip_use_the_free_game_box():
+    box = [0.3, 0.2, 0.5, 0.4]
+    for layout in ("full", "pip"):
+        sp = streamer.plan(CAM, FACE, 1920, 1080, {"layout": layout, "game_box": box})
+        game = next(p for p in sp["parts"] if p["role"] == "game")
+        sx, sy, sw, sh = game["src"]
+        assert sx >= box[0] - 1e-3 and sy >= box[1] - 1e-3 and sx + sw <= box[0] + box[2] + 1e-3 and sy + sh <= box[1] + box[3] + 1e-3
+
+
 def test_plan_share_game_x_and_other_layouts():
     big = streamer.plan(CAM, FACE, 1920, 1080, {"share": 0.45})
     assert big["parts"][0]["dst"][3] == 864
