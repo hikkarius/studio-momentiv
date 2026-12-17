@@ -75,6 +75,9 @@ def _cases(n=400, seed=7):
         if r() < 0.4:
             look["full_win"] = {"cam_w": round(rnd.uniform(0.2, 1.1), 4), "cam_x": round(r(), 4), "cam_y": round(r(), 4),
                                 "game_w": round(rnd.uniform(0.2, 4), 4), "game_cy": round(rnd.uniform(-1, 2), 4)}
+        if r() < 0.4:  # the free game frame (sometimes invalid on purpose)
+            look["game_box"] = rnd.choice([[round(r(), 4), round(r(), 4), round(rnd.uniform(0.01, 1.1), 4), round(rnd.uniform(0.01, 1.1), 4)],
+                                           [0.5, 0.1, 0.4, 0.8], [0, 0, 1, 1], [0.1, 0.1], "x"])
         look["round"] = r() < 0.5
         look["divider"] = r() < 0.5
         look["frame"] = rnd.choice(["none", "white", "cam", "gold", "nonsense"])

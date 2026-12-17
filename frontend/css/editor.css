@@ -890,6 +890,12 @@
 .vx-gameb i[data-h="ne"] { right: 2px; top: 2px; }
 .vx-gameb i[data-h="sw"] { left: 2px; bottom: 2px; }
 .vx-gameb i[data-h="se"] { right: 2px; bottom: 2px; }
+.vx-gameb i[data-h="n"] { left: calc(50% - 8px); top: 2px; cursor: ns-resize; }
+.vx-gameb i[data-h="s"] { left: calc(50% - 8px); bottom: 2px; cursor: ns-resize; }
+.vx-gameb i[data-h="w"] { left: 2px; top: calc(50% - 8px); cursor: ew-resize; }
+.vx-gameb i[data-h="e"] { right: 2px; top: calc(50% - 8px); cursor: ew-resize; }
+.vx-gameb i[data-h="nw"], .vx-gameb i[data-h="se"] { cursor: nwse-resize; }
+.vx-gameb i[data-h="ne"], .vx-gameb i[data-h="sw"] { cursor: nesw-resize; }
 .vx-camb.low span { top: auto; bottom: -27px; border-radius: 0 6px 6px 6px; }
 /* «Стрім»: size, zoom and styling of the webcam and the game */
 .vx-look { display: flex; flex-direction: column; gap: 10px; }
