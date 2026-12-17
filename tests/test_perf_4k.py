@@ -243,3 +243,54 @@ def test_cuda_scale_try_comes_first_and_is_dropped_after_a_failure(monkeypatch):
     assert all("-hwaccel_output_format" not in t for t in hwdec.decode_tries("x.mp4"))
     hwdec.cuda_scale_failed("x.mp4")
     assert all("-hwaccel_output_format" not in t for t in hwdec.decode_tries("x.mp4", gpu_scale=True))
+
+
+def test_frames_to_cpu_only_touches_graphs_with_frames_on_the_gpu():
+    graph = "[0:v]split=2[a][b];[a]crop=100:100[v]"
+    assert hwdec.frames_to_cpu(["-c:v", "libdav1d"], graph) == graph
+    assert hwdec.frames_to_cpu(["-hwaccel", "auto"], graph) == graph
+    gpu = hwdec.frames_to_cpu(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], graph)
+    assert gpu == "[0:v]hwdownload,format=nv12[hwd];[hwd]split=2[a][b];[a]crop=100:100[v]"
+    # boxblur would blur the interleaved colour plane of nv12 as one: it gets planar frames
+    assert hwdec.frames_to_cpu(["-hwaccel_output_format", "cuda"], "[0:v]boxblur=5:1[v]").startswith(
+        "[0:v]hwdownload,format=nv12,format=yuv420p[hwd];[hwd]boxblur")
+
+
+def _render_commands(monkeypatch, tmp_path, **kw):
+    """Runs render_vertical with the GPU decode way available and records the ffmpeg commands (every way fails)."""
+    import vertical_render as vr
+    monkeypatch.setattr(hwdec, "HWDEC", {"on": True})
+    monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
+    monkeypatch.setattr(hwdec, "_cuda_scale_works", lambda s, c: True)
+    monkeypatch.setattr(hwdec, "_gpu_decodes", lambda s, c: True)
+    monkeypatch.setattr(vr, "probe_size", lambda s: (3840, 2160))
+    monkeypatch.setattr(vr, "RENDER_TMP", tmp_path / "work")
+    cmds = []
+    def fake_run(cmd, **k):
+        if cmd[0] == "ffprobe":
+            return subprocess.CompletedProcess(cmd, 0, "30\n" if k.get("text") else b"30\n", "")
+        cmds.append(cmd)
+        return subprocess.CompletedProcess(cmd, 1, b"", b"")
+    monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
+    src = tmp_path / "s.mp4"
+    src.write_bytes(b"x")
+    with pytest.raises(RuntimeError):
+        vr.render_vertical(str(src), 0.0, 10.0, str(tmp_path / "o.mp4"), vr.Layout("blur"), None, **kw)
+    return cmds
+
+
+def test_render_copies_frames_off_the_gpu_in_one_go(monkeypatch, tmp_path):
+    """A 4K source is decoded on the GPU and its frames copied to memory by hwdownload (not by ffmpeg's slower
+    automatic copy); a failed run falls back to the old way and finally to the processor."""
+    cmds = _render_commands(monkeypatch, tmp_path)
+    graphs = [c[c.index("-filter_complex") + 1] for c in cmds]
+    assert "-hwaccel_output_format" in cmds[0]
+    assert graphs[0].startswith("[0:v]hwdownload,format=nv12")  # (a «blur» layout has boxblur: planar frames, see frames_to_cpu)
+    assert "[hwd]" in graphs[0]
+    assert "[0:v]" not in graphs[0][len("[0:v]"):]  # the source is read once
+    assert any("-hwaccel_output_format" not in c and graphs[i].startswith("[0:v]") for i, c in enumerate(cmds))  # the way back
+
+
+def test_glued_render_keeps_the_old_decode_way(monkeypatch, tmp_path):
+    cmds = _render_commands(monkeypatch, tmp_path, cuts_rel=[(3.0, 8.0)], seams_rel=[(3.0, 8.0)])
+    assert cmds and all("-hwaccel_output_format" not in c for c in cmds)
