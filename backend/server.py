@@ -4,6 +4,7 @@ Serves modern REST API, SSE real-time job progress, safe media range streaming, 
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import asyncio
 from contextlib import asynccontextmanager
 import hashlib
@@ -1509,7 +1510,8 @@ def _slice_faces(faces: Dict[str, Any], offset: float, dur: float) -> Dict[str, 
     return {**faces, "samples": samples, "cuts": cuts}
 
 
-def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[float]], asd: bool, idx: Any) -> Dict[str, Any]:
+def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[float]], asd: bool, idx: Any,
+                     workers: int = 3) -> Dict[str, Any]:
     """Faces of [s0, e0] for a clip that may be glued: only its pieces are decoded, never the video between them
     (a 3-piece clip of one minute spans ~14 min of 4K). Times are relative to s0 like detect_faces' own;
     the seam edges are added as cuts. Without seams it is one detect_faces + score_faces run."""
@@ -1517,7 +1519,8 @@ def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[fl
     parts = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > 0.05] or [(s0, e0)]
     out: Optional[Dict[str, Any]] = None
     last_b = s0
-    for a, b in parts:
+    def scan(ab):
+        a, b = ab
         f = vertical_render.detect_faces(source_path, a, b)
         if asd:
             try:
@@ -1526,6 +1529,15 @@ def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[fl
             except Exception as e:  # the mouth movement still tells who talks, only less surely
                 log.warning(f"Light-ASD failed for clip {idx}: {e}")
                 f["speaker"] = "mouth"
+        return f
+
+    # the pieces are independent: their decoding and scoring run side by side (same result, less waiting)
+    if len(parts) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(parts))) as pool:
+            found = list(pool.map(scan, parts))
+    else:
+        found = [scan(ab) for ab in parts]
+    for (a, b), f in zip(parts, found):
         off = a - s0
         samples = [[round(t + off, 3), fs] for t, fs in f.get("samples", [])]
         cuts = [round(t + off, 3) for t in f.get("cuts", [])]
