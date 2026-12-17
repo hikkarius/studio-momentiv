@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from backend import db
-from format_detect import is_auto, suggest_mode
+from format_detect import is_auto, pick_mode, suggest_mode
 from constants import resolve_filter_mode
 from core import (
     analyze_and_find_clips,
@@ -461,8 +461,11 @@ def _run_analyze_worker_locked(
         if not segments:
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
-        hint = suggest_mode(segments, proj["duration"])
         hint_text = ""
+        if is_auto(filter_mode):
+            hint = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
+        else:
+            hint = suggest_mode(segments, proj["duration"])
         if is_auto(filter_mode):  # «Авто»: the transcript tells which kind of show this is
             canonical_filter = hint[0] if hint else resolve_filter_mode("Viral Hooks")
             log.info("Auto search mode → %s", canonical_filter.value)
