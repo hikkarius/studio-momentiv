@@ -323,3 +323,27 @@ def test_run_analyze_worker_transcribe_exception_marks_failed(tmp_path, monkeypa
     job = db.get_job(job_id)
     assert job["status"] == "failed"
     assert "FFmpeg audio decode failure" in job["error"]
+
+
+def test_run_analyze_worker_auto_mode_picks_a_real_mode(tmp_path, monkeypatch):
+    """«Авто» is resolved from the transcript before Gemini is asked: Gemini never sees «Auto»."""
+    from constants import FilterMode
+
+    proj_id = "test_proj_auto_mode"
+    db.create_project(proj_id, "vid.mp4", str(tmp_path / "vid.mp4"), 600.0)
+    job_id = "job_auto_mode_1"
+    db.create_job(job_id, proj_id, "analyze")
+
+    seen = {}
+
+    def fake_analyze(**kwargs):
+        seen["mode"] = kwargs["filter_mode"]
+        return [{"start": 1.0, "end": 3.0, "title": "Too short"}]
+
+    segs = [{"start": 0.0, "end": 600.0, "text": "hello"}]
+    monkeypatch.setattr("backend.job_runner.transcribe_video", lambda p, status_cb=None, language=None: (segs, [], "uk", False))
+    monkeypatch.setattr("backend.job_runner.analyze_and_find_clips", fake_analyze)
+
+    _run_analyze_worker(job_id, proj_id, clips_count=1, filter_mode="Auto")
+
+    assert seen["mode"] == FilterMode.VIRAL_HOOKS  # one long segment: nothing points to a show
