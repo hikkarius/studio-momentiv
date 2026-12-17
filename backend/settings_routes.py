@@ -37,6 +37,8 @@ FILTER_CHOICES = [
     {"value": "Actionable Advice", "label": "💡 Експертні поради"},
     {"value": "Storytelling", "label": "🎭 Емоційні історії"},
     {"value": "Comedy", "label": "🎤 Стендап і гумор"},
+    {"value": "Show Round", "label": "🎬 Раунд шоу"},
+    {"value": "Exposure", "label": "🕵️ Викриття"},
 ]
 # Only these settings can be changed from the browser
 _EDITABLE_SETTINGS = {
