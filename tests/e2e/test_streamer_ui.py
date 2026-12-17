@@ -75,15 +75,28 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.mouse.move(g["x"] + g["width"] / 2 + 60, g["y"] + g["height"] / 2, steps=4)
     page.mouse.up()
     page.wait_for_function("Vertical.state().stream.parts[1].src[0] > 0.3")
-    # a corner of the game area resizes it (game_zoom grows, the box shrinks), the preview plan follows
+    # the game frame is free: a corner resizes it in any direction (game_box), the preview plan follows
     w0 = page.locator("#vxGameB").bounding_box()["width"]
     c = page.locator("#vxGameB i[data-h='nw']").bounding_box()
     page.mouse.move(c["x"] + 8, c["y"] + 8)
     page.mouse.down()
     page.mouse.move(c["x"] + 80, c["y"] + 50, steps=4)
     page.mouse.up()
-    page.wait_for_function("Vertical.state().stream.look.game_zoom > 1.1")
+    page.wait_for_function("!!Vertical.state().stream.look.game_box")
     assert page.locator("#vxGameB").bounding_box()["width"] < w0 - 20
+    # a side moves only that side: the height stays, the width changes, so the shape of the frame changes
+    b0 = page.evaluate("Vertical.state().stream.look.game_box")
+    e = page.locator("#vxGameB i[data-h='e']").bounding_box()
+    page.mouse.move(e["x"] + 8, e["y"] + 8)
+    page.mouse.down()
+    page.mouse.move(e["x"] - 40, e["y"] + 8, steps=4)
+    page.mouse.up()
+    page.wait_for_function(f"Vertical.state().stream.look.game_box[2] < {b0[2] - 0.02}")
+    b1 = page.evaluate("Vertical.state().stream.look.game_box")
+    assert abs(b1[3] - b0[3]) < 0.002 and abs(b1[1] - b0[1]) < 0.002
+    # the phone shows that frame (a very tall one is trimmed in height: the webcam keeps at least 22% of the phone)
+    src = page.evaluate("Vertical.state().stream.parts[1].src")
+    assert abs(src[0] - b1[0]) < 0.01 and abs(src[2] - b1[2]) < 0.01, (src, b1)
 
     # «Без вебки»: the game only
     page.click("#vxCamOff")

@@ -584,3 +584,37 @@ def test_pip_graph_has_no_full_frame_blur():
     fc = streamer.video_filter(streamer.plan(CAM, FACE, 1920, 1080, {"layout": "pip"}), 1920, 1080)
     assert fc.startswith("[0:v]fps=30,")
     assert "boxblur" not in fc  # the game crop does not contain the webcam, so nothing to blur
+
+
+# ─── free game frame (look.game_box) ──────────────────────────────────────────
+
+def test_game_box_is_cleaned():
+    assert streamer.clean_look({"game_box": [0.5, 0.2, 0.9, 0.5]})["game_box"] == [0.5, 0.2, 0.5, 0.5]
+    assert streamer.clean_look({"game_box": "bad"})["game_box"] is None
+    assert streamer.clean_look({"game_box": [0, 0, 0, 0]})["game_box"] == [0.0, 0.0, 0.06, 0.06]
+    assert streamer.clean_look({})["game_box"] is None
+
+
+def test_game_box_sets_the_game_picture_and_the_split():
+    cam = [0.0, 0.0, 0.4, 0.5]
+    box = [0.5, 0.1, 0.4, 0.8]  # a tall frame on a 16:9 picture
+    p = streamer.plan(cam, None, 1920, 1080, {"layout": "top", "game_box": box})
+    game = next(x for x in p["parts"] if x["role"] == "game")
+    assert game["src"] == pytest.approx(box, abs=0.002)  # exactly the drawn frame, nothing else
+    ch = next(x for x in p["parts"] if x["role"] == "cam")["dst"][3]
+    assert ch == 1920 - game["dst"][3] and 0.22 * 1920 - 2 <= ch <= 0.6 * 1920 + 2  # its aspect decided the split
+
+
+def test_game_box_without_it_is_as_before():
+    cam = [0.0, 0.0, 0.4, 0.5]
+    a = streamer.plan(cam, None, 1920, 1080, {"layout": "top"})
+    b = streamer.plan(cam, None, 1920, 1080, {"layout": "top", "game_box": None})
+    assert a == b
+
+
+def test_game_box_follows_the_source_crop():
+    import vertical_render
+    look = vertical_render.crop_look({"game_x": 0.5, "game_box": [0.5, 0.0, 0.5, 1.0]}, [0.5, 0.0, 0.5, 1.0], 1920, 1080)
+    assert look["game_box"] == [0.0, 0.0, 1.0, 1.0]
+    gone = vertical_render.crop_look({"game_box": [0.0, 0.0, 0.4, 1.0]}, [0.5, 0.0, 0.5, 1.0], 1920, 1080)
+    assert gone["game_box"] is None

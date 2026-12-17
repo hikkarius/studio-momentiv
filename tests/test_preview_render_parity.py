@@ -67,6 +67,9 @@ def _cases(n=400, seed=7):
             look["cam_fx"], look["cam_fy"] = round(r(), 4), round(r(), 4)
         if r() < 0.5:
             look["game_x"], look["game_y"] = round(r(), 4), round(r(), 4)
+        if r() < 0.3:  # the free game frame (sometimes nonsense)
+            look["game_box"] = rnd.choice([[round(r(), 4), round(r(), 4), round(rnd.uniform(0, 1.1), 4), round(rnd.uniform(0, 1.1), 4)],
+                                           [0.5, 0.4, 0.45, 0.6], "bad", [1, 2]])
         if r() < 0.6:
             look["pip_x"], look["pip_y"], look["pip_w"] = round(r(), 4), round(r(), 4), round(rnd.uniform(0.2, 1.1), 4)
         if r() < 0.4:

@@ -40,6 +40,8 @@ LOOK_DEFAULT: Dict[str, Any] = {
     "cam_zoom": 1.0, "game_zoom": 1.0,                        # 1 = the whole webcam / the most of the game
     "cam_fx": None, "cam_fy": None,                           # centre of the webcam crop inside its frame (None = face)
     "game_x": 0.5, "game_y": 0.5,                             # centre of the game crop
+    "game_box": None,  # free frame on the main picture [x, y, w, h] (fractions of the frame), any shape; None = automatic
+                       # (the biggest piece with the phone's aspect). «top»: its aspect sets the split with the webcam
     "pip_x": 0.04, "pip_y": 0.035, "pip_w": 0.48,             # «Гра на весь екран»: the window, fractions of the phone
     "game_w": None, "game_cx": 0.5, "game_cy": 0.5,           # «Гра на весь екран»: the game as a window too (None = whole
                                                               # phone); its width and centre in phone widths/heights
@@ -284,6 +286,24 @@ def _clean_full_win(v: Any) -> Optional[Dict[str, float]]:
     return out or None
 
 
+GAME_BOX_MIN = 0.06  # the smallest side of the free game frame, a fraction of the frame
+
+
+def clean_game_box(v: Any) -> Optional[List[float]]:
+    """The free game frame [x, y, w, h] inside the frame, or None (automatic)."""
+    if not isinstance(v, (list, tuple)) or len(v) != 4:
+        return None
+    try:
+        x, y, w, h = (float(n) for n in v)
+    except (TypeError, ValueError):
+        return None
+    if not all(math.isfinite(n) for n in (x, y, w, h)):
+        return None
+    x, y = _clamp(x, 0.0, 1 - GAME_BOX_MIN), _clamp(y, 0.0, 1 - GAME_BOX_MIN)
+    w, h = _clamp(w, GAME_BOX_MIN, 1 - x), _clamp(h, GAME_BOX_MIN, 1 - y)
+    return [round(x, 4), round(y, 4), round(w, 4), round(h, 4)]
+
+
 def clean_look(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """User-sent look (may be partial) over `base` (default LOOK_DEFAULT) → every key, in range."""
     o = dict(LOOK_DEFAULT)
@@ -312,6 +332,8 @@ def clean_look(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any
     num("cam_fy", 0.0, 1.0, True)
     num("game_x", 0.0, 1.0)
     num("game_y", 0.0, 1.0)
+    if "game_box" in raw:
+        o["game_box"] = clean_game_box(raw["game_box"])
     num("pip_w", 0.25, 1.0)
     num("game_w", 0.2, 4.0, True)
     num("game_cx", -1.0, 2.0)
@@ -364,6 +386,8 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
     share = lk["share"]
     game_focus = (lk["game_x"] * W, lk["game_y"] * H)
     frame = (0.0, 0.0, W, H)
+    gbx = lk["game_box"]
+    gframe = (gbx[0] * W, gbx[1] * H, gbx[2] * W, gbx[3] * H) if gbx else frame  # where the game picture is taken from
     m = 0.0
     if cam:
         cb = (cam[0] * W, cam[1] * H, cam[2] * W, cam[3] * H)
@@ -389,13 +413,15 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
     parts: List[Dict[str, Any]] = []
     bg, pos, hook_pos, divider, nick_at = False, None, None, None, None
     if layout == "game":
-        parts.append(part("game", _fit(OUT_W / OUT_H, frame, game_focus, lk["game_zoom"], 0.5), (0, 0, OUT_W, OUT_H)))
+        parts.append(part("game", _fit(OUT_W / OUT_H, gframe, game_focus, lk["game_zoom"], 0.5), (0, 0, OUT_W, OUT_H)))
         nick_at = NICK_TOP
     elif layout == "top":
+        if gbx:  # the free frame sets the split: the game gets the height its own aspect needs
+            share = _clamp(1 - OUT_W * gframe[3] / gframe[2] / OUT_H, SHARE_MIN, SHARE_MAX)
         ch = _even(OUT_H * share)
         parts.append(part("cam", _fit(OUT_W / ch, cb, f, lk["cam_zoom"]), (0, 0, OUT_W, ch)))
         gh = OUT_H - ch
-        parts.append(part("game", _fit(OUT_W / gh, frame, game_focus, lk["game_zoom"], 0.5), (0, ch, OUT_W, gh)))
+        parts.append(part("game", _fit(OUT_W / gh, gframe, game_focus, lk["game_zoom"], 0.5), (0, ch, OUT_W, gh)))
         pos = _jsround(1000 * ch / OUT_H) / 10
         if lk["divider"]:
             divider = [0, ch - 3, OUT_W, 6]
@@ -408,9 +434,11 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         ph = _even(pw * cb[3] / cb[2])
         px = int(_clamp(fw.get("cam_x", 0.0) * OUT_W, 0, OUT_W - pw))
         py = int(_clamp(fw.get("cam_y", 0.0) * OUT_H, 0, OUT_H - ph))
-        gbox = frame
+        gbox = gframe
         cam_l, cam_r = cam[0], cam[0] + cam[2]
-        if cam_r <= 0.4:
+        if gbx:
+            pass  # the user drew the game frame: it already leaves the webcam out
+        elif cam_r <= 0.4:
             gbox = (cam_r * W + 2, 0.0, W - cam_r * W - 2, H)
         elif cam_l >= 0.6:
             gbox = (0.0, 0.0, cam_l * W - 2, H)
@@ -433,7 +461,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         ow, oh = pw + 2 * b, ph + 2 * b
         px = int(_clamp(lk["pip_x"] * OUT_W, 0, OUT_W - ow))
         py = int(_clamp(lk["pip_y"] * OUT_H, 0, OUT_H - oh))
-        game, bg = _game_window(lk, frame, game_focus)
+        game, bg = _game_window(lk, gframe, game_focus)
         parts.append({**part("game", game["src"], game["dst"]), "win": game["win"]})
         parts.append(part("cam", _fit(cb[2] / cb[3], cb, f, lk["cam_zoom"]), (px, py, ow, oh), b,
                           PIP_RADIUS if lk["round"] else 0))

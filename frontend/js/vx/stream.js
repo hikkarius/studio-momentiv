@@ -219,11 +219,11 @@ VxParts.stream = (K) => {
       // that window back where the preset puts it; the other stays
       const fw = { ...(look().full_win || {}) };
       Object.keys(fw).filter((k) => k.startsWith(st.sel === "cam" ? "cam_" : "game_")).forEach((k) => delete fw[k]);
-      commitLook(st.sel === "cam" ? { cam_zoom: 1, cam_fx: null, cam_fy: null, full_win: fw } : { game_zoom: 1, game_x: 0.5, game_y: 0.5, full_win: fw });
+      commitLook(st.sel === "cam" ? { cam_zoom: 1, cam_fx: null, cam_fy: null, full_win: fw } : { game_box: null, game_zoom: 1, game_x: 0.5, game_y: 0.5, full_win: fw });
       return;
     }
     if (st.sel === "cam") commitLook({ cam_zoom: 1, cam_fx: null, cam_fy: null, share: d.share, pip_x: d.pip_x, pip_y: d.pip_y, pip_w: d.pip_w });
-    else if (st.sel === "game") commitLook({ game_zoom: 1, game_x: 0.5, game_y: 0.5, game_w: null, game_cx: 0.5, game_cy: 0.5 });
+    else if (st.sel === "game") commitLook({ game_box: null, game_zoom: 1, game_x: 0.5, game_y: 0.5, game_w: null, game_cx: 0.5, game_cy: 0.5 });
   }
 
   /** While dragging a slider or a picture: preview only. */
@@ -320,7 +320,7 @@ VxParts.stream = (K) => {
     if (cam) { put(cb, cam); cb.classList.toggle("low", cam[1] < 0.08); }
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
-    const whole = !game || (game.src[2] > 0.99 && game.src[3] > 0.99);
+    const whole = !game || (!look().game_box && game.src[2] > 0.99 && game.src[3] > 0.99);
     gb.hidden = whole;
     if (!whole) put(gb, K.cropOf() ? G.uncropBox(game.src, K.cropOf(), s.w, s.h) : game.src);
   }
@@ -378,16 +378,22 @@ VxParts.stream = (K) => {
     renderStream();
   }
 
-  /** Game area resized by a corner (the opposite corner stays): same aspect, so it is the look's game_zoom (1…3) + the new centre. */
-  function gameResize(box, z0, h, px, py) {
-    const [bx, by, bw, bh] = box;
-    const ox = h.includes("w") ? bx + bw : bx, oy = h.includes("n") ? by + bh : by;  // fixed corner
-    const sx = h.includes("w") ? -1 : 1, sy = h.includes("n") ? -1 : 1;
-    // scale from the pointer's distance to the fixed corner, along the box diagonal
-    const s = Math.max(0.05, ((px - ox) * sx * bw + (py - oy) * sy * bh) / (bw * bw + bh * bh));
-    const z = Math.max(1, Math.min(3, z0 / s)), k = z0 / z;  // k = real scale of the box
-    const nw = bw * k, nh = bh * k;
-    return { game_zoom: Math.round(z * 1000) / 1000, game_x: Math.max(0, Math.min(1, ox + sx * nw / 2)), game_y: Math.max(0, Math.min(1, oy + sy * nh / 2)) };
+  const GAME_MIN = 0.06;
+  /** The game frame as a free rectangle of the whole frame: moved, or resized by a corner / a side in any direction. It becomes the
+   *  look's game_box (zoom back to 1, because the box already is the piece that goes to the phone). */
+  function gameFree(box, h, px, py, dx, dy) {
+    const cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+    let [x0, y0, x1, y1] = [box[0], box[1], box[0] + box[2], box[1] + box[3]];
+    if (!h) {  // moved as a whole, kept inside the picture
+      const w = x1 - x0, hh = y1 - y0;
+      x0 = cl(x0 + dx, 0, 1 - w); y0 = cl(y0 + dy, 0, 1 - hh); x1 = x0 + w; y1 = y0 + hh;
+    } else {
+      if (h.includes("w")) x0 = cl(px, 0, x1 - GAME_MIN);
+      if (h.includes("e")) x1 = cl(px, x0 + GAME_MIN, 1);
+      if (h.includes("n")) y0 = cl(py, 0, y1 - GAME_MIN);
+      if (h.includes("s")) y1 = cl(py, y0 + GAME_MIN, 1);
+    }
+    return { game_box: [r4(x0), r4(y0), r4(x1 - x0), r4(y1 - y0)], game_zoom: 1, game_x: r4((x0 + x1) / 2), game_y: r4((y0 + y1) / 2) };
   }
 
   /** «Рамки на кадрі»: dragging the webcam frame (move or a corner) and the game area. */
@@ -403,17 +409,14 @@ VxParts.stream = (K) => {
     const cam0 = camOf() ? [...camOf()] : null;
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
-    const g0 = game ? [game.src[0] + game.src[2] / 2, game.src[1] + game.src[3] / 2] : [0.5, 0.5];
-    const g0f = fullPt(g0);  // the drag is over the whole frame, the look keeps whole-frame fractions
     const mode = onCam ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
     const gbEl = $("vxGameB");
     const box0 = [parseFloat(gbEl.style.left) / 100, parseFloat(gbEl.style.top) / 100, parseFloat(gbEl.style.width) / 100, parseFloat(gbEl.style.height) / 100];
-    const z0 = look().game_zoom;
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const move = (ev) => {
       const dx = (ev.clientX - r.left) / r.width - x0, dy = (ev.clientY - r.top) / r.height - y0;
-      if (mode === "game") { liveLook({ game_x: clamp(g0f[0] + dx, 0, 1), game_y: clamp(g0f[1] + dy, 0, 1) }); return; }
-      if (mode.startsWith("g:")) { liveLook(gameResize(box0, z0, mode.slice(2), x0 + dx, y0 + dy)); return; }
+      if (mode === "game") { liveLook(gameFree(box0, "", 0, 0, dx, dy)); return; }
+      if (mode.startsWith("g:")) { liveLook(gameFree(box0, mode.slice(2), x0 + dx, y0 + dy, 0, 0)); return; }
       let [x, y, w, h] = cam0;
       if (mode === "move") { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - h); }
       else {
@@ -430,8 +433,11 @@ VxParts.stream = (K) => {
     const up = () => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
-      if (mode === "game") { if (st.live) commitLook({ game_x: st.live.game_x, game_y: st.live.game_y }); return; }
-      if (mode.startsWith("g:")) { if (st.live) commitLook({ game_x: st.live.game_x, game_y: st.live.game_y, game_zoom: st.live.game_zoom }); return; }
+      if (mode === "game" || mode.startsWith("g:")) {
+        const l = st.live;
+        if (l) commitLook({ game_box: l.game_box, game_zoom: l.game_zoom, game_x: l.game_x, game_y: l.game_y });
+        return;
+      }
       const d = st.drag;
       if (d && d.cam) saveStream({ cam: d.cam.map(r4) });
     };

@@ -6,10 +6,10 @@
  */
 window.VerticalGeometry = (function () {
   const OW = 1080, OH = 1920;
-  const LOOK_DEFAULT = { layout: "top", share: 0.34, cam_zoom: 1, game_zoom: 1, cam_fx: null, cam_fy: null, game_x: 0.5, game_y: 0.5,
+  const LOOK_DEFAULT = { layout: "top", share: 0.34, cam_zoom: 1, game_zoom: 1, cam_fx: null, cam_fy: null, game_x: 0.5, game_y: 0.5, game_box: null,
     pip_x: 0.04, pip_y: 0.035, pip_w: 0.48, game_w: null, game_cx: 0.5, game_cy: 0.5, full_win: null, round: false, frame: "white", divider: false,
     nick: "", nick_style: "twitch", nick_x: null, nick_y: null };
-  const SIZE_KEYS = ["share", "cam_zoom", "game_zoom", "cam_fx", "cam_fy", "game_x", "game_y", "pip_x", "pip_y", "pip_w", "game_w", "game_cx", "game_cy", "full_win"];
+  const SIZE_KEYS = ["share", "cam_zoom", "game_zoom", "cam_fx", "cam_fy", "game_x", "game_y", "game_box", "pip_x", "pip_y", "pip_w", "game_w", "game_cx", "game_cy", "full_win"];
   const FRAME_COLORS = { none: null, white: "FFFFFF", cam: "9146FF", gold: "E6C068" };
   const PIP_BORDER = 6, PIP_RADIUS = 28, NICK_TOP = [36, 48];
   // streamer.NICK_STYLES: canvas font, size, uppercase, padding x, padding y, icon width
@@ -38,6 +38,16 @@ window.VerticalGeometry = (function () {
     }
     return Object.keys(out).length ? out : null;
   }
+  const GAME_BOX_MIN = 0.06;
+  /** Twin of streamer.clean_game_box: the free game frame [x, y, w, h] in the frame, or null (automatic). */
+  function cleanGameBox(v) {
+    if (!Array.isArray(v) || v.length !== 4) return null;
+    const n = v.map(Number);
+    if (!n.every(Number.isFinite)) return null;
+    const x = clampN(n[0], 0, 1 - GAME_BOX_MIN), y = clampN(n[1], 0, 1 - GAME_BOX_MIN);
+    const w = clampN(n[2], GAME_BOX_MIN, 1 - x), h = clampN(n[3], GAME_BOX_MIN, 1 - y);
+    return [x, y, w, h].map((q) => Math.round(q * 1e4) / 1e4);
+  }
   function cleanLook(raw) {
     const o = { ...LOOK_DEFAULT, ...(raw || {}) };
     const num = (k, lo, hi, nullable) => {
@@ -51,6 +61,7 @@ window.VerticalGeometry = (function () {
     num("pip_w", 0.25, 1); num("pip_x", 0, 1); num("pip_y", 0, 1); num("nick_x", 0, 1, true); num("nick_y", 0, 1, true);
     num("game_w", 0.2, 4, true); num("game_cx", -1, 2); num("game_cy", -1, 2);
     o.full_win = cleanFullWin(o.full_win);
+    o.game_box = cleanGameBox(o.game_box);
     if (!(o.nick_style in NICK_STYLES)) o.nick_style = "twitch";
     if (!(o.frame in FRAME_COLORS)) o.frame = "white";
     o.round = !!o.round; o.divider = !!o.divider;
@@ -91,6 +102,8 @@ window.VerticalGeometry = (function () {
     const layout = cam ? lk.layout : "game";
     const gf = [lk.game_x * W, lk.game_y * H];
     const frame = [0, 0, W, H];
+    const gbx = lk.game_box;
+    const gframe = gbx ? [gbx[0] * W, gbx[1] * H, gbx[2] * W, gbx[3] * H] : frame;  // where the game picture is taken from
     let cb = null, f = null, m = 0;
     if (cam) {
       cb = [cam[0] * W, cam[1] * H, cam[2] * W, cam[3] * H];
@@ -107,13 +120,15 @@ window.VerticalGeometry = (function () {
     const parts = [];
     let bg = false, pos = null, hookPos = null, divider = null, at = null;
     if (layout === "game") {
-      parts.push(part("game", fit(OW / OH, frame, gf, lk.game_zoom, 0.5), [0, 0, OW, OH]));
+      parts.push(part("game", fit(OW / OH, gframe, gf, lk.game_zoom, 0.5), [0, 0, OW, OH]));
       at = NICK_TOP;
     } else if (layout === "top") {
-      const ch = even(OH * lk.share);
+      // the free game frame sets the split: the game gets the height its own aspect needs
+      const share = gbx ? clampN(1 - OW * gframe[3] / gframe[2] / OH, 0.22, 0.6) : lk.share;
+      const ch = even(OH * share);
       parts.push(part("cam", fit(OW / ch, cb, f, lk.cam_zoom), [0, 0, OW, ch]));
       const gh = OH - ch;
-      parts.push(part("game", fit(OW / gh, frame, gf, lk.game_zoom, 0.5), [0, ch, OW, gh]));
+      parts.push(part("game", fit(OW / gh, gframe, gf, lk.game_zoom, 0.5), [0, ch, OW, gh]));
       pos = Math.round(1000 * ch / OH) / 10;
       if (lk.divider) divider = [0, ch - 3, OW, 6];
       at = NICK_TOP;
@@ -122,9 +137,10 @@ window.VerticalGeometry = (function () {
       const fw = lk.full_win || {}, get = (k, d) => (fw[k] === undefined ? d : fw[k]);
       const pw = even(OW * get("cam_w", 1)), ph = even(pw * cb[3] / cb[2]);
       const px = Math.trunc(clampN(get("cam_x", 0) * OW, 0, OW - pw)), py = Math.trunc(clampN(get("cam_y", 0) * OH, 0, OH - ph));
-      let gbox = frame;
+      let gbox = gframe;
       const camL = cam[0], camR = cam[0] + cam[2];
-      if (camR <= 0.4) gbox = [camR * W + 2, 0, W - camR * W - 2, H];
+      if (gbx) { /* the user drew the game frame: it already leaves the webcam out */ }
+      else if (camR <= 0.4) gbox = [camR * W + 2, 0, W - camR * W - 2, H];
       else if (camL >= 0.6) gbox = [0, 0, camL * W - 2, H];
       const gw0 = get("game_w", 1), gh0 = OW * gw0 * gbox[3] / gbox[2];
       const gl = { ...lk, game_w: gw0, game_cx: get("game_cx", 0.5), game_cy: get("game_cy", (py + ph + gh0 / 2) / OH) };
@@ -141,7 +157,7 @@ window.VerticalGeometry = (function () {
       const pw = Math.min(even(OW * lk.pip_w), OW - 2 * b), ph = even(pw * cb[3] / cb[2]);
       const ow = pw + 2 * b, oh = ph + 2 * b;
       const px = Math.trunc(clampN(lk.pip_x * OW, 0, OW - ow)), py = Math.trunc(clampN(lk.pip_y * OH, 0, OH - oh));
-      const gw = gameWindow(lk, frame, gf);
+      const gw = gameWindow(lk, gframe, gf);
       bg = gw.bg;
       parts.push({ ...part("game", gw.src, gw.dst), win: gw.win });
       parts.push(part("cam", fit(cb[2] / cb[3], cb, f, lk.cam_zoom), [px, py, ow, oh], b, lk.round ? PIP_RADIUS : 0));
@@ -191,6 +207,7 @@ window.VerticalGeometry = (function () {
     const [x, y, w, h] = cropPx(c, sw, sh), out = { ...lk };
     if (out.game_x != null) out.game_x = Math.round(Math.max(0, Math.min(1, (out.game_x * sw - x) / w)) * 10000) / 10000;
     if (out.game_y != null) out.game_y = Math.round(Math.max(0, Math.min(1, (out.game_y * sh - y) / h)) * 10000) / 10000;
+    if (out.game_box) out.game_box = cropBox(out.game_box, c, sw, sh);
     return out;
   }
   /** A point of the trimmed frame as a fraction of the whole frame (what a drag writes into game_x / game_y). */

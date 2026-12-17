@@ -1973,6 +1973,8 @@ def crop_look(look: Dict[str, Any], crop: Sequence[float], src_w: int, src_h: in
     for key, off, size, total in (("game_x", x, w, src_w), ("game_y", y, h, src_h)):
         if out.get(key) is not None:
             out[key] = round(max(0.0, min(1.0, (out[key] * total - off) / size)), 4)
+    if out.get("game_box"):  # the free game frame too (None when most of it is cut off: then automatic)
+        out["game_box"] = crop_box(out["game_box"], crop, src_w, src_h)
     return out
 
 
