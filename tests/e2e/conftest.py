@@ -221,6 +221,8 @@ def _launch(pw):
         fallback = Path("/opt/pw-browsers/chromium")
         if not path and fallback.exists():
             return pw.chromium.launch(executable_path=str(fallback))
+        if os.environ.get("STUDIO_E2E_REQUIRED"):  # CI: a missing browser must fail, not turn the whole suite into green skips
+            pytest.fail("Chromium for Playwright is not installed")
         pytest.skip("Chromium for Playwright is not installed (python -m playwright install chromium)")
 
 

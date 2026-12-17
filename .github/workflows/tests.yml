@@ -2,7 +2,8 @@ name: Tests
 
 # Backend and unit tests on every pull request to main, and before every release
 # (release.yml calls this workflow and publishes nothing if a test fails).
-# Browser (tests/e2e) and screenshot (tests/visual) tests stay a manual run on the laptop.
+# Browser smoke subset (tests/e2e: home, step 2, tab isolation, main UI) runs in its own job below;
+# the full e2e set and screenshot tests (tests/visual) stay a manual run on the laptop.
 on:
   pull_request:
     branches: [main]
@@ -35,3 +36,25 @@ jobs:
 
       - name: Run tests
         run: .venv/bin/python -m pytest tests -q -o addopts="" --ignore=tests/e2e --ignore=tests/visual -p no:cacheprovider
+
+  e2e-smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install Python, dependencies and Chromium
+        run: |
+          uv venv -p 3.12 .venv
+          uv pip install -p .venv -r requirements-base.txt httpx pytest pillow playwright
+          .venv/bin/python -m playwright install --with-deps chromium
+
+      - name: Browser smoke tests
+        env:
+          STUDIO_E2E_REQUIRED: "1"
+        run: .venv/bin/python -m pytest tests/e2e/test_home.py tests/e2e/test_ui.py tests/e2e/test_step2_layout.py tests/e2e/test_tab_isolation.py -q -o addopts="" -p no:cacheprovider --tb=short
