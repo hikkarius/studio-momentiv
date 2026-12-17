@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from backend import db
+from format_detect import suggest_mode
 from constants import resolve_filter_mode
 from core import (
     analyze_and_find_clips,
@@ -460,6 +461,11 @@ def _run_analyze_worker_locked(
         if not segments:
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
+        hint = suggest_mode(segments, proj["duration"])
+        hint_text = ""
+        if hint and hint[0] != canonical_filter:
+            hint_text = f" Підказка: {hint[1]}, спробуйте режим «{hint[0].value.split(' (')[0]}»."
+
         valid_clips = find_clips_for(
             project_id, proj, segments, words, detected_lang, clips_count, canonical_filter,
             progress=lambda p, m: broadcast_update(job_id, {"status": "running", "progress": p, "message": m}),
@@ -519,7 +525,7 @@ def _run_analyze_worker_locked(
         broadcast_update(job_id, {
             "status": "completed",
             "progress": 1.0,
-            "message": f"Готово! Знайдено {len(valid_clips)} вірусних моментів.",
+            "message": f"Готово! Знайдено {len(valid_clips)} вірусних моментів.{hint_text}",
         })
 
     except Cancelled:
