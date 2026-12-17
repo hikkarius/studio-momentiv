@@ -10,6 +10,9 @@ class FilterMode(StrEnum):
     STORYTELLING = "Емоційні / Історії (Storytelling)"
     # Stand-up, comedy shows, crowd work (study of @BazejKrajewski shorts, 2026-12-16)
     COMEDY = "Стендап і гумор (Comedy)"
+    # Host-led shows (dating/quiz rounds) and prank "exposure" shows, from the 2026-12 format study
+    SHOW_ROUND = "Раунд шоу (Show Round)"
+    EXPOSE = "Викриття / розв'язка (Exposure)"
 
 
 FILTER_INSTRUCTIONS: dict[str, str] = {
@@ -20,6 +23,21 @@ FILTER_INSTRUCTIONS: dict[str, str] = {
     FilterMode.ACTIONABLE_ADVICE: (
         "Шукай чіткі практичні поради за структурою «Проблема → Рішення → Практичний крок»: "
         "максимум конкретики, цифр, алгоритмів дій або інсайтів без зайвої води."
+    ),
+    FilterMode.SHOW_ROUND: (
+        "Шоу з ведучим і учасниками (знайомства, вікторина, опитування): шукай ЦІЛІ СЦЕНИ-РАУНДИ довжиною 30-55 с. "
+        "Сцена починається з самого питання або завдання ведучого, зрозумілого без контексту "
+        "(не з відповіді, не з «а», «і», «тому»), далі йдуть відповіді одного-трьох учасників "
+        "(несподівані, кумедні або незручні), і закінчується на реакції ведучого чи залу, вердикті або гучному поворотному моменті. "
+        "Не бери короткі вирвані репліки на 15-20 с, а також розмови без питання і відповіді чи без реакції. "
+        "Віддавай перевагу сценам, де відповіді різних учасників контрастують між собою."
+    ),
+    FilterMode.EXPOSE: (
+        "Шоу-розіграш чи «викриття» (прихована камера, перевірка вірності, конфронтація): шукай ключовий момент розв'язки. "
+        "Кліп 35-55 с: починай з факту чи доказу, що викликає питання, далі жива реакція героя, пояснення або виправдання, "
+        "і закінчуй на повороті чи найсильнішій реакції. "
+        "Пропускай вступи, порожню розмову, пояснення правил шоу і моменти без драматичного напруження. "
+        "Сцена має бути зрозумілою без попереднього контексту."
     ),
     FilterMode.STORYTELLING: (
         "Шукай цілісні драматичні або надихаючі історії: "
@@ -53,6 +71,10 @@ def resolve_filter_mode(val: str | None) -> FilterMode:
         return FilterMode.ACTIONABLE_ADVICE
     if any(k in s for k in ("comedy", "stand-up", "standup", "humor", "гумор", "стендап", "жарт", "комеді")):
         return FilterMode.COMEDY
+    if any(k in s for k in ("show round", "show_round", "раунд", "вікторин", "знайомств")):
+        return FilterMode.SHOW_ROUND
+    if any(k in s for k in ("exposure", "expose", "викрит", "розв'язк", "розв’язк", "розіграш")):
+        return FilterMode.EXPOSE
     if any(k in s for k in ("story", "історі", "емоці")):
         return FilterMode.STORYTELLING
     return FilterMode.VIRAL_HOOKS
