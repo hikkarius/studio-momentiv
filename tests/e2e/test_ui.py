@@ -1045,8 +1045,8 @@ def test_search_again_keeps_marks_and_asks_what_to_look_for(page, studio, projec
     page.click("#edReanalyze")
     page.locator(".ask-dialog").wait_for(state="visible")
     assert page.locator(".ask-search").count() == 0  # no experimental search mode any more
-    # «Що шукати»: the same six choices as on the home page, preset to the one picked there
-    assert page.locator("#askFilter option").count() == 6
+    # «Що шукати»: the same seven choices as on the home page, preset to the one picked there
+    assert page.locator("#askFilter option").count() == 7
     assert page.locator("#askFilter").input_value() == page.locator("#heroFilter").input_value()
     page.select_option("#askFilter", "Storytelling")
     assert "Позначені кліпи (1) залишаться" in page.locator(".ask-dialog").inner_text()

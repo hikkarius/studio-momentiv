@@ -39,6 +39,7 @@ import translation
 import vertical_render
 from backend import backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
+from format_detect import normalize_filter
 from state import app_state
 from transcription import load_transcript_cache
 from languages import is_supported
@@ -248,7 +249,7 @@ class AnalyzeRequest(BaseModel):
     @field_validator("filter_mode")
     @classmethod
     def validate_filter_mode(cls, v: str) -> str:
-        return resolve_filter_mode(v).value
+        return normalize_filter(v)
 
 
 class TrimClipRequest(BaseModel):
