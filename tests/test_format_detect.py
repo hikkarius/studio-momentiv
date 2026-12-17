@@ -42,3 +42,48 @@ def test_is_auto_and_normalize():
     assert normalize_filter("Auto") == "Auto"
     assert normalize_filter("Comedy") == FilterMode.COMEDY.value
     assert normalize_filter("nonsense") == FilterMode.VIRAL_HOOKS.value
+
+
+class _Resp:
+    def __init__(self, text):
+        self.text = text
+
+
+def test_gemini_answer_is_used(monkeypatch):
+    import ai_selector
+    from format_detect import classify_with_gemini, pick_mode
+    monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
+    monkeypatch.setattr(ai_selector, "_generate",
+                        lambda c, m, p, s, t: _Resp('{"format": "standup", "reason": "жарти для залу"}'))
+    segs = _segs(200, 3.0, 0, "joke")
+    assert classify_with_gemini(segs, 1800, client=object()) == (FilterMode.COMEDY, "жарти для залу")
+    assert pick_mode(segs, 1800, client=object())[0] == FilterMode.COMEDY
+
+
+def test_gemini_other_means_viral_even_when_statistics_say_show(monkeypatch):
+    import ai_selector
+    from format_detect import pick_mode
+    monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
+    monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp('{"format": "other", "reason": "інтерв\'ю"}'))
+    segs = _segs(900, 1.5, 1, "pregunta amigo")
+    assert pick_mode(segs, 1800, client=object()) is None
+
+
+def test_gemini_failure_falls_back_to_statistics(monkeypatch):
+    import ai_selector
+    from format_detect import pick_mode
+
+    def boom(*a):
+        raise RuntimeError("503")
+    monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1", "m2"])
+    monkeypatch.setattr(ai_selector, "_generate", boom)
+    segs = _segs(900, 1.5, 1, "pregunta amigo")
+    assert pick_mode(segs, 1800, client=object())[0] == FilterMode.SHOW_ROUND
+
+
+def test_gemini_garbage_falls_back(monkeypatch):
+    import ai_selector
+    from format_detect import classify_with_gemini
+    monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
+    monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp("not json"))
+    assert classify_with_gemini(_segs(200, 3.0, 0), 1800, client=object()) is None

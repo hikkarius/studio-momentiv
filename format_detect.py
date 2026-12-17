@@ -5,10 +5,14 @@ have many questions per minute (4.7-8.1, interviews and podcasts 2.1-3.0) and ma
 (0.55-0.67 of all, interviews 0.34-0.46); prank shows are also spoken fast (163-181 words/min,
 the dating show 122). It is only a hint: the user decides, nothing changes the chosen mode by itself.
 """
+import json
+import logging
 import re
 from typing import Optional
 
 from constants import FilterMode
+
+log = logging.getLogger(__name__)
 
 AUTO_FILTER = "Auto"
 
@@ -55,3 +59,82 @@ def suggest_mode(segments: list[dict], duration: float) -> Optional[tuple[Filter
             return FilterMode.EXPOSE, "швидка розмова з багатьма запитаннями, схоже на розіграш чи викриття"
         return FilterMode.SHOW_ROUND, "багато запитань і коротких реплік, схоже на шоу з ведучим і раундами"
     return None
+
+
+# ─── Gemini decides the format (one short request); the statistics above are the fallback ───
+_FORMATS = {
+    "standup": FilterMode.COMEDY,        # a comedian performing for a crowd, jokes and punchlines
+    "round_show": FilterMode.SHOW_ROUND,  # host asks, guests answer: dating, quiz, game, street poll
+    "exposure": FilterMode.EXPOSE,       # prank, hidden camera, loyalty test, confrontation
+    "other": None,                       # interview, podcast, lecture, stream, anything else: Viral Hooks
+}
+_FORMAT_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "format": {"type": "string", "enum": list(_FORMATS)},
+        "reason": {"type": "string"},
+    },
+    "required": ["format", "reason"],
+}
+_SAMPLE_CHARS = 1500
+
+
+def _samples(segments: list[dict], duration: float) -> str:
+    """Three slices of the talk (after the intro, middle, three quarters in): intros and ads mislead."""
+    parts = []
+    for frac in (0.12, 0.5, 0.75):
+        at = duration * frac
+        text, size = [], 0
+        for s in segments:
+            if s.get("start", 0) < at:
+                continue
+            text.append(str(s.get("text", "")).strip())
+            size += len(text[-1]) + 1
+            if size >= _SAMPLE_CHARS:
+                break
+        parts.append(" ".join(text))
+    return "\n---\n".join(p for p in parts if p)
+
+
+def classify_with_gemini(segments: list[dict], duration: float, client=None) -> Optional[tuple[Optional[FilterMode], str]]:
+    """Ask Gemini which kind of video this is. Returns (mode or None for «ordinary talk», reason),
+    or None when it cannot be asked or answers nonsense: the caller then uses suggest_mode()."""
+    if not segments or duration < 180:
+        return None
+    try:
+        import ai_selector
+        client = client or ai_selector.get_gemini_client()
+        prompt = (
+            "Визнач формат відео за трьома уривками транскрипції (між уривками є розділювач ---).\n"
+            "Формати: standup (виступ коміка перед залом: жарти, панчлайни), "
+            "round_show (ведучий ставить питання, учасники відповідають: знайомства, вікторина, гра, опитування), "
+            "exposure (розіграш, прихована камера, перевірка вірності, конфронтація), "
+            "other (інтерв'ю, подкаст, лекція, стрім, будь-що інше). "
+            "Відповідай лише JSON: format і reason (одне коротке речення українською, чому саме так).\n\n"
+            + _samples(segments, duration)
+        )
+        last_error = None
+        for model in ai_selector.available_models()[:2]:
+            try:
+                response = ai_selector._generate(client, model, prompt, _FORMAT_SCHEMA, 0.0)
+                data = json.loads(response.text)
+                fmt = data.get("format")
+                if fmt in _FORMATS:
+                    return _FORMATS[fmt], str(data.get("reason") or "").strip()
+            except Exception as e:  # a hint must never break the analysis
+                last_error = e
+        if last_error:
+            log.info("Format detection by Gemini failed (%s); using text statistics", last_error)
+    except Exception as e:
+        log.info("Format detection by Gemini not available (%s); using text statistics", e)
+    return None
+
+
+def pick_mode(segments: list[dict], duration: float, client=None) -> Optional[tuple[FilterMode, str]]:
+    """The mode «Авто» runs: Gemini first, text statistics when Gemini cannot answer.
+    None means ordinary talk: Viral Hooks."""
+    answered = classify_with_gemini(segments, duration, client)
+    if answered is not None:
+        mode, reason = answered
+        return (mode, reason or "формат визначив Gemini") if mode else None
+    return suggest_mode(segments, duration)
