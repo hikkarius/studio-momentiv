@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 from backend import db
-from format_detect import suggest_mode
+from format_detect import is_auto, suggest_mode
 from constants import resolve_filter_mode
 from core import (
     analyze_and_find_clips,
@@ -463,7 +463,13 @@ def _run_analyze_worker_locked(
 
         hint = suggest_mode(segments, proj["duration"])
         hint_text = ""
-        if hint and hint[0] != canonical_filter:
+        if is_auto(filter_mode):  # «Авто»: the transcript tells which kind of show this is
+            canonical_filter = hint[0] if hint else resolve_filter_mode("Viral Hooks")
+            log.info("Auto search mode → %s", canonical_filter.value)
+            broadcast_update(job_id, {"status": "running", "progress": 0.56, "message": (
+                f"Авто: {hint[1]}, шукаю в режимі «{canonical_filter.value.split(' (')[0]}»." if hint
+                else "Авто: звичайна розмова, шукаю вірусні гачки.")})
+        elif hint and hint[0] != canonical_filter:
             hint_text = f" Підказка: {hint[1]}, спробуйте режим «{hint[0].value.split(' (')[0]}»."
 
         valid_clips = find_clips_for(

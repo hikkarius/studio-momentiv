@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, field_validator
 from backend import db, keep_awake, queue_runner, storage
 from backend.lazy_server import server
 from constants import resolve_filter_mode
+from format_detect import normalize_filter
 from languages import is_supported
 
 log = logging.getLogger("shorts_core")
@@ -40,7 +41,7 @@ class QueueAddRequest(BaseModel):
     @field_validator("filter_mode")
     @classmethod
     def validate_filter_mode(cls, v: str) -> str:
-        return resolve_filter_mode(v).value
+        return normalize_filter(v)
 
 
 class QueueMoveRequest(BaseModel):

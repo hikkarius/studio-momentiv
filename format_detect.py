@@ -10,6 +10,20 @@ from typing import Optional
 
 from constants import FilterMode
 
+AUTO_FILTER = "Auto"
+
+
+def is_auto(value) -> bool:
+    """«Авто» search mode: the real mode is picked from the transcript once it exists."""
+    return str(value or "").strip().lower() in ("auto", "авто")
+
+
+def normalize_filter(value) -> str:
+    """Value stored in settings/queue: «Auto» stays as it is, anything else becomes the canonical mode."""
+    from constants import resolve_filter_mode
+    return AUTO_FILTER if is_auto(value) else resolve_filter_mode(value).value
+
+
 # Whisper writes laughter as "ахахаха" / "jajaja" or, sometimes, as a marker word.
 _LAUGH = re.compile(r"\b(?:а?(?:ха-?){2,}|(?:ja-?){2,}|(?:ha-?){3,}|(?:risas|aplausos|сміх|оплески|laughter|applause)\b)", re.IGNORECASE)
 

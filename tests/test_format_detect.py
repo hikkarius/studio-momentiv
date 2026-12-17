@@ -34,3 +34,11 @@ def test_fast_talk_show_is_exposure():
 def test_laughter_markers_mean_comedy():
     segs = _segs(100, 3.0, 0, "jaja")
     assert suggest_mode(segs, 1800)[0] == FilterMode.COMEDY
+
+
+def test_is_auto_and_normalize():
+    from format_detect import is_auto, normalize_filter
+    assert is_auto("Auto") and is_auto("авто") and not is_auto("Comedy")
+    assert normalize_filter("Auto") == "Auto"
+    assert normalize_filter("Comedy") == FilterMode.COMEDY.value
+    assert normalize_filter("nonsense") == FilterMode.VIRAL_HOOKS.value

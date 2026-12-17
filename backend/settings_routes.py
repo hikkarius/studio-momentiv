@@ -33,6 +33,7 @@ WHISPER_MODEL_CHOICES = [
 ]
 LANGUAGE_CHOICES = language_choices()
 FILTER_CHOICES = [
+    {"value": "Auto", "label": "🪄 Авто (за відео)"},
     {"value": "Viral Hooks", "label": "🔥 Вірусні гачки"},
     {"value": "Actionable Advice", "label": "💡 Експертні поради"},
     {"value": "Storytelling", "label": "🎭 Емоційні історії"},
