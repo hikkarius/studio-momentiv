@@ -1092,24 +1092,36 @@ const Vertical = (() => {
 
   // ─── Filmstrip under the phone ─────────────────────────────────────────────
   /** A ⛓ mark on the scrub strip where a glued clip jumps to its next piece (the clip's saved cuts longer than 10 s). */
+  /** The strip shows what plays: a glued clip's pieces one after another, the video between them folded away
+   *  (else the strip, its tiles and the lane stretch over the whole span of the pieces, minutes of video). */
+  function stripFold(c) {
+    const pcs = Editor.gluePieces(c);
+    const list = pcs.length > 1 ? pcs.map((p) => [p.start - c.start_sec, p.end - c.start_sec]) : [[0, c.end_sec - c.start_sec]];
+    const total = Math.max(0.1, list.reduce((a, [x, y]) => a + y - x, 0));
+    const pos = (t) => { let o = 0; for (const [x, y] of list) { if (t <= x) return o; if (t < y) return o + t - x; o += y - x; } return o; };
+    const src = (q) => { let o = 0; for (const [x, y] of list) { if (q <= o + y - x) return x + Math.max(0, q - o); o += y - x; } return list[list.length - 1][1]; };
+    return { total, pos, src };
+  }
   function seamMarks(strip, dur) {
     const c = ctx.clip(), pcs = c ? Editor.gluePieces(c) : [];
     const key = pcs.length > 1 ? `${c.clip_index}:${pcs.map((p) => p.end.toFixed(1)).join()}:${dur.toFixed(1)}` : "";
     if (strip.dataset.seams === key) return;
     strip.dataset.seams = key;
     strip.querySelectorAll(".vx-seam").forEach((e) => e.remove());
+    const fold = c ? stripFold(c) : null;
     pcs.slice(0, -1).forEach((p) => {
       const e = document.createElement("i");
       e.className = "vx-seam";
       e.textContent = "⛓";
       e.title = "Тут кліп переходить до наступної частини";
-      e.style.left = `${Math.min(100, Math.max(0, ((p.end - c.start_sec) / Math.max(0.1, dur)) * 100))}%`;
+      e.style.left = `${Math.min(100, Math.max(0, (fold.pos(p.end - c.start_sec) / fold.total) * 100))}%`;
       strip.append(e);
     });
   }
   function setPlayhead(t, dur) {
     const sp = $("vxSph"), strip = $("vxStrip");
-    sp.style.left = `${Math.min(100, Math.max(0, (t / Math.max(0.1, dur)) * 100))}%`;
+    const c = ctx.clip(), f = c ? stripFold(c) : null;
+    sp.style.left = `${Math.min(100, Math.max(0, f ? (f.pos(t) / f.total) * 100 : 0))}%`;
     seamMarks(strip, dur);
     strip.setAttribute("aria-valuemax", dur.toFixed(1));
     strip.setAttribute("aria-valuenow", t.toFixed(1));
@@ -1173,7 +1185,8 @@ const Vertical = (() => {
     const c = ctx.clip(), v = ctx.video();
     if (!c || !st.plan || !st.opts || $("edVx").hidden) return;
     const dur = c.end_sec - c.start_sec;
-    const segs = laneSegs(dur);
+    const fold = stripFold(c);
+    const segs = laneSegs(dur).map((s) => ({ ...s, w: fold.pos(s.t1) - fold.pos(s.t0) })).filter((s) => s.w > 0.01);  // a stretch inside the cut-out video between glued pieces is not on the strip
     const lane = $("vxLane");
     const lkey = JSON.stringify(segs.map((s) => [s.t0.toFixed(2), s.t1.toFixed(2), s.who, s.pick]));
     if (lane.dataset.key !== lkey) {
@@ -1181,7 +1194,7 @@ const Vertical = (() => {
       laneClose();
       st.laneSegs = segs;
       lane.hidden = !segs.length || !!st.sec;
-      lane.innerHTML = segs.map((s, i) => `<button type="button" data-i="${i}" class="w-${s.who}" aria-haspopup="true" style="flex:${Math.max(0.01, s.t1 - s.t0)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}. Натисни, щоб змінити"><b>${WHO_NAMES[s.who]}</b></button>`).join("");
+      lane.innerHTML = segs.map((s, i) => `<button type="button" data-i="${i}" class="w-${s.who}" aria-haspopup="true" style="flex:${Math.max(0.01, s.w)}" title="${WHO_NAMES[s.who]} з ${fmtT(s.t0)} по ${fmtT(s.t1)}. Натисни, щоб змінити"><b>${WHO_NAMES[s.who]}</b></button>`).join("");
     }
     const key = JSON.stringify([ctx.pid(), c.clip_index, c.start_sec, c.end_sec, st.plan.layout, st.half, oneOf(), st.opts.frame, bgOf(), fitOf(), st.live, st.opts.stream_look, st.opts.stream_cam, st.opts.crop]);
     if (key === st.tilesKey) return;
@@ -1207,9 +1220,10 @@ const Vertical = (() => {
       tv.currentTime = x;
     });
     if (tv.readyState < 1) await new Promise((res) => { tv.addEventListener("loadedmetadata", res, { once: true }); setTimeout(res, 6000); });
+    const fold = stripFold(c);
     for (let i = 0; i < n; i++) {
       if (token !== st.tilesTok) return;
-      const t = ((i + 0.5) / n) * dur;
+      const t = fold.src(((i + 0.5) / n) * fold.total);
       await seekTo(c.start_sec + t);
       if (token !== st.tilesTok || !tv.videoWidth) return;
       const cv = box.children[i];
@@ -1220,8 +1234,8 @@ const Vertical = (() => {
   function stripSeek(e) {
     const r = $("vxStrip").getBoundingClientRect();
     const c = ctx.clip();
-    const dur = c.end_sec - c.start_sec;
-    const t = Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))) * dur;
+    const dur = c.end_sec - c.start_sec, f = stripFold(c);
+    const t = f.src(Math.min(1, Math.max(0, (e.clientX - r.left) / Math.max(1, r.width))) * f.total);
     setPlayhead(t, dur);
     ctx.seek(c.start_sec + t);
   }

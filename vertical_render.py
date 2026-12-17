@@ -2334,6 +2334,69 @@ def _encoders(has_nvenc: bool) -> List[List[str]]:
     return [x264]
 
 
+SEAM_MARGIN = 0.6  # s of the real video kept on both sides of a glued clip's seam (the smooth joins borrow a little)
+
+
+def seam_read_plan(dur: float, seams_rel: Sequence[Tuple[float, float]]) -> Tuple[List[Tuple[float, float]], List[float]]:
+    """A glued clip spans the video between its pieces, minutes of 4K that are cut out anyway. Returns the stretches
+    (clip-relative) that are really read and the length of the filler that stands in for each skipped middle
+    (len(gaps) == len(stretches) - 1), so the clip's own timeline stays the same."""
+    stretches: List[Tuple[float, float]] = []
+    gaps: List[float] = []
+    cur = 0.0
+    for x, y in sorted(seams_rel):
+        if y - x <= 2 * SEAM_MARGIN + 0.5:
+            continue  # too short to skip anything
+        # whole seconds for every stretch and filler: the joined filler is made of 1-fps frames, so its length
+        # must be whole seconds or everything after it slides by the rest of a frame
+        b = min(dur, cur + math.ceil(x + SEAM_MARGIN - cur))
+        stretches.append((cur, b))
+        gap = max(0, math.floor(y - SEAM_MARGIN - b))
+        cur = b + gap
+        gaps.append(float(gap))
+    stretches.append((cur, dur))
+    return stretches, gaps
+
+
+def _source_fps(source: str) -> str:
+    """The source's frame rate as ffmpeg writes it («30000/1001»); 30 when unreadable."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                              "-of", "csv=p=0", source], capture_output=True, text=True, timeout=20).stdout.strip()
+        num, _, den = out.partition("/")
+        if float(num) > 0 and float(den or 1) > 0:
+            return out
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return "30"
+
+
+def seam_prefix(stretches: Sequence[Tuple[float, float]], gaps: Sequence[float], src_w: int, src_h: int, audio: bool,
+                fps: str = "30", idx: Optional[Sequence[int]] = None) -> str:
+    """filter_complex head: input idx[k] (default k) is stretch k; the joined [sv] (+ [sa]) is the whole span again, the skipped middles
+    replaced by cheap black / silence of the same length, so every later time (layout, subtitles, cuts) still fits."""
+    n = len(stretches)
+    parts, vin, ain = [], [], []
+    idx = list(idx) if idx else list(range(n))
+    for k in range(n):
+        parts.append(f"[{idx[k]}:v]setsar=1,format=yuv420p[sv{k}]")
+        vin.append(f"[sv{k}]")
+        if audio:
+            parts.append(f"[{idx[k]}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[sa{k}]")
+            ain.append(f"[sa{k}]")
+        if k < n - 1:
+            g = max(0.05, gaps[k])
+            parts.append(f"color=c=black:s={src_w}x{src_h}:r=1:d={g:.3f},format=yuv420p,setsar=1[sf{k}]")
+            vin.append(f"[sf{k}]")
+            if audio:
+                parts.append(f"anullsrc=r=48000:cl=stereo:d={g:.3f},aformat=sample_fmts=fltp[sg{k}]")
+                ain.append(f"[sg{k}]")
+    parts.append("".join(vin) + f"concat=n={len(vin)}:v=1:a=0,fps={fps}[sv]")  # a steady rate: the smooth joins (xfade) refuse a variable one
+    if audio:
+        parts.append("".join(ain) + f"concat=n={len(ain)}:v=0:a=1[sa]")
+    return ";".join(parts) + ";"
+
+
 def render_vertical(
     source: str,
     start: float,
@@ -2349,14 +2412,16 @@ def render_vertical(
     mute_filter: str = "",
     music: Optional[Dict[str, Any]] = None,
     crop: Optional[Sequence[float]] = None,
+    seams_rel: Optional[Sequence[Tuple[float, float]]] = None,
 ) -> str:
     """
-    Renders one vertical clip. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
+    Renders one vertical clip. seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
     planned on the trimmed frame, works on the rest. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
     """
     src_w, src_h = probe_size(source)
+    full_w, full_h = src_w, src_h
     pre = ""
     if crop:
         cx, cy, src_w, src_h = crop_px(crop, src_w, src_h)
@@ -2400,6 +2465,18 @@ def render_vertical(
             amap = ["-map", "[ca]"] if audio else []
         if pre:
             filters = [pre + f.replace("[0:v]", "[cin]") for f in filters]
+        stretches = [(0.0, dur)]
+        if cuts_rel and seams_rel:
+            stretches, gaps = seam_read_plan(dur, seams_rel)
+        glued = len(stretches) > 1
+        if glued:
+            # the picture / plate / music inputs keep the numbers video_filter gives them (1, 2, ...): the stretches after
+            # the first one come after them
+            n_extra = int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music))
+            head = seam_prefix(stretches, gaps, full_w, full_h, audio, _source_fps(source),
+                               [0] + [n_extra + k for k in range(1, len(stretches))])
+            filters = [head + f.replace("[0:v]", "[sv]").replace("[0:a]", "[sa]") for f in filters]
+        a_in = "[sa]" if glued else "[0:a]"
         last_err = ""
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
             amap_now, af = list(amap), []
@@ -2422,14 +2499,19 @@ def render_vertical(
                 if amap_now and amap_now[-1] in ("[ca]", "[cam]"):
                     speech = amap_now[-1]
                 elif amap_now and has_source_audio:
-                    fc += f";[0:a]{mute_filter or 'anull'}[spm]"
+                    fc += f";{a_in}{mute_filter or 'anull'}[spm]"
                     speech = "[spm]"
                 m_idx = 1 + (1 if plate_pic else 0) + (1 if emoji_pic else 0)
                 fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
                 extra += music_mod.input_args(music, Path(music["path"]))
                 amap_now, af = ["-map", "[aout]"], []
+            def inputs(hw, extra):
+                if not glued:
+                    return [*hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra]
+                piece = lambda a, b: (*hw, "-ss", f"{start + a:.3f}", "-t", f"{b - a:.3f}", "-i", os.path.abspath(source))
+                return [*piece(*stretches[0]), *extra, *[x for a, b in stretches[1:] for x in piece(a, b)]]
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra, "-t", f"{dur:.3f}",
+                "ffmpeg", "-y", "-v", "error", *inputs(hw, extra), "-t", f"{dur:.3f}",
                 "-filter_complex", fc, "-map", "[v]", *amap_now, *af, *enc,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, cwd=str(work), text=True, encoding="utf-8", errors="replace")

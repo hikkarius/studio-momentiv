@@ -4,6 +4,7 @@ Serves modern REST API, SSE real-time job progress, safe media range streaming, 
 """
 from __future__ import annotations
 
+from concurrent.futures import ThreadPoolExecutor
 import asyncio
 from contextlib import asynccontextmanager
 import hashlib
@@ -1510,6 +1511,51 @@ def _slice_faces(faces: Dict[str, Any], offset: float, dur: float) -> Dict[str, 
     return {**faces, "samples": samples, "cuts": cuts}
 
 
+def _faces_of_pieces(source_path: str, s0: float, e0: float, seams: List[List[float]], asd: bool, idx: Any,
+                     workers: int = 3) -> Dict[str, Any]:
+    """Faces of [s0, e0] for a clip that may be glued: only its pieces are decoded, never the video between them
+    (a 3-piece clip of one minute spans ~14 min of 4K). Times are relative to s0 like detect_faces' own;
+    the seam edges are added as cuts. Without seams it is one detect_faces + score_faces run."""
+    edges = [s0, *[x for sm in seams for x in sm], e0]
+    parts = [(a, b) for a, b in zip(edges[::2], edges[1::2]) if b - a > 0.05] or [(s0, e0)]
+    out: Optional[Dict[str, Any]] = None
+    last_b = s0
+    def scan(ab):
+        a, b = ab
+        f = vertical_render.detect_faces(source_path, a, b)
+        if asd:
+            try:
+                f = active_speaker.score_faces(source_path, a, b, f)
+                f["many"] = True  # scored for every shot with two or more people (not only two)
+            except Exception as e:  # the mouth movement still tells who talks, only less surely
+                log.warning(f"Light-ASD failed for clip {idx}: {e}")
+                f["speaker"] = "mouth"
+        return f
+
+    # the pieces are independent: their decoding and scoring run side by side (same result, less waiting)
+    if len(parts) > 1 and workers > 1:
+        with ThreadPoolExecutor(max_workers=min(workers, len(parts))) as pool:
+            found = list(pool.map(scan, parts))
+    else:
+        found = [scan(ab) for ab in parts]
+    for (a, b), f in zip(parts, found):
+        off = a - s0
+        samples = [[round(t + off, 3), fs] for t, fs in f.get("samples", [])]
+        cuts = [round(t + off, 3) for t in f.get("cuts", [])]
+        if out is None:
+            out = {**f, "samples": samples, "cuts": cuts}
+        else:
+            out["samples"] += samples
+            out["cuts"] = sorted(set(out["cuts"] + [round(last_b - s0, 3), round(off, 3)] + cuts))
+            if f.get("speaker") != out.get("speaker"):
+                out["speaker"] = "mouth"
+            out["many"] = bool(out.get("many") and f.get("many"))
+        last_b = b
+    if len(parts) > 1:
+        out["pieces"] = True  # a scan of the pieces only; an older file of the whole span is made again
+    return out
+
+
 def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> Dict[str, Any]:
     """Face samples for the clip's current bounds (cached on disk, ~3-10 s on first call).
     A file faces4_<clip>_<from>_<to>.json may cover more than the clip: after a trim the scan is padded,
@@ -1522,6 +1568,7 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
     # faces4: mouth movement (who talks) + the weaker camera cuts; older files are found again once.
     # Who talks comes from Light-ASD (lips + sound) when it can run; a file made without it is made again.
     asd = active_speaker.available()
+    seams = db.seam_cuts(clip)  # a glued clip is scanned piece by piece
 
     def _score_many(f: Path, faces: Dict[str, Any], s0: float, e0: float) -> Dict[str, Any]:
         """A file scored when Light-ASD looked only at shots with exactly two people: shots with three or four
@@ -1553,6 +1600,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
                 continue
             if asd and faces.get("speaker") not in ("light-asd", "mouth"):
                 continue
+            if seams and not faces.get("pieces"):
+                continue  # scanned over the whole span, with the video between the pieces
             if asd and faces.get("speaker") == "light-asd" and not faces.get("many"):
                 faces = _score_many(f, faces, s0, e0)
             return faces if abs(s0 - start) < 0.01 and abs(e0 - end) < 0.01 else _slice_faces(faces, start - s0, end - start)
@@ -1571,19 +1620,12 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         e0 = min(float(proj.get("duration") or end + pad), end + pad) if pad else end
         e0 = max(e0, end)
         try:
-            faces = vertical_render.detect_faces(source_path, s0, e0)
+            faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
         except ImportError:
             raise HTTPException(status_code=500, detail="Не встановлено OpenCV. Виконай: pip install opencv-python")
         except Exception as e:
             log.warning(f"Face detection failed for clip {idx}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти обличчя: {e}")
-        if asd:
-            try:
-                faces = active_speaker.score_faces(source_path, s0, e0, faces)
-                faces["many"] = True  # scored for every shot with two or more people (not only two)
-            except Exception as e:  # the mouth movement still tells who talks, only less surely
-                log.warning(f"Light-ASD failed for clip {idx}: {e}")
-                faces["speaker"] = "mouth"
         for old in olds:
             try:
                 old.unlink()
@@ -1785,7 +1827,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                             has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"))
+                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
+                                            seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
