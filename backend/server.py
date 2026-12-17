@@ -1814,7 +1814,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         if not path.exists():
             vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                             has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"))
+                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
+                                            seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:

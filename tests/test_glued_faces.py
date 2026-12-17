@@ -23,3 +23,13 @@ def test_faces_of_pieces_plain_clip_is_one_scan(monkeypatch):
                         lambda s, a, b: (calls.append((a, b)), {"w": 1, "h": 1, "samples": [], "cuts": []})[1])
     out = server._faces_of_pieces("x.mp4", 10.0, 40.0, [], False, 1)
     assert calls == [(10.0, 40.0)] and "pieces" not in out
+
+
+def test_seam_read_plan_keeps_whole_seconds_and_the_timeline():
+    import vertical_render as vr
+    st, gaps = vr.seam_read_plan(855.0, [(29.3, 763.4), (772.1, 832.0)])
+    assert len(st) == 3 and len(gaps) == 2
+    assert all(g == int(g) for g in gaps)
+    assert all((b - a) == int(b - a) for a, b in st[:-1])
+    assert abs(sum(b - a for a, b in st) + sum(gaps) - 855.0) < 1e-6
+    assert vr.seam_read_plan(40.0, []) == ([(0.0, 40.0)], [])
