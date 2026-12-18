@@ -45,3 +45,29 @@ def test_rebuild_segments_rewrites_matching_segments_only():
     segs = [{"start": 0.0, "end": 0.9, "text": "a b"}, {"start": 1.0, "end": 1.9, "text": "c d"}]
     out = rebuild_segments(segs, old, new)
     assert out[0]["text"] == "a B" and out[1]["text"] == "c d"
+
+
+def test_fix_words_sends_chunks_at_the_same_time_and_keeps_order():
+    import threading
+    import time as _t
+    words = _w(" ".join(f"w{i}" for i in range(40)))
+    running, peak, lock = [0], [0], threading.Lock()
+
+    def gen(prompt):
+        with lock:
+            running[0] += 1
+            peak[0] = max(peak[0], running[0])
+        _t.sleep(0.05)
+        first = prompt.split("0|", 1)[1].split()[0]  # first word of the chunk
+        with lock:
+            running[0] -= 1
+        return [{"n": 0, "t": " ".join(x.upper() if x == first else x
+                                         for x in prompt.split("0|", 1)[1].split("\n")[0].split())}]
+
+    fixed, n = fix_words(words, "іспанська", gen, chunk_words=10, workers=3)
+    assert peak[0] == 3                      # three chunks were in flight together
+    assert n == 4                            # first word of each of the 4 chunks
+    assert [w["word"] for w in fixed][::10] == ["W0", "W10", "W20", "W30"]
+    assert [w["word"] for w in fixed][1] == "w1"
+    assert [(w["start"], w["end"]) for w in fixed] == [(w["start"], w["end"]) for w in words]
+

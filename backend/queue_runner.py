@@ -408,6 +408,10 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None, 
             with job_runner._analyze_lock:
                 progress["whisper_t0"] = time.monotonic()
                 transcript = transcription.transcribe_media(audio_path, cfg_lang, whisper_cb)
+                # the same word fix as transcribe_video (Spanish), while the video is still downloading:
+                # this transcript goes to the cache, so it would never be fixed later
+                segs, wrds = transcription.fix_with_gemini(transcript[0], transcript[1], transcript[2], whisper_cb)
+                transcript = (segs, wrds, transcript[2])
             log.info(f"Черга: мову розпізнано зі звуку за {time.monotonic() - t0:.0f} с, поки качалося відео.")
             with lock:
                 progress["whisper"] = 1.0
