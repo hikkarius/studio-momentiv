@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,7 @@ import subtitles_generator
 import reactions
 import streamer
 import subtitle_cleaner
+import timings
 import title_ideas
 import translation
 import vertical_render
@@ -837,12 +839,13 @@ def _ensure_clip_slice(project_id: str, proj: Dict[str, Any], clip: Dict[str, An
         if not os.path.exists(output_slice_path):
             temp_slice_path = str(slices_dir / f"tmp_{uuid.uuid4().hex[:6]}_{slice_filename}")
             try:
-                extract_clip_slice(
-                    source_path=source_path,
-                    start_sec=clip["start_sec"],
-                    end_sec=clip["end_sec"],
-                    output_path=temp_slice_path,
-                )
+                with timings.step("slice_16x9", f"clip {clip['clip_index']}, {clip['end_sec'] - clip['start_sec']:.0f} s"):
+                    extract_clip_slice(
+                        source_path=source_path,
+                        start_sec=clip["start_sec"],
+                        end_sec=clip["end_sec"],
+                        output_path=temp_slice_path,
+                    )
                 if os.path.exists(temp_slice_path):
                     os.replace(temp_slice_path, output_slice_path)
             finally:
@@ -1630,7 +1633,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         e0 = min(float(proj.get("duration") or end + pad), end + pad) if pad else end
         e0 = max(e0, end)
         try:
-            faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
+            with timings.step("faces", f"clip {idx}, {e0 - s0:.0f} s{', Light-ASD' if asd else ''}"):
+                faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
         except ImportError:
             raise HTTPException(status_code=500, detail="Не встановлено OpenCV. Виконай: pip install opencv-python")
         except Exception as e:
@@ -1833,12 +1837,17 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             raise HTTPException(status_code=400, detail="Трек для фонової музики не знайдено. Обери інший на вкладці «Музика».")
         music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
+    t_wait = time.perf_counter()
     with vertical_render.RENDER_LOCK:
         if not path.exists():
-            vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
-                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
-                                            seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
+            waited = time.perf_counter() - t_wait
+            detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
+                      f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
+            with timings.step("render_9x16", detail):
+                vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
+                                                has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
+                                                mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
+                                                seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
