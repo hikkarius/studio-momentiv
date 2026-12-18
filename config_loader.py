@@ -34,8 +34,8 @@ def ensure_gemini_api_key() -> str | None:
             load_dotenv(dotenv_path=env_file)
             if os.environ.get("GEMINI_API_KEY"):
                 return os.environ["GEMINI_API_KEY"]
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Не вдалося прочитати .env через dotenv: %s", exc)
 
         # Fallback raw line parser
         try:
@@ -46,8 +46,8 @@ def ensure_gemini_api_key() -> str | None:
                     if key:
                         os.environ["GEMINI_API_KEY"] = key
                         return key
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Не вдалося прочитати ключ із .env: %s", exc)
 
     return None
 

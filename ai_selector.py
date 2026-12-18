@@ -138,8 +138,8 @@ def _parse_clips_json(raw_text: str) -> list[dict]:
         if match_arr:
             try:
                 data = json.loads(match_arr.group(1))
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Відповідь Gemini не масив JSON: %s", exc)
 
     if data is None:
         # Strategy 3: regex extract outermost dict {...}
@@ -151,8 +151,8 @@ def _parse_clips_json(raw_text: str) -> list[dict]:
                     if isinstance(v, list) and v:
                         data = v
                         break
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Відповідь Gemini не словник зі списком: %s", exc)
 
     if isinstance(data, dict):
         for v in data.values():

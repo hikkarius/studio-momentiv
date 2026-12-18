@@ -332,8 +332,8 @@ def _run_ytdlp_with_progress(cmd: list, env: dict, progress_cb: Callable[[float,
             last[0] = pct
             try:
                 progress_cb(pct / 100.0, "Завантаження" + (" звуку" if passes[0] else "") + f": {pct:.0f}%")
-            except Exception:
-                pass
+            except Exception as exc:
+                log.debug("Колбек прогресу завантаження впав: %s", exc)
 
     t_err = threading.Thread(target=read, args=(proc.stderr, err_lines), daemon=True)
     t_err.start()
@@ -556,8 +556,8 @@ def probe_gpu_capabilities() -> GpuCapabilities:
         )
         if proc.returncode == 0 and proc.stdout.strip():
             gpu_name = proc.stdout.strip().splitlines()[0].strip()
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("nvidia-smi недоступний: %s", exc)
 
     # 2. Probe FFmpeg NVENC functionality. The first use of the card can take a while (driver start, Whisper
     # loading onto the same GPU), so the wait is generous; why it failed goes to the log («Зібрати звіт»).
@@ -585,8 +585,8 @@ def probe_gpu_capabilities() -> GpuCapabilities:
         if ctranslate2.get_cuda_device_count() > 0:
             has_cuda = True
             cuda_name = gpu_name or "CUDA GPU"
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("ctranslate2 не бачить CUDA: %s", exc)
 
     if not has_cuda:
         try:

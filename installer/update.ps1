@@ -126,6 +126,8 @@ try {
         if (Test-Path (Join-Path $Root ".venv\Lib\site-packages\nvidia")) {
             Run $UvExe @("pip", "install", "--python", $Py, "-r", (Join-Path $Root "requirements-gpu.txt")) | Out-Null
         }
+        # YouTube змінюється кожні кілька тижнів: yt-dlp завжди беремо найновіший (збій тут не зупиняє оновлення)
+        Run $UvExe @("pip", "install", "--python", $Py, "--upgrade", "yt-dlp") | Out-Null
         Run $UvExe @("cache", "clean") | Out-Null
         Write-Host "Готово! Оновлено до версії $latest." -ForegroundColor Green
     }

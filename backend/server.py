@@ -14,6 +14,7 @@ import mimetypes
 import os
 import re
 import shutil
+import sys
 import threading
 import uuid
 from datetime import datetime
@@ -38,6 +39,7 @@ import subtitle_cleaner
 import title_ideas
 import translation
 import vertical_render
+import js_runtime
 from backend import backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
@@ -149,6 +151,9 @@ async def lifespan(app: FastAPI):
     # the GPU check (NVENC, hardware decoding) once at start, off the request path
     threading.Thread(target=app_state.get_gpu_capabilities, name="GpuProbe", daemon=True).start()
     _start_whisper_housekeeping()
+    js_runtime.add_to_path()
+    if "pytest" not in sys.modules:  # tests must not download anything
+        threading.Thread(target=js_runtime.ensure_deno, name="DenoSetup", daemon=True).start()  # YouTube needs a JS runtime for yt-dlp
     log.info("AI Video Moments Studio Backend started.")
     yield
     queue_runner.stop()
@@ -1019,8 +1024,8 @@ def _levels(project_id: str, proj: Dict[str, Any], lo: float, hi: float) -> List
     if path.exists():
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Кеш рівнів гучності пошкоджений, перерахуємо: %s", exc)
     if not os.path.exists(proj["source_path"]):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     levels = pauses.audio_levels(proj["source_path"], lo, hi)
@@ -1714,8 +1719,8 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
             try:
                 if json.loads(path.read_text(encoding="utf-8")).get("use"):
                     opts["frame"] = "stream"
-            except Exception:
-                pass
+            except Exception as exc:
+                log.warning("Не вдалося прочитати stream.json: %s", exc)
         if opts["frame"] == "auto":  # «Весь кадр» chosen when the video was added
             proj = db.get_project(project_id) or {}
             if proj.get("default_framing") == "blur":
@@ -1867,8 +1872,8 @@ def _stream_info(project_id: str, proj: Dict[str, Any], redetect: bool = False) 
     if path.exists() and not redetect:
         try:
             return json.loads(path.read_text(encoding="utf-8"))
-        except Exception:
-            pass
+        except Exception as exc:
+            log.warning("Не вдалося прочитати stream.json, шукаємо рамку заново: %s", exc)
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
@@ -1876,8 +1881,8 @@ def _stream_info(project_id: str, proj: Dict[str, Any], redetect: bool = False) 
         if path.exists() and not redetect:
             try:
                 return json.loads(path.read_text(encoding="utf-8"))
-            except Exception:
-                pass  # unreadable even under the lock: search again, keeping nothing
+            except Exception as exc:  # unreadable even under the lock: search again, keeping nothing
+                log.warning("stream.json нечитний навіть під замком: %s", exc)
         old = {}
         if path.exists():
             try:

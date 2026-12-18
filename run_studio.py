@@ -155,8 +155,8 @@ def print_banner() -> None:
             print(f"[*] 🟢 Апаратне прискорення: {gpu_str} (NVENC 1080x1920)")
         else:
             print("[*] 💻 Режим рендерингу: Процесор CPU (libx264)")
-    except Exception:
-        pass
+    except Exception as exc:
+        log.debug("Не вдалося вивести режим рендеру: %s", exc)
 
 
 def load_webview():
