@@ -375,6 +375,107 @@ def test_auto_count_is_one_per_40_s_with_longer_clips(monkeypatch):
     assert job_runner.auto_clips_count(1200) == 30
 
 
+# ─── Re-ranking never holds the analysis for minutes (audit step 2) ─────────
+
+_TWO = [{"start": 0, "end": 20, "title": "A", "score": 70}, {"start": 30, "end": 50, "title": "B", "score": 70}]
+_GOOD = '[{"n": 1, "score": 40}, {"n": 2, "score": 90}]'
+
+
+def test_rerank_requests_have_their_own_short_timeout():
+    import ai_selector
+    client = MagicMock()
+    client.models.generate_content.return_value = _resp(_GOOD)
+    ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
+    cfg = client.models.generate_content.call_args.kwargs["config"]
+    assert cfg.http_options.timeout == ai_selector.RERANK_REQUEST_TIMEOUT_MS <= 60_000
+
+
+def test_rerank_skips_a_strong_model_that_was_overloaded_minutes_ago():
+    import ai_selector
+    asked = []
+    client = MagicMock()
+
+    def gen(model, contents, config):
+        asked.append(model)
+        if model == "gemini-strong-test":
+            raise RuntimeError("503 UNAVAILABLE: high demand")
+        return _resp(_GOOD)
+
+    client.models.generate_content.side_effect = gen
+    ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
+    assert asked == ["gemini-strong-test", ai_selector.CANDIDATE_MODELS[0]]
+    asked.clear()
+    out = ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
+    assert asked == [ai_selector.CANDIDATE_MODELS[0]]  # busy one not asked again
+    assert [c["score"] for c in out] == [55, 80]
+
+
+def test_rerank_stops_asking_strong_models_when_out_of_time(monkeypatch):
+    import ai_selector
+    clock = [1000.0]
+    monkeypatch.setattr(ai_selector.time, "monotonic", lambda: clock[0])
+    asked = []
+    client = MagicMock()
+
+    def gen(model, contents, config):
+        asked.append(model)
+        if model.startswith("gemini-strong"):
+            clock[0] += 60  # each strong model hangs until its timeout
+            raise RuntimeError("Read timed out")
+        return _resp(_GOOD)
+
+    client.models.generate_content.side_effect = gen
+    out = ai_selector.rerank_clips([dict(c) for c in _TWO], client=client,
+                                   models=["gemini-strong-1", "gemini-strong-2", "gemini-strong-3"])
+    assert asked == ["gemini-strong-1", ai_selector.CANDIDATE_MODELS[0]]
+    assert clock[0] - 1000 <= ai_selector.RERANK_STRONG_BUDGET_SEC
+    assert [c["score"] for c in out] == [55, 80]
+
+
+def test_rerank_out_of_time_still_tries_one_fast_model_then_keeps_scores(monkeypatch):
+    import ai_selector
+    clock = [0.0]
+    monkeypatch.setattr(ai_selector.time, "monotonic", lambda: clock[0])
+    asked = []
+    client = MagicMock()
+
+    def gen(model, contents, config):
+        asked.append(model)
+        clock[0] += 150
+        raise RuntimeError("504 DEADLINE_EXCEEDED")
+
+    client.models.generate_content.side_effect = gen
+    out = ai_selector.rerank_clips([dict(c) for c in _TWO], client=client)
+    assert asked == [ai_selector.CANDIDATE_MODELS[0]]
+    assert [c["score"] for c in out] == [70, 70]
+
+
+def test_a_model_without_thinking_level_is_remembered_after_restart(monkeypatch):
+    import ai_selector
+    monkeypatch.setattr(ai_selector.app_config.gemini, "thinking_level", "minimal")
+    sent = []
+    client = MagicMock()
+
+    def gen(model, contents, config):
+        sent.append(config.thinking_config)
+        if config.thinking_config is not None:
+            raise RuntimeError("400 INVALID_ARGUMENT: thinking_level is not supported")
+        return _resp(_GOOD)
+
+    client.models.generate_content.side_effect = gen
+    ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
+    assert len(sent) == 2 and sent[1] is None
+    # «restart»: memory gone, the state file stays
+    monkeypatch.setattr(ai_selector, "_NO_THINKING_LEVEL", set())
+    monkeypatch.setattr(ai_selector, "_no_thinking_loaded", False)
+    sent.clear()
+    ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
+    assert sent == [None]
+    # the daily-limit notes in the same file still work and keep the thinking note
+    ai_selector.mark_exhausted_today("gemini-3.1-flash-lite")
+    assert "gemini-3.1-flash-lite" in ai_selector._exhausted_today()
+    assert "gemini-strong-test" in ai_selector._load_no_thinking()
+    assert "_no_thinking_level" not in ai_selector._exhausted_today()
 def test_window_merge_drops_the_weakest_surplus_not_the_latest(monkeypatch):
     """Windows round their quota up, so together they can return more than asked: the surplus must be
     the weakest clips by their ratings, wherever they are, not the clips of the last window."""
