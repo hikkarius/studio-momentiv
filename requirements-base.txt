@@ -1,16 +1,16 @@
 # Бібліотеки, потрібні студії на будь-якому комп'ютері (інсталятор ставить їх завжди)
-faster-whisper>=1.0.3,<2
-av>=11.0.0,<14.0.0  # Required by faster-whisper for audio decoding (metadata_errors support)
-google-genai>=1.16.0,<4
-numpy>=1.24.0,<3
+faster-whisper>=1.2.1,<2
+av>=19.1.0,<20.0.0  # Required by faster-whisper for audio decoding (metadata_errors support)
+google-genai>=3.9.0,<4
+numpy>=2.5.5,<3
 yt-dlp>=2024.11.4  # NOT capped on purpose: YouTube changes every few weeks, update.ps1 upgrades it on every update
-pyyaml>=6.0.1,<7
-pydantic>=2.6.0,<3
-python-dotenv>=1.0.0,<2
-fastapi>=0.110.0,<1
-uvicorn>=0.30.0,<1
-python-multipart>=0.0.9,<1  # FastAPI form/file uploads
+pyyaml>=6.0.5,<7
+pydantic>=2.14.4,<3
+python-dotenv>=1.2.4,<2
+fastapi>=0.168.1,<1
+uvicorn>=0.57.0,<1
+python-multipart>=0.0.34,<1  # FastAPI form/file uploads
 pywebview>=5.3,<7 ; sys_platform == "win32"  # студія у власному вікні (Edge WebView2), без вкладки браузера
-opencv-python>=4.8.0,<6  # face detection for vertical 9:16 clips (YuNet model in assets/models)
-pillow>=10.0.0,<14  # colour emoji on the 9:16 title (emoji_plate.py)
-onnxruntime>=1.17.0,<2  # who talks in «Авто»: Light-ASD model (assets/models/light_asd.onnx)
+opencv-python>=5.1.0.95,<6  # face detection for vertical 9:16 clips (YuNet model in assets/models)
+pillow>=13.0.0,<14  # colour emoji on the 9:16 title (emoji_plate.py)
+onnxruntime>=1.32.0,<2  # who talks in «Авто»: Light-ASD model (assets/models/light_asd.onnx)
