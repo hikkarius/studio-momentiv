@@ -14,6 +14,7 @@ import mimetypes
 import os
 import re
 import shutil
+import sys
 import threading
 import uuid
 from datetime import datetime
@@ -38,6 +39,7 @@ import subtitle_cleaner
 import title_ideas
 import translation
 import vertical_render
+import js_runtime
 from backend import backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
@@ -149,6 +151,9 @@ async def lifespan(app: FastAPI):
     # the GPU check (NVENC, hardware decoding) once at start, off the request path
     threading.Thread(target=app_state.get_gpu_capabilities, name="GpuProbe", daemon=True).start()
     _start_whisper_housekeeping()
+    js_runtime.add_to_path()
+    if "pytest" not in sys.modules:  # tests must not download anything
+        threading.Thread(target=js_runtime.ensure_deno, name="DenoSetup", daemon=True).start()  # YouTube needs a JS runtime for yt-dlp
     log.info("AI Video Moments Studio Backend started.")
     yield
     queue_runner.stop()
