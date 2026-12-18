@@ -342,15 +342,58 @@ def mark_exhausted_today(model_name: str, now: Optional[float] = None) -> None:
                 data = {}
         except (OSError, ValueError):
             data = {}
-        data = {m: u for m, u in data.items() if isinstance(u, (int, float)) and u > now}
+        data = {m: u for m, u in data.items()
+                if m.startswith("_") or (isinstance(u, (int, float)) and u > now)}
         data[model_name] = until
-        try:
-            tmp = QUOTA_STATE_PATH.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data), encoding="utf-8")
-            tmp.replace(QUOTA_STATE_PATH)
-        except OSError as e:
-            log.warning(f"Could not save the Gemini daily-limit note: {e}")
+        _write_quota_state(data, "daily-limit")
     log.warning(f"{model_name}: денний ліміт безкоштовного ключа вичерпано, не чіпаємо її до оновлення ліміту")
+
+
+def _write_quota_state(data: dict, what: str) -> None:
+    """Atomic write of gemini_quota_state.json (caller holds _quota_state_lock)."""
+    try:
+        tmp = QUOTA_STATE_PATH.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data), encoding="utf-8")
+        tmp.replace(QUOTA_STATE_PATH)
+    except OSError as e:
+        log.warning(f"Could not save the Gemini {what} note: {e}")
+
+
+# A model that rejected thinking_level is remembered in the same state file under this key
+# ({model: until}), so a restart does not spend a failed request on it again. A week, because
+# Google may start accepting it later.
+_NO_THINKING_KEY = "_no_thinking_level"
+NO_THINKING_REMEMBER_SEC = 7 * 24 * 3600
+
+
+def _load_no_thinking(now: Optional[float] = None) -> set[str]:
+    now = time.time() if now is None else now
+    with _quota_state_lock:
+        try:
+            data = json.loads(QUOTA_STATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return set()
+    entry = data.get(_NO_THINKING_KEY) if isinstance(data, dict) else None
+    if not isinstance(entry, dict):
+        return set()
+    return {m for m, until in entry.items() if isinstance(until, (int, float)) and until > now}
+
+
+def _save_no_thinking(model_name: str, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    with _quota_state_lock:
+        try:
+            data = json.loads(QUOTA_STATE_PATH.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                data = {}
+        except (OSError, ValueError):
+            data = {}
+        entry = data.get(_NO_THINKING_KEY)
+        entry = {m: u for m, u in entry.items() if isinstance(u, (int, float)) and u > now} \
+            if isinstance(entry, dict) else {}
+        entry[model_name] = now + NO_THINKING_REMEMBER_SEC
+        data[_NO_THINKING_KEY] = entry
+        _write_quota_state(data, "thinking-level")
 
 
 def available_models() -> list[str]:
@@ -454,21 +497,26 @@ def _max_rpm() -> int:
 # model; a model that rejects it is remembered and asked without it from then on.
 _NO_THINKING_LEVEL: set[str] = set()
 _NO_THINKING_LOCK = threading.Lock()
+_no_thinking_loaded = False
 
 
 def _thinking_level_for(model_name: str) -> Optional[str]:
+    global _no_thinking_loaded
     level = str(getattr(app_config.gemini, "thinking_level", "") or "").strip().upper()
     if not level:
         return None
     with _NO_THINKING_LOCK:
+        if not _no_thinking_loaded:
+            _NO_THINKING_LEVEL.update(_load_no_thinking())
+            _no_thinking_loaded = True
         return None if model_name in _NO_THINKING_LEVEL else level
 
 
-def _generate(client, model_name: str, prompt: str, schema: dict, temperature: float):
+def _generate(client, model_name: str, prompt: str, schema: dict, temperature: float,
+              timeout_ms: Optional[int] = None):
     """generate_content with schema JSON and the configured thinking level (dropped for a model
-    that does not accept it)."""
+    that does not accept it, remembered across restarts). timeout_ms: this request's own limit."""
     level = _thinking_level_for(model_name)
-    timeout_ms = None
     _rate_limiter.acquire(model_name, _max_rpm())
     try:
         return client.models.generate_content(
@@ -478,6 +526,7 @@ def _generate(client, model_name: str, prompt: str, schema: dict, temperature: f
         if level and "thinking" in low and ("400" in low or "invalid" in low):
             with _NO_THINKING_LOCK:
                 _NO_THINKING_LEVEL.add(model_name)
+            _save_no_thinking(model_name)
             log.warning(f"{model_name} does not accept thinking_level={level}; asking without it")
             return client.models.generate_content(
                 model=model_name, contents=prompt, config=_json_config(schema, temperature, None, timeout_ms))
@@ -1085,6 +1134,29 @@ def taste_block(taste: Optional[dict]) -> str:
     return "\n".join(out) + "\n"
 
 
+# The second pass is optional polish: it must never hold the analysis for minutes. Each request
+# gets its own short timeout, the whole pass a time budget, and a model that just answered
+# «overloaded» (503/504/timeout) is not asked again for a while.
+RERANK_REQUEST_TIMEOUT_MS = 40_000
+RERANK_STRONG_BUDGET_SEC = 60.0  # strong models first, but at most this long
+RERANK_BUDGET_SEC = 90.0  # after this only the first fast model is still asked
+RERANK_OVERLOAD_SKIP_SEC = 600.0
+_rerank_overloaded: dict[str, float] = {}
+_rerank_overloaded_lock = threading.Lock()
+
+
+def _rerank_busy(now: Optional[float] = None) -> set[str]:
+    now = time.time() if now is None else now
+    with _rerank_overloaded_lock:
+        return {m for m, until in _rerank_overloaded.items() if until > now}
+
+
+def _mark_rerank_busy(model_name: str, now: Optional[float] = None) -> None:
+    now = time.time() if now is None else now
+    with _rerank_overloaded_lock:
+        _rerank_overloaded[model_name] = now + RERANK_OVERLOAD_SKIP_SEC
+
+
 def rerank_clips(
     clips: list[dict],
     filter_mode: str = FilterMode.VIRAL_HOOKS,
@@ -1128,10 +1200,31 @@ def rerank_clips(
         )
         last_err = ""
         gone = _exhausted_today()
-        order = [m for m in (models or []) if m not in gone] + available_models()
-        for model_name in dict.fromkeys(order):
+        busy = _rerank_busy()
+        skipped = [m for m in (models or []) if m in busy and m not in gone]
+        if skipped:
+            log.info(f"Re-ranking: skipping {', '.join(skipped)} (overloaded a few minutes ago)")
+        strong = [m for m in (models or []) if m not in gone and m not in busy]
+        fast = [m for m in available_models() if m not in busy] or available_models()
+        order = list(dict.fromkeys(strong + fast))
+        strong_set = set(strong) - set(fast)
+        t0 = time.monotonic()
+        fast_tried = False
+        for model_name in order:
+            elapsed = time.monotonic() - t0
+            if model_name in strong_set:
+                # a strong model starts only if it can time out inside the strong budget
+                late = elapsed + RERANK_REQUEST_TIMEOUT_MS / 1000 > RERANK_STRONG_BUDGET_SEC
+            else:
+                late = fast_tried and elapsed > RERANK_BUDGET_SEC  # one fast try always happens
+            if late:
+                log.info(f"Re-ranking: {elapsed:.0f} s spent, not asking {model_name}")
+                continue
             try:
-                response = _generate(client, model_name, prompt, _RERANK_SCHEMA, temperature=0.2)
+                if model_name not in strong_set:
+                    fast_tried = True
+                response = _generate(client, model_name, prompt, _RERANK_SCHEMA, temperature=0.2,
+                                     timeout_ms=RERANK_REQUEST_TIMEOUT_MS)
                 data = json.loads(_strip_fences((response.text or "").strip()))
                 if isinstance(data, dict):
                     data = next((v for v in data.values() if isinstance(v, list)), [])
@@ -1148,8 +1241,11 @@ def rerank_clips(
                 return out
             except Exception as e:
                 last_err = f"{model_name}: {e}"
-                if _gemini_error_kind(str(e)) == "quota" and _is_daily_quota(str(e)):
+                kind = _gemini_error_kind(str(e))
+                if kind == "quota" and _is_daily_quota(str(e)):
                     mark_exhausted_today(model_name)
+                elif kind != "bad_key" and _is_transient_error(str(e)):
+                    _mark_rerank_busy(model_name)
                 continue
         log.warning(f"Re-ranking pass skipped, keeping rubric scores ({last_err})")
     except Exception as e:
