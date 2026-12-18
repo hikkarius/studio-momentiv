@@ -453,3 +453,51 @@ def test_two_people_still_pick_left_and_right_and_swap_stays_off():
     vr.finish_layout(lay, vr.normalize_opts({}))
     assert not lay.swapped
     assert sorted(round(c[0], 2) for c in lay.split) == [LEFT, RIGHT]
+
+
+# ─── three or more people in one shot (real footage: talk shows, street interviews, a stage) ───
+
+def face_at(x, cy, mouth=-1, h=0.18):
+    return [x, cy, 0.07, h, 0.9, mouth]
+
+
+def crowd(t1, faces, step=0.25):
+    out, t = [], 0.0
+    while t < t1 - 1e-6:
+        out.append([round(t, 3), [list(f) for f in faces]])
+        t += step
+    return out
+
+
+def test_standing_people_next_to_a_seated_one_are_all_people():
+    # a standing host (high), a seated guest (low, the biggest face) and a standing woman: the row that the
+    # poster guard uses must not be the middle between the two biggest faces, or the woman is thrown out
+    shot = [(t, fs) for t, fs in crowd(8, [face_at(0.12, 0.15, h=0.16), face_at(0.5, 0.65, h=0.19), face_at(0.84, 0.2, h=0.15)])]
+    people = vr._people(shot)
+    assert [round(p["cx"], 2) for p in people] == [0.12, 0.5, 0.84]
+
+
+def test_a_face_far_off_the_row_is_still_a_poster_not_a_guest():
+    shot = [(t, fs) for t, fs in crowd(8, [face_at(0.15, 0.3), face_at(0.5, 0.32), face_at(0.82, 0.31), face_at(0.95, 0.95, h=0.17)])]
+    assert [round(p["cx"], 2) for p in vr._people(shot)] == [0.15, 0.5, 0.82]
+
+
+def test_three_people_a_clear_lead_in_odds_is_one_speaker_not_a_split():
+    # 0.98 against 0.83 is no 1.4x on the chances, but it is 7x on the odds: the left one talks, the middle one only moves
+    s = crowd(8, [face_at(0.18, 0.4, 0.98), face_at(0.5, 0.4, 0.83), face_at(0.8, 0.4, 0.1)])
+    lay = plan(s, 8)
+    assert lay.kind == "track"
+    assert abs(x_at(lay.keyframes, 4) - 0.18) < 0.03
+
+
+def test_three_people_two_close_scores_are_still_a_split():
+    s = crowd(8, [face_at(0.18, 0.4, 0.93), face_at(0.5, 0.4, 0.88), face_at(0.8, 0.4, 0.1)])
+    lay = plan(s, 8)
+    assert lay.kind == "split"
+    assert sorted(round(c[0], 2) for c in lay.split) == [0.18, 0.5]
+
+
+def test_two_people_keep_the_old_ratio_rule():
+    # with two people nothing changed: 0.98 against 0.83 is still «both»
+    lay = plan(two_shot(0, 8, lambda t: 0.98, lambda t: 0.83), 8)
+    assert lay.kind == "split"

@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
-from hwdec import run_decoding
+from hwdec import run_decoding, frames_to_cpu
 from utils import clean_metadata_args
 
 log = logging.getLogger("shorts_core")
@@ -353,9 +353,9 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
             cmd = lambda hw, fc=fc, enc=enc: [
                 "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
-                "-filter_complex", fc, "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
+                "-filter_complex", frames_to_cpu(hw, fc), "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                 *enc, "-movflags", "+faststart", *clean_metadata_args(), str(tmp.resolve())]
-            proc = run_decoding(cmd, timeout=timeout, source=source, text=True, encoding="utf-8", errors="replace")
+            proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=True, text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(tmp, out)
                 return str(out)
