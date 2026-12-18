@@ -187,6 +187,12 @@ def _loop() -> None:
         _process(source, out)
 
 
+def building(project_dir: Path) -> bool:
+    """True while the light copy of this video is waiting in the line or being made (the editor tells the user)."""
+    with _lock:
+        return str(path_for(project_dir)) in _pending
+
+
 def request(source: str, project_dir: Path) -> None:
     """Queues the copy for this video if it needs one and has none yet (cheap to call often)."""
     global _worker

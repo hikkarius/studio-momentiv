@@ -591,11 +591,22 @@ def get_project_details(project_id: str):
     proj["preview_path"] = str(light) if light else proj.get("source_path")
     if not light:
         preview_proxy.request(proj.get("source_path") or "", pdir)
+    proj["preview_building"] = bool(not light and preview_proxy.building(pdir))
     return {
         "project": proj,
         "clips": formatted_clips,
         "count": len(formatted_clips),
     }
+
+
+@app.get("/api/projects/{project_id}/preview-state")
+def get_preview_state(project_id: str):
+    """For the editor chip: is the light 720p copy of a 4K video ready, or still being made."""
+    _validate_project_id(project_id)
+    pdir = OUTPUT_DIR / project_id
+    light = preview_proxy.ready(pdir)
+    return {"ready": bool(light), "building": bool(not light and preview_proxy.building(pdir)),
+            "preview_path": str(light) if light else None}
 
 
 @app.get("/api/projects/{project_id}/export-txt")
