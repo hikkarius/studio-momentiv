@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Dict, List, Optional, Set
 
 import hwdec
+import timings
 
 log = logging.getLogger("shorts_core")
 
@@ -168,8 +169,9 @@ def _process(source: str, out: str) -> None:
             import time
             t = time.time()
             if make(source, Path(out), gpu=gpu):
-                log.info(f"Preview copy ready in {time.time() - t:.0f} s: {out}")
+                timings.record("preview_copy_4k", time.time() - t, f"{'NVENC' if gpu else 'CPU'}, {out}")
             else:
+                timings.record("preview_copy_4k", time.time() - t, f"{'NVENC' if gpu else 'CPU'}, {out}", failed=True)
                 with _lock:
                     _failed.add(out)
     except Exception as e:  # never let the worker die

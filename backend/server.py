@@ -16,6 +16,7 @@ import re
 import shutil
 import sys
 import threading
+import time
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -36,6 +37,7 @@ import subtitles_generator
 import reactions
 import streamer
 import subtitle_cleaner
+import timings
 import title_ideas
 import translation
 import vertical_render
@@ -837,12 +839,13 @@ def _ensure_clip_slice(project_id: str, proj: Dict[str, Any], clip: Dict[str, An
         if not os.path.exists(output_slice_path):
             temp_slice_path = str(slices_dir / f"tmp_{uuid.uuid4().hex[:6]}_{slice_filename}")
             try:
-                extract_clip_slice(
-                    source_path=source_path,
-                    start_sec=clip["start_sec"],
-                    end_sec=clip["end_sec"],
-                    output_path=temp_slice_path,
-                )
+                with timings.step("slice_16x9", f"clip {clip['clip_index']}, {clip['end_sec'] - clip['start_sec']:.0f} s"):
+                    extract_clip_slice(
+                        source_path=source_path,
+                        start_sec=clip["start_sec"],
+                        end_sec=clip["end_sec"],
+                        output_path=temp_slice_path,
+                    )
                 if os.path.exists(temp_slice_path):
                     os.replace(temp_slice_path, output_slice_path)
             finally:
@@ -1630,7 +1633,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         e0 = min(float(proj.get("duration") or end + pad), end + pad) if pad else end
         e0 = max(e0, end)
         try:
-            faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
+            with timings.step("faces", f"clip {idx}, {e0 - s0:.0f} s{', Light-ASD' if asd else ''}"):
+                faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
         except ImportError:
             raise HTTPException(status_code=500, detail="Не встановлено OpenCV. Виконай: pip install opencv-python")
         except Exception as e:
@@ -1833,12 +1837,17 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             raise HTTPException(status_code=400, detail="Трек для фонової музики не знайдено. Обери інший на вкладці «Музика».")
         music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
+    t_wait = time.perf_counter()
     with vertical_render.RENDER_LOCK:
         if not path.exists():
-            vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
-                                            has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
-                                            mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
-                                            seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
+            waited = time.perf_counter() - t_wait
+            detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
+                      f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
+            with timings.step("render_9x16", detail):
+                vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
+                                                has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
+                                                mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
+                                                seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
@@ -2180,20 +2189,42 @@ _vjobs: Dict[str, Dict[str, Any]] = {}
 _vjobs_lock = threading.Lock()
 
 
+def _clip_failure(c: Dict[str, Any], e: BaseException) -> Dict[str, Any]:
+    """One clip a batch could not make: shown to the author at the end, the other clips go on."""
+    detail = e.detail if isinstance(e, HTTPException) else str(e)
+    log.error(f"Vertical clip {c.get('clip_index')} failed in a batch: {detail}")
+    return {"clip_index": c.get("clip_index"), "title": c.get("title") or "", "error": str(detail)[:300]}
+
+
+def _batch_error(failed: List[Dict[str, Any]]) -> str:
+    """Why every clip failed (they usually fail for one reason): the first reason."""
+    return failed[0]["error"] if failed else ""
+
+
 def _run_vertical_batch(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Dict[str, Any]], subs: bool) -> None:
-    """«Зробити всі»: renders the clips one by one (no archive); the list view polls which are ready."""
+    """«Зробити всі»: renders the clips one by one (no archive); the list view polls which are ready.
+    A clip that fails is skipped and listed in job["failed"]; the others are still made."""
     job = _vjobs[job_id]
+    job.setdefault("failed", [])
     try:
         for rank, c in enumerate(chosen, 1):
             job["current"] = c.get("title", "")
             job["current_index"] = c["clip_index"]
-            fresh = next((x for x in db.get_candidate_clips(project_id) if x["clip_index"] == c["clip_index"]), None)
-            if fresh is not None:  # the author may change a clip while the others render
-                for one in _story_parts(proj, fresh):
-                    _ensure_vertical(project_id, proj, one, subs)
+            fresh = None
+            try:
+                fresh = next((x for x in db.get_candidate_clips(project_id) if x["clip_index"] == c["clip_index"]), None)
+                if fresh is not None:  # the author may change a clip while the others render
+                    for one in _story_parts(proj, fresh):
+                        _ensure_vertical(project_id, proj, one, subs)
+                    job["ready"].append(c["clip_index"])
+            except Exception as e:  # noqa: BLE001 - this clip is reported, the next one still renders
+                job["failed"].append(_clip_failure(fresh or c, e))
             job["done"] = rank
-            job["ready"].append(c["clip_index"])
-        job["status"] = "completed"
+        if job["failed"] and not job["ready"]:
+            job["status"] = "failed"
+            job["error"] = _batch_error(job["failed"])
+        else:
+            job["status"] = "completed"
     except Exception as e:
         detail = e.detail if isinstance(e, HTTPException) else str(e)
         log.error(f"Vertical batch failed: {detail}")
@@ -2204,19 +2235,32 @@ def _run_vertical_batch(job_id: str, project_id: str, proj: Dict[str, Any], chos
 
 
 def _run_vertical_zip(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Dict[str, Any]], subs: bool) -> None:
+    """The archive of the chosen clips; a clip that fails is left out and listed in job["failed"]."""
     import zipfile
     job = _vjobs[job_id]
+    job.setdefault("failed", [])
     out_dir = _safe_project_output_dir(project_id)
+    out_dir.mkdir(parents=True, exist_ok=True)
     zip_path = out_dir / f"{project_id}_vertical.zip"
     tmp_zip = out_dir / f"tmp_{uuid.uuid4().hex[:6]}_vertical.zip"
     try:
+        written = 0
         with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
             for rank, c in enumerate(chosen, 1):
                 job["current"] = c.get("title", "")
-                for one in _story_parts(proj, c):
-                    path, name = _ensure_vertical(project_id, proj, one, subs)
-                    zf.write(path, arcname=name)
+                try:
+                    files = [_ensure_vertical(project_id, proj, one, subs) for one in _story_parts(proj, c)]
+                except Exception as e:  # noqa: BLE001 - the archive goes on without this clip
+                    job["failed"].append(_clip_failure(c, e))
+                else:
+                    for path, name in files:
+                        zf.write(path, arcname=name)
+                    written += 1
                 job["done"] = rank
+        if not written:
+            job["status"] = "failed"
+            job["error"] = _batch_error(job["failed"]) or "Жоден кліп не вдалося зробити."
+            return
         os.replace(tmp_zip, zip_path)
         job["status"] = "completed"
         job["file"] = str(zip_path)
@@ -2253,7 +2297,7 @@ def start_vertical_zip(project_id: str, payload: VerticalZipRequest):
     safe = "".join(ch for ch in proj.get("title", "video") if ch.isalnum() or ch in (" ", "_", "-")).strip()
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "project_id": project_id, "status": "running", "done": 0, "total": len(chosen),
-                          "current": "", "error": "", "file": "",
+                          "current": "", "error": "", "file": "", "failed": [],
                           "filename": f"{(safe[:40].replace(' ', '_') or 'video')}_{len(chosen)}_vertical.zip"}
     threading.Thread(target=_run_vertical_zip, args=(job_id, project_id, proj, chosen, payload.subs), daemon=True).start()
     return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
@@ -2285,6 +2329,14 @@ def vertical_status(project_id: str):
                     "template": next((n for n, shape in shapes if shape == {k: look.get(k) for k in shape}), None)})
     job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
                 and j["status"] == "running"), None)
+    if job is None:
+        # a batch that just ended with clips it could not make: told once, so the list can say which and why
+        with _vjobs_lock:
+            job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
+                        and j["status"] != "running" and (j.get("failed") or j["status"] == "failed")
+                        and not j.get("reported")), None)
+            if job is not None:
+                job["reported"] = True
     return {"clips": out, "job": {k: v for k, v in job.items() if k != "file"} if job else None}
 
 
@@ -2308,7 +2360,8 @@ def start_vertical_batch(project_id: str, payload: VerticalBatchRequest):
     job_id = uuid.uuid4().hex[:12]
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "kind": "batch", "project_id": project_id, "status": "running", "done": 0,
-                          "total": len(todo), "current": "", "current_index": None, "ready": [], "error": "", "file": ""}
+                          "total": len(todo), "current": "", "current_index": None, "ready": [], "failed": [],
+                          "error": "", "file": ""}
     threading.Thread(target=_run_vertical_batch, args=(job_id, project_id, proj, todo, True), daemon=True).start()
     return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
 

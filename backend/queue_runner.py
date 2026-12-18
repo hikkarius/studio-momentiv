@@ -18,6 +18,7 @@ import time
 import uuid
 from typing import Any, Dict, Optional
 
+import timings
 from backend import db, job_runner, keep_awake, storage
 
 log = logging.getLogger("shorts_core")
@@ -232,6 +233,11 @@ def process_next() -> Optional[Dict[str, Any]]:
     if not resumed:
         # a new video will need Whisper soon: load it now, while the audio downloads
         _warm_whisper()
+    with timings.clock():  # one «Timing summary» line for the download and the analysis of this item
+        return _process_item(item, paused_until)
+
+
+def _process_item(item: Dict[str, Any], paused_until: float) -> Optional[Dict[str, Any]]:
     item_id = item["id"]
     try:
         project_id = item["project_id"]
@@ -339,10 +345,12 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None, 
     try:
         on_progress(0.0, "Завантажуємо звук, щоб одразу почати розпізнавання...")
         try:
-            audio_path = download_audio_from_url(url, str(audio_dir))
+            with timings.step("audio_download"):
+                audio_path = download_audio_from_url(url, str(audio_dir))
         except Exception as e:
             log.warning(f"Черга: звук окремо не завантажився ({_short_error(e)}), качаємо відео як раніше.")
-            return server.ingest_url(url, progress_cb=on_progress, **qkw)
+            with timings.step("video_download"):
+                return server.ingest_url(url, progress_cb=on_progress, **qkw)
 
         lock = threading.Lock()
         progress = {"video": 0.0, "whisper": None, "whisper_t0": time.monotonic()}
@@ -382,10 +390,13 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None, 
         outcome: Dict[str, Any] = {}
 
         def fetch_video() -> None:
+            t_video = time.perf_counter()
             try:
                 outcome["result"] = server.ingest_url(url, progress_cb=video_cb, space_checked=True, **qkw)
             except BaseException as e:  # handed to the queue thread below
                 outcome["error"] = e
+            finally:
+                outcome["seconds"] = time.perf_counter() - t_video
 
         video_thread = threading.Thread(target=fetch_video, name="VideoDownload", daemon=True)
         video_thread.start()
@@ -408,7 +419,11 @@ def download_audio_first(url: str, on_progress, language: Optional[str] = None, 
         except Exception as e:
             log.warning(f"Черга: не вдалося розпізнати звук заздалегідь ({e}); розпізнаємо з відео.")
 
+        t_wait = time.perf_counter()
         video_thread.join()
+        # the video downloads while Whisper runs: its own time, and how long the queue still waited for it
+        timings.record("video_download_parallel", outcome.get("seconds", 0.0),
+                       f"waited {time.perf_counter() - t_wait:.1f} s after Whisper", failed="error" in outcome)
         if "error" in outcome:
             raise outcome["error"]
         project, reused = outcome["result"]
