@@ -153,10 +153,13 @@ def test_make_all_tells_which_clip_failed(page, studio, project, monkeypatch):
         return str(path), name
 
     monkeypatch.setattr(server, "_ensure_vertical", fail_one)
+    monkeypatch.setattr(server, "_vjobs", {})  # batch jobs of earlier tests in this server process do not count
     open_step2(page, studio)
     from backend import db
+    proj = db.get_project(project)
     for c in db.get_candidate_clips(project):  # every clip «В роботі»: three are made, one fails
         db.update_clip_fields(project, c["clip_index"], review_status="keep")
+        server._vertical_target(project, c, True, proj)[0].unlink(missing_ok=True)  # made by an earlier test
     page.click("#vxToList")
     page.locator("#vxList").wait_for(state="visible")
     page.wait_for_function("!document.querySelector('#vxLMake').disabled")
