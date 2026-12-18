@@ -71,8 +71,3 @@ def test_fix_words_sends_chunks_at_the_same_time_and_keeps_order():
     assert [w["word"] for w in fixed][1] == "w1"
     assert [(w["start"], w["end"]) for w in fixed] == [(w["start"], w["end"]) for w in words]
 
-
-def test_a_45_min_show_needs_about_half_the_requests():
-    from transcript_fixer import CHUNK_WORDS
-    words_45_min = 7600                      # the audited Spanish show
-    assert -(-words_45_min // CHUNK_WORDS) <= 9

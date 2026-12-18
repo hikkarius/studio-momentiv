@@ -16,7 +16,7 @@ from typing import Callable, Optional
 
 log = logging.getLogger("shorts_core")
 
-CHUNK_WORDS = 900          # words per Gemini request (~6 min of speech; 450 made a 45-min show 17 requests)
+CHUNK_WORDS = 450          # words per Gemini request (~3 min of speech; bigger chunks not yet checked on real shows)
 WORKERS = 3                # chunks asked at the same time (gemini.parallel_windows in the studio)
 MIN_SIMILARITY = 0.35      # a replaced word must still look like the original
 _SCHEMA = {
