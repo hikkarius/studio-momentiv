@@ -983,12 +983,22 @@ def analyze_and_find_clips(
     all_clips: list[dict] = []
     for k in keys:
         all_clips.extend(done[k])
-    # Sort candidates by score descending (if present), else chronological
-    all_clips.sort(key=lambda c: (float(c.get("score", 0)), -c.get("start", 0)), reverse=True)
+    # Strongest first (ties: earlier first), so a surplus over `count` drops the weakest clips, not the last windows
+    all_clips.sort(key=lambda c: (_candidate_score(c), -float(c.get("start", 0))), reverse=True)
     selected = all_clips[:count]
     # Re-order chronologically by start time for consistent viewing
     selected.sort(key=lambda c: c["start"])
     return selected
+
+
+def _candidate_score(clip: dict) -> float:
+    """How strong a raw Gemini candidate is, as validate_clips will score it later: the rubric of its
+    four ratings (hook, emotion, standalone, value) first, a plain numeric score second, else 0."""
+    rubric = rubric_score(clip)
+    if rubric is not None:
+        return float(rubric)
+    raw = clip.get("score")
+    return float(raw) if isinstance(raw, (int, float)) else 0.0
 
 
 def _overlapping_windows(segments: list[dict], max_chars: int, overlap_sec: float) -> list[list[dict]]:

@@ -17,6 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
+import timings
 from backend import db
 from format_detect import is_auto, pick_mode, suggest_mode
 from constants import resolve_filter_mode
@@ -174,7 +175,7 @@ def transcribe_only(project_id: str, language: Optional[str] = None,
         if progress_cb and len(args) >= 2 and isinstance(args[0], (int, float)):
             progress_cb(max(0.0, min(1.0, float(args[0]))), str(args[1]))
 
-    with _analyze_lock:
+    with _analyze_lock, timings.clock(f"{project_id}, transcript only while the Gemini limit lasts"):
         segments, _words, _lang, _cached = transcribe_video(proj["source_path"], status_cb=cb, language=language)
     if not segments:
         raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
@@ -205,7 +206,8 @@ def _run_analyze_worker(
         if cancelled:
             broadcast_update(job_id, {"status": "cancelled", "progress": 0.0, "message": "Скасовано"})
             return
-        _run_analyze_worker_locked(job_id, project_id, clips_count, filter_mode, engine, language, stories)
+        with timings.clock():
+            _run_analyze_worker_locked(job_id, project_id, clips_count, filter_mode, engine, language, stories)
     finally:
         _analyze_lock.release()
         with _cancel_lock:
@@ -237,9 +239,12 @@ def find_clips_for(
     ai_segments = segments
     hints: Dict[str, Any] = {}
     progress(0.57, "Перевіряю, чи це запис стріму...")
-    if _find_webcam_once(project_id, video_path) or os.path.exists(_chat_path(project_id)):
+    with timings.step("stream_check"):
+        is_stream = _find_webcam_once(project_id, video_path) or os.path.exists(_chat_path(project_id))
+    if is_stream:
         progress(0.58, "Стрім: шукаю реакції (крик, сміх, чат)...")
-        hints = _reaction_hints(project_id, video_path)
+        with timings.step("stream_reactions"):
+            hints = _reaction_hints(project_id, video_path)
     if hints:
         ai_segments = _mark_hints(project_id, segments, hints)
 
@@ -254,17 +259,18 @@ def find_clips_for(
     target_len = max(min_len + 3, min(45.0, proj["duration"] * 0.8 / max(1, clips_count)))
     done_windows = load_done_windows(project_id)
     try:
-        raw_candidates = analyze_and_find_clips(
-            client=None,
-            segments=ai_segments,
-            count=request_count,
-            min_len=min_len,
-            max_len=max_len,
-            filter_mode=canonical_filter,
-            detected_lang=detected_lang,
-            target_len=target_len,
-            done_windows=done_windows,
-        )
+        with timings.step("gemini_windows", f"{request_count} clips asked"):
+            raw_candidates = analyze_and_find_clips(
+                client=None,
+                segments=ai_segments,
+                count=request_count,
+                min_len=min_len,
+                max_len=max_len,
+                filter_mode=canonical_filter,
+                detected_lang=detected_lang,
+                target_len=target_len,
+                done_windows=done_windows,
+            )
     except GeminiIncompleteError as e:
         if e.done:
             save_done_windows(project_id, {**done_windows, **e.done})
@@ -278,26 +284,28 @@ def find_clips_for(
             if isinstance(c.get(k), str) and "[реакція:" in c[k]:
                 c[k] = re.sub(r"\[реакція:[^\]]*\]\s*", "", c[k]).strip()
     # Loose sanity check only: the refiner below snaps short clips out to full sentences
-    rough = validate_clips(raw_candidates, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
-    valid_clips = refine_clips(
-        rough,
-        words,
-        video_duration=proj["duration"],
-        count=clips_count,
-        min_len=min_len,
-        max_len=max_len,
-        max_overlap=app_config.clips.max_overlap_sec,
-        segments=segments,
-        merge=bool(getattr(app_config.clips, "merge_adjacent", False)),
-    )
+    with timings.step("refine"):
+        rough = validate_clips(raw_candidates, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+        valid_clips = refine_clips(
+            rough,
+            words,
+            video_duration=proj["duration"],
+            count=clips_count,
+            min_len=min_len,
+            max_len=max_len,
+            max_overlap=app_config.clips.max_overlap_sec,
+            segments=segments,
+            merge=bool(getattr(app_config.clips, "merge_adjacent", False)),
+        )
     if not valid_clips:
         raise RuntimeError(
             f"ШІ не повернув жодного коректного кліпу тривалістю {min_len}–{max_len} с. "
             "Транскрипцію збережено, спробуйте ще раз або змініть фільтр."
         )
 
-    valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
-                             min_len, max_len, target_len, progress)
+    with timings.step("gap_fill"):
+        valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
+                                 min_len, max_len, target_len, progress)
 
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
@@ -305,16 +313,18 @@ def find_clips_for(
         if full:
             progress(0.92, "Другий прохід: сильніша модель читає всі кліпи (1–3 хв)...")
             valid_clips = [{**c, "full_text": clip_text(c, words)} for c in valid_clips]
-        valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang,
-                                   models=list(getattr(app_config.gemini, "rerank_models", []) or []) if full else None)
+        with timings.step("rerank", f"{len(valid_clips)} clips, {'strong models' if full else 'fast models'}"):
+            valid_clips = rerank_clips(valid_clips, filter_mode=canonical_filter, detected_lang=detected_lang,
+                                       models=list(getattr(app_config.gemini, "rerank_models", []) or []) if full else None)
         for c in valid_clips:
             c.pop("full_text", None)
     if hints:
         valid_clips = _apply_signals(valid_clips, hints)
     if stories:
         progress(0.95, "Шукаю довгі історії (1–3 хв)...")
-        valid_clips = valid_clips + find_stories_for(
-            proj, ai_segments, segments, words, detected_lang, canonical_filter)
+        with timings.step("stories"):
+            valid_clips = valid_clips + find_stories_for(
+                proj, ai_segments, segments, words, detected_lang, canonical_filter)
     # which Gemini model chose the clips (shown on the video card); clip_ai_model() reads it back
     return [{**c, "_model": ai_model} for c in valid_clips] if ai_model else valid_clips
 
@@ -442,6 +452,9 @@ def _run_analyze_worker_locked(
         video_path = proj["source_path"]
         status_before = proj.get("status") or "uploaded"
         db.update_project_status(project_id, "analyzing")
+        clock = timings.current()
+        if clock is not None:
+            clock.label = f"{project_id}, {float(proj.get('duration') or 0) / 60:.1f} min video"
 
         canonical_filter = resolve_filter_mode(filter_mode)
 
@@ -462,10 +475,11 @@ def _run_analyze_worker_locked(
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
         hint_text = ""
-        if is_auto(filter_mode):
-            hint = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
-        else:
-            hint = suggest_mode(segments, proj["duration"])
+        with timings.step("search_mode", "Gemini" if is_auto(filter_mode) else "text statistics"):
+            if is_auto(filter_mode):
+                hint = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
+            else:
+                hint = suggest_mode(segments, proj["duration"])
         if is_auto(filter_mode):  # «Авто»: the transcript tells which kind of show this is
             canonical_filter = hint[0] if hint else resolve_filter_mode("Viral Hooks")
             log.info("Auto search mode → %s", canonical_filter.value)
@@ -525,9 +539,11 @@ def _run_analyze_worker_locked(
                 tf.write("\n")
 
         # 4. Save to DB
-        db.save_candidate_clips(project_id, valid_clips, keep_reviewed=True)
+        with timings.step("save"):
+            db.save_candidate_clips(project_id, valid_clips, keep_reviewed=True)
         broadcast_update(job_id, {"status": "running", "progress": 0.97, "message": "Прибираю паузи в нових кліпах..."})
-        apply_auto_pauses(project_id, proj, words, app_config.studio.auto_pauses)
+        with timings.step("auto_pauses"):
+            apply_auto_pauses(project_id, proj, words, app_config.studio.auto_pauses)
         db.set_project_ai_model(project_id, clip_ai_model(valid_clips))
         db.update_project_status(project_id, "ready")
 

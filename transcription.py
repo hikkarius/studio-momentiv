@@ -15,6 +15,7 @@ import threading
 from pathlib import Path
 from typing import Callable, Optional
 
+import timings
 from config_loader import CONFIG
 from languages import AUTO, INITIAL_PROMPTS, MIXED_UK_RU, language_label, vad_parameters
 from utils import extract_audio
@@ -454,10 +455,10 @@ def fix_with_gemini(segments: list[dict], words: list[dict], lang: str, status_c
 
         if status_cb:
             status_cb("Gemini перевіряє написання слів у транскрипції...")
-        t0 = time.perf_counter()
-        fixed, changed = fix_words(words, language_name_for_fix(lang), _gemini_json, str(cfg.get("fix_names") or ""),
-                                   workers=_fix_workers())
-        log.info(f"Gemini transcript fix: {changed} of {len(words)} words corrected in {time.perf_counter() - t0:.1f} s")
+        with timings.step("es_fix", f"{len(words)} words"):
+            fixed, changed = fix_words(words, language_name_for_fix(lang), _gemini_json, str(cfg.get("fix_names") or ""),
+                                       workers=_fix_workers())
+        log.info(f"Gemini transcript fix: {changed} of {len(words)} words corrected")
         if changed:
             segments = rebuild_segments(segments, words, fixed)
             words = fixed
@@ -493,7 +494,8 @@ def transcribe_video(
     language: Whisper code ("uk", "en", ...) or "auto"; None = the language from the settings.
     """
     cfg_lang = resolve_language(language)
-    cached = load_transcript_cache_for(video_path, cfg_lang)
+    with timings.step("transcript_cache_read"):
+        cached = load_transcript_cache_for(video_path, cfg_lang)
     if cached:
         if status_cb:
             status_cb("✅ Транскрипцію знайдено у кеші — Whisper пропущено!")
@@ -519,7 +521,8 @@ def transcribe_media(
         if status_cb:
             status_cb("Витяг аудіодоріжки...")
         log.info(f"Extracting audio from {video_path!r}")
-        extract_audio(video_path, audio_path)
+        with timings.step("audio"):
+            extract_audio(video_path, audio_path)
 
         if status_cb:
             status_cb("Транскрибація через Whisper...")
@@ -527,7 +530,9 @@ def transcribe_media(
 
         app_state.whisper_acquire()
         acquired = True
-        model = get_whisper()
+        with timings.step("whisper_load"):
+            model = get_whisper()
+        whisper_t0 = time.perf_counter()
         engine = getattr(app_state, "_whisper_engine", "faster_whisper")
 
         segments: list[dict] = []
@@ -605,6 +610,7 @@ def transcribe_media(
                             "word": w["word"].strip(),
                         })
 
+        timings.record("whisper", time.perf_counter() - whisper_t0, f"{detected_lang}, {len(words)} words")
         return segments, words, detected_lang
 
     finally:
