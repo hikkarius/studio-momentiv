@@ -41,7 +41,7 @@
 Допоміжне: `state.py` (Whisper/Gemini клієнти), `hwdec.py` (декодування на GPU), `core.py` (фасад), `constants.py`, `languages.py`,
 `mixed_language.py` (мова «Українська + російська»: Whisper обирає мову для кожної фрази, а не одну на все відео; викликається з `transcription.py`),
 `subtitles_generator.py` (SRT), `backend/preview_proxy.py` («легка копія» 720p для перегляду).
-Точки входу: `run_studio.py` (вікно/браузер), `repurpose_agent.py` (CLI). `child_guard.py` — ffmpeg не переживає студію (Windows Job Object + прибирання осиротілих при старті). Роути зібрані в `backend/server.py`; решта `*_routes.py`
+Точки входу: `run_studio.py` (вікно/браузер), `repurpose_agent.py` (CLI). `js_runtime.py` — Deno для yt-dlp (YouTube): на Windows завантажується в `tools/deno` при старті. `child_guard.py` — ffmpeg не переживає студію (Windows Job Object + прибирання осиротілих при старті). Роути зібрані в `backend/server.py`; решта `*_routes.py`
 підключаються до нього, а `backend/lazy_server.py` дає їм доступ до `server` без циклічного імпорту.
 
 ## Де лежать дані
