@@ -373,3 +373,30 @@ def test_auto_count_is_one_per_40_s_with_longer_clips(monkeypatch):
     assert job_runner.auto_clips_count(1200) == 48
     monkeypatch.setattr(job_runner.app_config.clips, "longer_auto", True)
     assert job_runner.auto_clips_count(1200) == 30
+
+
+def test_window_merge_drops_the_weakest_surplus_not_the_latest(monkeypatch):
+    """Windows round their quota up, so together they can return more than asked: the surplus must be
+    the weakest clips by their ratings, wherever they are, not the clips of the last window."""
+    import ai_selector
+
+    def fake_window(**kwargs):
+        start = float(kwargs["segments"][0]["start"])
+        r = 2 if start < 1.0 else 8  # the first window's only clip is weak, all the others are strong
+        return [{"start": start + 5, "end": start + 35, "title": f"at {start:.0f}",
+                 "hook": r, "emotion": r, "standalone": r, "value": r}]
+
+    monkeypatch.setattr(ai_selector, "_call_gemini_single_window", fake_window)
+    segments = _long_segments()  # 2.5 h: 8 windows of up to 20 min, one clip asked from each
+    clips = analyze_and_find_clips(client=MagicMock(), segments=segments, count=7)
+    starts = [c["start"] for c in clips]
+    assert len(clips) == 7 and starts == sorted(starts)
+    assert 5.0 not in starts  # the weak clip of the first window is the one dropped
+    assert starts[-1] > 7900  # the last window (from ~2 h 13 min) kept its clip
+
+
+def test_candidate_score_reads_the_rubric_first():
+    import ai_selector
+    assert ai_selector._candidate_score({"hook": 10, "emotion": 10, "standalone": 10, "value": 10}) == 100.0
+    assert ai_selector._candidate_score({"score": 73}) == 73.0
+    assert ai_selector._candidate_score({}) == 0.0

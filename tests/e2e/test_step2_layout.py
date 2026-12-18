@@ -136,3 +136,32 @@ def test_logo_leads_home(page, studio, project):
     page.click("#edHome")
     page.locator("#editor").wait_for(state="hidden")
     assert page.locator(".history-item-left", has_text="Тестовий подкаст").is_visible()
+
+
+def test_make_all_tells_which_clip_failed(page, studio, project, monkeypatch):
+    """«Зробити …» in «Усі разом»: a clip that cannot be made does not stop the others, and the list says which and why."""
+    from fastapi import HTTPException
+
+    from backend import server
+
+    def fail_one(project_id, proj, clip, subs, title_only=False):
+        if clip.get("title") == "Найкращий момент":
+            raise HTTPException(status_code=500, detail="ffmpeg впав")
+        path, name = server._vertical_target(project_id, clip, subs, proj)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"mp4")
+        return str(path), name
+
+    monkeypatch.setattr(server, "_ensure_vertical", fail_one)
+    open_step2(page, studio)
+    from backend import db
+    for c in db.get_candidate_clips(project):  # every clip «В роботі»: three are made, one fails
+        db.update_clip_fields(project, c["clip_index"], review_status="keep")
+    page.click("#vxToList")
+    page.locator("#vxList").wait_for(state="visible")
+    page.wait_for_function("!document.querySelector('#vxLMake').disabled")
+    page.click("#vxLMake")
+    page.wait_for_function("document.querySelector('#edToast').textContent.includes('Не вдалося зробити')", timeout=15000)
+    text = page.locator("#edToast").inner_text()
+    assert text == "Не вдалося зробити 1 кліп: «Найкращий момент» — ffmpeg впав", text
+    assert not page.errors
