@@ -10,6 +10,7 @@ import logging
 import os
 import re
 import tempfile
+import time
 import threading
 from pathlib import Path
 from typing import Callable, Optional
@@ -453,14 +454,22 @@ def fix_with_gemini(segments: list[dict], words: list[dict], lang: str, status_c
 
         if status_cb:
             status_cb("Gemini перевіряє написання слів у транскрипції...")
-        fixed, changed = fix_words(words, language_name_for_fix(lang), _gemini_json, str(cfg.get("fix_names") or ""))
-        log.info(f"Gemini transcript fix: {changed} of {len(words)} words corrected")
+        t0 = time.perf_counter()
+        fixed, changed = fix_words(words, language_name_for_fix(lang), _gemini_json, str(cfg.get("fix_names") or ""),
+                                   workers=_fix_workers())
+        log.info(f"Gemini transcript fix: {changed} of {len(words)} words corrected in {time.perf_counter() - t0:.1f} s")
         if changed:
             segments = rebuild_segments(segments, words, fixed)
             words = fixed
     except Exception as ex:
         log.warning(f"Gemini transcript fix skipped ({ex})")
     return segments, words
+
+
+def _fix_workers() -> int:
+    """Chunks of the word fix asked at once: the same as the analysis windows (gemini.parallel_windows)."""
+    import ai_selector as ai
+    return ai._parallel_windows()
 
 
 def language_name_for_fix(lang: str) -> str:

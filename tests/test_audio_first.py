@@ -130,3 +130,24 @@ def test_queue_item_uses_the_audio_first_path(monkeypatch, fake_audio):
     client.post("/api/queue", json={"urls": ["https://youtube.com/watch?v=abc"], "language": "uk"})
     queue_runner.process_next()
     assert analysed and analysed[0] == (SEGS, WORDS, "uk")
+
+
+def test_a_spanish_link_gets_the_gemini_word_fix_before_the_cache(monkeypatch, fake_audio):
+    """Audit finding: the audio-first transcript went to the cache unfixed, so Spanish links never got
+    the Gemini word fix (transcribe_video found the cache and returned it as it was)."""
+    monkeypatch.setattr(server, "ingest_url", _fake_ingest())
+    es_words = [{"start": 0.0, "end": 0.8, "word": "Hola"}, {"start": 0.9, "end": 2.0, "word": "Marían"}]
+    monkeypatch.setattr(transcription, "transcribe_media",
+                        lambda p, lang, cb=None: ([{"start": 0.0, "end": 2.0, "text": "Hola Marían"}], es_words, "es"))
+    asked = []
+
+    def fake_json(prompt):
+        asked.append(prompt)
+        return [{"n": 0, "t": "Hola Marian"}]
+
+    monkeypatch.setattr(transcription, "_gemini_json", fake_json)
+    project, _ = queue_runner.download_audio_first("https://youtube.com/watch?v=abc", lambda f, m: None, "auto")
+    segs, words, lang = transcription.load_transcript_cache_for(project["source_path"], "auto")
+    assert len(asked) == 1 and lang == "es"
+    assert [w["word"] for w in words] == ["Hola", "Marian"]
+    assert segs[0]["text"] == "Hola Marian"
