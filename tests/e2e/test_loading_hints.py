@@ -35,3 +35,18 @@ def test_timeline_line_while_text_loads(page, studio, project):
     open_editor(page, studio)
     page.wait_for_function("!document.getElementById('edTrack').classList.contains('loading')", timeout=8000)
     assert page.evaluate("window.__sawLoading")
+
+
+def test_step2_search_shows_spinner_class_while_busy(page, studio, project):
+    page.add_init_script("""
+      window.__sawRun = false;
+      new MutationObserver(() => {
+        const b = document.getElementById('vxBusy');
+        if (b && b.classList.contains('run')) window.__sawRun = true;
+      }).observe(document, { subtree: true, attributes: true, attributeFilter: ['class'] });
+    """)
+    page.reload()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("window.__sawRun", timeout=20000)
+    page.wait_for_function("!document.getElementById('vxBusy').classList.contains('run')", timeout=60000)
