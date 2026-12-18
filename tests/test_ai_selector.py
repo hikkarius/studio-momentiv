@@ -387,7 +387,7 @@ def test_rerank_requests_have_their_own_short_timeout():
     client.models.generate_content.return_value = _resp(_GOOD)
     ai_selector.rerank_clips([dict(c) for c in _TWO], client=client, models=["gemini-strong-test"])
     cfg = client.models.generate_content.call_args.kwargs["config"]
-    assert cfg.http_options.timeout == ai_selector.RERANK_REQUEST_TIMEOUT_MS <= 45_000
+    assert cfg.http_options.timeout == ai_selector.RERANK_REQUEST_TIMEOUT_MS <= 60_000
 
 
 def test_rerank_skips_a_strong_model_that_was_overloaded_minutes_ago():
@@ -420,7 +420,7 @@ def test_rerank_stops_asking_strong_models_when_out_of_time(monkeypatch):
     def gen(model, contents, config):
         asked.append(model)
         if model.startswith("gemini-strong"):
-            clock[0] += 40  # each strong model hangs until its timeout
+            clock[0] += 60  # each strong model hangs until its timeout
             raise RuntimeError("Read timed out")
         return _resp(_GOOD)
 
@@ -441,7 +441,7 @@ def test_rerank_out_of_time_still_tries_one_fast_model_then_keeps_scores(monkeyp
 
     def gen(model, contents, config):
         asked.append(model)
-        clock[0] += 100
+        clock[0] += 150
         raise RuntimeError("504 DEADLINE_EXCEEDED")
 
     client.models.generate_content.side_effect = gen

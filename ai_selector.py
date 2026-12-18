@@ -1137,9 +1137,9 @@ def taste_block(taste: Optional[dict]) -> str:
 # The second pass is optional polish: it must never hold the analysis for minutes. Each request
 # gets its own short timeout, the whole pass a time budget, and a model that just answered
 # «overloaded» (503/504/timeout) is not asked again for a while.
-RERANK_REQUEST_TIMEOUT_MS = 40_000
-RERANK_STRONG_BUDGET_SEC = 60.0  # strong models first, but at most this long
-RERANK_BUDGET_SEC = 90.0  # after this only the first fast model is still asked
+RERANK_REQUEST_TIMEOUT_MS = 60_000  # strong models answered in 20-40 s in the taste bench
+RERANK_STRONG_BUDGET_SEC = 75.0  # strong models first, but at most this long
+RERANK_BUDGET_SEC = 100.0  # after this only the first fast model is still asked
 RERANK_OVERLOAD_SKIP_SEC = 600.0
 _rerank_overloaded: dict[str, float] = {}
 _rerank_overloaded_lock = threading.Lock()
