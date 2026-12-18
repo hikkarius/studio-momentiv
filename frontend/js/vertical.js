@@ -1772,7 +1772,7 @@ const Vertical = (() => {
       $("vxProgBar").style.width = `${Math.round((j.done / Math.max(1, j.total)) * 100)}%`;
       $("vxZipInfo").textContent = `${j.done} з ${j.total}`;
       if (j.status === "running") { setTimeout(pollZip, 1500); return; }
-      if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${id}/file`); ctx.toast("Архів готовий"); }
+      if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${id}/file`); zipDoneToast(j); }
       else ctx.toast("Архів не вдалося зібрати: " + (j.error || ""), true);
     } catch (e) {
       ctx.toast(e.message, true);
@@ -1807,6 +1807,11 @@ const Vertical = (() => {
       const r = await ctx.api(`/api/projects/${ctx.pid()}/vertical-status`);
       st.status = new Map(r.clips.map((x) => [x.clip_index, x]));
       st.batch = r.job;
+      // a finished «Зробити …» that skipped clips: the server tells it once, here
+      if (r.job && r.job.status !== "running") {
+        if (r.job.status === "failed") ctx.toast("Не вдалося зробити кліпи: " + (r.job.error || ""), true);
+        else if ((r.job.failed || []).length) ctx.toast(failedNote(r.job.failed), true);
+      }
     } catch (e) { ctx.toast(e.message, true); }
     renderList();
     if (st.batch && st.batch.status === "running") st.listTimer = setTimeout(refreshList, 1500);
@@ -1814,6 +1819,17 @@ const Vertical = (() => {
   /** «1 кліп», «3 кліпи», «7 кліпів» */
   const undoneWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "кліп"
     : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "кліпи" : "кліпів");
+  /** «Не вдалося зробити 1 кліп: «Назва» — причина» (the others were made): the first two by name. */
+  function failedNote(failed) {
+    const n = failed.length;
+    const named = failed.slice(0, 2).map((f) => `«${f.title || "Кліп " + f.clip_index}» — ${f.error}`).join("; ");
+    return `Не вдалося зробити ${n} ${undoneWord(n)}: ${named}${n > 2 ? `; і ще ${n - 2}` : ""}`;
+  }
+  function zipDoneToast(j) {
+    const failed = j.failed || [];
+    if (failed.length) ctx.toast(`Архів готовий, але без частини кліпів. ${failedNote(failed)}`, true);
+    else ctx.toast("Архів готовий");
+  }
   function renderList() {
     const rows = kept();
     const ready = rows.filter((c) => (st.status.get(c.clip_index) || {}).ready);
@@ -1866,7 +1882,7 @@ const Vertical = (() => {
       renderList();
       for (;;) {
         const j = await ctx.api(`/api/vertical-jobs/${job.id}`);
-        if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${job.id}/file`); ctx.toast("Архів готовий"); break; }
+        if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${job.id}/file`); zipDoneToast(j); break; }
         if (j.status !== "running") { ctx.toast("Архів не вдалося зібрати: " + (j.error || ""), true); break; }
         await new Promise((res) => setTimeout(res, 1000));
       }

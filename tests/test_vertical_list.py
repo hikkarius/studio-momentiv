@@ -107,3 +107,68 @@ def test_template_never_turns_stream_mode_on_other_videos():
     tpl = vertical_render.template_of({"frame": "stream", "style": "one"})
     assert "frame" not in tpl and tpl["style"] == "one"
     assert vertical_render.apply_template({"frame": "blur"}, tpl)["frame"] == "blur"
+
+
+def _wait(job_id):
+    for _ in range(100):
+        if server._vjobs[job_id]["status"] != "running":
+            break
+        time.sleep(0.05)
+    return server._vjobs[job_id]
+
+
+def _ensure_failing_on(bad: int, made: list):
+    from fastapi import HTTPException
+
+    def fake_ensure(project_id, proj, clip, subs):
+        if clip["clip_index"] == bad:
+            raise HTTPException(status_code=500, detail="ffmpeg впав")
+        path, name = server._vertical_target(project_id, clip, subs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"mp4")
+        made.append(clip["clip_index"])
+        return str(path), name
+    return fake_ensure
+
+
+def test_batch_goes_on_after_a_failed_clip_and_says_which(monkeypatch):
+    pid = _project()
+    made = []
+    monkeypatch.setattr(server, "_ensure_vertical", _ensure_failing_on(2, made))
+    job = _wait(client.post(f"/api/projects/{pid}/render-vertical", json={"clips": []}).json()["id"])
+    assert job["status"] == "completed" and sorted(made) == [1, 3] and sorted(job["ready"]) == [1, 3]
+    assert job["failed"] == [{"clip_index": 2, "title": "К1", "error": "ffmpeg впав"}]
+    # the list hears about it once, then no more
+    st = client.get(f"/api/projects/{pid}/vertical-status").json()
+    assert st["job"]["status"] == "completed" and st["job"]["failed"][0]["clip_index"] == 2
+    assert client.get(f"/api/projects/{pid}/vertical-status").json()["job"] is None
+    assert {c["clip_index"]: c["ready"] for c in st["clips"]} == {1: True, 2: False, 3: True}
+
+
+def test_batch_where_every_clip_fails_is_a_failure(monkeypatch):
+    pid = _project(1)
+    monkeypatch.setattr(server, "_ensure_vertical", _ensure_failing_on(1, []))
+    job = _wait(client.post(f"/api/projects/{pid}/render-vertical", json={"clips": []}).json()["id"])
+    assert job["status"] == "failed" and job["error"] == "ffmpeg впав"
+    assert client.get(f"/api/projects/{pid}/vertical-status").json()["job"]["status"] == "failed"
+
+
+def test_zip_leaves_out_a_failed_clip_and_lists_it(monkeypatch):
+    import zipfile
+    pid = _project()
+    made = []
+    monkeypatch.setattr(server, "_ensure_vertical", _ensure_failing_on(3, made))
+    job = _wait(client.post(f"/api/projects/{pid}/export-vertical-zip", json={"subs": True}).json()["id"])
+    assert job["status"] == "completed" and sorted(made) == [1, 2]
+    assert [f["clip_index"] for f in job["failed"]] == [3]
+    with zipfile.ZipFile(job["file"]) as zf:
+        assert len(zf.namelist()) == 2
+    r = client.get(f"/api/vertical-jobs/{job['id']}")
+    assert r.json()["failed"][0]["error"] == "ffmpeg впав"
+
+
+def test_zip_with_no_clip_made_fails_honestly(monkeypatch):
+    pid = _project(1)
+    monkeypatch.setattr(server, "_ensure_vertical", _ensure_failing_on(1, []))
+    job = _wait(client.post(f"/api/projects/{pid}/export-vertical-zip", json={"subs": True}).json()["id"])
+    assert job["status"] == "failed" and job["error"] == "ffmpeg впав" and not job.get("file")
