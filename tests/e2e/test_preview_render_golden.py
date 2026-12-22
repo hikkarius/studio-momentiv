@@ -69,6 +69,10 @@ LOOKS = [
     ("quick-standup", {"style": "yellow", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "yel", "hook_round": True}),
     ("quick-stream", {"style": "kar", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "pur", "hook_round": True}),
     ("quick-clean", {"style": "min", "frame": "blur"}),
+    ("quick-low", {"style": "ylow", "frame": "blur", "size": 0.75, "pos": 82, "hook": True, "hook_text": "Він усе втратив за один день", "hook_style": "outline",
+                   "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),
+    ("quick-whole-duo", {"style": "one", "frame": "blur", "size": 0.75, "pos": 78, "hook": True, "hook_text": "Він усе втратив за один день",
+                         "hook_style": "duo", "hook_font": "oswald", "hook_size": 1.65, "hook_color": "FF9F1C", "hook_round": True, "hook_pos": 13}),
 ]
 if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
     LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])

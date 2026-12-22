@@ -68,8 +68,14 @@ Box = Tuple[float, float, float, float]  # x, y, w, h
 # How much more the picture around a webcam changes than the webcam itself (std over the sampled frames)
 CAM_CALM_RATIO = 1.6
 NO_CAM_EDGES = "Не вдалося знайти межі вебки."
+DETECT_VERSION = 2  # kept in stream.json; older searches took some talks and interviews for streams
 MIN_CAM = 0.08  # a box narrower or lower than this share of the frame is a false «face», not a webcam
 NOT_A_STREAM = "Схоже на подкаст чи інтерв'ю, а не на стрім із вебкою."
+
+
+def stale(info: Dict[str, Any]) -> bool:
+    """A webcam found by an older, more trusting search (a box set by hand is never stale): worth another look."""
+    return bool(info.get("cam")) and info.get("auto") is True and info.get("v", 1) < DETECT_VERSION
 
 
 def save_info(path: str, info: Dict[str, Any]) -> None:

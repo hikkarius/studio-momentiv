@@ -675,7 +675,7 @@ def _find_webcam_once(project_id: str, source_path: str) -> bool:
         import streamer
         found = streamer.detect_webcam(source_path)
         info = {"cam": found["cam"], "face": found["face"], "w": found["w"], "h": found["h"], "note": found["note"],
-                "auto": True, "look": streamer.clean_look(None), "use": bool(found["cam"])}  # a webcam: «Стрім» on by itself
+                "auto": True, "v": streamer.DETECT_VERSION, "look": streamer.clean_look(None), "use": bool(found["cam"])}  # a webcam: «Стрім» on by itself
         streamer.save_info(path, info)
         log.info(f"Webcam search for {project_id}: {'found ' + str(found['cam']) if found['cam'] else 'none'}")
         return bool(found["cam"])

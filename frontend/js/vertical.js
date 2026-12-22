@@ -359,6 +359,12 @@ const Vertical = (() => {
       if (!info.known) {
         if (!seen) modalChecking();
         info = await ctx.api(`/api/projects/${pid}/stream`);  // an older video: search now (5-15 s)
+        // marked as a stream by an older search that took a talk for one: untouched clips get their own framing back
+        if (!info.cam && info.use === false && ctx.pid() === pid && streamVideos().includes(pid) && !(ctx.framing && ctx.framing() === "stream")) {
+          markStreamVideo(false);
+          const c = ctx.clip();
+          if (c && !Object.keys(c.vertical_opts || {}).length) onClip();
+        }
       }
     } catch (e) { Api.note("Webcam search failed", e); closeModal(); return; }
     if (ctx.pid() !== pid || !info.cam || info.use === false || seen) { closeModal(); return; }
@@ -505,6 +511,14 @@ const Vertical = (() => {
   function syncPosMax() {
     const inp = $("vxPos");
     inp.max = Math.max(capPosMax(), Math.ceil(Number(inp.value) || 0));
+  }
+  /** [plate or "", letters] of the title: the ready «Aa» preset, else the plain white / black / coloured plate. */
+  function hookColors(o) {
+    const p = lookOf(o.hook_preset, o.hook_plate, o.hook_fg);
+    if (p) return [p[1], p[2]];
+    if (o.hook_style === "outline") return ["", o.hook_fg || "FFFFFF"];
+    const plate = o.hook_style === "black" ? "000000" : o.hook_style === "accent" ? o.hook_color || "FFE14D" : "FFFFFF";
+    return [plate, o.hook_fg || (o.hook_style === "black" ? "FFFFFF" : "111111")];
   }
   /** Puts a look on the phone preview: caption style, fonts, colours, title plate. Used by the panels and by the template preview. */
   function paintPhoneLook(o, capTop, hookPos) {
@@ -2119,6 +2133,7 @@ const Vertical = (() => {
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
+    Object.assign(K, { hookColors });
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));

@@ -7,7 +7,7 @@ from __future__ import annotations
 import hashlib
 import re
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Literal
 
 from fastapi import APIRouter, File, HTTPException, UploadFile
 from fastapi.responses import FileResponse
@@ -126,3 +126,32 @@ def copy_vertical_template(name: str, payload: CopyTemplateRequest):
         if payload.move:
             db.delete_vertical_template(name)
     return {"templates": db.list_vertical_templates()}
+
+
+# ─── «Швидко»: the user's own look in place of a ready one ────────────────────
+
+QuickMode = Literal["auto", "blur", "stream"]
+QuickSlot = Literal["talk", "standup", "low", "classic", "duo", "stream", "clean"]  # the ids in frontend/js/vx/quick.js
+
+
+class QuickLookRequest(BaseModel):
+    opts: Dict[str, Any]
+
+
+@router.get("/api/quick-looks")
+def get_quick_looks():
+    return {"looks": db.list_quick_looks()}
+
+
+@router.put("/api/quick-looks/{mode}/{slot}")
+def put_quick_look(mode: QuickMode, slot: QuickSlot, payload: QuickLookRequest):
+    """Keeps the look of a clip; its framing, music, word edits and title text stay out of it."""
+    look = {k: v for k, v in vertical_render.template_of(payload.opts).items() if k not in ("frame", "mode", "music")}
+    db.save_quick_look(mode, slot, look)
+    return get_quick_looks()
+
+
+@router.delete("/api/quick-looks/{mode}/{slot}")
+def remove_quick_look(mode: QuickMode, slot: QuickSlot):
+    db.delete_quick_look(mode, slot)
+    return get_quick_looks()

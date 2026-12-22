@@ -183,6 +183,16 @@ def init_db():
             updated_at REAL NOT NULL
         );""")
 
+        # «Швидко»: the user's own look in place of a ready one, per framing (auto | blur | stream)
+        conn.execute("""
+        CREATE TABLE IF NOT EXISTS quick_looks (
+            mode TEXT NOT NULL,
+            slot TEXT NOT NULL,
+            opts TEXT NOT NULL,
+            updated_at REAL NOT NULL,
+            PRIMARY KEY (mode, slot)
+        );""")
+
         # Which offered title the author picked: the AI is shown these to learn the author's taste
         conn.execute("""
         CREATE TABLE IF NOT EXISTS title_choices (
@@ -983,6 +993,27 @@ def save_vertical_template(name: str, opts: Dict[str, Any]) -> None:
 def delete_vertical_template(name: str) -> bool:
     with get_db() as conn:
         return conn.execute("DELETE FROM vertical_templates WHERE name = ?", (name,)).rowcount > 0
+
+
+def list_quick_looks() -> Dict[str, Dict[str, Any]]:
+    """The user's own «Швидко» looks: {"blur:talk": {opts}}."""
+    with get_db() as conn:
+        rows = conn.execute("SELECT mode, slot, opts FROM quick_looks").fetchall()
+    return {f"{r['mode']}:{r['slot']}": json.loads(r["opts"]) for r in rows}
+
+
+def save_quick_look(mode: str, slot: str, opts: Dict[str, Any]) -> None:
+    with get_db() as conn:
+        conn.execute(
+            "INSERT INTO quick_looks (mode, slot, opts, updated_at) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(mode, slot) DO UPDATE SET opts = excluded.opts, updated_at = excluded.updated_at",
+            (mode, slot, json.dumps(opts, ensure_ascii=False), time.time()),
+        )
+
+
+def delete_quick_look(mode: str, slot: str) -> None:
+    with get_db() as conn:
+        conn.execute("DELETE FROM quick_looks WHERE mode = ? AND slot = ?", (mode, slot))
 
 
 def create_job(job_id: str, project_id: str, job_type: str) -> Dict[str, Any]:

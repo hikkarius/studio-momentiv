@@ -172,3 +172,13 @@ def test_zip_with_no_clip_made_fails_honestly(monkeypatch):
     monkeypatch.setattr(server, "_ensure_vertical", _ensure_failing_on(1, []))
     job = _wait(client.post(f"/api/projects/{pid}/export-vertical-zip", json={"subs": True}).json()["id"])
     assert job["status"] == "failed" and job["error"] == "ffmpeg впав" and not job.get("file")
+
+
+def test_own_quick_looks_are_kept_per_framing_without_the_clip_s_own_things():
+    opts = {"style": "gold", "frame": "blur", "hook": True, "hook_text": "Мій", "edits": {"1.00": {"w": "x"}}, "size": 0.6}
+    looks = client.put("/api/quick-looks/blur/talk", json={"opts": opts}).json()["looks"]
+    assert list(looks) == ["blur:talk"] and looks["blur:talk"]["style"] == "gold" and looks["blur:talk"]["size"] == 0.6
+    assert not {"frame", "mode", "music", "hook_text", "edits"} & set(looks["blur:talk"])
+    assert client.put("/api/quick-looks/blur/nope", json={"opts": {}}).status_code == 422
+    assert client.put("/api/quick-looks/center/talk", json={"opts": {}}).status_code == 422
+    assert client.delete("/api/quick-looks/blur/talk").json()["looks"] == {} == client.get("/api/quick-looks").json()["looks"]
