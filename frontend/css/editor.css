@@ -73,7 +73,7 @@
 .ed-tc { font: var(--fs-md) var(--ed-mono); color: var(--ed-muted); font-variant-numeric: tabular-nums; }
 .ed-tc b { color: var(--ed-fg); font-weight: 500; }
 .ed-speed { display: inline-flex; border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; margin-left: 4px; }
-.ed-speed button { min-width: 36px; height: 30px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; padding: 0 8px; }
+.ed-speed button { min-width: 36px; height: 32px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; padding: 0 8px; }
 .ed-speed button:last-child { border-right: 0; }
 .ed-speed button:hover { color: var(--ed-fg); background: var(--ed-accent-soft); }
 .ed-speed button[aria-pressed="true"] { background: var(--ed-accent-soft); color: var(--ed-fg); }
