@@ -1761,13 +1761,13 @@ const Vertical = (() => {
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
 
   // ─── Rendering & downloads ─────────────────────────────────────────────────
-  // «Скачати … ▾»: the format picked last becomes the big button (archives do not: one click would start a long job)
+  // «Скачати … ▾»: the menu only chooses the format (remembered), the big button downloads it
   const DL = {
     subs: { item: "vxDlFull", name: "Скачати із субтитрами", run: (b) => renderAndDownload(b, true) },
     clean: { item: "vxDlClean", name: "Скачати чисте 9:16", run: (b) => renderAndDownload(b, false) },
     title: { item: "vxDlTitle", name: "Скачати із заголовком", run: (b) => renderAndDownload(b, false, true) },
-    mp4: { item: "vxMp4", name: "Скачати чисте 16:9" },  // editor.js does the download
-    srt: { item: "vxSrt", name: "Скачати субтитри SRT" },
+    mp4: { item: "vxMp4", name: "Скачати чисте 16:9", run: () => ctx.downloadClean() },
+    srt: { item: "vxSrt", name: "Скачати субтитри SRT", run: () => ctx.downloadSrt() },
   };
   const DL_KEY = "studio-vx-dl";
   let dl = "subs";
@@ -1780,11 +1780,9 @@ const Vertical = (() => {
     Object.entries(DL).forEach(([k, d]) => $(d.item).classList.toggle("on", k === dl));
   }
   function pickDl(kind) {
-    if ($("vxDlSubs").classList.contains("busy")) { if (DL[kind].run) ctx.toast("Це відео ще збирається, зачекай хвилину."); return; }
     dl = kind;
     try { localStorage.setItem(DL_KEY, kind); } catch (_) { /* no storage */ }
     paintDl();
-    if (DL[kind].run) DL[kind].run($("vxDlSubs"));
   }
 
   async function renderAndDownload(btn, subs, titleOnly = false) {
@@ -1819,6 +1817,7 @@ const Vertical = (() => {
       clearInterval(h);
       btn.classList.remove("busy");
       btn.innerHTML = label;
+      paintDl();  // another format may have been chosen meanwhile
     }
   }
 
@@ -2404,7 +2403,7 @@ const Vertical = (() => {
       if (e.key === "Enter") { e.preventDefault(); applyWordEdit("save"); }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeWordEdit(); }
     });
-    $("vxDlSubs").addEventListener("click", (e) => { if (DL[dl].run) DL[dl].run(e.currentTarget); else $(DL[dl].item).click(); });
+    $("vxDlSubs").addEventListener("click", (e) => { if (!e.currentTarget.classList.contains("busy")) DL[dl].run(e.currentTarget); });
     Object.keys(DL).forEach((k) => $(DL[k].item).addEventListener("click", () => pickDl(k)));
     $("vxZip").addEventListener("click", startZip);
     $("vxZipClean").addEventListener("click", () => {
