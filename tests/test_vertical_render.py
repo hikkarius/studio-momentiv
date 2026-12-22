@@ -435,6 +435,25 @@ def test_render_vertical_with_cuts_real(tmp_path):
     assert 2.8 < dur < 3.3
 
 
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_render_with_cuts_and_picture_layer_does_not_freeze_the_tail(tmp_path):
+    """A looped picture input (title emoji, plate) never ends: with pauses cut out the clip is shorter than its span, and the
+    output used to run on to the span length with the last frame frozen (a glued clip: a minute of one frame)."""
+    from PIL import Image
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=10",
+                    "-f", "lavfi", "-i", "sine=frequency=300", "-t", "12", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
+    plate = tmp_path / "plate.png"
+    Image.new("RGBA", (64, 64), (255, 0, 0, 255)).save(plate)
+    out = tmp_path / "v916.mp4"
+    vr.render_vertical(str(src), 0.0, 12.0, str(out), vr.Layout("track", [(0.0, 0.5)]), None, cuts_rel=[(2.0, 9.0)],
+                       plate_pic={"path": str(plate), "size": 30, "x": 50, "y": 50})
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
+                               capture_output=True, text=True, timeout=20).stdout)
+    assert 4.5 < dur < 5.6, dur  # 12 s span minus 7 s cut = 5 s
+
+
 # ─── «Прибрати паузи» + «Авто»: the camera follows the cut timeline ──────────
 
 def _x_at(keys, t):
