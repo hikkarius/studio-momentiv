@@ -27,7 +27,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install ffmpeg
         run: |  # the package mirror sometimes hangs for good: give up after 2.5 minutes and ask again
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install ffmpeg
         run: |  # the package mirror sometimes hangs for good: give up after 2.5 minutes and ask again
@@ -84,7 +84,7 @@ jobs:
       matrix:
         part: [0, 1, 2]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install ffmpeg
         run: |  # the package mirror sometimes hangs for good: give up after 2.5 minutes and ask again
