@@ -68,30 +68,20 @@ _FORMATS = {
     "exposure": FilterMode.EXPOSE,       # prank, hidden camera, loyalty test, confrontation
     "other": None,                       # interview, podcast, lecture, stream, anything else: Viral Hooks
 }
-# What else a mixed video has: strong moments of this kind are taken too (ai_selector, «also»)
-_ALSO = {
-    "humor": "гумор (жарти, іронія, смішні відповіді)",
-    "advice": "поради (конкретний практичний крок, цифра чи інсайт)",
-    "story": "історії (випадок з життя з поворотом і фіналом)",
-    "none": "",
-}
-
 
 class Pick(NamedTuple):
-    """What «Авто» chose. reason: why, in Ukrainian ('' for an ordinary talk); also: the second kind of moments or ''."""
+    """What «Авто» chose. reason: why, in Ukrainian ('' for an ordinary talk)."""
     mode: FilterMode
     reason: str = ""
-    also: str = ""
 
 
 _FORMAT_SCHEMA = {
     "type": "object",
     "properties": {
         "format": {"type": "string", "enum": list(_FORMATS)},
-        "also": {"type": "string", "enum": list(_ALSO)},
         "reason": {"type": "string"},
     },
-    "required": ["format", "also", "reason"],
+    "required": ["format", "reason"],
 }
 _SAMPLE_CHARS = 1500
 
@@ -114,7 +104,7 @@ def _samples(segments: list[dict], duration: float) -> str:
 
 
 def classify_with_gemini(segments: list[dict], duration: float, client=None) -> Optional[Pick]:
-    """Ask Gemini which kind of video this is (and what else is mixed in it), or None when it cannot be asked or answers
+    """Ask Gemini which kind of video this is, or None when it cannot be asked or answers
     nonsense: the caller then uses suggest_mode()."""
     if not segments or duration < 180:
         return None
@@ -127,9 +117,7 @@ def classify_with_gemini(segments: list[dict], duration: float, client=None) -> 
             "round_show (ведучий ставить питання, учасники відповідають: знайомства, вікторина, гра, опитування), "
             "exposure (розіграш, прихована камера, перевірка вірності, конфронтація), "
             "other (інтерв'ю, подкаст, лекція, стрім, будь-що інше). "
-            "Поле also: чого ще у відео ПОМІТНО багато, крім головного формату: humor (жарти), advice (практичні поради), "
-            "story (історії з життя), none (нічого помітного; якщо сумніваєшся, теж none; для standup не пиши humor). "
-            "Відповідай лише JSON: format, also і reason (коротка причина українською, до 6 слів, без назви формату, "
+            "Відповідай лише JSON: format і reason (коротка причина українською, до 6 слів, без назви формату, "
             "наприклад: «багато сміху в залі», «ведучий ставить питання учасникам»).\n\n"
             + _samples(segments, duration)
         )
@@ -140,8 +128,7 @@ def classify_with_gemini(segments: list[dict], duration: float, client=None) -> 
                 data = json.loads(response.text)
                 fmt = data.get("format")
                 if fmt in _FORMATS:
-                    also = "" if (fmt, data.get("also")) == ("standup", "humor") else _ALSO.get(data.get("also"), "")
-                    return Pick(_FORMATS[fmt] or FilterMode.VIRAL_HOOKS, str(data.get("reason") or "").strip().rstrip("."), also)
+                    return Pick(_FORMATS[fmt] or FilterMode.VIRAL_HOOKS, str(data.get("reason") or "").strip().rstrip("."))
             except Exception as e:  # a hint must never break the analysis
                 last_error = e
         if last_error:

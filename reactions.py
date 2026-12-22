@@ -7,7 +7,6 @@ such moments get a short mark, the AI still chooses the clips (and never invents
   fetch_chat(url, dest)   — best effort: the chat replay of a Twitch VOD / YouTube stream (yt-dlp) → message times;
   chat_spikes(times)      — 10-second windows with many more messages than usual;
   mark_segments(...)      — copies of the transcript segments with «[реакція: ...]» marks for the prompt;
-  laugh_moments(...)      — comedy and host-led shows: loud seconds where nobody speaks (laughter, applause of the crowd);
   clip_signals(...)       — which of these hints fall inside a finished clip (the tags on its card).
 """
 from __future__ import annotations
@@ -25,7 +24,6 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 log = logging.getLogger("shorts_core")
 
 MARK = "[реакція:"
-LAUGH_MARK = MARK + " сміх або оплески залу"
 PEAK_DB = 9.0          # louder than the surrounding minute by this much
 PEAK_GAP = 20.0        # peaks closer than this are one moment
 MAX_PEAKS = 40
@@ -175,37 +173,11 @@ def load_chat(path: str) -> List[float]:
         return []
 
 
-# ─── Laughter of the crowd ────────────────────────────────────────────────────
-
-LAUGH_WORDS = 0.25  # a second with more speech than this is talk, not laughter
-LAUGH_GAP = 6.0     # laughs closer than this are one
-
-def laugh_moments(levels: Sequence[float], words: Sequence[Dict[str, Any]], gap: float = LAUGH_GAP) -> List[Tuple[float, float]]:
-    """Pure. Seconds about as loud as the talk around them but without words → [(t, dB over the talk)].
-    Plain loudness does not find a laughing crowd: in a studio show it is no louder than the host."""
-    spoken = [0.0] * (len(levels) + 1)
-    for w in words:
-        a = float(w["start"])
-        b = min(float(w["end"]), a + 1.2)  # Whisper stretches the last word over the laughter after it
-        for s in range(max(0, int(a)), min(len(levels), int(b) + 1)):
-            spoken[s] += max(0.0, min(b, s + 1) - max(a, s))
-    out: List[Tuple[float, float]] = []
-    for i, v in enumerate(levels):
-        if v <= -60 or spoken[i] > LAUGH_WORDS:
-            continue
-        around = sorted(levels[max(0, i - 30): i + 31])
-        base = around[len(around) // 2]
-        if v >= base - 1 and (not out or i - out[-1][0] >= gap):
-            out.append((float(i), round(v - base, 1)))
-    return out
-
-
 # ─── Marks for the prompt ─────────────────────────────────────────────────────
 
 def mark_segments(segments: Sequence[Dict[str, Any]], loud: Iterable[Tuple[float, float]] = (),
-                  chat: Iterable[Tuple[float, int]] = (), laughs: Iterable[Tuple[float, float]] = ()) -> Tuple[List[Dict[str, Any]], int]:
-    """Copies of the segments; the one at each reaction gets «[реакція: ...]» before its text, the one a laugh follows
-    gets LAUGH_MARK after it. Returns (segments, marks)."""
+                  chat: Iterable[Tuple[float, int]] = ()) -> Tuple[List[Dict[str, Any]], int]:
+    """Copies of the segments; the one at each reaction gets «[реакція: ...]» before its text. Returns (segments, marks)."""
     segs = [dict(s) for s in segments]
     if not segs:
         return segs, 0
@@ -230,10 +202,7 @@ def mark_segments(segments: Sequence[Dict[str, Any]], loud: Iterable[Tuple[float
             notes.setdefault(i, []).append(f"чат вибухнув ({c} повідомлень за {int(CHAT_WIN)} с)")
     for i, ns in notes.items():
         segs[i]["text"] = f"{MARK} {'; '.join(dict.fromkeys(ns))}] {segs[i].get('text', '')}"
-    laughed = {i for i in (at(t) for t, _ in laughs) if i >= 0}
-    for i in laughed:
-        segs[i]["text"] = f"{segs[i].get('text', '')} {LAUGH_MARK}]"
-    return segs, len(notes) + len(laughed)
+    return segs, len(notes)
 
 
 def clip_signals(start: float, end: float, loud: Iterable[Tuple[float, float]] = (),
