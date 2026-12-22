@@ -1746,9 +1746,43 @@ const Editor = (() => {
       closePop();
       if (act === "play") playClip(Math.max(c.start_sec, a - 3));
       else if (act === "drop") { const n = Number(ev.target.closest("[data-k]").dataset.k); reshape(`/api/projects/${pid()}/clips/${c.clip_index}/drop-piece`, { piece: n }, `🗑 Кліп ${n} прибрано`, c.clip_index); }
-      else reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
+      else unglue(c, a, b);
     });
     $("editor").appendChild(pop);
+    st.pop = pop;
+    pop.querySelector("button").focus();
+  }
+  const unglue = (c, a, b) => reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
+
+  /** Right mouse button on the timeline: split at that moment, or cut out the phrase under the pointer. */
+  function openTrackMenu(e) {
+    const c = clip();
+    if (!c || e.target.closest(".fold, .seam, .pband.dim")) return; // these have their own click
+    e.preventDefault();
+    closePop();
+    hidePhraseCard(true);
+    const t = trackTime(e), phr = e.target.closest(".phr");
+    const a = phr ? Math.max(c.start_sec + 0.05, Number(phr.dataset.a)) : 0, b = phr ? Math.min(c.end_sec - 0.05, Number(phr.dataset.b)) : 0;
+    const cut = b - a >= MIN_CUT && !cutsOf(c).some(([x, y]) => x <= a && y >= b);
+    const inside = t > c.start_sec && t < c.end_sec;
+    if (!inside && !cut) return;
+    const pop = document.createElement("div");
+    pop.className = "ed-wpop";
+    pop.id = "edPop";
+    pop.setAttribute("role", "menu");
+    pop.innerHTML = `<div class="cap">${fmt(t)}</div>
+      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="split">✂ Розділити тут<kbd>Shift + клік</kbd></button>` : ""}
+      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">🗑 Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}`;
+    $("editor").appendChild(pop);
+    pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${Math.min(e.clientY + 6, window.innerHeight - pop.offsetHeight - 8)}px`;
+    pop.addEventListener("click", (ev) => {
+      const act = ev.target.closest("[data-p]")?.dataset.p;
+      if (!act) return;
+      closePop();
+      if (act === "split") cutAt(t);
+      else savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Фразу викинуто: −${fmt1(b - a)} с`);
+    });
     st.pop = pop;
     pop.querySelector("button").focus();
   }
@@ -1859,12 +1893,19 @@ const Editor = (() => {
     $("edPromote").hidden = !(c.reserve && !s);
     $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
+    $("edMenuDot").dataset.s = s;
+    $("edMenuState").textContent = m.querySelector(`button[data-s="${s}"] b`).textContent;
     [2, 3].forEach((n) => { $("edSplit" + n).hidden = len(c) < n * STORY_PART_MIN; });
+    $("edSplitHere").hidden = c !== clip() || st.mode !== "table" || len(c) < 2 * MIN_PIECE; // the player stands in the open clip only
+    const pcs = gluePieces(c);
+    $("edMenuUnglue").hidden = !pcs.length;
+    $("edMenuUnglueT").textContent = pcs.length > 2 ? `відʼєднати останній, кліп ${pcs.length}` : "назад на два кліпи";
+    $("edMenuPauses").hidden = !c.cuts_off && savedCuts(c).some((x) => !isSeam(x)); // already cut out
     const nx = mergeNeighbour(c, true), pv = mergeNeighbour(c, false);
     $("edMergeNext").hidden = !nx;
     $("edMergePrev").hidden = !pv;
     $("edMergeAny").hidden = st.clips.length < 2;
-    $("edSubSplitW").hidden = $("edSplit2").hidden && $("edSplit3").hidden;
+    $("edSubSplitW").hidden = $("edSplitHere").hidden && $("edSplit2").hidden && $("edSplit3").hidden;
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
     closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
@@ -1885,16 +1926,17 @@ const Editor = (() => {
     if (btn) btn.setAttribute("aria-expanded", "true");
     st.menuBtn = btn;
     if (at) renderList(); // marks the card under the pointer
-    (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus({ preventScroll: true });
+    if (at) $("edSubState").focus({ preventScroll: true });
+    else { openSubmenu($("edSubStateW")); m.querySelector('[aria-checked="true"]').focus({ preventScroll: true }); } // the state chip: the states at once
   }
-  /** Right mouse button on a clip card, the video or the title row: the state menu instead of the browser's own. */
+  /** Right mouse button on a clip card, the video or the title row: the clip menu instead of the browser's own. */
   function ctxMenu(e, target) {
     if (!target) return;
     e.preventDefault();
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
-  /** «✂ Розділити ▸» / «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
+  /** «Стан ▸», «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
   function closeSubmenus(except = null) {
     document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
       if (w === except) return;
@@ -1909,6 +1951,9 @@ const Editor = (() => {
     w.querySelector(":scope > button").setAttribute("aria-expanded", "true");
     const sub = w.querySelector(".ed-submenu");
     w.classList.toggle("flip", $("edStatusMenu").getBoundingClientRect().right + sub.offsetWidth + 8 > window.innerWidth);
+    sub.style.top = "";
+    const over = sub.getBoundingClientRect().bottom + 8 - window.innerHeight; // near the bottom edge it moves up to stay whole
+    if (over > 0) sub.style.top = `${sub.offsetTop - over}px`;
     if (focusFirst) sub.querySelector("button:not([hidden])")?.focus({ preventScroll: true });
   }
   function closeStatusMenu() {
@@ -2287,7 +2332,7 @@ const Editor = (() => {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts, cuts_off: false }),
       });
-      c.cuts = d.clip.cuts;
+      if (c.cuts === cuts) c.cuts = d.clip.cuts; // Ctrl+Z may have been quicker than the answer
       if (msg) toast(msg);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
@@ -2318,9 +2363,8 @@ const Editor = (() => {
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
 
-  async function findPauses(mode = pauseMode()) {
+  async function findPauses(mode = pauseMode(), c = clip()) {
     const { gap, keep } = PAUSE_MODES[mode];
-    const c = clip();
     if (!c) return;
     const btn = $("edPauses");
     btn.disabled = true;
@@ -2332,7 +2376,7 @@ const Editor = (() => {
       c.cuts = d.cuts;
       c.cuts_off = 0;
       commit(c, "автопаузи");
-      st.restored = [];
+      if (clip() === c) st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
@@ -2716,6 +2760,9 @@ const Editor = (() => {
     $("edStatusMenu").addEventListener("click", (e) => {
       const target = st.menuClip || clip();
       if (e.target.closest("#edPromote")) { promote(target); return; }
+      if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutHere(); return; }
+      if (e.target.closest("#edMenuUnglue")) { const [a, b] = seamsOf(target).pop(); unglue(target, a, b); return; }
+      if (e.target.closest("#edMenuPauses")) { closeStatusMenu(); if (target.cuts_off) setCutsOff(target, false); else findPauses(pauseMode(), target); return; }
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
@@ -2740,6 +2787,7 @@ const Editor = (() => {
     $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
     $("edScreen").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
+    $("edTrack").addEventListener("contextmenu", openTrackMenu);
     $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const act = document.activeElement;
@@ -2749,7 +2797,7 @@ const Editor = (() => {
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }
-      else if ((e.key === "ArrowLeft" || e.key === "Escape") && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
+      else if ((e.key === "ArrowLeft" || (e.key === "Escape" && !st.menuBtn)) && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
       else if (e.key === "Tab") closeStatusMenu();
     });
     $("edMergePick").addEventListener("click", (e) => {

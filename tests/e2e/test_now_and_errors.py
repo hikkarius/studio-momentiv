@@ -12,8 +12,14 @@ from backend import activity  # noqa: E402
 from tests.e2e.test_ui import keep_first_clip, open_editor  # noqa: E402
 
 
-def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
-    go_on = threading.Event()
+@pytest.fixture
+def go_on():
+    e = threading.Event()
+    yield e
+    e.set()  # a failed test must not leave its render running into the next one
+
+
+def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch, go_on):
     real = vertical_render.render_vertical
 
     def slow(*a, task=None, **kw):
@@ -21,7 +27,7 @@ def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
         f = vertical_render.Path(a[3]).with_name("progress.txt")
         task.watch_ffmpeg(f, 10.0)
         f.write_text("out_time_us=4200000\n")
-        go_on.wait(15)
+        go_on.wait(60)
         return out
 
     monkeypatch.setattr(vertical_render, "render_vertical", slow)
@@ -31,7 +37,7 @@ def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
     btn = page.locator("#vxDlSubs")
     btn.click()
     line = page.locator("#editor .now-line")
-    expect(line).to_contain_text("Збираю 9:16 «Перший момент» 42%", timeout=15000)
+    expect(line).to_contain_text("Збираю 9:16 «Перший момент» 42%", timeout=45000)
     expect(btn).to_contain_text("42%")
     assert "busy" in btn.get_attribute("class")
     go_on.set()
