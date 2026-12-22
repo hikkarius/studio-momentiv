@@ -221,6 +221,9 @@ def test_glued_clip_shows_a_stik_on_the_track_and_unglues_from_it(page, studio, 
     # the two pieces take the track, the стик is narrow: the 40 s cut out are folded
     box, tr = fold.bounding_box(), page.locator("#edTrack").bounding_box()
     assert tr["x"] + tr["width"] * 0.3 < box["x"] < tr["x"] + tr["width"] * 0.7
+    page.locator("#edList .ed-row", has_text="Перший").first.click(button="right")
+    assert "два кліпи" in page.locator("#edMenuUnglue").inner_text()  # the same in the clip menu
+    page.keyboard.press("Escape")
     fold.click()
     page.locator("#edPop button[data-p='unglue']").click()
     assert wait_for(page, lambda: len(_clips()) == 2)

@@ -29,7 +29,7 @@ VxParts.tpl = (K) => {
     (mode ? tplFor(mode) : st.templates).map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
 
   async function loadTemplates() {
-    try { st.templates = (await ctx.api("/api/vertical-templates")).templates || []; } catch (_) { st.templates = []; }
+    try { st.templates = (await ctx.api("/api/vertical-templates")).templates || []; } catch (e) { st.templates = []; ctx.toast("Шаблони не завантажились: " + e.message, true); }
     renderTemplates();
   }
   function renderTemplates() {

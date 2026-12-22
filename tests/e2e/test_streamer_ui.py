@@ -23,6 +23,23 @@ def _no_stream_frame_left():
     drop_stream_file()
 
 
+def test_undo_comes_back_to_the_stream_the_studio_switched_on(page, studio, project, monkeypatch):
+    """«Стрім» was switched on by the studio, not by a click: Ctrl+Z of the first click must not go past it to «Авто»."""
+    monkeypatch.setattr(streamer, "detect_webcam", lambda source, **k: {"cam": CAM, "face": [0.17, 0.78], "w": 320, "h": 180, "note": ""})
+    server._stream_path(PROJECT_ID).unlink(missing_ok=True)
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("document.getElementById('vxSmTitle').textContent.includes('Схоже, це запис стріму')", timeout=20000)
+    page.click("#vxSmOk")
+    page.wait_for_function("Vertical.state().opts.frame === 'stream'")
+    page.click("#vxQuick button[data-q='talk']")
+    page.wait_for_function("Vertical.state().opts.frame === 'auto'")
+    page.wait_for_timeout(300)
+    page.keyboard.press("Control+z")
+    page.wait_for_function("Vertical.state().opts.frame === 'stream'", timeout=5000)
+
+
 def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatch):
     found = {"n": 0}
 
@@ -355,7 +372,7 @@ def test_snapping_and_undo(page, studio, project, monkeypatch):
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
     page.click("#vxLay button[data-v='pip']")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
-    assert page.locator("#vxUndo").is_disabled() is False  # switching the layout is one step back already
+    page.wait_for_function("!document.getElementById('vxUndo').disabled")  # switching the layout is one step back already (noted right after the click)
     page.evaluate("document.getElementById('edVideo').pause()")
     box = page.locator("#vxCanvas").bounding_box()
     k = box["height"] / 1920

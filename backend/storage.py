@@ -18,7 +18,7 @@ import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Set
 
-from backend import db
+from backend import activity, db
 from config_loader import CONFIG
 
 log = logging.getLogger("shorts_core")
@@ -278,25 +278,26 @@ def cleanup(
     projects = db.list_all_projects()
     freed = 0
     removed = 0
-    if junk:
-        for path in _junk(uploads, output, projects):
-            got = _remove(path)
-            freed += got
-            removed += 1
-    if clips:
-        cutoff = time.time() - older_than_days * 86400 if older_than_days > 0 else None
-        wanted = set(project_ids) if project_ids else None
-        for p in projects:
-            if wanted is not None and p["id"] not in wanted:
-                continue
-            for sub in ("slices", "vertical", "top"):
-                d = output / p["id"] / sub
-                if not d.is_dir():
-                    continue
-                if cutoff is not None and _mtime(d) > cutoff:
-                    continue
-                freed += _remove(d)
+    with activity.running("cleanup", "Очищую диск"):
+        if junk:
+            for path in _junk(uploads, output, projects):
+                got = _remove(path)
+                freed += got
                 removed += 1
+        if clips:
+            cutoff = time.time() - older_than_days * 86400 if older_than_days > 0 else None
+            wanted = set(project_ids) if project_ids else None
+            for p in projects:
+                if wanted is not None and p["id"] not in wanted:
+                    continue
+                for sub in ("slices", "vertical", "top"):
+                    d = output / p["id"] / sub
+                    if not d.is_dir():
+                        continue
+                    if cutoff is not None and _mtime(d) > cutoff:
+                        continue
+                    freed += _remove(d)
+                    removed += 1
     if freed:
         log.info(f"Прибирання диска: звільнено {freed / 1e6:.1f} МБ ({removed} об'єктів).")
     return {"freed_bytes": freed, "removed": removed}
@@ -338,7 +339,8 @@ def plan_safe_cleanup(uploads: Path, output: Path, days: int = SAFE_DEFAULT_DAYS
 
 def safe_cleanup(uploads: Path, output: Path, days: int = SAFE_DEFAULT_DAYS, busy: Iterable[str] = ()) -> Dict[str, Any]:
     plan = plan_safe_cleanup(uploads, output, days, busy)
-    freed = sum(_remove(i["path"]) for i in plan["items"])
+    with activity.running("cleanup", "Очищую диск"):
+        freed = sum(_remove(i["path"]) for i in plan["items"])
     if freed:
         log.info(f"Очистити непотрібне: звільнено {freed / 1e6:.1f} МБ ({len(plan['items'])} об'єктів).")
     return {"freed_bytes": freed, "removed": len(plan["items"])}

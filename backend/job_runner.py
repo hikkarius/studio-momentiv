@@ -25,6 +25,7 @@ from core import (
     analyze_and_find_clips,
     app_config,
     transcribe_video,
+    extend_to_payoff,
     validate_clips,
 )
 from ai_selector import (
@@ -285,7 +286,7 @@ def find_clips_for(
                 c[k] = re.sub(r"\[реакція:[^\]]*\]\s*", "", c[k]).strip()
     # Loose sanity check only: the refiner below snaps short clips out to full sentences
     with timings.step("refine"):
-        rough = validate_clips(raw_candidates, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+        rough = validate_clips(extend_to_payoff(raw_candidates, max_len), proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
         valid_clips = refine_clips(
             rough,
             words,
@@ -371,7 +372,7 @@ def _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filt
                 log.warning(f"Gap {g_start:.0f}-{g_end:.0f}s: extra search failed ({e}); keeping what we have")
                 continue
             raw = [c for c in raw if g_start - 5 <= float(c.get("start", -1)) and float(c.get("end", 0)) <= g_end + 5]
-            rough = validate_clips(raw, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+            rough = validate_clips(extend_to_payoff(raw, max_len), proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
             added += refine_clips(
                 rough, words, video_duration=proj["duration"], count=want, min_len=min_len, max_len=max_len,
                 max_overlap=app_config.clips.max_overlap_sec, segments=part, merge=False)
@@ -459,14 +460,16 @@ def _run_analyze_worker_locked(
         canonical_filter = resolve_filter_mode(filter_mode)
 
         # Local Faster-Whisper GPU/CPU Transcription
+        mapped_progress = 0.15
+
         def whisper_cb(*args):
+            nonlocal mapped_progress
             if len(args) >= 2 and isinstance(args[0], (int, float)):
                 pct = max(0.0, min(1.0, float(args[0])))
                 mapped_progress = round(0.15 + 0.40 * pct, 2)
                 msg = str(args[1])
             else:
-                mapped_progress = 0.25
-                msg = str(args[0]) if args else "Транскрипція..."
+                msg = str(args[0])  # a step without a share of its own: the bar stays where it is if args else "Транскрипція..."
             broadcast_update(job_id, {"status": "running", "progress": mapped_progress, "message": msg})
 
         broadcast_update(job_id, {"status": "running", "progress": 0.10, "message": f"Розпізнавання мови (Whisper {app_config.whisper.model})..."})
@@ -474,18 +477,18 @@ def _run_analyze_worker_locked(
         if not segments:
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
-        hint_text = ""
+        hint_text = picked = ""
         with timings.step("search_mode", "Gemini" if is_auto(filter_mode) else "text statistics"):
             if is_auto(filter_mode):
-                hint = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
+                auto = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
             else:
                 hint = suggest_mode(segments, proj["duration"])
         if is_auto(filter_mode):  # «Авто»: the transcript tells which kind of show this is
-            canonical_filter = hint[0] if hint else resolve_filter_mode("Viral Hooks")
+            canonical_filter, picked = auto
             log.info("Auto search mode → %s", canonical_filter.value)
+            name = canonical_filter.value.split(" (")[0]
             broadcast_update(job_id, {"status": "running", "progress": 0.56, "message": (
-                f"Авто: {hint[1]}, шукаю в режимі «{canonical_filter.value.split(' (')[0]}»." if hint
-                else "Авто: звичайна розмова, шукаю вірусні гачки.")})
+                f"Авто: {picked}, шукаю в режимі «{name}»." if picked else f"Авто: шукаю в режимі «{name}».")})
         elif hint and hint[0] != canonical_filter:
             hint_text = f" Підказка: {hint[1]}, спробуйте режим «{hint[0].value.split(' (')[0]}»."
 
@@ -545,6 +548,7 @@ def _run_analyze_worker_locked(
         with timings.step("auto_pauses"):
             apply_auto_pauses(project_id, proj, words, app_config.studio.auto_pauses)
         db.set_project_ai_model(project_id, clip_ai_model(valid_clips))
+        db.set_project_search(project_id, canonical_filter.value, picked if is_auto(filter_mode) else None)
         db.update_project_status(project_id, "ready")
 
         broadcast_update(job_id, {

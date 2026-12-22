@@ -35,16 +35,16 @@ VxParts.allframe = (K) => {
     const d = readDefault(), o = st.opts;
     if (!d || !d.look.bg || !o) return;
     try {
-      const blob = await (await fetch(`/api/projects/${d.pid}/vertical-bg/${d.look.bg.image}`)).blob();
+      const blob = await (await Api.fetch(`/api/projects/${d.pid}/vertical-bg/${d.look.bg.image}`)).blob();
       const fd = new FormData();
       fd.append("file", blob, d.look.bg.image);
-      const r = await fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
+      const r = await Api.fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
       const j = await r.json();
       if (!r.ok || st.opts !== o) return;
       o.bg = { ...d.look.bg, image: j.name };
       K.renderBg();
       save();
-    } catch (_) { /* the clip just keeps the blurred background */ }
+    } catch (e) { Api.note("Background picture was not copied", e); } // the clip just keeps the blurred background
   }
 
   const others = () => { const me = ctx.clip(); return kept().filter((c) => !me || c.clip_index !== me.clip_index); };

@@ -9,7 +9,7 @@ const Zoom = (() => {
   let percent = 100;
   let wheelAt = 0;
 
-  const post = (url, body) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  const post = (url, body) => Api.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
   function paint() {
     document.querySelectorAll(".zoom-val").forEach((el) => { el.textContent = `${percent}%`; });
@@ -23,7 +23,7 @@ const Zoom = (() => {
     if (!res.ok) return;
     percent = (await res.json()).percent;
     paint();
-    post("/api/settings", { studio: { ui_zoom: percent } }).catch(() => {});
+    post("/api/settings", { studio: { ui_zoom: percent } }).catch((e) => Api.note("Zoom was not saved", e));
     const pills = document.querySelectorAll(".zoom-pill");
     pills.forEach((el) => el.classList.add("zoom-flash"));
     clearTimeout(set.t);
@@ -39,7 +39,7 @@ const Zoom = (() => {
 
   async function init() {
     try {
-      const res = await fetch("/api/ui-zoom");
+      const res = await Api.fetch("/api/ui-zoom");
       if (res.ok) { const d = await res.json(); available = !!d.available; percent = d.percent || 100; }
     } catch (_) { /* no zoom control */ }
     paint();

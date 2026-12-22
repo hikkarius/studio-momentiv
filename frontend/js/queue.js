@@ -63,7 +63,7 @@ const Queue = (() => {
     if (!quality) {
       quality = "1080";
       try {
-        const r = await fetch("/api/settings");
+        const r = await Api.fetch("/api/settings");
         if (r.ok) quality = ((await r.json()).values.studio || {}).download_quality || "1080";
       } catch (_) { /* the default stays */ }
     }
@@ -129,9 +129,9 @@ const Queue = (() => {
           if (hf) { hf.value = out.filter_mode; hf.dataset.touched = ""; delete hf.dataset.touched; hf.dispatchEvent(new Event("change")); }
           const patch = { whisper: { language: out.language }, studio: { default_clips: out.clips_count || 0, default_filter: out.filter_mode } };
           if (q) patch.studio.download_quality = q.value;
-          fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
+          Api.fetch("/api/settings", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) })
             .then(async (res) => {
-              if (!res.ok) throw new Error(await errorText(res));
+              if (!res.ok) throw new Error(await Api.errorText(res));
               // the saved language is the default now, so a hand pick on the home page no longer holds
               if ($("heroLang")) delete $("heroLang").dataset.touched;
               if (typeof Settings !== "undefined") await Settings.reload();
@@ -168,12 +168,12 @@ const Queue = (() => {
   }
 
   async function add(body, { open = false, over = null } = {}) {
-    const res = await fetch("/api/queue", {
+    const res = await Api.fetch("/api/queue", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ ...options(), ...(over || {}), ...body }),
     });
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const data = await res.json();
     if (open) data.added.forEach((i) => autoOpen.add(i.id));
     await refresh();
@@ -260,7 +260,7 @@ const Queue = (() => {
   /** Bytes that can still be taken by new files (free space minus the reserve), or null if unknown. */
   async function freeRoom() {
     try {
-      const res = await fetch("/api/disk");
+      const res = await Api.fetch("/api/disk");
       if (!res.ok) return null;
       const d = await res.json();
       if (d.free == null) return null;
@@ -289,7 +289,7 @@ const Queue = (() => {
           try { resolve(JSON.parse(xhr.responseText)); } catch (e) { reject(e); }
         } else {
           let msg = xhr.responseText;
-          try { msg = JSON.parse(msg).detail || msg; } catch (_) {}
+          try { msg = JSON.parse(msg).detail || msg; } catch (_) { /* not JSON: the plain text */ }
           reject(new Error(msg || `Помилка ${xhr.status}`));
         }
       };
@@ -301,13 +301,13 @@ const Queue = (() => {
   // ── actions on items ──────────────────────────────────────────────────────
 
   async function act(url, method = "POST", body) {
-    const res = await fetch(url, {
+    const res = await Api.fetch(url, {
       method,
       headers: body ? { "Content-Type": "application/json" } : undefined,
       body: body ? JSON.stringify(body) : undefined,
     });
     if (!res.ok) {
-      showToast(await errorText(res), "error");
+      showToast(await Api.errorText(res), "error");
       return false;
     }
     await refresh();
@@ -340,7 +340,7 @@ const Queue = (() => {
     clearTimeout(timer);
     let active = false;
     try {
-      const res = await fetch("/api/queue");
+      const res = await Api.fetch("/api/queue");
       if (res.ok) {
         const data = await res.json();
         items = data.items || [];
@@ -351,13 +351,15 @@ const Queue = (() => {
           until: data.paused_until || 0, daily: !!data.limit_daily, awake: !!data.keep_awake,
           overload: data.limit_reason === "overload",
         };
+        Activity.update(items, data.activity);
         onChanges();
         render();
       }
     } catch (_) {
       /* server restarting: try again later */
     }
-    timer = setTimeout(refresh, active || uploads.length ? POLL_MS : IDLE_POLL_MS);
+    clearTimeout(timer); // two answers at once must not start two polls
+    timer = setTimeout(refresh, active || uploads.length || Activity.busy() ? POLL_MS : IDLE_POLL_MS);
   }
 
   function onChanges() {
@@ -640,16 +642,6 @@ const Queue = (() => {
     }
   }
 
-  async function errorText(res) {
-    const t = await res.text();
-    try {
-      const d = JSON.parse(t).detail;
-      if (typeof d === "string") return d;
-      if (Array.isArray(d) && d[0] && d[0].msg) return d[0].msg;
-    } catch (_) {}
-    return t || `Помилка ${res.status}`;
-  }
-
   function autoGrow() {
     const ta = $("urlInput");
     if (!ta) return;
@@ -690,9 +682,9 @@ const Queue = (() => {
       }
     });
     // Seed «already seen» states so old finished items do not pop toasts on page load
-    fetch("/api/queue").then((r) => r.ok && r.json()).then((d) => {
+    Api.fetch("/api/queue").then((r) => r.ok && r.json()).then((d) => {
       (d && d.items || []).forEach((i) => { lastStatus[i.id] = i.status; });
-    }).catch(() => {}).finally(refresh);
+    }).catch(() => { /* refresh() right after tries again */ }).finally(refresh);
   }
 
   document.addEventListener("DOMContentLoaded", init);

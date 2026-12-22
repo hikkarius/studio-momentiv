@@ -66,7 +66,7 @@ def test_gemini_other_means_viral_even_when_statistics_say_show(monkeypatch):
     monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
     monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp('{"format": "other", "reason": "інтерв\'ю"}'))
     segs = _segs(900, 1.5, 1, "pregunta amigo")
-    assert pick_mode(segs, 1800, client=object()) is None
+    assert pick_mode(segs, 1800, client=object()) == (FilterMode.VIRAL_HOOKS, "інтерв'ю")
 
 
 def test_gemini_failure_falls_back_to_statistics(monkeypatch):

@@ -47,8 +47,8 @@ const Settings = (() => {
   let tpls = [];
   let tplRename = "";
   async function tplApi(url, method = "GET", body) {
-    const res = await fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
-    if (!res.ok) { showToast(await errorText(res), "error"); return false; }
+    const res = await Api.fetch(url, { method, headers: body ? { "Content-Type": "application/json" } : undefined, body: body ? JSON.stringify(body) : undefined });
+    if (!res.ok) { showToast(await Api.errorText(res), "error"); return false; }
     tpls = (await res.json()).templates || [];
     return true;
   }
@@ -117,7 +117,7 @@ const Settings = (() => {
   let backups = [];
   async function loadBackups() {
     try {
-      const res = await fetch("/api/backups");
+      const res = await Api.fetch("/api/backups");
       if (!res.ok) throw new Error(await res.text());
       const data = await res.json();
       backups = data.items || [];
@@ -141,8 +141,8 @@ const Settings = (() => {
   async function backupNow() {
     $("bkNow").disabled = true;
     try {
-      const res = await fetch("/api/backups", { method: "POST" });
-      if (!res.ok) { showToast(await errorText(res), "error"); return; }
+      const res = await Api.fetch("/api/backups", { method: "POST" });
+      if (!res.ok) { showToast(await Api.errorText(res), "error"); return; }
       showToast("Копію бази збережено", "success");
       await loadBackups();
     } finally {
@@ -159,8 +159,8 @@ const Settings = (() => {
       `Перед цим студія сама збереже копію поточного стану, тож це можна буде скасувати.`,
       { title: `Повернути базу до «${when}»?`, ok: "Відновити" });
     if (!ok) return;
-    const res = await fetch(`/api/backups/${encodeURIComponent(name)}/restore`, { method: "POST" });
-    if (!res.ok) { showToast(await errorText(res), "error"); return; }
+    const res = await Api.fetch(`/api/backups/${encodeURIComponent(name)}/restore`, { method: "POST" });
+    if (!res.ok) { showToast(await Api.errorText(res), "error"); return; }
     showToast(`Базу повернуто до «${when}»`, "success");
     await loadBackups();
     if (typeof loadRecentProjects === "function") loadRecentProjects();
@@ -171,7 +171,7 @@ const Settings = (() => {
 
   async function load() {
     try {
-      const res = await fetch("/api/settings");
+      const res = await Api.fetch("/api/settings");
       if (!res.ok) throw new Error(await res.text());
       view = await res.json();
       fill();
@@ -266,7 +266,7 @@ const Settings = (() => {
   async function loadModels() {
     if (modelsLoaded) return;
     try {
-      const res = await fetch("/api/gemini/models");
+      const res = await Api.fetch("/api/gemini/models");
       if (res.status === 404) { $("setModelsNote").textContent = RESTART_NOTE; return; }
       if (!res.ok) return;
       modelsLoaded = true;
@@ -283,9 +283,9 @@ const Settings = (() => {
     btn.textContent = "Перевіряю…";
     $("setModelsNote").textContent = "Питаю кожну модель. Сильні моделі думають довше, це може тривати до хвилини.";
     try {
-      const res = await fetch("/api/gemini/models/check", { method: "POST" });
+      const res = await Api.fetch("/api/gemini/models/check", { method: "POST" });
       if (!res.ok) {
-        const msg = res.status === 404 ? RESTART_NOTE : await errorText(res);
+        const msg = res.status === 404 ? RESTART_NOTE : await Api.errorText(res);
         showToast(msg, "error");
         $("setModelsNote").textContent = msg;
         return;
@@ -366,12 +366,12 @@ const Settings = (() => {
   // ── saving ──────────────────────────────────────────────────────────────────
   async function save(patch, okText = "✓ Збережено") {
     try {
-      const res = await fetch("/api/settings", {
+      const res = await Api.fetch("/api/settings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(patch),
       });
-      if (!res.ok) throw new Error(await errorText(res));
+      if (!res.ok) throw new Error(await Api.errorText(res));
       view = await res.json();
       fill();
       applyToHome();
@@ -423,7 +423,7 @@ const Settings = (() => {
 
   async function resetAll() {
     if (!(await askConfirm("Повернути всі налаштування як було спочатку? Ключ Gemini, відео й кліпи лишаться.", { ok: "Повернути" }))) return;
-    const res = await fetch("/api/settings/reset", { method: "POST" });
+    const res = await Api.fetch("/api/settings/reset", { method: "POST" });
     if (res.ok) {
       view = await res.json();
       fill();
@@ -464,7 +464,7 @@ const Settings = (() => {
     keyState = "checking";
     renderKey();
     try {
-      const res = await fetch("/api/settings/check-saved-key", { method: "POST" });
+      const res = await Api.fetch("/api/settings/check-saved-key", { method: "POST" });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || "Не вдалося перевірити ключ.");
       keyState = data.ok ? "ok" : "bad";
@@ -490,7 +490,7 @@ const Settings = (() => {
     keyState = "checking";
     renderKey();
     try {
-      const res = await fetch("/api/settings/check-key", {
+      const res = await Api.fetch("/api/settings/check-key", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key }),
@@ -522,7 +522,7 @@ const Settings = (() => {
     const box = $("setHw");
     if (box.dataset.done) return;
     try {
-      const h = await (await fetch("/api/health")).json();
+      const h = await (await Api.fetch("/api/health")).json();
       const gpu = h.has_cuda;
       box.dataset.done = "1";
       box.classList.toggle("slow", !gpu || !!h.nvenc_hint);
@@ -537,7 +537,7 @@ const Settings = (() => {
   async function showAbout() {
     let info = typeof Welcome !== "undefined" && Welcome.info ? Welcome.info() : null;
     if (!info) {
-      try { info = await (await fetch("/api/app-info")).json(); } catch (_) { info = null; }
+      try { info = await (await Api.fetch("/api/app-info")).json(); } catch (_) { info = null; }
     }
     if (!info) { $("setVersionNote").textContent = "Не вдалося дізнатися версію."; return; }
     $("setVersion").textContent = `Студія моментів ${info.version}`;
@@ -576,7 +576,7 @@ const Settings = (() => {
   async function loadDisk() {
     $("diskStudio").textContent = "рахуємо…";
     try {
-      const res = await fetch("/api/storage");
+      const res = await Api.fetch("/api/storage");
       if (!res.ok) throw new Error(await res.text());
       disk = await res.json();
       renderDisk();
@@ -620,13 +620,13 @@ const Settings = (() => {
   }
 
   async function cleanup(body, what) {
-    const res = await fetch("/api/storage/cleanup", {
+    const res = await Api.fetch("/api/storage/cleanup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
     });
     if (!res.ok) {
-      showToast(await errorText(res), "error");
+      showToast(await Api.errorText(res), "error");
       return;
     }
     const data = await res.json();
@@ -637,8 +637,8 @@ const Settings = (() => {
 
   /** «Очистити непотрібне»: the preview first (nothing is deleted), then one confirmation. */
   async function safeClean() {
-    const pre = await fetch("/api/storage/safe-cleanup");
-    if (!pre.ok) { showToast(await errorText(pre), "error"); return; }
+    const pre = await Api.fetch("/api/storage/safe-cleanup");
+    if (!pre.ok) { showToast(await Api.errorText(pre), "error"); return; }
     const plan = await pre.json();
     if (!plan.count) { showToast("Нічого зайвого немає: усе потрібне або недавнє.", "success"); return; }
     const parts = [];
@@ -646,12 +646,12 @@ const Settings = (() => {
     if (plan.vertical_bytes) parts.push(`вертикальні кліпи ${plan.vertical_videos.length} відео — ${fmtBytes(plan.vertical_bytes)}`);
     const text = `Буде видалено: ${parts.join("; ")}. Звільниться ${fmtBytes(plan.bytes)}. Оригінали, кліпи 16:9 і позначки лишаються, вертикальні файли зробляться знову при скачуванні.`;
     if (!(await askConfirm(text, { ok: "Очистити", title: "Очистити непотрібне?" }))) return;
-    const res = await fetch("/api/storage/safe-cleanup", {
+    const res = await Api.fetch("/api/storage/safe-cleanup", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ days: plan.days }),
     });
-    if (!res.ok) { showToast(await errorText(res), "error"); return; }
+    if (!res.ok) { showToast(await Api.errorText(res), "error"); return; }
     const data = await res.json();
     disk = data.storage;
     renderDisk();
@@ -702,11 +702,11 @@ const Settings = (() => {
     const ids = rmChosen();
     if (!ids.length) return;
     $("rmGo").disabled = true;
-    const res = await fetch("/api/storage/delete-finished", {
+    const res = await Api.fetch("/api/storage/delete-finished", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ project_ids: ids }),
     });
     $("rmGo").disabled = false;
-    if (!res.ok) { showToast(await errorText(res), "error"); return; }
+    if (!res.ok) { showToast(await Api.errorText(res), "error"); return; }
     const data = await res.json();
     closeRemoveDialog();
     disk = data.storage;
@@ -732,24 +732,15 @@ const Settings = (() => {
     } else if (b.dataset.del) {
       const p = disk.projects.find((x) => x.id === b.dataset.del);
       if (!(await askConfirm(`Видалити «${p ? p.title : "відео"}» повністю? Зникнуть відео, кліпи й позначки. Це не скасувати.`, { ok: "Видалити", danger: true }))) return;
-      const res = await fetch(`/api/projects/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
+      const res = await Api.fetch(`/api/projects/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
       if (!res.ok) {
-        showToast(await errorText(res), "error");
+        showToast(await Api.errorText(res), "error");
         return;
       }
       showToast("Відео видалено.");
       loadDisk();
       if (typeof loadRecentProjects === "function") loadRecentProjects();
     }
-  }
-
-  async function errorText(res) {
-    const t = await res.text();
-    try {
-      const d = JSON.parse(t).detail;
-      if (typeof d === "string") return d;
-    } catch (_) {}
-    return t || `Помилка ${res.status}`;
   }
 
   function init() {

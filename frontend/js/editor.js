@@ -12,7 +12,7 @@ const Editor = (() => {
   const $ = (id) => document.getElementById(id);
   const st = {
     project: null, clips: [], cur: -1, filter: "new", vxFilter: "keep", anchor: 0, tab: "text", sort: "score", mode: "table",
-    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
+    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, stopAt: null, backToStart: false, saveTimer: null,
     zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, mdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
@@ -206,6 +206,7 @@ const Editor = (() => {
   const clipLink = (c) => `<button type="button" class="ed-golink" data-go="${st.clips.indexOf(c)}">№${c.num} «${esc(c.title)}»</button>`;
 
   function toast(msg, err = false) {
+    if (err && Api.isOffline()) return; // the «Студія не відповідає» bar already says it
     const t = $("edToast");
     t.textContent = msg;
     t.classList.toggle("err", !!err);
@@ -214,15 +215,7 @@ const Editor = (() => {
     t._h = setTimeout(() => t.classList.remove("on"), err ? 4000 : 1800);
   }
 
-  async function api(url, opts = {}) {
-    const res = await fetch(url, opts);
-    if (!res.ok) {
-      let detail = res.statusText;
-      try { const j = await res.json(); detail = j.detail || detail; } catch (_) {}
-      throw new Error(typeof detail === "string" ? detail : JSON.stringify(detail));
-    }
-    return res.json();
-  }
+  const api = Api.json;
 
   // ─── Numbering & ordering ──────────────────────────────────────────────────
   /** №N = place in the video. Computed once per open, so trimming never renumbers clips. */
@@ -263,6 +256,49 @@ const Editor = (() => {
   /** Step 2 while no clip is «В роботі»: an explanation instead of the phone. */
   const vxEmpty = () => st.mode === "vx" && !!st.project && st.vxFilter === "keep" && !st.clips.some((c) => c.review_status === "keep");
 
+  /**
+   * Pictures of the clips: only the cards in view (and near it), two at a time. A picture of a 4K video takes the
+   * server seconds, and the browser keeps six connections: asked all at once, they hold up the video itself.
+   */
+  const thumbs = { ready: new Set(), busy: new Set(), wait: [], seen: null };
+  function thumbNext() {
+    while (thumbs.busy.size < 2 && thumbs.wait.length) {
+      const img = thumbs.wait.shift(), url = img.dataset.thumb;
+      if (!img.isConnected) continue; // the list was drawn again: its new card asks for itself
+      if (thumbs.busy.has(url)) continue; // the same picture is on its way: when it comes, every card with it is filled
+      thumbs.busy.add(url);
+      const load = new Image();
+      const end = (ok) => {
+        thumbs.busy.delete(url);
+        if (ok) thumbs.ready.add(url);
+        $("edList").querySelectorAll("img[data-thumb]").forEach((el) => {
+          if (el.dataset.thumb !== url) return;
+          if (ok) el.src = url; else el.remove();
+        });
+        thumbNext();
+      };
+      load.onload = () => end(true);
+      load.onerror = () => end(false);
+      load.src = url;
+    }
+  }
+  function watchThumbs(L) {
+    thumbs.seen?.disconnect();
+    thumbs.wait = [];
+    thumbs.seen = new IntersectionObserver((es) => {
+      es.forEach((e) => {
+        const at = thumbs.wait.indexOf(e.target);
+        if (e.isIntersecting && at < 0) thumbs.wait.push(e.target);
+        else if (!e.isIntersecting && at >= 0) thumbs.wait.splice(at, 1); // scrolled past: not needed now
+      });
+      thumbNext();
+    }, { root: L, rootMargin: "200px" });
+    L.querySelectorAll("img[data-thumb]").forEach((img) => {
+      if (thumbs.ready.has(img.dataset.thumb)) img.src = img.dataset.thumb; // from the browser's cache
+      else thumbs.seen.observe(img);
+    });
+  }
+
   function renderList() {
     const L = $("edList");
     const hadFocus = L.contains(document.activeElement); // the rebuild must not drop the keyboard to <body>
@@ -278,7 +314,7 @@ const Editor = (() => {
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
-      const html = (pc) => `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
+      const html = (pc) => `<div class="ed-th"><img data-thumb="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false">
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
@@ -318,6 +354,7 @@ const Editor = (() => {
       L.appendChild(wrap);
     });
     L.classList.toggle("has-grp", !!L.querySelector(".ed-grp"));
+    watchThumbs(L);
     if (!vis.length) {
       const empty = { new: "Вірусних кліпів не лишилось: усі розібрано.", keep: "У роботі поки нічого. Познач кліп «В роботі» в меню статусу.",
         done: "Виконаних ще немає.", drop: "Відкинутих кліпів немає.", reserve: "У запасі порожньо: усі кліпи на полиці «Вірусні»." };
@@ -479,6 +516,12 @@ const Editor = (() => {
   // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
   const trTitle = (c) => (st.tr.foreign && c && st.tr.titles[String(c.clip_index)]) || "";
 
+  const trBusy = new Set();  // projects whose translation is on its way
+  const trAuto = new Set();  // projects whose titles were already asked for by themselves on this page
+  const TR_SHOW = "studio-tr-preview";
+  let trShow = false;
+  try { trShow = localStorage.getItem(TR_SHOW) === "1"; } catch (_) { /* no storage */ }
+
   async function loadTranslation() {
     st.tr = { foreign: false, titles: {}, clips: {} };
     const key = st.project && st.project.id;
@@ -486,28 +529,36 @@ const Editor = (() => {
       const r = await api(`/api/projects/${key}/translation`);
       if (!st.project || st.project.id !== key) return;
       st.tr = { foreign: !!r.foreign, titles: r.titles || {}, clips: r.clips || {} };
-    } catch (_) { /* no translation is not an error */ }
+    } catch (e) { Api.note("Translation did not load", e); }
     renderList();
     renderTranslation();
+    // a video opened for the first time (or searched again): all titles in one request, without a click
+    const missing = st.clips.filter((c) => !trTitle(c)).length;
+    if (st.tr.foreign && missing && missing * 2 >= st.clips.length && !trAuto.has(key)) {
+      trAuto.add(key);
+      runTranslate(null, true);
+    }
   }
 
-  async function runTranslate(clipIndex) {
-    if (st.trBusy) return;
-    st.trBusy = true;
-    renderTranslation();
+  async function runTranslate(clipIndex, auto = false) {
     const key = st.project.id;
+    if (trBusy.has(key)) return;
+    trBusy.add(key);
+    st.tr.note = "";
+    renderTranslation();
+    const here = () => st.project && st.project.id === key;
     try {
       const r = await api(`/api/projects/${key}/translate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex }),
       });
-      if (st.project && st.project.id === key) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
+      if (here()) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
     } catch (e) {
-      toast(e.message, true);
+      if (!auto) toast(e.message, true);
+      else if (here()) st.tr.note = e.message; // nobody asked for it, so no red toast: a line next to the button
     } finally {
-      st.trBusy = false;
-      renderList();
-      renderTranslation();
+      trBusy.delete(key);
+      if (here()) { renderList(); renderTranslation(); }
     }
   }
 
@@ -515,17 +566,37 @@ const Editor = (() => {
   function renderTranslation() {
     const c = clip();
     const box = $("edTr"), body = $("edTrText");
-    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; return; }
-    const t = trTitle(c);
+    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; markTrLine(0); return; }
+    const t = trTitle(c), busy = trBusy.has(st.project.id), off = busy ? " disabled" : "";
     box.hidden = false;
     box.innerHTML = t ? `<span class="ed-tr-l">🌐 Українською:</span> ${esc(t)}`
-      : `<button type="button" class="ed-btn sm" id="edTrTitles"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>`;
+      : `<button type="button" class="ed-btn sm" id="edTrTitles"${off}>${busy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>` +
+        (st.tr.note ? ` <span class="ed-small">${esc(st.tr.note)}</span>` : "");
     const lines = st.tr.clips[String(c.clip_index)];
     body.hidden = false;
     body.innerHTML = (lines
-      ? lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}">${fmt(l.start)}</button><div><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div></div>`).join("")
-      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+      ? `<label class="ed-trshow"><input type="checkbox" id="edTrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
+        `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
+      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${off}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
       `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+    markTrLine(video().currentTime);
+  }
+
+  /** The line spoken now: marked in the list (and kept in sight while playing), and over the video if switched on. */
+  function markTrLine(t) {
+    const c = clip();
+    const lines = (st.tr.foreign && c && st.tr.clips[String(c.clip_index)]) || [];
+    const i = lines.findIndex((l) => t >= l.start && t < l.end);
+    const over = $("edTrOver");
+    over.hidden = !trShow || i < 0;
+    over.textContent = over.hidden ? "" : lines[i].uk;
+    const rows = $("edTrText").querySelectorAll(".ed-trl");
+    const row = rows[i];
+    if (row && row.classList.contains("now")) return;
+    rows.forEach((r) => r.classList.toggle("now", r === row));
+    if (!row || video().paused) return;
+    const pane = $("edTabText"), p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - (p.height - r.height) / 2;
   }
 
   function renderWords() {
@@ -581,7 +652,7 @@ const Editor = (() => {
   /** List order: best score first, or as the clips go in the video. Remembered. */
   function setSort(v) {
     st.sort = v === "time" ? "time" : "score";
-    try { localStorage.setItem("studio-sort", st.sort); } catch (_) {}
+    try { localStorage.setItem("studio-sort", st.sort); } catch (_) { /* no storage */ }
     document.querySelectorAll("#edSort button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === st.sort)));
     if (st.project) renderList();
   }
@@ -595,13 +666,13 @@ const Editor = (() => {
     if (c) p.set("c", String(c.clip_index));
     const h = "#" + p.toString();
     if (location.hash === h) return;
-    try { history[push ? "pushState" : "replaceState"](null, "", h); } catch (_) {}
+    try { history[push ? "pushState" : "replaceState"](null, "", h); } catch (_) { /* the address stays as it was */ }
   }
   /** Leaves the video's address (replace: no new step in the browser history). */
   function clearHash(push = false) {
     const v = new URLSearchParams(location.hash.slice(1)).get("v");
     if (!v || (!push && st.project && v !== st.project.id)) return; // the address already points at another video
-    try { history[push ? "pushState" : "replaceState"](null, "", location.pathname + location.search); } catch (_) {}
+    try { history[push ? "pushState" : "replaceState"](null, "", location.pathname + location.search); } catch (_) { /* the address stays as it was */ }
   }
   /** Same video, another step or clip (browser «Назад» / «Вперед» inside one video). */
   function go(route) {
@@ -614,7 +685,7 @@ const Editor = (() => {
   /** «✂ Монтажний стіл» or «📱 Вертикальні кліпи»: two screens over the same clip list and player. */
   function setMode(m) {
     st.mode = m === "vx" ? "vx" : "table";
-    try { localStorage.setItem("studio-mode", st.mode); } catch (_) {}
+    try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ }
     document.querySelectorAll("#edMode button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.m === st.mode)));
     const vx = st.mode === "vx";
     document.querySelector("#editor .ed-cols").classList.toggle("vx-mode", vx);
@@ -1000,7 +1071,7 @@ const Editor = (() => {
       const q = (f) => sorted[Math.min(sorted.length - 1, Math.floor(f * sorted.length))];
       st.levels = { key, start: d.start, rate: d.rate, db: d.db, floor: q(0.1) - 3, top: q(0.97) };
       drawWave();
-    } catch (_) { /* no sound wave: words still work */ }
+    } catch (e) { Api.note("Sound wave did not load", e); } // words still work
     finally { trackLoading(-1); }
   }
 
@@ -1059,7 +1130,7 @@ const Editor = (() => {
   const clamp = (t) => { const c = clip(); return c ? Math.min(Math.max(t, c.start_sec), c.end_sec) : Math.max(0, t); };
   function seek(t) {
     t = clamp(t);
-    try { video().currentTime = Math.max(0, t); } catch (_) {}
+    try { video().currentTime = Math.max(0, t); } catch (_) { /* media not ready yet */ }
     placePlayhead(t);
     renderTc(t);
   }
@@ -1077,7 +1148,10 @@ const Editor = (() => {
       const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}/words?lo=${lo}&hi=${hi}`);
       words = data.words || [];
       st.textRange = { lo, hi };
-    } catch (_) { /* no transcript: the editor still works with the edges */ }
+    } catch (e) { // the editor still works with the edges
+      toast("Текст кліпу не завантажився: " + e.message, true);
+      Api.note("Clip words did not load", e);
+    }
     finally { trackLoading(-1); }
     if (st.wordsFor !== key) return;
     st.words = words;
@@ -1121,7 +1195,7 @@ const Editor = (() => {
     if (from != null) seek(from);
     else if (v.currentTime >= c.end_sec - 0.1 || v.currentTime < c.start_sec - 0.05) seek(c.start_sec);
     st.stopAt = c.end_sec; st.backToStart = true;
-    v.play().catch(() => {});
+    v.play().catch(() => { /* stopped before it began */ });
   }
   /** Preview speed 1× / 2× / 3× (only the preview: the downloaded clips are unchanged). Kept for the next visit. */
   function setSpeed(rate, remember = true) {
@@ -1166,6 +1240,7 @@ const Editor = (() => {
     followPlayhead(t);
     placePlayhead(t);
     renderTc(t);
+    markTrLine(t);
     if (st.stopAt != null && t >= st.stopAt && !v.paused) {
       v.pause();
       const back = st.backToStart;
@@ -1715,9 +1790,43 @@ const Editor = (() => {
       closePop();
       if (act === "play") playClip(Math.max(c.start_sec, a - 3));
       else if (act === "drop") { const n = Number(ev.target.closest("[data-k]").dataset.k); reshape(`/api/projects/${pid()}/clips/${c.clip_index}/drop-piece`, { piece: n }, `🗑 Кліп ${n} прибрано`, c.clip_index); }
-      else reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
+      else unglue(c, a, b);
     });
     $("editor").appendChild(pop);
+    st.pop = pop;
+    pop.querySelector("button").focus();
+  }
+  const unglue = (c, a, b) => reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
+
+  /** Right mouse button on the timeline: split at that moment, or cut out the phrase under the pointer. */
+  function openTrackMenu(e) {
+    const c = clip();
+    if (!c || e.target.closest(".fold, .seam, .pband.dim")) return; // these have their own click
+    e.preventDefault();
+    closePop();
+    hidePhraseCard(true);
+    const t = trackTime(e), phr = e.target.closest(".phr");
+    const a = phr ? Math.max(c.start_sec + 0.05, Number(phr.dataset.a)) : 0, b = phr ? Math.min(c.end_sec - 0.05, Number(phr.dataset.b)) : 0;
+    const cut = b - a >= MIN_CUT && !cutsOf(c).some(([x, y]) => x <= a && y >= b);
+    const inside = t > c.start_sec && t < c.end_sec;
+    if (!inside && !cut) return;
+    const pop = document.createElement("div");
+    pop.className = "ed-wpop";
+    pop.id = "edPop";
+    pop.setAttribute("role", "menu");
+    pop.innerHTML = `<div class="cap">${fmt(t)}</div>
+      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="split">✂ Розділити тут<kbd>Shift + клік</kbd></button>` : ""}
+      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">🗑 Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}`;
+    $("editor").appendChild(pop);
+    pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${Math.min(e.clientY + 6, window.innerHeight - pop.offsetHeight - 8)}px`;
+    pop.addEventListener("click", (ev) => {
+      const act = ev.target.closest("[data-p]")?.dataset.p;
+      if (!act) return;
+      closePop();
+      if (act === "split") cutAt(t);
+      else savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Фразу викинуто: −${fmt1(b - a)} с`);
+    });
     st.pop = pop;
     pop.querySelector("button").focus();
   }
@@ -1828,12 +1937,19 @@ const Editor = (() => {
     $("edPromote").hidden = !(c.reserve && !s);
     $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
+    $("edMenuDot").dataset.s = s;
+    $("edMenuState").textContent = m.querySelector(`button[data-s="${s}"] b`).textContent;
     [2, 3].forEach((n) => { $("edSplit" + n).hidden = len(c) < n * STORY_PART_MIN; });
+    $("edSplitHere").hidden = c !== clip() || st.mode !== "table" || len(c) < 2 * MIN_PIECE; // the player stands in the open clip only
+    const pcs = gluePieces(c);
+    $("edMenuUnglue").hidden = !pcs.length;
+    $("edMenuUnglueT").textContent = pcs.length > 2 ? `відʼєднати останній, кліп ${pcs.length}` : "назад на два кліпи";
+    $("edMenuPauses").hidden = !c.cuts_off && savedCuts(c).some((x) => !isSeam(x)); // already cut out
     const nx = mergeNeighbour(c, true), pv = mergeNeighbour(c, false);
     $("edMergeNext").hidden = !nx;
     $("edMergePrev").hidden = !pv;
     $("edMergeAny").hidden = st.clips.length < 2;
-    $("edSubSplitW").hidden = $("edSplit2").hidden && $("edSplit3").hidden;
+    $("edSubSplitW").hidden = $("edSplitHere").hidden && $("edSplit2").hidden && $("edSplit3").hidden;
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
     closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
@@ -1854,16 +1970,17 @@ const Editor = (() => {
     if (btn) btn.setAttribute("aria-expanded", "true");
     st.menuBtn = btn;
     if (at) renderList(); // marks the card under the pointer
-    (m.querySelector('[aria-checked="true"]') || m.querySelector("button")).focus({ preventScroll: true });
+    if (at) $("edSubState").focus({ preventScroll: true });
+    else { openSubmenu($("edSubStateW")); m.querySelector('[aria-checked="true"]').focus({ preventScroll: true }); } // the state chip: the states at once
   }
-  /** Right mouse button on a clip card, the video or the title row: the state menu instead of the browser's own. */
+  /** Right mouse button on a clip card, the video or the title row: the clip menu instead of the browser's own. */
   function ctxMenu(e, target) {
     if (!target) return;
     e.preventDefault();
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
-  /** «✂ Розділити ▸» / «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
+  /** «Стан ▸», «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
   function closeSubmenus(except = null) {
     document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
       if (w === except) return;
@@ -1878,6 +1995,9 @@ const Editor = (() => {
     w.querySelector(":scope > button").setAttribute("aria-expanded", "true");
     const sub = w.querySelector(".ed-submenu");
     w.classList.toggle("flip", $("edStatusMenu").getBoundingClientRect().right + sub.offsetWidth + 8 > window.innerWidth);
+    sub.style.top = "";
+    const over = sub.getBoundingClientRect().bottom + 8 - window.innerHeight; // near the bottom edge it moves up to stay whole
+    if (over > 0) sub.style.top = `${sub.offsetTop - over}px`;
     if (focusFirst) sub.querySelector("button:not([hidden])")?.focus({ preventScroll: true });
   }
   function closeStatusMenu() {
@@ -1948,7 +2068,7 @@ const Editor = (() => {
   };
   function pauseMode() {
     let m = null;
-    try { m = localStorage.getItem("studio-pause-mode"); } catch (_) {}
+    try { m = localStorage.getItem("studio-pause-mode"); } catch (_) { /* no storage */ }
     return PAUSE_MODES[m] ? m : "dense"; // same tempo as the automatic cuts of new clips (studio.auto_pauses)
   }
 
@@ -2239,7 +2359,7 @@ const Editor = (() => {
         const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/pauses/preview`);
         st.pausePreview = { key, tempos: d.tempos };
         if (clip() === c && previewKey(c) === key) renderPauses();
-      } catch (_) { /* the buttons just show no numbers */ }
+      } catch (e) { Api.note("Pause preview did not load", e); } // the buttons just show no numbers
       finally { if (st.pausePreviewLoading === key) st.pausePreviewLoading = null; }
     }, 400);
   }
@@ -2256,7 +2376,7 @@ const Editor = (() => {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cuts, cuts_off: false }),
       });
-      c.cuts = d.clip.cuts;
+      if (c.cuts === cuts) c.cuts = d.clip.cuts; // Ctrl+Z may have been quicker than the answer
       if (msg) toast(msg);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
@@ -2287,9 +2407,8 @@ const Editor = (() => {
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
 
-  async function findPauses(mode = pauseMode()) {
+  async function findPauses(mode = pauseMode(), c = clip()) {
     const { gap, keep } = PAUSE_MODES[mode];
-    const c = clip();
     if (!c) return;
     const btn = $("edPauses");
     btn.disabled = true;
@@ -2301,7 +2420,7 @@ const Editor = (() => {
       c.cuts = d.cuts;
       c.cuts_off = 0;
       commit(c, "автопаузи");
-      st.restored = [];
+      if (clip() === c) st.restored = [];
       toast(d.count ? `✂ Прибрано ${d.count} ${d.count === 1 ? "паузу" : d.count < 5 ? "паузи" : "пауз"} · −${fmt1(d.removed_sec)} с` : `Пауз, довших за ${fmt1(gap)} с, немає`);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) {
@@ -2322,7 +2441,7 @@ const Editor = (() => {
     const cuts = cutsOf(c);
     const cut = cuts.find(([a, b]) => t >= a && t < b - 0.03);
     if (cut) {
-      try { v.currentTime = cut[1]; } catch (_) {}
+      try { v.currentTime = cut[1]; } catch (_) { /* media not ready yet */ }
       v.classList.remove("cutdip"); void v.offsetWidth; v.classList.add("cutdip");
       st.fadeIn = performance.now();
       setFade(0);
@@ -2396,7 +2515,7 @@ const Editor = (() => {
     $("edFold").setAttribute("aria-expanded", String(!mini));
     $("edFold").title = mini ? "Розгорнути меню" : "Згорнути меню";
     $("edFold").querySelector(".ed-fold-ic").textContent = mini ? "»" : "«";
-    if (remember) { try { localStorage.setItem("studio-rail", mini ? "mini" : "full"); } catch (_) {} }
+    if (remember) { try { localStorage.setItem("studio-rail", mini ? "mini" : "full"); } catch (_) { /* no storage */ } }
     if (st.project) { renderProgress(); renderOverview(); renderTrack(); updateScroll(); }
   }
 
@@ -2452,6 +2571,12 @@ const Editor = (() => {
     else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index); }
     else seek(Number(b.dataset.t));
   });
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "edTrShow") return;
+    trShow = e.target.checked;
+    try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
+    markTrLine(video().currentTime);
+  });
 
   function open(project, clips, route = null) {
     st.project = project;
@@ -2463,6 +2588,7 @@ const Editor = (() => {
     st.anchor = 0;
     st.tab = "text";
     $("edProjTitle").textContent = project.title || "Відео";
+    renderSearchMode(project);
     $("edProjMeta").textContent = `${fmtS(project.duration || 0)} · ${clips.length} кліпів`;
     const v = video();
     v.src = `/api/media?path=${encodeURIComponent(project.preview_path || project.source_path)}`;
@@ -2477,14 +2603,14 @@ const Editor = (() => {
     if (!route) writeHash(true); // a new step in the browser history: «Назад» returns to the videos
     renderTabs();
     let mode = "table";
-    try { mode = localStorage.getItem("studio-mode") || "table"; } catch (_) {}
+    try { mode = localStorage.getItem("studio-mode") || "table"; } catch (_) { /* no storage */ }
     if (route) mode = route.mode;
     setMode(mode);
     let mini = false;
-    try { mini = localStorage.getItem("studio-rail") === "mini"; } catch (_) {}
+    try { mini = localStorage.getItem("studio-rail") === "mini"; } catch (_) { /* no storage */ }
     setRail(mini);
     let sort = "score";
-    try { sort = localStorage.getItem("studio-sort") || "score"; } catch (_) {}
+    try { sort = localStorage.getItem("studio-sort") || "score"; } catch (_) { /* no storage */ }
     setSort(sort);
     const fromRoute = route && route.clip != null ? st.clips.findIndex((c) => c.clip_index === route.clip) : -1;
     if (fromRoute >= 0 && st.mode !== "vx" && !matches(st.clips[fromRoute])) st.filter = shelfOf(st.clips[fromRoute]);
@@ -2495,12 +2621,24 @@ const Editor = (() => {
   function updateChip() {
     const el = $("edChip");
     if (!el) return;
-    const msg = st.waiting ? (st.building ? "Відео вантажиться… 4K важке, роблю легку копію" : "Відео вантажиться…")
-      : st.building ? "Роблю легку копію 4K: потім перемотка буде плавнішою" : "";
+    const copy = st.building && st.project ? Activity.find("copy", st.project.id) : null;
+    const pct = copy && copy.percent != null ? ` ${copy.percent}%` : "";
+    const msg = st.waiting ? (st.building ? `Відео вантажиться… 4K важке, роблю легку копію${pct}` : "Відео вантажиться…")
+      : st.building ? `Роблю легку копію 4K${pct}: потім перемотка буде плавнішою` : "";
     el.textContent = msg;
     el.hidden = !msg;
     el.classList.toggle("wait", st.waiting);
   }
+  document.addEventListener("studio:activity", () => { if (st.building) updateChip(); });
+  /** «Шукати кліпи заново»: under it, how these clips were searched, and why when «Авто» picked it. */
+  function renderSearchMode(project) {
+    const raw = project.search_mode || "", auto = raw.startsWith("Auto: ");
+    const name = raw.includes("(") ? raw.replace("Auto: ", "").split(" (")[0] : ""; // older videos: unknown
+    const b = $("edReanalyze");
+    b.querySelector("small").textContent = name ? `зараз: ${auto ? "Авто · " : ""}${name}` : "інший набір моментів";
+    b.title = (name && project.search_note ? `«Авто» обрало «${name}»: ${project.search_note}.\n` : "") + REANALYZE_HINT;
+  }
+  const REANALYZE_HINT = "Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.";
   let waitTimer = 0, copyTimer = 0;
   function setWaiting(on) {
     clearTimeout(waitTimer);
@@ -2557,10 +2695,10 @@ const Editor = (() => {
       if (w == null) cols.style.removeProperty("--ed-side");
       else cols.style.setProperty("--ed-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
     };
-    const save = () => { try { const v = cols.style.getPropertyValue("--ed-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) {} };
-    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) {}
-    try { if (!localStorage.getItem("studio-ed-side-seen")) h.classList.add("hint"); } catch (_) {}
-    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-ed-side-seen", "1"); } catch (_) {} };
+    const save = () => { try { const v = cols.style.getPropertyValue("--ed-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) { /* no storage */ }
+    try { if (!localStorage.getItem("studio-ed-side-seen")) h.classList.add("hint"); } catch (_) { /* no storage */ }
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-ed-side-seen", "1"); } catch (_) { /* no storage */ } };
     h.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -2666,6 +2804,9 @@ const Editor = (() => {
     $("edStatusMenu").addEventListener("click", (e) => {
       const target = st.menuClip || clip();
       if (e.target.closest("#edPromote")) { promote(target); return; }
+      if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutHere(); return; }
+      if (e.target.closest("#edMenuUnglue")) { const [a, b] = seamsOf(target).pop(); unglue(target, a, b); return; }
+      if (e.target.closest("#edMenuPauses")) { closeStatusMenu(); if (target.cuts_off) setCutsOff(target, false); else findPauses(pauseMode(), target); return; }
       if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
@@ -2690,6 +2831,7 @@ const Editor = (() => {
     $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
     $("edScreen").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
+    $("edTrack").addEventListener("contextmenu", openTrackMenu);
     $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const act = document.activeElement;
@@ -2699,7 +2841,7 @@ const Editor = (() => {
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }
-      else if ((e.key === "ArrowLeft" || e.key === "Escape") && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
+      else if ((e.key === "ArrowLeft" || (e.key === "Escape" && !st.menuBtn)) && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
       else if (e.key === "Tab") closeStatusMenu();
     });
     $("edMergePick").addEventListener("click", (e) => {
@@ -2742,7 +2884,7 @@ const Editor = (() => {
     });
     $("edPauseBar").addEventListener("click", (e) => {
       const g = e.target.closest("button[data-m]");
-      if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) {} findPauses(g.dataset.m); return; }
+      if (g) { try { localStorage.setItem("studio-pause-mode", g.dataset.m); } catch (_) { /* no storage */ } findPauses(g.dataset.m); return; }
       const act = e.target.closest("button[data-a]")?.dataset.a;
       const c0 = clip();
       if (act === "cut") { findPauses(); return; }
@@ -2762,7 +2904,7 @@ const Editor = (() => {
       if (act === "mdetect") detectMutes();
       else if (act === "mtoggle") setMutesOff(c, !c.mutes_off);
       else if (act === "mown") { st.muteMode = !st.muteMode; if (st.muteMode) closePops(); renderMutes(); }
-      else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) {} renderMutes(); }
+      else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) { /* no storage */ } renderMutes(); }
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
     $("vxRisk").addEventListener("click", (ev) => { if (ev.target.closest("button[data-a='risk']")) assessRisk(); });
@@ -2890,10 +3032,10 @@ const Editor = (() => {
       if (typeof Vertical !== "undefined" && Vertical.onTab) Vertical.onTab(t);
       const tp = document.querySelector("#edVx .vx-tp");
       if (tp) tp.scrollTop = 0;  // each tab starts at its top, not where the previous one was scrolled
-      try { localStorage.setItem("studio-vx-tab", t); } catch (_) {}
+      try { localStorage.setItem("studio-vx-tab", t); } catch (_) { /* no storage */ }
     };
     let savedTab = "style";
-    try { savedTab = localStorage.getItem("studio-vx-tab") || "style"; } catch (_) {}
+    try { savedTab = localStorage.getItem("studio-vx-tab") || "style"; } catch (_) { /* no storage */ }
     vxTab(document.querySelector(`#vxTabs button[data-t="${savedTab}"]`) ? savedTab : "style");
     $("vxTabs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t); });
     $("vxSubs").addEventListener("click", (e) => { const b = e.target.closest("button[data-t]"); if (b) vxTab(b.dataset.t, b.dataset.g); });

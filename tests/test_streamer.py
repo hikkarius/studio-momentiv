@@ -61,6 +61,19 @@ def test_find_cam_box_finds_the_framed_webcam():
     assert out["face"] is not None and out["note"] == ""
 
 
+def test_find_cam_box_passes_by_a_false_face_in_a_sliver_at_the_edge():
+    """A real stream: the detector saw a «face» in a thin strip at the edge more often than the streamer's own."""
+    frames = _stream_frames()
+    frames[:, 40:120, 0:8] = 90.0
+    frames[:, 40:120, 8] = 250.0
+    W, H = 320, 180
+    false = _faces_at(4 / W, 80 / H, len(frames), w=0.015, h=0.08)
+    real = _faces_at((10 + 43) / W, (126 + 20) / H, len(frames))[:10]
+    assert streamer.find_cam_box(false, frames)["cam"] is None
+    x, y, w, h = streamer.find_cam_box(false + real, frames)["cam"]
+    assert abs(x * W - 10) <= 2 and abs(w * W - 77) <= 3
+
+
 def test_find_cam_box_needs_a_face_in_one_place():
     frames = _stream_frames()
     wandering = [(0.1 + 0.08 * i, 0.5, 0.05, 0.1, i) for i in range(len(frames))]

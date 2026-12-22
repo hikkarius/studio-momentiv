@@ -80,8 +80,8 @@ async function deleteProject(projectId, event) {
   if (!(await askConfirm(`Видалити «${p ? p.title : "це відео"}» зі студії? Зникнуть відео, кліпи й позначки.`, { ok: "Видалити", danger: true }))) return;
 
   try {
-    const res = await fetch(`/api/projects/${projectId}`, { method: "DELETE" });
-    if (!res.ok) throw new Error(await res.text());
+    const res = await Api.fetch(`/api/projects/${projectId}`, { method: "DELETE" });
+    if (!res.ok) throw new Error(await Api.errorText(res));
     showToast("Відео видалено.");
     if (currentProject && currentProject.id === projectId) {
       resetStudioState();
@@ -212,11 +212,11 @@ async function uploadFile(file) {
   videoInfoBox.style.display = "block";
 
   try {
-    const res = await fetch("/api/upload", {
+    const res = await Api.fetch("/api/upload", {
       method: "POST",
       body: formData,
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const data = await res.json();
 
     currentProject = data.project;
@@ -279,12 +279,12 @@ async function submitUrl() {
   downloadBtn.textContent = "⏳ Завантаження...";
 
   try {
-    const res = await fetch("/api/upload-url", {
+    const res = await Api.fetch("/api/upload-url", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url }),
     });
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const data = await res.json();
 
     currentProject = data.project;
@@ -368,13 +368,13 @@ async function startAnalysis() {
   progressPct.textContent = "5%";
 
   try {
-    const res = await fetch(`/api/projects/${currentProject.id}/analyze`, {
+    const res = await Api.fetch(`/api/projects/${currentProject.id}/analyze`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ clips_count: clipsCount, filter_mode: filterMode, engine: "whisper_local" }),
     });
 
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const data = await res.json();
     const jobId = data.job_id;
 
@@ -431,14 +431,14 @@ async function startAnalysis() {
 
 async function loadProjectResults(projectId, route = null) {
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
+    const res = await Api.fetch(`/api/projects/${encodeURIComponent(projectId)}`);
     if (!res.ok && route) {
       // an old address: the video was removed from the studio
-      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) { /* the address stays as it was */ }
       showToast("Цього відео вже немає в студії.", "error");
       return;
     }
-    if (!res.ok) throw new Error(await res.text());
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const data = await res.json();
 
     currentProject = data.project;
@@ -450,7 +450,7 @@ async function loadProjectResults(projectId, route = null) {
       return;
     }
     if (route) { // the address points at a video without clips (e.g. searched again): stay on the home screen
-      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) { /* the address stays as it was */ }
       resetStudioState();
       return;
     }
@@ -497,7 +497,7 @@ async function retryAnalysisForCurrentProject() {
   let project = currentProject;
   // the editor changes statuses on its own: read them fresh so the count in the question is right
   try {
-    const res = await fetch(`/api/projects/${encodeURIComponent(project.id)}`);
+    const res = await Api.fetch(`/api/projects/${encodeURIComponent(project.id)}`);
     if (res.ok) {
       const data = await res.json();
       project = currentProject = data.project;
@@ -612,7 +612,7 @@ function renderMomentsList(clips) {
 function seekToMoment(startSec, index) {
   const video = document.getElementById("sourceVideo");
   video.currentTime = Math.max(0, startSec);
-  video.play().catch(() => {});
+  video.play().catch(() => { /* stopped before it began */ });
 
   // Visual highlight
   document.querySelectorAll(".moment-card").forEach((c) => (c.style.borderColor = "var(--border-color)"));
@@ -825,7 +825,7 @@ async function saveTrimChanges() {
   btnSave.textContent = "⏳ Збереження...";
 
   try {
-    const res = await fetch(`/api/projects/${currentProject.id}/clips/${activeTrimClip.clip_index}/trim`, {
+    const res = await Api.fetch(`/api/projects/${currentProject.id}/clips/${activeTrimClip.clip_index}/trim`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ start_sec: startSec, end_sec: endSec }),
@@ -1106,7 +1106,7 @@ async function askSearchAgain(project, marked) {
     const done = (v) => {
       document.removeEventListener("keydown", onKey, true);
       back.remove();
-      if (before && before.focus) try { before.focus(); } catch (_) {}
+      if (before && before.focus) try { before.focus(); } catch (_) { /* the button is gone */ }
       resolve(v);
     };
     const onKey = (e) => {
@@ -1157,7 +1157,7 @@ function askConfirm(text, { ok = "Так", cancel = "Скасувати", danger
     const done = (v) => {
       document.removeEventListener("keydown", onKey, true);
       back.remove();
-      if (before && before.focus) try { before.focus(); } catch (_) {}
+      if (before && before.focus) try { before.focus(); } catch (_) { /* the button is gone */ }
       resolve(v);
     };
     const onKey = (e) => {
@@ -1182,7 +1182,7 @@ function askConfirm(text, { ok = "Так", cancel = "Скасувати", danger
 
 function showToast(msg, type = "success") {
   const toast = document.getElementById("toast");
-  if (!toast) return;
+  if (!toast || (type === "error" && Api.isOffline())) return; // the «Студія не відповідає» bar already says it
   toast.textContent = msg;
   toast.classList.remove("toast-success", "toast-info", "toast-error");
   if (type === "error") {

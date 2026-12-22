@@ -787,6 +787,24 @@ body {
 .toast.dl-toast span { overflow-wrap: anywhere; }
 .toast.dl-toast button { flex: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px; border-radius: var(--r-sm); }
 
+/* «Зараз: …» (activity.js): what the studio is doing, at the top of the home page and of the editor */
+.now-line { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 0 1 auto; max-width: 460px; padding: 6px 12px; border-radius: var(--r-pill); background: rgb(var(--accent-rgb) / .12); color: var(--text-main); font-size: var(--fs-sm); }
+.now-line[hidden] { display: none; }
+.now-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: nowPulse 1.6s ease-in-out infinite; }
+.now-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.now-line b { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
+.now-line small { flex: none; color: var(--text-muted); font-size: var(--fs-xs); }
+.now-line small:empty { display: none; }
+@keyframes nowPulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .now-line i { animation: none; } }
+@media (max-width: 760px) { .app-header .now-line { order: 3; flex: 1 1 100%; max-width: none; } }
+
+/* «Студія не відповідає» (api.js): one calm bar instead of a pile of error toasts */
+.offline-bar { position: fixed; z-index: 10000; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(680px, calc(100vw - 32px)); padding: 12px 14px 12px 18px; border: 1px solid var(--border-color); border-left: 4px solid var(--danger-solid); border-radius: var(--r-md); background: var(--bg-card); color: var(--text-main); font-size: var(--fs-md); box-shadow: 0 8px 24px rgb(var(--scrim-rgb) / 0.4); }
+.offline-bar[hidden] { display: none; }
+.offline-bar button { flex: none; min-height: 34px; padding: 6px 14px; border: 1px solid var(--border-color); border-radius: var(--r-sm); background: transparent; color: inherit; font: inherit; font-weight: 700; cursor: pointer; }
+.offline-bar button:hover { border-color: currentColor; }
+
 /* ── Interactive Trim Modal & Extra Controls ────────────────────────────── */
 .btn-xs {
   padding: 4px 8px;

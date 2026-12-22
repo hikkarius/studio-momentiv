@@ -202,11 +202,15 @@ def init_db():
 
         project_columns = [row["name"] for row in conn.execute("PRAGMA table_info(projects);").fetchall()]
         if "search_mode" not in project_columns:
-            # no longer used (the experimental search was removed); the column stays so old databases keep working
+            # how the current clips were searched: a FilterMode value, "Auto: " before it when «Авто» picked it
+            # (before 1.11: 'classic' / 'experimental' or empty, means unknown)
             conn.execute("ALTER TABLE projects ADD COLUMN search_mode TEXT NOT NULL DEFAULT '';")
         if "ai_model" not in project_columns:
             # the Gemini model that chose the current clips ('' = unknown, before this was saved)
             conn.execute("ALTER TABLE projects ADD COLUMN ai_model TEXT NOT NULL DEFAULT '';")
+        if "search_note" not in project_columns:
+            # why «Авто» picked that mode, in Ukrainian ('' = the mode was chosen by hand or an ordinary talk)
+            conn.execute("ALTER TABLE projects ADD COLUMN search_note TEXT NOT NULL DEFAULT '';")
         if "source_url" not in project_columns:
             # the link the video was downloaded from ('' = a file from the computer)
             conn.execute("ALTER TABLE projects ADD COLUMN source_url TEXT NOT NULL DEFAULT '';")
@@ -406,6 +410,13 @@ def get_project_source_url(project_id: str) -> str:
 def set_project_ai_model(project_id: str, model: str) -> None:
     with get_db() as conn:
         conn.execute("UPDATE projects SET ai_model = ? WHERE id = ?", (model or "", project_id))
+
+
+def set_project_search(project_id: str, mode: str, auto_note: Optional[str] = None) -> None:
+    """Remembers how the clips were searched. auto_note: None = the mode was chosen by hand, else why «Авто» picked it."""
+    with get_db() as conn:
+        conn.execute("UPDATE projects SET search_mode = ?, search_note = ? WHERE id = ?",
+                     (mode if auto_note is None else f"Auto: {mode}", auto_note or "", project_id))
 
 
 def save_candidate_clips(project_id: str, clips: List[Dict[str, Any]], keep_reviewed: bool = False):

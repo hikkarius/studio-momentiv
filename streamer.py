@@ -67,6 +67,8 @@ Box = Tuple[float, float, float, float]  # x, y, w, h
 
 # How much more the picture around a webcam changes than the webcam itself (std over the sampled frames)
 CAM_CALM_RATIO = 1.6
+NO_CAM_EDGES = "Не вдалося знайти межі вебки."
+MIN_CAM = 0.08  # a box narrower or lower than this share of the frame is a false «face», not a webcam
 NOT_A_STREAM = "Схоже на подкаст чи інтерв'ю, а не на стрім із вебкою."
 
 
@@ -160,19 +162,30 @@ def find_cam_box(faces: Sequence[Tuple[float, float, float, float, int]], frames
     Pure part of detect_webcam (easy to test). faces: (cx, cy, w, h, frame_no) as fractions;
     frames: grey frames, shape (n, H, W).
     """
+    rest, first = list(faces), None
+    for _ in range(3):
+        # The face that stays in one spot in most frames.
+        best: List[Tuple[float, float, float, float, int]] = []
+        for f in rest:
+            group = [g for g in rest if abs(g[0] - f[0]) < 0.05 and abs(g[1] - f[1]) < 0.07]
+            if len({g[4] for g in group}) > len({g[4] for g in best}):
+                best = group
+        if len({g[4] for g in best}) < max(3, 0.3 * frames.shape[0]):
+            break
+        out = _cam_around(best, frames)
+        first = first or out
+        if out["note"] != NO_CAM_EDGES:
+            return out
+        # a false «face» (a pattern on the wall, a corner of the picture) gave no real box: ask the next face
+        rest = [f for f in rest if f not in best]
+    return first or {"cam": None, "face": None, "note": "Вебку не знайдено: обличчя не з'являється в одному місці."}
+
+
+def _cam_around(best: Sequence[Tuple[float, float, float, float, int]], frames) -> Dict[str, Any]:
+    """The webcam box around one face that keeps its place (best: that face, frame by frame)."""
     import numpy as np
-    n, H, W = frames.shape
+    _, H, W = frames.shape
     out: Dict[str, Any] = {"cam": None, "face": None, "note": ""}
-    # The face that stays in one spot in most frames.
-    best: List[Tuple[float, float, float, float, int]] = []
-    for f in faces:
-        group = [g for g in faces if abs(g[0] - f[0]) < 0.05 and abs(g[1] - f[1]) < 0.07]
-        if len({g[4] for g in group}) > len({g[4] for g in best}):
-            best = group
-    hits = len({g[4] for g in best})
-    if hits < max(3, 0.3 * n):
-        out["note"] = "Вебку не знайдено: обличчя не з'являється в одному місці."
-        return out
     med = lambda i: float(np.median([g[i] for g in best]))
     fx, fy, fw, fh = med(0), med(1), med(2), med(3)
     if fh > 0.3:
@@ -231,8 +244,8 @@ def find_cam_box(faces: Sequence[Tuple[float, float, float, float, int]], frames
     y1 = (bottom + 1) if bottom is not None else guess(py + 2.0 * ph, H)
     x0, x1 = _clamp(x0, 0, W), _clamp(x1, 0, W)
     y0, y1 = _clamp(y0, 0, H), _clamp(y1, 0, H)
-    if x1 - x0 < pw * 1.2 or y1 - y0 < ph * 1.2:
-        out["note"] = "Не вдалося знайти межі вебки."
+    if x1 - x0 < max(pw * 1.2, MIN_CAM * W) or y1 - y0 < max(ph * 1.2, MIN_CAM * H):
+        out["note"] = NO_CAM_EDGES
         return out
     # A podcast or interview is no stream: the «webcam» would be half the frame, or the person sits in a room
     # as calm as everything around them. A stream's webcam is a small calm box over a busy game.

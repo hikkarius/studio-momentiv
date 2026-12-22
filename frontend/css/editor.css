@@ -73,7 +73,7 @@
 .ed-tc { font: var(--fs-md) var(--ed-mono); color: var(--ed-muted); font-variant-numeric: tabular-nums; }
 .ed-tc b { color: var(--ed-fg); font-weight: 500; }
 .ed-speed { display: inline-flex; border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; margin-left: 4px; }
-.ed-speed button { min-width: 36px; height: 30px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; padding: 0 8px; }
+.ed-speed button { min-width: 36px; height: 32px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; padding: 0 8px; }
 .ed-speed button:last-child { border-right: 0; }
 .ed-speed button:hover { color: var(--ed-fg); background: var(--ed-accent-soft); }
 .ed-speed button[aria-pressed="true"] { background: var(--ed-accent-soft); color: var(--ed-fg); }
@@ -206,6 +206,7 @@
   padding: 6px; display: grid; gap: 4px; min-width: 220px; font-family: var(--ed-sans); color: var(--ed-fg); }
 .ed-wpop .cap { font-size: var(--fs-sm); color: var(--ed-muted); padding: 4px 6px; }
 .ed-wpop .ed-btn { justify-content: flex-start; }
+.ed-wpop .ed-btn kbd, .ed-wpop .ed-btn small { margin-left: auto; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-muted); }
 
 /* ─── Right: tabs ───────────────────────────────────────────────────────── */
 .ed-tabbody { flex: 1; min-height: 0; overflow: auto; padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; }
@@ -549,7 +550,7 @@
 .vx-arrow:hover { border-color: var(--ed-accent); color: var(--ed-accent-text); }
 .vx-arrow:disabled { opacity: .35; cursor: default; }
 .vx-screen.sec .vx-arrow { display: none; }
-/* while «Кадр по секундах» is open the download bar (with «Шаблони» and «Інші формати») is hidden; «Готово» brings it back */
+/* while «Кадр по секундах» is open the download bar («Скачати … ▾») is hidden; «Готово» brings it back */
 #edVx.sec-open .vx-dlbar { display: none; }
 /* on a short screen the editor is taller than the stage: the stage scrolls and the «Готово» row (sticky) stays in view */
 #edVx.sec-open .vx-stage { overflow-y: auto; }
@@ -608,7 +609,8 @@
 .vx-sph { position: absolute; top: -4px; bottom: -4px; left: 0; width: 2px; margin-left: -1px; background: var(--ed-accent); border-radius: 1px; pointer-events: none; }
 .vx-strip:focus-visible { outline: 2px solid var(--focus-color, var(--ed-accent)); outline-offset: 3px; }
 .vx-stage .vx-note { width: min(100%, 640px); flex: none; }
-.vx-dlbar { width: min(100%, 640px); display: flex; gap: 8px; flex: none; }
+.vx-dlbar { width: min(100%, 640px); display: flex; gap: 2px; flex: none; }
+#edVx #vxDlSubs { border-radius: 12px 0 0 12px; } #edVx #vxMoreBtn { border-radius: 0 12px 12px 0; height: 100%; min-width: 52px; }
 /* a short laptop screen (1080p at 150 %: 1280×720): the stage scrolls, but «Скачати» stays at its bottom edge */
 .vx-stage { overflow-y: auto; }
 .vx-stage > .vx-dlbar { position: sticky; bottom: -16px; z-index: 3; margin-bottom: -16px; padding: 8px 0 16px; background: var(--ed-panel); }
@@ -622,8 +624,10 @@
 .vx-more { position: relative; }
 .vx-more-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 90; width: 300px; padding: 6px; border-radius: 12px; border: 1px solid var(--ed-line); background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); }
 .vx-mi { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 9px 11px; cursor: pointer; }
-.vx-mi:hover { background: var(--ed-panel2); }
+.vx-mi:hover, .vx-mi:focus-visible { background: var(--ed-panel2); }
+.vx-mi.on b::after { content: " ✓"; color: var(--ed-accent-text); }
 .vx-mi b { font-size: 14.5px; color: var(--ed-fg); } .vx-mi small { font-size: 12.5px; color: var(--ed-muted); }
+.vx-mi:disabled { opacity: .5; cursor: default; }
 .vx-mi.busy { cursor: progress; opacity: .8; }
 .vx-stage .vx-prog { width: min(100%, 640px); flex: none; }
 .vx-tabs { display: flex; flex-direction: column; gap: 4px; padding: 10px 4px; background: var(--ed-panel2); border-left: 1px solid var(--ed-line2); border-right: 1px solid var(--ed-line2); }
@@ -783,6 +787,8 @@
 .ed-smenu button:hover, .ed-smenu button:focus-visible { background: var(--ed-panel2); outline: none; }
 .ed-smenu button[aria-checked="true"] { background: var(--ed-panel2); box-shadow: inset 3px 0 0 var(--ed-accent); }
 .ed-smenu span { display: flex; flex-direction: column; } .ed-smenu b { font-size: var(--fs-md); } .ed-smenu small { color: var(--ed-muted); font-size: var(--fs-sm); }
+.ed-smenu span span { display: inline; } .ed-smenu hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--ed-line); }
+#edStatusMenu [role="menuitem"] .ed-sdot[data-s=""]:not(#edMenuDot) { display: none; } /* a dot means a state, actions have none */
 .ed-mpick { width: 340px; max-height: min(70vh, 460px); overflow-y: auto; }
 .ed-mpick h4 { margin: 4px 12px 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); }
 .ed-mpick button:disabled { opacity: .45; cursor: not-allowed; }
@@ -1245,8 +1251,17 @@
 .ed-rtu, .vx-idea-u { display: block; color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
 .ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
 .ed-tr-l { color: var(--ed-accent-text); font-weight: 700; }
-.ed-trtext { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.ed-trl { display: flex; gap: 10px; align-items: flex-start; }
+.ed-trtext { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.ed-trshow { display: flex; gap: 7px; align-items: center; font-size: var(--fs-sm); cursor: pointer; }
+.ed-trrows { container-type: inline-size; width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.ed-trl { display: grid; grid-template-columns: auto 1fr 1fr; gap: 4px 10px; align-items: start; padding: 5px 6px; border-radius: var(--r-md); }
+.ed-trl.now { background: var(--ed-accent-soft); }
+.ed-trl.now .ed-tro { color: var(--ed-fg); }
+@container (max-width: 300px) { .ed-trl { grid-template-columns: auto 1fr; } .ed-tru { grid-column: 2; } }
+/* the translation over the video: only here, never in the file */
+.ed-trover { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 88%; padding: 5px 12px; border-radius: var(--r-md);
+  background: rgb(var(--scrim-rgb) / .72); color: var(--white); font-size: var(--fs-lg); line-height: 1.35; text-align: center; pointer-events: none; }
+.ed-trover[hidden] { display: none; }
 .ed-trt { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--ed-muted); background: var(--ed-sunk); border: 0; border-radius: var(--r-pill); padding: 3px 8px; cursor: pointer; }
 .ed-tro { font-size: var(--fs-sm); color: var(--ed-muted); }
 .ed-tru { font-size: var(--fs-md); }
@@ -1695,6 +1710,24 @@
 #vxHalvesReset, #vxHelpBtn { padding: 7px 10px; }
 .vx-stage > .vx-dlbar { padding: 4px 0 8px; margin-bottom: -8px; bottom: -8px; }  /* = the stage's bottom padding, or the stage scrolls by 2 px */
 #edVx .vx-dlbar .vx-big { padding-top: 10px; padding-bottom: 10px; }
+/* «Швидко»: ready looks right of the phone, next to the arrow; a low or narrow stage keeps only the names */
+.vx-quick { position: absolute; left: min(100% - 92px, calc(50% + min(100cqh, 100cqw * 16 / 9) * 9 / 32 + 70px)); top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 6px; width: 92px; }
+.vx-quick > span { font-size: var(--fs-xs); color: var(--ed-muted); text-align: center; }
+.vx-quick button { display: block; width: 100%; min-height: 32px; padding: 4px; border: 2px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); font: 600 var(--fs-xs) var(--ed-sans); text-align: center; cursor: pointer; }
+.vx-quick button[hidden] { display: none; }
+.vx-quick button:hover { border-color: var(--ed-accent); }
+.vx-quick button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent-soft); }
+.vx-quick b { display: block; padding: 3px 0 1px; font-weight: 600; }
+.vx-qpic { position: relative; display: block; height: 66px; border-radius: var(--r-sm, 8px); overflow: hidden; font-style: normal; background: linear-gradient(160deg, #3d2b41, #1d1a22); }
+.vx-qpic.q-stream { background: linear-gradient(#5a4a63 0 42%, #17202b 42%); }
+.vx-qpic em { position: absolute; left: 8%; right: 8%; top: 7px; padding: 2px; border-radius: 4px; font: 800 8px/1.2 Rubik, sans-serif; background: #fff; color: #111; }
+.vx-qpic.q-standup em { background: #ffd400; }
+.vx-qpic.q-stream em { background: #7a00ff; color: #fff; }
+.vx-quick .vx-tile { position: absolute; inset: auto 0 6px; height: 22px; border: 0; border-radius: 0; background: transparent; font-size: 9px; }
+.vx-quick .vx-tile:not(.vx-t-min) { -webkit-text-stroke-width: 1.5px; }
+.vx-screen.sec > .vx-quick, .vx-screen.fs > .vx-quick { display: none; }
+@container (max-height: 440px) { .vx-qpic { display: none; } }
+@container (max-width: 560px) { .vx-quick { display: none; } }
 @media (max-width: 900px) { .vx-screen > .vx-safebar { left: 50%; top: 4px; transform: translateX(-50%); flex-direction: row; width: auto; opacity: .92; } .vx-screen > .vx-safebar span { display: none; } }
 
 /* sub-tabs inside a tab (Субтитри: Вигляд / Слова, Ефекти: Ефекти / Музика) */

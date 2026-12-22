@@ -65,7 +65,7 @@ VxParts.emoji = (K) => {
   }
   async function init() {
     try {
-      items = await (await fetch("/emoji/index.json", { cache: "force-cache" })).json();
+      items = await (await Api.fetch("/emoji/index.json", { cache: "force-cache" })).json();
       known = new Set(items.map((it) => it.k));
     } catch { items = []; known = new Set(); }
     if (!$("vxEmoBtn")) return;

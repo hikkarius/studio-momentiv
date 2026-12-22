@@ -73,7 +73,7 @@ VxParts.fit = (K) => {
     const [rx, ry, rw, rh] = onScreen(fitRect());
     const cx = pr.left + (rx + rw / 2) * k, cy = pr.top + (ry + rh / 2) * k;
     const d0 = Math.max(10, Math.hypot(e.clientX - cx, e.clientY - cy)), start = [...fitOf()];
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const move = (ev) => setFit([start[0], start[1], start[2] * Math.hypot(ev.clientX - cx, ev.clientY - cy) / d0], false);
     const up = () => {
       ph.removeEventListener("pointermove", move);
@@ -93,7 +93,7 @@ VxParts.fit = (K) => {
     const x0 = e.clientX, y0 = e.clientY, start = [...fitOf()];
     const [rx, ry, rw, rh] = onScreen(fitRect()), flip = fitFlip() ? -1 : 1;
     let moved = false;
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       moved = true;

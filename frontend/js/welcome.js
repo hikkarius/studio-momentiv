@@ -32,7 +32,7 @@ const Welcome = (() => {
     btn.disabled = true;
     msg("Перевіряю ключ у Google…");
     try {
-      const res = await fetch("/api/settings/check-key", {
+      const res = await Api.fetch("/api/settings/check-key", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ key }),
@@ -45,7 +45,7 @@ const Welcome = (() => {
       setTimeout(close, 1200);
       if (typeof showToast === "function") showToast("Ключ Gemini збережено");
     } catch (err) {
-      msg("Студія не відповідає. Перевір, що її чорне вікно відкрите.", "err");
+      msg(err.message, "err");
     } finally {
       btn.disabled = false;
     }
@@ -53,7 +53,7 @@ const Welcome = (() => {
 
   async function showGpu() {
     try {
-      const h = await (await fetch("/api/health")).json();
+      const h = await (await Api.fetch("/api/health")).json();
       const g = $("welcomeGpu");
       g.classList.toggle("ok", !!h.has_cuda);
       g.innerHTML = icon("monitor") + "<span></span>";
@@ -65,14 +65,14 @@ const Welcome = (() => {
 
   async function checkKey() {
     try {
-      const s = await (await fetch("/api/settings")).json();
+      const s = await (await Api.fetch("/api/settings")).json();
       if (!s.gemini_key || !s.gemini_key.set) { showGpu(); open(); }
     } catch (_) { /* server busy: the settings sheet still lets them add a key */ }
   }
 
   async function checkUpdate() {
     try {
-      info = await (await fetch("/api/app-info")).json();
+      info = await (await Api.fetch("/api/app-info")).json();
       $("welcomeVersion").textContent = "Версія " + info.version;
       const btn = $("btnUpdate");
       if (info.update_available && info.can_self_update) {
@@ -88,12 +88,13 @@ const Welcome = (() => {
     if (!info) return;
     if (!skipConfirm && !confirmUpdate()) return;
     try {
-      const res = await fetch("/api/update", { method: "POST" });
+      const res = await Api.fetch("/api/update", { method: "POST" });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) { showToast(data.detail || "Не вдалося почати оновлення"); return; }
+      if (!res.ok) { showToast(data.detail || "Не вдалося почати оновлення", "error"); return; }
+      Api.expectSilence(); // the studio stops now and comes back updated
       document.body.innerHTML = `<div style="display:grid;place-items:center;min-height:100vh;padding:24px;text-align:center;font:500 17px system-ui;color:var(--text-main);background:var(--bg-main)"><div><p style="font-size:22px;font-weight:700">Оновлюю студію до версії ${info.latest}…</p><p>Відкрилось окреме вікно з ходом оновлення. Коли воно закінчить, студія відкриється сама.</p></div></div>`;
-    } catch (_) {
-      showToast("Студія не відповідає");
+    } catch (err) {
+      showToast(err.message, "error");
     }
   }
 

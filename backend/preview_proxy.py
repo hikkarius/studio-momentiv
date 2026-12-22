@@ -22,6 +22,7 @@ from typing import Dict, List, Optional, Set
 
 import hwdec
 import timings
+from backend import activity
 
 log = logging.getLogger("shorts_core")
 
@@ -95,7 +96,7 @@ def commands(source: str, out: str, gpu: bool) -> List[List[str]]:
     return cmds
 
 
-def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
+def make(source: str, out_path: Path, gpu: bool = False, task=None) -> Optional[Path]:
     """Makes the copy (a 3 s trial first picks the way that works here). Returns its path or None."""
     out_path = Path(out_path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -105,6 +106,7 @@ def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
         except OSError:  # still open: someone is writing it
             pass
     tmp = out_path.with_name(f"tmp_{uuid.uuid4().hex[:6]}_{out_path.name}")
+    progress = tmp.with_suffix(".txt")
     try:
         from utils import get_video_duration
         dur = get_video_duration(source) or 3600.0
@@ -119,6 +121,8 @@ def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
                 ok = False
             if not ok:
                 continue
+            if task is not None:
+                cmd = [cmd[0], *task.watch_ffmpeg(progress, dur), *cmd[1:]]
             try:
                 proc = subprocess.run(cmd, capture_output=True, timeout=int(dur * 3) + 600, **_low_priority())
             except (OSError, subprocess.SubprocessError) as e:
@@ -130,9 +134,9 @@ def make(source: str, out_path: Path, gpu: bool = False) -> Optional[Path]:
             log.warning("Preview copy failed: " + proc.stderr.decode("utf-8", "replace")[-300:])
         return None
     finally:
-        if tmp.exists():
+        for f in (tmp, progress):
             try:
-                tmp.unlink()
+                f.unlink(missing_ok=True)
             except OSError:
                 pass
 
@@ -168,7 +172,9 @@ def _process(source: str, out: str) -> None:
         if os.path.exists(source) and not ready(Path(out).parent):
             import time
             t = time.time()
-            if make(source, Path(out), gpu=gpu):
+            with activity.running("copy", "Роблю легку копію 4K для плавного перегляду", project_id=Path(out).parent.name) as task:
+                made = make(source, Path(out), gpu=gpu, task=task)
+            if made:
                 timings.record("preview_copy_4k", time.time() - t, f"{'NVENC' if gpu else 'CPU'}, {out}")
             else:
                 timings.record("preview_copy_4k", time.time() - t, f"{'NVENC' if gpu else 'CPU'}, {out}", failed=True)

@@ -321,7 +321,7 @@ const Vertical = (() => {
     const pid = ctx.pid();
     const list = streamVideos().filter((x) => x !== pid);
     if (on) list.push(pid);
-    try { localStorage.setItem(STREAM_KEY, JSON.stringify(list.slice(-200))); } catch (_) {}
+    try { localStorage.setItem(STREAM_KEY, JSON.stringify(list.slice(-200))); } catch (_) { /* no storage */ }
   }
   /** «Стрім» on/off for the whole video, on the server too (the zip and clips nobody opened follow it). */
   function setStreamUse(on) {
@@ -331,7 +331,7 @@ const Vertical = (() => {
       return ctx.api(`/api/projects/${ctx.pid()}/stream`, {
         method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep_cam: true, use: on }),
       }).then((info) => { if (st.streamPid === ctx.pid() || !st.stream) { st.stream = info; st.streamPid = ctx.pid(); } });
-    }).catch(() => {});
+    }).catch((e) => { ctx.toast("Не вдалося запам’ятати «Стрім» для цього відео: " + e.message, true); });
   }
 
   /** A stream recording with a webcam switches clips nobody touched to «Стрім» by itself, and says so in a window
@@ -341,7 +341,7 @@ const Vertical = (() => {
     try { return JSON.parse(localStorage.getItem(SEEN_KEY) || "[]") || []; } catch (_) { return []; }
   }
   function markSeen(pid) {
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenVideos().filter((x) => x !== pid), pid].slice(-300))); } catch (_) {}
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify([...seenVideos().filter((x) => x !== pid), pid].slice(-300))); } catch (_) { /* no storage */ }
   }
   const LAYOUT_NAMES = { top: "вебка зверху", full: "вебка + вся гра", pip: "гра на весь екран" };
 
@@ -360,14 +360,14 @@ const Vertical = (() => {
         if (!seen) modalChecking();
         info = await ctx.api(`/api/projects/${pid}/stream`);  // an older video: search now (5-15 s)
       }
-    } catch (_) { closeModal(); return; }
+    } catch (e) { Api.note("Webcam search failed", e); closeModal(); return; }
     if (ctx.pid() !== pid || !info.cam || info.use === false || seen) { closeModal(); return; }
     if (info.use !== true) {
       try {
         info = await ctx.api(`/api/projects/${pid}/stream`, {
           method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keep_cam: true, use: true }),
         });
-      } catch (_) { closeModal(); return; }
+      } catch (e) { Api.note("«Стрім» was not saved", e); closeModal(); return; }
     }
     markStreamVideo(true);
     markSeen(pid);
@@ -376,7 +376,9 @@ const Vertical = (() => {
     st.streamPid = pid;
     const c = ctx.clip();
     if (c && !Object.keys(c.vertical_opts || {}).length && st.opts && st.opts.frame !== "stream") {
+      uhNote();
       st.opts.frame = "stream";
+      uh.last = JSON.stringify(uhSnap());  // the studio's own step: Ctrl+Z of the next click must come back here
       loadPlan(true);
       renderControls();
       renderNote();
@@ -426,7 +428,7 @@ const Vertical = (() => {
     if (v.videoWidth) {
       cv.width = 640;
       cv.height = Math.round((640 * v.videoHeight) / v.videoWidth);
-      try { cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); } catch (_) {}
+      try { cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); } catch (_) { /* no picture yet */ }
     }
     Object.assign($("vxSmBox").style, { left: `${x * 100}%`, top: `${y * 100}%`, width: `${w * 100}%`, height: `${h * 100}%` });
   }
@@ -435,7 +437,9 @@ const Vertical = (() => {
     setStreamUse(false);
     const c = ctx.clip();
     if (c && !Object.keys(c.vertical_opts || {}).length && st.opts.frame === "stream") {
+      uhNote();
       st.opts.frame = "auto";
+      uh.last = JSON.stringify(uhSnap());  // the studio's own step: Ctrl+Z of the next click must come back here
       loadPlan(true);
       renderControls();
       renderNote();
@@ -451,7 +455,7 @@ const Vertical = (() => {
     if (!keepHook) { if (old.hook === undefined) delete t.hook; else t.hook = old.hook; }
     if (t.fx) t.fx = { ...t.fx, plate: null }; // the plate belongs to one clip
     if (t.frame === "stream") t.frame = old.frame && old.frame !== "stream" ? old.frame : "auto";
-    try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(t)); } catch (_) {}
+    try { localStorage.setItem(TEMPLATE_KEY, JSON.stringify(t)); } catch (_) { /* no storage */ }
   }
 
   function optsFor(clip) {
@@ -560,13 +564,20 @@ const Vertical = (() => {
     const range = document.createRange();
     range.selectNodeContents(span);
     const host = hook.getBoundingClientRect(), pad = parseFloat(getComputedStyle(span).fontSize) * 0.47;
+    // one plate per LINE: a line with an emoji comes as several pieces, and each piece's own round corners left a notch between them
+    const lines = [];
     for (const r of range.getClientRects()) {
       if (r.width < 1) continue;
+      const l = lines.find((x) => Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top) > Math.min(x.bottom - x.top, r.height) / 2);
+      if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
+      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    for (const r of lines) {
       // two layers, as in the render: all edges first, all fills over them, so neighbouring lines merge into one plate with one outline
       for (const kind of ["vx-hpe", "vx-hp"]) {
         const p = document.createElement("i");
         p.className = kind;
-        p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
+        p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.right - r.left + 2 * pad}px;height:${r.bottom - r.top + 2 * pad}px`;
         hook.insertBefore(p, span);
       }
     }
@@ -630,7 +641,7 @@ const Vertical = (() => {
         hookWrapCache.set(key, r);
         if (seq === hookWrapSeq) fit(r);
       })
-      .catch(() => {}); // no answer: the browser's own wrap stays
+      .catch((e) => Api.note("Title lines did not load", e)); // no answer: the browser's own wrap stays
   }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
@@ -691,7 +702,8 @@ const Vertical = (() => {
       b.title = can ? "" : "У цього шрифту є лише одна товщина";
     });
     paintPhoneLook(o, capPos, hookPos);
-    $("vxDlSubs").disabled = o.style === "none";
+    paintDl();
+    renderQuick();
     st.capKey = "";
     renderFx();
     renderMusic();
@@ -712,6 +724,8 @@ const Vertical = (() => {
   let focusAt, renderFocus, setFocus, setFocusList;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
   let wireSrt, resetClean;
+  // ─── «Швидко»: ready looks beside the phone: frontend/js/vx/quick.js ───
+  let renderQuick, wireQuick;
 
   function renderNote() {
     const n = $("vxNote");
@@ -1526,7 +1540,7 @@ const Vertical = (() => {
     const picked = st.sel !== before;  // the first click only selects; a click on the selected picture plays/pauses
     renderSel();
     const ph = $("vxPhone");
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const sp = curSp(), lk = look(), cam = camC();
     const p = hit.part;
     const start = { dst: p ? [...p.dst] : null, src: p ? [...p.src] : null, nick: sp.nick ? [sp.nick.x, sp.nick.y, sp.nick.w, sp.nick.h] : null,
@@ -1666,7 +1680,7 @@ const Vertical = (() => {
     const v0 = Number(inp.value), cx = hit.rect.left + hit.rect.width / 2, d0 = Math.max(20, Math.abs(e.clientX - cx));
     const lo = Number(inp.min), hi = Number(inp.max);
     let moved = false;
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     ph.style.cursor = hit.mode === "size" ? "nwse-resize" : "grabbing";
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
@@ -1747,15 +1761,45 @@ const Vertical = (() => {
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
 
   // ─── Rendering & downloads ─────────────────────────────────────────────────
+  // «Скачати … ▾»: the format picked last becomes the big button (archives do not: one click would start a long job)
+  const DL = {
+    subs: { item: "vxDlFull", name: "Скачати із субтитрами", run: (b) => renderAndDownload(b, true) },
+    clean: { item: "vxDlClean", name: "Скачати чисте 9:16", run: (b) => renderAndDownload(b, false) },
+    title: { item: "vxDlTitle", name: "Скачати із заголовком", run: (b) => renderAndDownload(b, false, true) },
+    mp4: { item: "vxMp4", name: "Скачати чисте 16:9" },  // editor.js does the download
+    srt: { item: "vxSrt", name: "Скачати субтитри SRT" },
+  };
+  const DL_KEY = "studio-vx-dl";
+  let dl = "subs";
+  try { dl = localStorage.getItem(DL_KEY) in DL ? localStorage.getItem(DL_KEY) : "subs"; } catch (_) { /* no storage */ }
+  function paintDl() {
+    const btn = $("vxDlSubs"), noSubs = !!st.opts && st.opts.style === "none";
+    btn.disabled = dl === "subs" && noSubs;
+    $("vxDlFull").disabled = noSubs;
+    if (!btn.classList.contains("busy")) { $("vxDlName").textContent = DL[dl].name; btn.title = $(DL[dl].item).title; }
+    Object.entries(DL).forEach(([k, d]) => $(d.item).classList.toggle("on", k === dl));
+  }
+  function pickDl(kind) {
+    if ($("vxDlSubs").classList.contains("busy")) { if (DL[kind].run) ctx.toast("Це відео ще збирається, зачекай хвилину."); return; }
+    dl = kind;
+    try { localStorage.setItem(DL_KEY, kind); } catch (_) { /* no storage */ }
+    paintDl();
+    if (DL[kind].run) DL[kind].run($("vxDlSubs"));
+  }
+
   async function renderAndDownload(btn, subs, titleOnly = false) {
     if (btn.classList.contains("busy")) return;
     const c = ctx.clip();
     const label = btn.innerHTML;
     btn.classList.add("busy");
     const t0 = Date.now();
-    const tick = () => { btn.innerHTML = `⏳ Збираю відео… ${Math.round((Date.now() - t0) / 1000)} с`; };
+    let part = "";
+    const tick = () => { // percent once ffmpeg reports it; seconds while the clip waits for another render or looks for faces
+      const job = Activity.find("render", ctx.pid(), c.clip_index);
+      btn.textContent = `⏳ ${part || "Збираю відео…"} ${job && job.percent != null ? `${job.percent}%` : `${Math.round((Date.now() - t0) / 1000)} с`}`;
+    };
     tick();
-    if (!subs) ctx.toast(titleOnly ? "Збираю 9:16 із заголовком, це може тривати хвилину…" : "Збираю чисте 9:16, це може тривати хвилину…"); // the button sits in a closed menu: say it somewhere visible
+    Activity.kick();
     const h = setInterval(tick, 1000);
     try {
       if (!Object.keys(c.vertical_opts || {}).length) save();  // a clip nobody touched: render what the phone shows
@@ -1764,7 +1808,7 @@ const Vertical = (() => {
       const parts = c.kind === "story" && c.story_view === "parts" ? [1, 2] : [0];
       for (const p of parts) {
         const q = `subs=${subs}${titleOnly ? "&title=true" : ""}${p ? `&part=${p}` : ""}`;
-        if (p) btn.innerHTML = `⏳ Частина ${p} з 2…`;
+        if (p) { part = `Частина ${p} з 2…`; tick(); }
         await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`, { method: "POST" });
         ctx.download(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`);
       }
@@ -1828,7 +1872,7 @@ const Vertical = (() => {
     $("vxToOne").setAttribute("aria-pressed", String(!list));
     $("vxToList").setAttribute("aria-pressed", String(list));
     $("vxViewHint").textContent = list ? "Клік по кліпу відкриває його «По одному»." : "Налаштовуєш кліп за кліпом. «Усі разом»: таблиця всіх кліпів.";
-    if (remember) { try { localStorage.setItem("studio-vx-view", list ? "all" : "one"); } catch (_) {} }
+    if (remember) { try { localStorage.setItem("studio-vx-view", list ? "all" : "one"); } catch (_) { /* no storage */ } }
     if (list) { flush(); refreshList(); } else { clearTimeout(st.listTimer); onShow(); }
   }
   async function refreshList() {
@@ -1963,7 +2007,7 @@ const Vertical = (() => {
     if (!st.viewRestored) {
       st.viewRestored = true;
       let v = "one";
-      try { v = localStorage.getItem("studio-vx-view") || "one"; } catch (_) {}
+      try { v = localStorage.getItem("studio-vx-view") || "one"; } catch (_) { /* no storage */ }
       if (v === "all") { setListView(true, false); return; }
     }
     if (isList()) { refreshList(); return; }
@@ -2017,11 +2061,11 @@ const Vertical = (() => {
       if (w == null) studio.style.removeProperty("--vx-side");
       else studio.style.setProperty("--vx-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
     };
-    const save = () => { try { const v = studio.style.getPropertyValue("--vx-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) {} };
-    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) {}
+    const save = () => { try { const v = studio.style.getPropertyValue("--vx-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+    try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) { /* no storage */ }
     // until the first drag, the grip pulses a few times so it is clear it can be taken
-    try { if (!localStorage.getItem("studio-vx-side-seen")) h.classList.add("hint"); } catch (_) {}
-    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-vx-side-seen", "1"); } catch (_) {} };
+    try { if (!localStorage.getItem("studio-vx-side-seen")) h.classList.add("hint"); } catch (_) { /* no storage */ }
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-vx-side-seen", "1"); } catch (_) { /* no storage */ } };
     h.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -2066,6 +2110,8 @@ const Vertical = (() => {
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
+    ({ renderQuick, wireQuick } = VxParts.quick(K));
+    wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));
@@ -2358,9 +2404,8 @@ const Vertical = (() => {
       if (e.key === "Enter") { e.preventDefault(); applyWordEdit("save"); }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeWordEdit(); }
     });
-    $("vxDlSubs").addEventListener("click", (e) => renderAndDownload(e.currentTarget, true));
-    $("vxDlClean").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false));
-    $("vxDlTitle").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false, true));
+    $("vxDlSubs").addEventListener("click", (e) => { if (DL[dl].run) DL[dl].run(e.currentTarget); else $(DL[dl].item).click(); });
+    Object.keys(DL).forEach((k) => $(DL[k].item).addEventListener("click", () => pickDl(k)));
     $("vxZip").addEventListener("click", startZip);
     $("vxZipClean").addEventListener("click", () => {
       if (!ctx.keptCount()) { ctx.toast("Спершу познач кліпи «В роботі».", true); return; }

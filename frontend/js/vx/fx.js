@@ -86,7 +86,7 @@ VxParts.fx = (K) => {
       try {
         const form = new FormData();
         form.append("file", file);
-        const r = await fetch(`/api/projects/${ctx.pid()}/plate-image`, { method: "POST", body: form });
+        const r = await Api.fetch(`/api/projects/${ctx.pid()}/plate-image`, { method: "POST", body: form });
         const j = await r.json();
         if (!r.ok) throw new Error(j.detail || "Не вдалося завантажити картинку.");
         setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), on: true, img: j.img }; });

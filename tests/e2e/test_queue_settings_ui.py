@@ -2,6 +2,7 @@
 tests/e2e/test_queue_settings_ui.py — the processing queue on the home page and the «Налаштування» sheet.
 The queue worker is not running in e2e (lifespan off), so tests drive it with queue_runner.process_next().
 """
+import shutil
 import pytest
 
 import config_loader
@@ -179,6 +180,7 @@ def test_settings_key_status_and_sections(page, studio, project, monkeypatch):
 
 def test_disk_tab_shows_sizes_and_cleans_clip_files(page, studio, project):
     d = server.OUTPUT_DIR / PROJECT_ID / "slices"
+    shutil.rmtree(d.parent, ignore_errors=True)  # renders of earlier tests would add to the size
     d.mkdir(parents=True, exist_ok=True)
     (d / "c.mp4").write_bytes(b"\0" * 3_000_000)
     page.goto(studio["url"] + "/")

@@ -33,7 +33,7 @@
   спільне ядро — стан, збереження, прев'ю, субтитри й заголовок), частини вкладок у `frontend/js/vx/*.js`
   (`VxParts.<назва>(K)`, підключаються в `index.html` перед `vertical.js`). Кожна вкладка міняє лише свої ключі
   налаштувань: список `TAB_KEYS` у `vertical.js`, перевірки `tests/test_vertical_tabs.py` і `tests/e2e/test_tab_isolation.py`.
-  `queue.js`, `settings.js`, `welcome.js` (перший запуск, ключ), `theme.js` (ключ localStorage `studio-theme`).
+  `api.js` (усі запити й помилки; напряму `fetch` не кличемо), `activity.js` («Зараз: …»), `queue.js`, `settings.js`, `welcome.js` (перший запуск, ключ), `theme.js` (ключ localStorage `studio-theme`).
   Стилі: `frontend/css/tokens.css` — єдина дизайн-система (кольори обох тем, шкала шрифтів `--fs-*`, заокруглення
   `--r-*`); інші CSS беруть значення лише звідти. `scripts/design_shots.py` — знімки екранів до/після, `scripts/css_stats.py` — підрахунок.
 - `installer/install.ps1`, `installer/update.ps1` + `Встановити.bat`, `Запустити.bat`, `Оновити.bat` —
@@ -45,7 +45,7 @@
   Студія поки на `generate_content`; перехід на Interactions API — лише за окремим рішенням автора.
 - `.antigravity/` (разом із колишнім `PROJECT_MEMORY.md`) і `.agents/` — архів нотаток із Google Antigravity;
   відстають від коду, не оновлювати. Чеклист рев'ю звідти корисний: `.agents/rules/qa_guardian.md`.
-- `.github/workflows/tests.yml` — pytest (без e2e і visual) на кожен PR у main і перед кожним релізом.
+- `.github/workflows/tests.yml` — pytest (без e2e і visual) на кожен PR у main і перед кожним релізом; повний `tests/e2e` — лише перед релізом або вручну (workflow_dispatch).
   `.claude/settings.json` — хук: після правки `.py`/`.js` Claude одразу бачить синтаксичну помилку.
 
 ## Команди

@@ -2,12 +2,17 @@ name: Tests
 
 # Backend and unit tests on every pull request to main, and before every release
 # (release.yml calls this workflow and publishes nothing if a test fails).
-# Browser smoke subset (tests/e2e: home, step 2, tab isolation, main UI) runs in its own job below;
-# the full e2e set and screenshot tests (tests/visual) stay a manual run on the laptop.
+# On a pull request the browser part is a smoke subset (home, step 2, tab isolation, main UI). Before a release, and when
+# started by hand, it is the whole tests/e2e. Screenshot tests (tests/visual) stay a manual run on the laptop.
 on:
   pull_request:
     branches: [main]
   workflow_call:
+    inputs:
+      full:
+        description: Run every browser test, not only the smoke subset
+        type: boolean
+        default: false
   workflow_dispatch:
 
 permissions:
@@ -43,6 +48,7 @@ jobs:
         run: .venv/bin/python -m pytest tests -q -o addopts="" --ignore=tests/e2e --ignore=tests/visual -p no:cacheprovider
 
   e2e-smoke:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
@@ -68,3 +74,42 @@ jobs:
         env:
           STUDIO_E2E_REQUIRED: "1"
         run: .venv/bin/python -m pytest tests/e2e/test_home.py tests/e2e/test_ui.py tests/e2e/test_step2_layout.py tests/e2e/test_tab_isolation.py -q -o addopts="" -p no:cacheprovider --tb=short
+
+  e2e-full:
+    if: github.event_name == 'workflow_dispatch' || inputs.full
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [0, 1, 2]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install ffmpeg
+        run: |  # the package mirror sometimes hangs for good: give up after 2.5 minutes and ask again
+          for i in 1 2 3; do
+            sudo timeout -k 10 150 sh -c 'apt-get update -qq && apt-get install -y -qq ffmpeg' && exit 0
+            echo "attempt $i failed"; sudo dpkg --configure -a
+          done
+          exit 1
+
+      - uses: astral-sh/setup-uv@v6
+
+      - name: Install Python, dependencies and Chromium
+        run: |
+          uv venv -p 3.12 .venv
+          uv pip install -p .venv -r requirements-base.txt httpx pytest pillow playwright
+          .venv/bin/python -m playwright install --with-deps chromium
+
+      # Nothing in tests/e2e needs a video card, a Gemini key or Windows: a skipped test here is a broken setup.
+      # A test that failed is run once more by itself: a few depend on how busy the machine is; a broken one fails twice.
+      - name: Every browser test (part ${{ matrix.part }} of 3)
+        env:
+          STUDIO_E2E_REQUIRED: "1"
+        run: |
+          files=$(ls tests/e2e/test_*.py | awk -v p=${{ matrix.part }} 'NR % 3 == p')
+          .venv/bin/python -m pytest $files -q -o addopts="" -rs --tb=short || {
+            echo "::warning::Some browser tests failed, running only those once more"
+            .venv/bin/python -m pytest $files -q -o addopts="" --tb=short --last-failed --last-failed-no-failures none
+          }

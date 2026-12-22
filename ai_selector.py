@@ -50,6 +50,25 @@ STORY_MAX_CHARS: int = 400_000
 STORY_OVERLAP_SEC: float = 120.0
 
 
+PAYOFF_TAIL = 1.0  # a second of air after the punchline
+
+
+def extend_to_payoff(clips: list[dict], max_len: float) -> list[dict]:
+    """A clip that ends before its own punchline (Gemini's 'payoff_end') runs on to it, within max_len.
+    Answers without the field, or with a payoff outside the clip's reach, stay as they are."""
+    out = []
+    for c in clips:
+        try:
+            start, end, payoff = float(c["start"]), float(c["end"]), float(c["payoff_end"])
+        except (KeyError, TypeError, ValueError):
+            out.append(c)
+            continue
+        if start < end < payoff and payoff - start <= max_len:
+            c = {**c, "end": min(payoff + PAYOFF_TAIL, start + max_len)}
+        out.append(c)
+    return out
+
+
 def validate_clips(
     clips: list[dict],
     video_duration: float,
@@ -259,6 +278,7 @@ _CLIPS_SCHEMA: dict = {
             "hook_text": {"type": "string"},
             "caption": {"type": "string"},
             "hashtags": {"type": "array", "items": {"type": "string"}},
+            "payoff_end": {"type": "number"},  # optional: when the punchline / conclusion / reaction is over
         },
         "required": [
             "start", "end", "title", "category", "hook", "emotion", "standalone", "value",
@@ -617,7 +637,7 @@ def _call_gemini_single_window(
         "Кожна історія має бути САМОДОСТАТНЬОЮ: зрозумілою без решти відео, починатися з початку речення й "
         "закінчуватися завершеною фразою. Історії НЕ повинні перетинатися між собою."
         if story else
-        "Обирай НАЙВІРУСНІШІ моменти: сильний хук у перші 1-3 секунди, емоція, несподіванка,\n"
+        "Обирай НАЙВІРУСНІШІ моменти: сильний хук у перші 3 секунди, емоція, несподіванка,\n"
         "суперечлива думка, смішний або цінний інсайт. Кожен кліп має бути САМОДОСТАТНІМ:\n"
         "зрозумілим без решти відео, починатися з початку речення й закінчуватися завершеною фразою\n"
         "(не обривай речення). Кліпи НЕ повинні перетинатися між собою."
@@ -656,11 +676,12 @@ def _call_gemini_single_window(
 6. 'hook_text' — точна перша фраза з транскрипції, з якої починається фрагмент.
 7. 'caption' — захоплюючий текст-опис для публікації в соцмережах (1-2 речення).
 8. 'hashtags' — список із 4 релевантних хештегів, наприклад: ["#shorts", "#інсайти", "#тренди", "#мотивація"].
+9. 'payoff_end' — секунда, коли закінчилась розв'язка кліпу: панчлайн, висновок або реакція, заради якої його дивляться. 'end' не може бути раніше.
 
 Мова: {lang_rule}
 
 Поверни результат ВИКЛЮЧНО у валідному JSON масиві об'єктів:
-[{{"start": 10.0, "end": 42.5, "title": "{example_title}", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"]}}]
+[{{"start": 10.0, "end": 42.5, "title": "{example_title}", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"], "payoff_end": 41.8}}]
 """
     last_err = ""
     error_kinds: list[str] = []
