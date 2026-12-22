@@ -14,6 +14,8 @@
 | Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `subtitle_cleaner.py` («Почистити субтитри»: моно-MP3 кліпу в пам'яті + слова → один запит Gemini, новий текст лягає на ті самі слова), `emoji_plate.py` (кольорові емодзі в заголовку: пропуск в ASS + PNG-накладка; прев'ю і пікер — `js/vx/emoji.js`, картинки — `frontend/emoji/`), `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
 | Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
 | Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
+| Рядок «Зараз: …» (головна й монтаж), відсоток збирання | `js/activity.js` (оновлює `queue.js`) | `backend/activity.py` (`running(...)` навколо довгої роботи), віддає `GET /api/queue` |
+| Усі запити до бекенда, «Студія не відповідає», помилки сторінки в лог | `js/api.js` (`Api.json/fetch/note`; напряму `fetch` не кличемо) | `/api/ping`, `/api/client-error` у `server.py` |
 | Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |
 
 Стилі: `css/tokens.css` (єдине джерело кольорів, шрифтів `--fs-*`, радіусів `--r-*`), далі `style.css`, `editor.css`.
@@ -37,7 +39,7 @@
 ## Конвеєр аналізу
 
 `backend/job_runner.py` (одне відео): `utils.py` (ffmpeg, YouTube, дедуплікація) → `transcription.py` (Whisper, кеш `.transcript_cache/`)
-→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим) → `clip_refiner.py` → клипи 16:9.
+→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів; для «Стендап» і «Раунд шоу» — місця, де гучно без слів, `clips.laugh_hints`) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим, `Pick.also` — другий жанр змішаного відео; вибір і причина — колонки `search_mode`, `search_note`) → `clip_refiner.py` → клипи 16:9.
 Допоміжне: `state.py` (Whisper/Gemini клієнти), `hwdec.py` (декодування на GPU), `core.py` (фасад), `constants.py`, `languages.py`,
 `mixed_language.py` (мова «Українська + російська»: Whisper обирає мову для кожної фрази, а не одну на все відео; викликається з `transcription.py`),
 `subtitles_generator.py` (SRT), `backend/preview_proxy.py` («легка копія» 720p для перегляду).
@@ -62,7 +64,7 @@
 
 ## Тести
 
-- `tests/test_*.py` — швидкі pytest (CI: `.github/workflows/tests.yml`, без e2e і visual).
+- `tests/test_*.py` — швидкі pytest (CI: `.github/workflows/tests.yml`, без e2e і visual; повний `tests/e2e` трьома частинами — перед релізом і вручну, вхід `full`).
 - `tests/e2e/` — браузерні (Playwright + Chromium), по екранах: `test_home`, `test_folders_ui`, `test_step2_*`, `test_autoframe_ui`, `test_manual_framing_ui`, `test_music_ui`, `test_safe_zone_ui`, `test_focus`, `test_font_picker`…
 - `tests/visual/` — знімки екранів проти еталонів `baselines/win32`, лише Windows, окремий запуск.
 - `tests/conftest.py` ізолює базу і папки; `scripts/` — розробницькі скрипти (замір, знімки, збірка інсталятора).

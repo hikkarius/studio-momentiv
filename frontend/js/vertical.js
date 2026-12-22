@@ -691,7 +691,7 @@ const Vertical = (() => {
       b.title = can ? "" : "У цього шрифту є лише одна товщина";
     });
     paintPhoneLook(o, capPos, hookPos);
-    $("vxDlSubs").disabled = o.style === "none";
+    paintDl();
     st.capKey = "";
     renderFx();
     renderMusic();
@@ -1747,6 +1747,32 @@ const Vertical = (() => {
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
 
   // ─── Rendering & downloads ─────────────────────────────────────────────────
+  // «Скачати … ▾»: the format picked last becomes the big button (archives do not: one click would start a long job)
+  const DL = {
+    subs: { item: "vxDlFull", name: "Скачати із субтитрами", run: (b) => renderAndDownload(b, true) },
+    clean: { item: "vxDlClean", name: "Скачати чисте 9:16", run: (b) => renderAndDownload(b, false) },
+    title: { item: "vxDlTitle", name: "Скачати із заголовком", run: (b) => renderAndDownload(b, false, true) },
+    mp4: { item: "vxMp4", name: "Скачати чисте 16:9" },  // editor.js does the download
+    srt: { item: "vxSrt", name: "Скачати субтитри SRT" },
+  };
+  const DL_KEY = "studio-vx-dl";
+  let dl = "subs";
+  try { dl = localStorage.getItem(DL_KEY) in DL ? localStorage.getItem(DL_KEY) : "subs"; } catch (_) { /* no storage */ }
+  function paintDl() {
+    const btn = $("vxDlSubs"), noSubs = !!st.opts && st.opts.style === "none";
+    btn.disabled = dl === "subs" && noSubs;
+    $("vxDlFull").disabled = noSubs;
+    if (!btn.classList.contains("busy")) { $("vxDlName").textContent = DL[dl].name; btn.title = $(DL[dl].item).title; }
+    Object.entries(DL).forEach(([k, d]) => $(d.item).classList.toggle("on", k === dl));
+  }
+  function pickDl(kind) {
+    if ($("vxDlSubs").classList.contains("busy")) { if (DL[kind].run) ctx.toast("Це відео ще збирається, зачекай хвилину."); return; }
+    dl = kind;
+    try { localStorage.setItem(DL_KEY, kind); } catch (_) { /* no storage */ }
+    paintDl();
+    if (DL[kind].run) DL[kind].run($("vxDlSubs"));
+  }
+
   async function renderAndDownload(btn, subs, titleOnly = false) {
     if (btn.classList.contains("busy")) return;
     const c = ctx.clip();
@@ -1760,7 +1786,6 @@ const Vertical = (() => {
     };
     tick();
     Activity.kick();
-    if (!subs) ctx.toast(titleOnly ? "Збираю 9:16 із заголовком, це може тривати хвилину…" : "Збираю чисте 9:16, це може тривати хвилину…"); // the button sits in a closed menu: say it somewhere visible
     const h = setInterval(tick, 1000);
     try {
       if (!Object.keys(c.vertical_opts || {}).length) save();  // a clip nobody touched: render what the phone shows
@@ -2363,9 +2388,8 @@ const Vertical = (() => {
       if (e.key === "Enter") { e.preventDefault(); applyWordEdit("save"); }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeWordEdit(); }
     });
-    $("vxDlSubs").addEventListener("click", (e) => renderAndDownload(e.currentTarget, true));
-    $("vxDlClean").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false));
-    $("vxDlTitle").addEventListener("click", (e) => renderAndDownload(e.currentTarget, false, true));
+    $("vxDlSubs").addEventListener("click", (e) => { if (DL[dl].run) DL[dl].run(e.currentTarget); else $(DL[dl].item).click(); });
+    Object.keys(DL).forEach((k) => $(DL[k].item).addEventListener("click", () => pickDl(k)));
     $("vxZip").addEventListener("click", startZip);
     $("vxZipClean").addEventListener("click", () => {
       if (!ctx.keptCount()) { ctx.toast("Спершу познач кліпи «В роботі».", true); return; }

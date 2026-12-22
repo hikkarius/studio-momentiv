@@ -146,7 +146,7 @@ VxParts.seconds = (K) => {
     laneClose();
     $("vxSecOpen").setAttribute("aria-expanded", String(on));
     document.querySelector(".vx-screen").classList.toggle("sec", on);
-    $("edVx").classList.toggle("sec-open", on); // hides «Скачати із субтитрами» and «Інші формати» until «Готово»
+    $("edVx").classList.toggle("sec-open", on); // hides «Скачати … ▾» until «Готово»
     $("vxLane").hidden = on || $("vxLane").hidden;
     if (on) { st.secSel = null; st.secHere = null; st.secDraw = ""; }
     else { $("vxLane").dataset.key = ""; stripSync(); }

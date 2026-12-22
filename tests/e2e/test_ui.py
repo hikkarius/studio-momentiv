@@ -672,6 +672,12 @@ def test_vertical_preview_settings_and_download(page, studio, project):
     with expect_saved(page) as dl:
         vx_more(page, "#vxMp4")
     assert "9x16" not in dl.value.suggested_filename
+    # …and is the big button now, also after a reload; one click downloads it again
+    assert "чисте 16:9" in page.locator("#vxDlSubs").inner_text()
+    assert page.evaluate("localStorage.getItem('studio-vx-dl')") == "mp4"
+    with expect_saved(page) as dl:
+        page.click("#vxDlSubs")
+    assert "9x16" not in dl.value.suggested_filename
     # Back to the table: Текст / Допис / Скачати are where they were.
     page.click("#edMode button[data-m='table']")
     assert page.locator("#edPlay").is_visible()
