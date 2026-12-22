@@ -1167,7 +1167,9 @@
                 </div>
                 <div class="vx-card vx-autonote" id="vxAutoNote" hidden>
                   <h4 class="vx-ch">Кадр сам стежить за тим, хто говорить</h4>
-                  <p class="vx-hint">Двоє в кадрі: екран ділиться навпіл. Облич немає: показую весь кадр. Налаштовувати нічого не треба; вручну можна кнопкою «Кадр по секундах» під телефоном.</p>
+                  <label class="vx-check vx-switch"><input type="checkbox" id="vxSolo"> Не ділити екран на двох</label>
+                  <p class="vx-hint">Увімкнено: завжди одна людина, та, що говорить. Вимкнено: говорять двоє, екран ділиться навпіл. Вручну можна кнопкою «Правити по секундах» під телефоном.</p>
+                  <button type="button" class="ed-btn sm" id="vxSoloAll" title="Так само на всіх кліпах «В роботі» в «Авто» і на нових">Для всіх кліпів</button>
                 </div>
                 <div class="vx-row vx-focus" id="vxFocus" hidden>
                   <div class="vx-lbl">Кого показувати</div>
@@ -1587,6 +1589,7 @@
 
     <div class="ed-cuttip" id="edCutTip" hidden></div>
     <div class="ed-toast" id="edToast" role="status" aria-live="polite"></div>
+    <div class="ed-smenu" id="vxQuickMenu" role="menu" aria-label="Налаштувати готовий стиль" hidden></div>
     <div class="ed-smenu ed-mpick" id="edMergePick" role="menu" aria-label="З яким кліпом склеїти" hidden></div>
     <div class="ed-smenu" id="edStatusMenu" role="menu" aria-label="Що зробити з кліпом" hidden>
       <div class="ed-subwrap" id="edSubStateW">

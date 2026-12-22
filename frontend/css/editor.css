@@ -1723,17 +1723,18 @@
 .vx-quick { position: absolute; left: min(100% - 92px, calc(50% + min(100cqh, 100cqw * 16 / 9) * 9 / 32 + 70px)); top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 6px; width: 92px; }
 .vx-quick > span { font-size: var(--fs-xs); color: var(--ed-muted); text-align: center; }
 .vx-quick button { display: block; width: 100%; min-height: 32px; padding: 4px; border: 2px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); font: 600 var(--fs-xs) var(--ed-sans); text-align: center; cursor: pointer; }
-.vx-quick button[hidden] { display: none; }
 .vx-quick button:hover { border-color: var(--ed-accent); }
 .vx-quick button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent-soft); }
 .vx-quick b { display: block; padding: 3px 0 1px; font-weight: 600; }
 .vx-qpic { position: relative; display: block; height: 66px; border-radius: var(--r-sm, 8px); overflow: hidden; font-style: normal; background: linear-gradient(160deg, #3d2b41, #1d1a22); }
-.vx-qpic.q-stream { background: linear-gradient(#5a4a63 0 42%, #17202b 42%); }
-.vx-qpic em { position: absolute; left: 8%; right: 8%; top: 7px; padding: 2px; border-radius: 4px; font: 800 8px/1.2 Rubik, sans-serif; background: #fff; color: #111; }
-.vx-qpic.q-standup em { background: #ffd400; }
-.vx-qpic.q-stream em { background: #7a00ff; color: #fff; }
+.vx-qpic.m-blur { background: linear-gradient(#2a222d 0 33%, #57455d 33% 66%, #2a222d 66%); }
+.vx-qpic.m-stream { background: linear-gradient(#5a4a63 0 36%, #17202b 36%); }
+.vx-qpic em { position: absolute; left: 8%; right: 8%; padding: 2px; border-radius: 4px; font: 800 8px/1.2 Rubik, sans-serif; }
+.vx-qpic em.bare { font-size: 9px; -webkit-text-stroke: 2px #000; paint-order: stroke fill; }
+.vx-quick .vx-t-classic i { padding: .25em .4em; font-size: 9px; white-space: nowrap; }
+.vx-qown { display: inline-block; width: 5px; height: 5px; margin-left: 4px; border-radius: 50%; background: var(--ed-accent); vertical-align: middle; }
 .vx-quick .vx-tile { position: absolute; inset: auto 0 6px; height: 22px; border: 0; border-radius: 0; background: transparent; font-size: 9px; }
-.vx-quick .vx-tile:not(.vx-t-min) { -webkit-text-stroke-width: 1.5px; }
+.vx-quick .vx-tile:not(.vx-t-min, .vx-t-classic, .vx-t-box, .vx-t-neon) { -webkit-text-stroke-width: 1.5px; }
 .vx-screen.sec > .vx-quick, .vx-screen.fs > .vx-quick { display: none; }
 @container (max-height: 440px) { .vx-qpic { display: none; } }
 @container (max-width: 560px) { .vx-quick { display: none; } }

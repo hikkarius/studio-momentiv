@@ -625,3 +625,41 @@ def test_pip_graph_has_no_full_frame_blur():
     fc = streamer.video_filter(streamer.plan(CAM, FACE, 1920, 1080, {"layout": "pip"}), 1920, 1080)
     assert fc.startswith("[0:v]fps=30,")
     assert "boxblur" not in fc  # the game crop does not contain the webcam, so nothing to blur
+
+
+def test_a_webcam_from_an_old_search_is_checked_once_more(tmp_path, monkeypatch):
+    """Older searches took some interviews for streams; the wrong «Стрім» goes off, a box in use or set by hand stays."""
+    pid, idx = _project(tmp_path)
+    path = server._stream_path(pid)
+    old = {"cam": CAM, "face": FACE, "w": 1920, "h": 1080, "note": "", "auto": True, "look": {}, "use": True}
+    talk = {"cam": None, "face": None, "w": 1920, "h": 1080, "note": streamer.NOT_A_STREAM}
+    calls = []
+    monkeypatch.setattr(streamer, "detect_webcam", lambda s, **k: calls.append(s) or talk)
+
+    def put(info):
+        path.write_text(json.dumps(info), encoding="utf-8")
+
+    put(old)
+    assert client.get(f"/api/projects/{pid}/stream?detect=false").json() == {"known": False}
+    info = client.get(f"/api/projects/{pid}/stream").json()
+    assert (info["cam"], info["use"]) == (None, False)
+    assert client.get(f"/api/projects/{pid}/stream?detect=false").json()["known"] is True
+    assert server._clip_vertical_opts(pid, {"vertical_opts": {}})["frame"] == "auto"
+    assert len(calls) == 1
+
+    put({**old, "auto": False})  # the user's own box
+    assert client.get(f"/api/projects/{pid}/stream").json()["cam"] == CAM
+    put(old)
+    client.patch(f"/api/projects/{pid}/clips/{idx}", json={"vertical_opts": {"frame": "stream"}})  # the user works with it
+    assert client.get(f"/api/projects/{pid}/stream").json()["cam"] == CAM
+    assert len(calls) == 1
+
+
+def test_whole_frame_chosen_for_the_video_beats_an_old_webcam_search(tmp_path):
+    pid, _ = _project(tmp_path)
+    db.set_project_framing(pid, "blur")
+    info = {"cam": CAM, "face": FACE, "w": 1920, "h": 1080, "note": "", "auto": True, "use": True}
+    server._stream_path(pid).write_text(json.dumps(info), encoding="utf-8")
+    assert server._clip_vertical_opts(pid, {"vertical_opts": {}})["frame"] == "blur"
+    server._stream_path(pid).write_text(json.dumps({**info, "v": streamer.DETECT_VERSION}), encoding="utf-8")
+    assert server._clip_vertical_opts(pid, {"vertical_opts": {}})["frame"] == "stream"  # picked by the user since

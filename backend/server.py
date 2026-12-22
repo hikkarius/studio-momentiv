@@ -1731,6 +1731,7 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
         words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
         faces["speech"] = vertical_render.speech_spans(words)
     faces["focus"] = opts.get("focus") or []
+    faces["solo"] = bool(opts.get("solo"))
     faces["seg_frames"] = opts.get("seg_frames") or []
     return faces
 
@@ -1764,17 +1765,18 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
     raw = clip.get("vertical_opts") or {}
     opts = vertical_render.normalize_opts(raw)
     if "frame" not in raw:
+        whole = (db.get_project(project_id) or {}).get("default_framing") == "blur"  # chosen when the video was added
         path = _stream_path(project_id)
         if path.exists():
             try:
-                if json.loads(path.read_text(encoding="utf-8")).get("use"):
+                info = json.loads(path.read_text(encoding="utf-8"))
+                # «Весь кадр» chosen for the video beats a webcam from an old search, which may be a false one
+                if info.get("use") and not (whole and streamer.stale(info)):
                     opts["frame"] = "stream"
             except Exception as exc:
                 log.warning("Не вдалося прочитати stream.json: %s", exc)
-        if opts["frame"] == "auto":  # «Весь кадр» chosen when the video was added
-            proj = db.get_project(project_id) or {}
-            if proj.get("default_framing") == "blur":
-                opts["frame"] = "blur"
+        if opts["frame"] == "auto" and whole:
+            opts["frame"] = "blur"
     return opts
 
 
@@ -1954,9 +1956,36 @@ def _stream_info(project_id: str, proj: Dict[str, Any], redetect: bool = False) 
             log.warning(f"Webcam detection failed for {project_id}: {e}")
             raise HTTPException(status_code=500, detail=f"Не вдалося знайти вебку: {e}")
         info = {"cam": found["cam"], "face": found["face"], "w": found["w"], "h": found["h"], "note": found["note"],
-                "auto": True, "look": _stream_look(old), "use": old.get("use")}
+                "auto": True, "v": streamer.DETECT_VERSION, "look": _stream_look(old), "use": old.get("use")}
         streamer.save_info(str(path), info)
         return info
+
+
+def _stale_stream(proj: Dict[str, Any], info: Dict[str, Any]) -> bool:
+    return streamer.stale(info) and os.path.exists(proj["source_path"])
+
+
+def _recheck_stream(project_id: str, proj: Dict[str, Any]) -> None:
+    """A webcam from an old search is looked for once more. Still there, or the user already works with it in a clip:
+    the old box stays as it is (finished renders too). Not there: the video is no stream, «Стрім» goes off for it."""
+    info = _stream_info(project_id, proj)
+    if not _stale_stream(proj, info):
+        return
+    in_use = any((c.get("vertical_opts") or {}).get("frame") == "stream" for c in db.get_candidate_clips(project_id))
+    try:
+        found = info if in_use else streamer.detect_webcam(proj["source_path"])
+    except Exception as exc:  # odd video, no OpenCV: what was known stays
+        log.warning(f"Second webcam check failed for {project_id}: {exc}")
+        return
+    path = _stream_path(project_id)
+    with _get_slice_path_lock(str(path)):
+        info = json.loads(path.read_text(encoding="utf-8"))
+        if not streamer.stale(info):  # moved by hand or checked meanwhile
+            return
+        info["v"] = streamer.DETECT_VERSION
+        if not found["cam"]:
+            info.update(cam=None, face=None, note=found["note"], use=False)
+        streamer.save_info(str(path), info)
 
 
 def _stream_look(info: Dict[str, Any]) -> Dict[str, Any]:
@@ -2042,8 +2071,10 @@ def get_stream_info(project_id: str, detect: bool = True):
     """Where the webcam is in this stream recording (found automatically the first time).
     detect=false: only what is already known ({"known": false} if the video was never searched)."""
     proj = _get_project(project_id)
-    if not detect and not _stream_path(project_id).exists():
+    if not detect and (not _stream_path(project_id).exists() or _stale_stream(proj, _stream_info(project_id, proj))):
         return {"known": False}
+    if detect:
+        _recheck_stream(project_id, proj)
     return {**_stream_public(_stream_info(project_id, proj)), "known": True}
 
 
@@ -2113,7 +2144,7 @@ def post_hook_lines(payload: HookLinesRequest):
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
                       focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None,
-                      crop: Optional[str] = None, swap: Optional[int] = None):
+                      crop: Optional[str] = None, swap: Optional[int] = None, solo: Optional[int] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -2130,6 +2161,10 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         opts["frame"] = frame if frame in vertical_render.FRAME_MODES else "auto"
     if swap is not None:  # «Поміняти місцями» the user just pressed
         opts["swap"] = bool(swap)
+    if solo is not None:  # «Не ділити екран на двох», the same
+        opts.pop("solo", None)
+        if solo:
+            opts["solo"] = True
     if opts["frame"] == "stream":
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))

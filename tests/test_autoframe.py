@@ -501,3 +501,22 @@ def test_two_people_keep_the_old_ratio_rule():
     # with two people nothing changed: 0.98 against 0.83 is still «both»
     lay = plan(two_shot(0, 8, lambda t: 0.98, lambda t: 0.83), 8)
     assert lay.kind == "split"
+
+
+def test_solo_never_splits_by_itself():
+    """«Не ділити екран на двох»: whoever is on the screen stays while both talk; «Обидва» by hand still splits."""
+    s = two_shot(0, 4, QUIET, TALK) + two_shot(4, 8, TALK, TALK)
+    assert plan(s, 8).kind == "mix"
+    lay = plan(s, 8, solo=True)
+    assert lay.kind == "track" and lay.two
+    assert abs(x_at(lay.keyframes, 6) - x_at(lay.keyframes, 2)) < 0.03 and x_at(lay.keyframes, 6) > 0.5  # the right one, all along
+    unknown = plan(two_shot(0, 5, lambda t: -1, lambda t: -1), 5, solo=True)
+    assert unknown.kind == "track" and len({round(k[1], 2) for k in unknown.keyframes}) == 1  # one person, no jumping
+    assert plan(s, 8, solo=True, focus=[[0.0, "both"]]).kind == "split"
+    turns = plan(two_shot(0, 4, TALK, QUIET) + two_shot(4, 8, QUIET, TALK), 8, solo=True)
+    assert x_at(turns.keyframes, 2) < 0.5 < x_at(turns.keyframes, 7)  # it still follows who talks
+
+
+def test_solo_is_stored_only_when_on():
+    assert vr.normalize_opts({"solo": True})["solo"] is True
+    assert "solo" not in vr.normalize_opts({"solo": False}) and "solo" not in vr.normalize_opts({})
