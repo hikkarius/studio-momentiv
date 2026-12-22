@@ -2554,7 +2554,7 @@ def render_vertical(
                 return [*piece(*stretches[0]), *extra, *[x for a, b in stretches[1:] for x in piece(a, b)]]
             # frames stay on the GPU until the whole graph needs them (a glued clip reads several inputs: the old way)
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *inputs(hw, extra), "-t", f"{dur:.3f}",
+                "ffmpeg", "-y", "-v", "error", *inputs(hw, extra), "-t", f"{final_dur:.3f}",
                 "-filter_complex", fc if glued else frames_to_cpu(hw, fc, entry), "-map", "[v]", *amap_now, *af, *enc,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=not glued, cwd=str(work), text=True, encoding="utf-8", errors="replace")
