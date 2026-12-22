@@ -792,6 +792,7 @@ body {
 .now-line[hidden] { display: none; }
 .now-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: nowPulse 1.6s ease-in-out infinite; }
 .now-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.now-line b { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
 .now-line small { flex: none; color: var(--text-muted); font-size: var(--fs-xs); }
 .now-line small:empty { display: none; }
 @keyframes nowPulse { 50% { opacity: .35; } }

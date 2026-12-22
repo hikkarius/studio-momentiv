@@ -20,7 +20,8 @@ const Activity = (() => {
     document.querySelectorAll(".now-line").forEach((el) => {
       el.hidden = !running.length;
       if (!running.length) return;
-      el.querySelector("span").textContent = `Зараз: ${line(running[0])}`;
+      el.querySelector("span").textContent = `Зараз: ${running[0].text}`;
+      el.querySelector("b").textContent = running[0].percent != null ? ` ${running[0].percent}%` : "";
       const more = el.querySelector("small");
       more.textContent = running.length > 1 ? `ще ${running.length - 1}` : "";
       el.title = running.map((i) => line(i) + (i.hint ? ` · ${i.hint}` : "")).join("\n");

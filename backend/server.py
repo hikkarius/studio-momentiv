@@ -1243,10 +1243,23 @@ def _read_translation(project_id: str) -> Dict[str, Any]:
     try:
         data = json.loads(_translation_path(project_id).read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            return {"titles": data.get("titles") or {}, "clips": data.get("clips") or {}}
+            return {"titles": data.get("titles") or {}, "clips": data.get("clips") or {}, "src": data.get("src") or {}}
     except (OSError, ValueError):
         pass
-    return {"titles": {}, "clips": {}}
+    return {"titles": {}, "clips": {}, "src": {}}
+
+
+def _fits_clips(saved: Dict[str, Any], clips: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Only what still belongs to the clips: after a repeated search the same number is another clip."""
+    titles, lines = {}, {}
+    for c in clips:
+        key = str(c["clip_index"])
+        if key in saved["titles"] and saved["src"].get(key, c.get("title")) == c.get("title"):
+            titles[key] = saved["titles"][key]
+        inside = [ln for ln in saved["clips"].get(key, []) if ln["end"] > c["start_sec"] and ln["start"] < c["end_sec"]]
+        if inside:
+            lines[key] = inside
+    return {"titles": titles, "clips": lines}
 
 
 def _write_translation(project_id: str, data: Dict[str, Any]) -> None:
@@ -1270,7 +1283,7 @@ def get_translation(project_id: str):
     if not proj:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
     lang, _ = _project_lang(proj)
-    saved = _read_translation(project_id)
+    saved = _fits_clips(_read_translation(project_id), db.get_candidate_clips(project_id))
     return {"foreign": translation.is_foreign(lang), "lang": lang, **saved}
 
 
@@ -1297,10 +1310,12 @@ def translate_to_ukrainian(project_id: str, payload: TranslateRequest):
     try:
         if payload.clip_index is None:
             todo = {c["clip_index"]: str(c.get("title") or "") for c in clips
-                    if payload.force or str(c["clip_index"]) not in saved["titles"]}
+                    if payload.force or str(c["clip_index"]) not in _fits_clips(saved, clips)["titles"]}
             if todo:
                 got = translation.translate_titles(todo, lang)
+                saved = _read_translation(project_id)  # another translation may have been saved meanwhile
                 saved["titles"].update({str(i): t for i, t in got.items()})
+                saved["src"].update({str(i): todo[i] for i in got})
         else:
             clip = next((c for c in clips if c["clip_index"] == payload.clip_index), None)
             if not clip:
@@ -1311,11 +1326,13 @@ def translate_to_ukrainian(project_id: str, payload: TranslateRequest):
             key = str(payload.clip_index)
             old = saved["clips"].get(key)
             if payload.force or not old or [x["text"] for x in old] != [x["text"] for x in lines]:
-                saved["clips"][key] = translation.translate_lines(lines, lang)
+                done = translation.translate_lines(lines, lang)
+                saved = _read_translation(project_id)
+                saved["clips"][key] = done
     except translation.TranslationError as e:
         raise HTTPException(status_code=503, detail=str(e))
     _write_translation(project_id, saved)
-    return {"foreign": True, "lang": lang, **saved}
+    return {"foreign": True, "lang": lang, **_fits_clips(saved, clips)}
 
 
 class TitleChoiceRequest(BaseModel):

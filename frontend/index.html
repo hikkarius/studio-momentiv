@@ -80,7 +80,7 @@
           <h1 class="brand-title">Студія моментів</h1>
         </div>
       </div>
-      <div class="now-line" hidden><i aria-hidden="true"></i><span></span><small></small></div>
+      <div class="now-line" hidden><i aria-hidden="true"></i><span></span><b></b><small></small></div>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень</button>
@@ -809,7 +809,7 @@
         </div>
         <span class="vx-hhint" id="vxViewHint">Налаштовуєш кліп за кліпом. «Усі разом»: таблиця всіх кліпів.</span>
         <span class="ed-spacer"></span>
-        <div class="now-line" hidden><i aria-hidden="true"></i><span></span><small></small></div>
+        <div class="now-line" hidden><i aria-hidden="true"></i><span></span><b></b><small></small></div>
         <button class="ed-reanalyze" id="edReanalyze" type="button" title="Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.">
           <span class="ed-re-ic" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></span><span><b>Шукати кліпи заново</b><small>інший набір моментів</small></span>
         </button>
@@ -838,6 +838,7 @@
           <div class="ed-screen paused" id="edScreen" title="Клік: грати або пауза">
             <video id="edVideo" preload="metadata" playsinline></video>
             <div class="ed-bigplay" aria-hidden="true">▶</div>
+            <div class="ed-trover" id="edTrOver" lang="uk" hidden></div>
             <div class="ed-vidhint" id="edChip" role="status" aria-live="polite" hidden></div>
           </div>
           <div class="ed-trim" id="edTrim" aria-label="Межі кліпу">

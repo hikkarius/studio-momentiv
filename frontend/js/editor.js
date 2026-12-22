@@ -12,7 +12,7 @@ const Editor = (() => {
   const $ = (id) => document.getElementById(id);
   const st = {
     project: null, clips: [], cur: -1, filter: "new", vxFilter: "keep", anchor: 0, tab: "text", sort: "score", mode: "table",
-    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, trBusy: false, stopAt: null, backToStart: false, saveTimer: null,
+    words: [], wordsFor: null, tr: { foreign: false, titles: {}, clips: {} }, stopAt: null, backToStart: false, saveTimer: null,
     zoom: { lo: 0, hi: 1 }, zoomManual: false, levels: null, restored: [], cutMode: false, muteMode: false, newcut: null, cdrag: null, mdrag: null, drag: null, scrub: null, mapDrag: null, pop: null,
   };
   const MIN_LEN = 3;
@@ -472,6 +472,12 @@ const Editor = (() => {
   // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
   const trTitle = (c) => (st.tr.foreign && c && st.tr.titles[String(c.clip_index)]) || "";
 
+  const trBusy = new Set();  // projects whose translation is on its way
+  const trAuto = new Set();  // projects whose titles were already asked for by themselves on this page
+  const TR_SHOW = "studio-tr-preview";
+  let trShow = false;
+  try { trShow = localStorage.getItem(TR_SHOW) === "1"; } catch (_) { /* no storage */ }
+
   async function loadTranslation() {
     st.tr = { foreign: false, titles: {}, clips: {} };
     const key = st.project && st.project.id;
@@ -482,25 +488,33 @@ const Editor = (() => {
     } catch (e) { Api.note("Translation did not load", e); }
     renderList();
     renderTranslation();
+    // a video opened for the first time (or searched again): all titles in one request, without a click
+    const missing = st.clips.filter((c) => !trTitle(c)).length;
+    if (st.tr.foreign && missing && missing * 2 >= st.clips.length && !trAuto.has(key)) {
+      trAuto.add(key);
+      runTranslate(null, true);
+    }
   }
 
-  async function runTranslate(clipIndex) {
-    if (st.trBusy) return;
-    st.trBusy = true;
-    renderTranslation();
+  async function runTranslate(clipIndex, auto = false) {
     const key = st.project.id;
+    if (trBusy.has(key)) return;
+    trBusy.add(key);
+    st.tr.note = "";
+    renderTranslation();
+    const here = () => st.project && st.project.id === key;
     try {
       const r = await api(`/api/projects/${key}/translate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
         body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex }),
       });
-      if (st.project && st.project.id === key) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
+      if (here()) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
     } catch (e) {
-      toast(e.message, true);
+      if (!auto) toast(e.message, true);
+      else if (here()) st.tr.note = e.message; // nobody asked for it, so no red toast: a line next to the button
     } finally {
-      st.trBusy = false;
-      renderList();
-      renderTranslation();
+      trBusy.delete(key);
+      if (here()) { renderList(); renderTranslation(); }
     }
   }
 
@@ -508,17 +522,37 @@ const Editor = (() => {
   function renderTranslation() {
     const c = clip();
     const box = $("edTr"), body = $("edTrText");
-    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; return; }
-    const t = trTitle(c);
+    if (!c || !st.tr.foreign) { box.hidden = true; body.hidden = true; markTrLine(0); return; }
+    const t = trTitle(c), busy = trBusy.has(st.project.id), off = busy ? " disabled" : "";
     box.hidden = false;
     box.innerHTML = t ? `<span class="ed-tr-l">🌐 Українською:</span> ${esc(t)}`
-      : `<button type="button" class="ed-btn sm" id="edTrTitles"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>`;
+      : `<button type="button" class="ed-btn sm" id="edTrTitles"${off}>${busy ? "Перекладаю…" : "🌐 Перекласти заголовки українською"}</button>` +
+        (st.tr.note ? ` <span class="ed-small">${esc(st.tr.note)}</span>` : "");
     const lines = st.tr.clips[String(c.clip_index)];
     body.hidden = false;
     body.innerHTML = (lines
-      ? lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}">${fmt(l.start)}</button><div><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div></div>`).join("")
-      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${st.trBusy ? " disabled" : ""}>${st.trBusy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+      ? `<label class="ed-trshow"><input type="checkbox" id="edTrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
+        `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
+      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${off}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
       `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+    markTrLine(video().currentTime);
+  }
+
+  /** The line spoken now: marked in the list (and kept in sight while playing), and over the video if switched on. */
+  function markTrLine(t) {
+    const c = clip();
+    const lines = (st.tr.foreign && c && st.tr.clips[String(c.clip_index)]) || [];
+    const i = lines.findIndex((l) => t >= l.start && t < l.end);
+    const over = $("edTrOver");
+    over.hidden = !trShow || i < 0;
+    over.textContent = over.hidden ? "" : lines[i].uk;
+    const rows = $("edTrText").querySelectorAll(".ed-trl");
+    const row = rows[i];
+    if (row && row.classList.contains("now")) return;
+    rows.forEach((r) => r.classList.toggle("now", r === row));
+    if (!row || video().paused) return;
+    const pane = $("edTabText"), p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - (p.height - r.height) / 2;
   }
 
   function renderWords() {
@@ -1162,6 +1196,7 @@ const Editor = (() => {
     followPlayhead(t);
     placePlayhead(t);
     renderTc(t);
+    markTrLine(t);
     if (st.stopAt != null && t >= st.stopAt && !v.paused) {
       v.pause();
       const back = st.backToStart;
@@ -2447,6 +2482,12 @@ const Editor = (() => {
     if (b.id === "edTrTitles") runTranslate(null);
     else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index); }
     else seek(Number(b.dataset.t));
+  });
+  document.addEventListener("change", (e) => {
+    if (e.target.id !== "edTrShow") return;
+    trShow = e.target.checked;
+    try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
+    markTrLine(video().currentTime);
   });
 
   function open(project, clips, route = null) {

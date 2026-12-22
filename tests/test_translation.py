@@ -108,3 +108,15 @@ def test_gemini_failure_gives_503(monkeypatch, tmp_path):
     monkeypatch.setattr(translation, "translate_texts", boom)
     r = client.post(f"/api/projects/{pid}/translate", json={})
     assert r.status_code == 503 and "Ліміт" in r.json()["detail"]
+
+
+def test_a_new_clip_with_an_old_number_does_not_get_the_old_translation(monkeypatch, tmp_path):
+    monkeypatch.setattr(server, "OUTPUT_DIR", tmp_path)
+    pid = _project(monkeypatch)
+    monkeypatch.setattr(translation, "translate_texts", lambda items, lang, what, client=None: [f"uk:{t}" for t in items])
+    client.post(f"/api/projects/{pid}/translate", json={})
+    client.post(f"/api/projects/{pid}/translate", json={"clip_index": 1})
+    db.save_candidate_clips(pid, [{"start": 100.0, "end": 130.0, "title": "OTHER", "score": 90}])  # searched again
+    g = client.get(f"/api/projects/{pid}/translation").json()
+    assert g["titles"] == {} and g["clips"] == {}
+    assert client.post(f"/api/projects/{pid}/translate", json={}).json()["titles"] == {"1": "uk:OTHER"}

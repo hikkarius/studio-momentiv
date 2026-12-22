@@ -9,7 +9,7 @@ from playwright.sync_api import expect  # noqa: E402
 
 import vertical_render  # noqa: E402
 from backend import activity  # noqa: E402
-from tests.e2e.test_ui import open_editor  # noqa: E402
+from tests.e2e.test_ui import keep_first_clip, open_editor  # noqa: E402
 
 
 def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
@@ -25,15 +25,15 @@ def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
         return out
 
     monkeypatch.setattr(vertical_render, "render_vertical", slow)
+    keep_first_clip()
     open_editor(page, studio)
     page.click("#edMode button[data-m='vx']")
     btn = page.locator("#vxDlSubs")
     btn.click()
     line = page.locator("#editor .now-line")
-    expect(line).to_contain_text("Збираю 9:16 «Найкращий момент» 42%", timeout=15000)
+    expect(line).to_contain_text("Збираю 9:16 «Перший момент» 42%", timeout=15000)
     expect(btn).to_contain_text("42%")
     assert "busy" in btn.get_attribute("class")
-    page.screenshot(path="/tmp/now.png")
     go_on.set()
     expect(line).to_be_hidden(timeout=15000)
     expect(btn).to_contain_text("Скачати із субтитрами")

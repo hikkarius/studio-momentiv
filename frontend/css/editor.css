@@ -1245,8 +1245,17 @@
 .ed-rtu, .vx-idea-u { display: block; color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
 .ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
 .ed-tr-l { color: var(--ed-accent-text); font-weight: 700; }
-.ed-trtext { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
-.ed-trl { display: flex; gap: 10px; align-items: flex-start; }
+.ed-trtext { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.ed-trshow { display: flex; gap: 7px; align-items: center; font-size: var(--fs-sm); cursor: pointer; }
+.ed-trrows { container-type: inline-size; width: 100%; display: flex; flex-direction: column; gap: 2px; }
+.ed-trl { display: grid; grid-template-columns: auto 1fr 1fr; gap: 4px 10px; align-items: start; padding: 5px 6px; border-radius: var(--r-md); }
+.ed-trl.now { background: var(--ed-accent-soft); }
+.ed-trl.now .ed-tro { color: var(--ed-fg); }
+@container (max-width: 300px) { .ed-trl { grid-template-columns: auto 1fr; } .ed-tru { grid-column: 2; } }
+/* the translation over the video: only here, never in the file */
+.ed-trover { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); width: max-content; max-width: 88%; padding: 5px 12px; border-radius: var(--r-md);
+  background: rgb(var(--scrim-rgb) / .72); color: var(--white); font-size: var(--fs-lg); line-height: 1.35; text-align: center; pointer-events: none; }
+.ed-trover[hidden] { display: none; }
 .ed-trt { flex: none; font-variant-numeric: tabular-nums; font-size: var(--fs-xs); color: var(--ed-muted); background: var(--ed-sunk); border: 0; border-radius: var(--r-pill); padding: 3px 8px; cursor: pointer; }
 .ed-tro { font-size: var(--fs-sm); color: var(--ed-muted); }
 .ed-tru { font-size: var(--fs-md); }
