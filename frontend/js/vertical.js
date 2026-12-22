@@ -376,7 +376,9 @@ const Vertical = (() => {
     st.streamPid = pid;
     const c = ctx.clip();
     if (c && !Object.keys(c.vertical_opts || {}).length && st.opts && st.opts.frame !== "stream") {
+      uhNote();
       st.opts.frame = "stream";
+      uh.last = JSON.stringify(uhSnap());  // the studio's own step: Ctrl+Z of the next click must come back here
       loadPlan(true);
       renderControls();
       renderNote();
@@ -435,7 +437,9 @@ const Vertical = (() => {
     setStreamUse(false);
     const c = ctx.clip();
     if (c && !Object.keys(c.vertical_opts || {}).length && st.opts.frame === "stream") {
+      uhNote();
       st.opts.frame = "auto";
+      uh.last = JSON.stringify(uhSnap());  // the studio's own step: Ctrl+Z of the next click must come back here
       loadPlan(true);
       renderControls();
       renderNote();
