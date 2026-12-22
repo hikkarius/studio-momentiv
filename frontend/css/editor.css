@@ -1714,6 +1714,7 @@
 .vx-quick { position: absolute; left: min(100% - 92px, calc(50% + min(100cqh, 100cqw * 16 / 9) * 9 / 32 + 70px)); top: 50%; transform: translateY(-50%); z-index: 3; display: flex; flex-direction: column; gap: 6px; width: 92px; }
 .vx-quick > span { font-size: var(--fs-xs); color: var(--ed-muted); text-align: center; }
 .vx-quick button { display: block; width: 100%; min-height: 32px; padding: 4px; border: 2px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); font: 600 var(--fs-xs) var(--ed-sans); text-align: center; cursor: pointer; }
+.vx-quick button[hidden] { display: none; }
 .vx-quick button:hover { border-color: var(--ed-accent); }
 .vx-quick button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent-soft); }
 .vx-quick b { display: block; padding: 3px 0 1px; font-weight: 600; }

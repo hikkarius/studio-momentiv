@@ -4,7 +4,7 @@
  * effects, music and the framing by hand stay as they are. */
 window.VxParts = window.VxParts || {};
 VxParts.quick = (K) => {
-  const { $, TILE, st, setOpt } = K;
+  const { ctx, $, TILE, st, setOpt } = K;
   // the plain look: a font or colours left from another style would break a ready one
   const PLAIN = { pos: null, size: 1, color: null, text: null, round: false, stroke: null, font: null, caps: null, ital: false, under: false, light: false,
     preset: null, plate_bg: null, hook: true, hook_style: "white", hook_size: 1, hook_round: true, hook_stroke: null, hook_pos: null, hook_font: null,
@@ -27,7 +27,21 @@ VxParts.quick = (K) => {
     });
   }
 
+  /** «Стрім» is offered only where there is a webcam (or the clip is already a stream): on a talk it would cut out a wrong face. */
+  const cams = new Map();  // video → true / false, asked once
+  function hasCam() {
+    const pid = ctx.pid();
+    if (family(st.opts.frame) === "stream") cams.set(pid, true);
+    if (!cams.has(pid)) {
+      cams.set(pid, false);
+      ctx.api(`/api/projects/${pid}/stream?detect=false`).then((s) => { if (s.cam) { cams.set(pid, true); if (st.opts) renderQuick(); } })
+        .catch((e) => { cams.delete(pid); Api.note("Webcam of the video is unknown", e); });
+    }
+    return cams.get(pid);
+  }
+
   function renderQuick() {
+    $("vxQuick").querySelector("[data-q='stream']").hidden = !hasCam();
     $("vxQuick").querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", String(isOn(LOOKS.find((q) => q.id === b.dataset.q), st.opts))));
   }
   function apply(id) {

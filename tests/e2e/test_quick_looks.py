@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from playwright.sync_api import expect
 
 from backend import db
 
@@ -58,10 +59,26 @@ def test_quick_look_is_saved_and_undone(page, studio, project):
     assert (saved["style"], saved["hook_preset"], saved["hook"]) == ("yellow", "yel", True)
 
 
+def test_stream_look_only_where_there_is_a_webcam(page, studio, project):
+    open_step2(page, studio)
+    stream = page.locator("#vxQuick button[data-q='stream']")
+    expect(stream).to_be_hidden()  # a talk: «Стрім» would cut the picture around a wrong face
+    page.click("#vxTabs button[data-t='frame']")
+    page.click("#vxFrame button[data-v='stream']")
+    expect(stream).to_be_visible()
+    page.click("#vxQuick button[data-q='talk']")
+    expect(stream).to_be_visible()  # the way back stays
+    stream.click()
+    assert page.evaluate("Vertical.state().opts.frame") == "stream"
+    page.click("#vxQuick button[data-q='talk']")  # leave the video as it was
+    page.wait_for_timeout(700)
+
+
 @pytest.mark.parametrize("w,h", [(1440, 900), (1366, 700), (1920, 1080), (1100, 700)])
 def test_column_does_not_cover_the_phone_or_the_arrow(page, studio, project, w, h):
     page.set_viewport_size({"width": w, "height": h})
     open_step2(page, studio)
+    page.locator("#vxQuick button[data-q='stream']").evaluate("(b) => { b.hidden = false; }")  # the tallest column: all four
     r = page.evaluate("""() => { const b = (s) => document.querySelector(s).getBoundingClientRect(), q = b('#vxQuick');
         return { left: q.left, right: q.right, top: q.top, bottom: q.bottom, arrow: b('#vxNext').right, stage: b('.vx-stage').right,
                  sTop: b('.vx-screen').top, sBottom: b('.vx-screen').bottom,

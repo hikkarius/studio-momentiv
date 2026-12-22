@@ -460,14 +460,16 @@ def _run_analyze_worker_locked(
         canonical_filter = resolve_filter_mode(filter_mode)
 
         # Local Faster-Whisper GPU/CPU Transcription
+        mapped_progress = 0.15
+
         def whisper_cb(*args):
+            nonlocal mapped_progress
             if len(args) >= 2 and isinstance(args[0], (int, float)):
                 pct = max(0.0, min(1.0, float(args[0])))
                 mapped_progress = round(0.15 + 0.40 * pct, 2)
                 msg = str(args[1])
             else:
-                mapped_progress = 0.25
-                msg = str(args[0]) if args else "Транскрипція..."
+                msg = str(args[0])  # a step without a share of its own: the bar stays where it is if args else "Транскрипція..."
             broadcast_update(job_id, {"status": "running", "progress": mapped_progress, "message": msg})
 
         broadcast_update(job_id, {"status": "running", "progress": 0.10, "message": f"Розпізнавання мови (Whisper {app_config.whisper.model})..."})

@@ -8,9 +8,12 @@ const Activity = (() => {
 
   const line = (i) => i.text + (i.percent != null ? ` ${i.percent}%` : "");
 
+  /** «ШІ-пошук вірусних моментів (Google Gemini)...» → «ШІ-пошук вірусних моментів»: the line has its own percent. */
+  const stage = (msg) => (msg || "").split(/\s*(?:\(|\.\.\.|…|\.\s|\d+(?:[.,]\d+)?\s*%)/)[0].trim();
+
   /** A video the queue is working on, as one more line. */
   const ofQueue = (i) => ({
-    kind: "queue", text: `Обробляю «${i.title || "відео"}»`,
+    kind: "queue", text: `${stage(i.message) || "Обробляю"} · «${i.title || "відео"}»`,
     percent: i.progress > 0 ? Math.min(99, Math.round(i.progress * 100)) : null, hint: i.message || "",
   });
 
