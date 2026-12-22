@@ -1065,6 +1065,12 @@ const Vertical = (() => {
     }
   }
 
+  const IDLE_DRAW_MS = 200;
+  for (const ev of ["pointerdown", "keydown", "wheel", "input", "change"]) {
+    document.addEventListener(ev, () => { st.touchedAt = performance.now(); }, { capture: true, passive: true });
+  }
+  document.addEventListener("pointermove", (e) => { if (e.buttons) st.touchedAt = performance.now(); }, { capture: true, passive: true });
+
   function draw() {
     const cv = $("vxCanvas");
     const g = cv.getContext("2d");
@@ -1073,7 +1079,15 @@ const Vertical = (() => {
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh || v.readyState < 2) return;
     // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
-    if (!v.paused && st.lastDrawT === v.currentTime) return;
+    const now = performance.now();
+    if (st.lastDrawT === v.currentTime) {
+      if (!v.paused) return;
+      // paused and nobody touches anything: a few times a second is enough (a picture or a plan that arrives still shows);
+      // drawing every frame of the screen kept the GPU busy with the effects all the time the clip stood still
+      if (v.seeking) st.touchedAt = now;
+      if (now - (st.touchedAt || 0) > 1000 && now - (st.drawnAt || 0) < IDLE_DRAW_MS) return;
+    } else st.touchedAt = now;
+    st.drawnAt = now;
     st.lastDrawT = v.currentTime;
     const c = ctx.clip();
     const t = Math.max(0, v.currentTime - c.start_sec);
@@ -1086,7 +1100,6 @@ const Vertical = (() => {
     const dur = c.end_sec - c.start_sec;
     if (!st.scrubbing) setPlayhead(t, dur);
     if (st.fs) fsProgress(t, dur);
-    const now = performance.now();
     if (now - (st.stripChk || 0) > 400) { st.stripChk = now; stripSync(); }
   }
 
