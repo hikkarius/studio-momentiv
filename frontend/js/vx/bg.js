@@ -91,7 +91,7 @@ VxParts.bg = (K) => {
     const fd = new FormData();
     fd.append("file", file);
     try {
-      const r = await fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
+      const r = await Api.fetch(`/api/projects/${ctx.pid()}/vertical-bg`, { method: "POST", body: fd });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.detail || r.statusText);
       setBg({ mode: "image", image: j.name });

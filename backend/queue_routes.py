@@ -10,7 +10,7 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
-from backend import db, keep_awake, queue_runner, storage
+from backend import activity, db, keep_awake, queue_runner, storage
 from backend.lazy_server import server
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
@@ -70,6 +70,8 @@ def get_queue():
         # '' = Gemini limit, 'overload' = Google's servers were overloaded
         "limit_reason": (paused[0].get("limit_reason") or "") if paused else "",
         "keep_awake": keep_awake.is_active(),
+        # what runs besides the queue (9:16 render, light copy, backup…): the line «Зараз: …»
+        "activity": activity.snapshot(),
     }
 
 

@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from backend import db
+from backend import activity, db
 
 log = logging.getLogger("shorts_core")
 
@@ -64,7 +64,7 @@ def create_backup(kind: str = "manual") -> Dict[str, Any]:
     """Packs the database and transcripts into a new ZIP. Returns its description."""
     if kind not in KINDS:
         raise ValueError(kind)
-    with _lock:
+    with _lock, activity.running("backup", "Роблю резервну копію бази"):
         BACKUP_DIR.mkdir(parents=True, exist_ok=True)
         now = datetime.datetime.now()
         name = f"studio-{now:%Y%m%d-%H%M%S}-{kind}.zip"

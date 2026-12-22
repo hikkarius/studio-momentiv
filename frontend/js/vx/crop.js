@@ -53,7 +53,7 @@ VxParts.crop = (K) => {
       const [vw, vh] = vdims();
       if (cv.width !== 960) { cv.width = 960; }
       cv.height = Math.round(960 * vh / vw);
-      try { cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); } catch (_) {}
+      try { cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); } catch (_) { /* no picture yet */ }
     }
     $("vxCropStage").style.aspectRatio = `${vdims()[0]} / ${vdims()[1]}`;
   }

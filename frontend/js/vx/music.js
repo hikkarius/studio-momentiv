@@ -19,12 +19,12 @@ VxParts.music = (K) => {
   }
   async function loadMusic() {
     try {
-      const r = await fetch("/api/music");
+      const r = await Api.fetch("/api/music");
       const j = await r.json();
       mz.lib = j.library || [];
       mz.mine = j.mine || [];
       mz.loaded = true;
-    } catch (_) { mz.loaded = false; }
+    } catch (e) { mz.loaded = false; Api.note("Music did not load", e); }
     renderMusic();
   }
   const mzName = (id) => ((mz.lib.concat(mz.mine)).find((t) => t.id === id) || {}).name || "";
@@ -67,8 +67,8 @@ VxParts.music = (K) => {
     const want = m.start + Math.max(0, v.currentTime - ctx.clip().start_sec) * (m.speed / 100);
     const dur = a.duration || 0;
     const target = dur ? want % dur : want;
-    if (force || Math.abs(a.currentTime - target) > 0.6) { try { a.currentTime = target; } catch (_) {} }
-    if (a.paused) a.play().catch(() => {});
+    if (force || Math.abs(a.currentTime - target) > 0.6) { try { a.currentTime = target; } catch (_) { /* media not ready yet */ } }
+    if (a.paused) a.play().catch(() => { /* stopped before it began */ });
   }
   function buildMusic() {
     const pane = document.querySelector('.vx-pane[data-t="music"]');
@@ -96,7 +96,7 @@ VxParts.music = (K) => {
       const fd = new FormData();
       fd.append("file", f);
       try {
-        const r = await fetch("/api/music/upload", { method: "POST", body: fd });
+        const r = await Api.fetch("/api/music/upload", { method: "POST", body: fd });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.detail || r.statusText);
         await loadMusic();
@@ -108,7 +108,7 @@ VxParts.music = (K) => {
       if (!id || !id.startsWith("up:")) return;
       if (!(await askConfirm(`Видалити твій трек «${mzName(id)}»? Кліпи, де він обраний, лишаться без музики.`, { ok: "Видалити", danger: true }))) return;
       try {
-        const r = await fetch("/api/music/" + encodeURIComponent(id), { method: "DELETE" });
+        const r = await Api.fetch("/api/music/" + encodeURIComponent(id), { method: "DELETE" });
         if (!r.ok) throw new Error(((await r.json().catch(() => ({}))).detail) || r.statusText);
         await loadMusic();
         setMusic((m) => { m.track = null; m.on = false; });

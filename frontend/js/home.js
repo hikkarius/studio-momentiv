@@ -9,7 +9,7 @@ const Home = (() => {
   let projects = [];
   let loaded = false;
   let sort = "new";
-  try { sort = localStorage.getItem("studio-home-sort") === "old" ? "old" : "new"; } catch (_) {}
+  try { sort = localStorage.getItem("studio-home-sort") === "old" ? "old" : "new"; } catch (_) { /* no storage */ }
   const defaults = { lang: "автоматично", min: 15, max: 60 };
 
   // ── state of a video ────────────────────────────────────────────────────────
@@ -61,13 +61,14 @@ const Home = (() => {
   // ── loading & drawing ───────────────────────────────────────────────────────
   async function load() {
     try {
-      const res = await fetch("/api/projects");
-      if (!res.ok) return;
+      const res = await Api.fetch("/api/projects");
+      if (!res.ok) throw new Error(await Api.errorText(res));
       projects = (await res.json()).projects || [];
       loaded = true;
       render();
     } catch (err) {
-      console.warn("Could not load recent projects:", err);
+      showToast("Список відео не завантажився: " + err.message, "error");
+      Api.note("Videos did not load", err);
     }
   }
 
@@ -315,7 +316,7 @@ const Home = (() => {
     $("homeSearch").addEventListener("input", render);
     document.querySelectorAll("#homeSort button").forEach((b) => b.addEventListener("click", () => {
       sort = b.dataset.s;
-      try { localStorage.setItem("studio-home-sort", sort); } catch (_) {}
+      try { localStorage.setItem("studio-home-sort", sort); } catch (_) { /* no storage */ }
       render();
     }));
     document.addEventListener("click", (e) => { if (!e.target.closest(".vc-menu, .vc-dots")) closeMenus(); });

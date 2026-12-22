@@ -62,7 +62,7 @@ VxParts.halves = (K) => {
     const start = st.half[key] ? [...st.half[key]] : [0, 0, 1];
     const { cw, ch } = halfCrop(boxes[k], v.videoWidth, v.videoHeight, start);
     let moved = false;
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       moved = true;
@@ -116,7 +116,7 @@ VxParts.halves = (K) => {
     const start = st.half.one ? [...st.half.one] : [0, 0, 1];
     const { cw, ch } = oneCrop(v.videoWidth, v.videoHeight, oneOf()[2]);
     let moved = false;
-    try { ph.setPointerCapture(e.pointerId); } catch (_) {}
+    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const move = (ev) => {
       if (!moved && Math.hypot(ev.clientX - x0, ev.clientY - y0) < 4) return;
       moved = true;

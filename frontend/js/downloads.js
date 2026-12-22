@@ -12,29 +12,24 @@ const Downloads = (() => {
     return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
   };
 
-  async function errorText(res) {
-    try { const d = await res.json(); if (typeof d.detail === "string") return d.detail; } catch (_) {}
-    return `Помилка ${res.status}`;
-  }
-
   async function postJson(url, body) {
-    return fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+    return Api.fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   }
 
   async function info() {
-    const res = await fetch("/api/downloads/info");
-    if (!res.ok) throw new Error(await errorText(res));
+    const res = await Api.fetch("/api/downloads/info");
+    if (!res.ok) throw new Error(await Api.errorText(res));
     return res.json();
   }
 
   /** The native «choose a folder» window; saves the choice. Returns the new folder or null. */
   async function chooseFolder() {
     const res = await postJson("/api/downloads/pick-folder");
-    if (!res.ok) throw new Error(await errorText(res));
+    if (!res.ok) throw new Error(await Api.errorText(res));
     const { folder } = await res.json();
     if (!folder) return null;
     const saved = await postJson("/api/settings", { studio: { download_dir: folder } });
-    if (!saved.ok) throw new Error(await errorText(saved));
+    if (!saved.ok) throw new Error(await Api.errorText(saved));
     return folder;
   }
 
@@ -61,7 +56,7 @@ const Downloads = (() => {
       const done = (v) => {
         document.removeEventListener("keydown", onKey, true);
         back.remove();
-        if (before && before.focus) try { before.focus(); } catch (_) {}
+        if (before && before.focus) try { before.focus(); } catch (_) { /* the button is gone */ }
         resolve(v);
       };
       const onKey = (e) => {
@@ -94,6 +89,7 @@ const Downloads = (() => {
   }
 
   function toast(text, type = "success", folderPath = "") {
+    if (type === "error" && Api.isOffline()) return; // the «Студія не відповідає» bar already says it
     let el = document.getElementById("dlToast");
     if (!el) {
       el = document.createElement("div");
@@ -122,7 +118,7 @@ const Downloads = (() => {
 
   async function reveal(path) {
     const res = await postJson("/api/downloads/reveal", { path });
-    if (!res.ok) toast(await errorText(res), "error");
+    if (!res.ok) toast(await Api.errorText(res), "error");
   }
 
   /** Saves a studio file (a link starting with /api/) into the download folder. Returns the saved file or null. */
@@ -135,7 +131,7 @@ const Downloads = (() => {
     }
     try {
       const res = await postJson("/api/downloads/save", { url });
-      if (!res.ok) throw new Error(await errorText(res));
+      if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();
       toast(`Збережено: ${saved.name}`, "success", saved.path);
       return saved;
@@ -162,7 +158,7 @@ const Downloads = (() => {
   async function paintSettings() {
     const el = document.getElementById("dlFolder");
     if (!el) return;
-    try { el.textContent = (await info()).folder; } catch (_) {}
+    try { el.textContent = (await info()).folder; } catch (e) { el.textContent = "не вдалося дізнатися"; Api.note("Download folder unknown", e); }
   }
 
   return { save, openFolder, changeFolder, paintSettings };

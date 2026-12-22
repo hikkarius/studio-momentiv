@@ -346,7 +346,7 @@ VxParts.seconds = (K) => {
     const cap = $("vxSecCap");
     cap.hidden = false;
     clearTimeout(st.capTimer);
-    try { src.setPointerCapture(e.pointerId); } catch (_) {}
+    try { src.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     const move = (ev) => {
       if (corner) {
         const s = 1 + ((ev.clientX - x0) / Math.max(1, er.width) + (ev.clientY - y0) / Math.max(1, er.height)) / 2;
@@ -418,7 +418,7 @@ VxParts.seconds = (K) => {
       if (!h) return;
       e.preventDefault();
       st.secLive = { i: Number(h.dataset.i), t: secCurSegs()[Number(h.dataset.i)].t1 };
-      try { h.setPointerCapture(e.pointerId); } catch (_) {}
+      try { h.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
     });
     lane.addEventListener("pointermove", (e) => {
       if (!st.secLive) return;
@@ -526,7 +526,7 @@ VxParts.seconds = (K) => {
       laneX = e.target.closest("#vxLane button") ? e.clientX : null;
       if (laneX !== null) return;
       st.scrubbing = true;
-      try { el.setPointerCapture(e.pointerId); } catch (_) {}
+      try { el.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
       stripSeek(e);
     });
     el.addEventListener("pointermove", (e) => {
@@ -535,7 +535,7 @@ VxParts.seconds = (K) => {
         laneX = null;
         laneClose();
         st.scrubbing = true;
-        try { el.setPointerCapture(e.pointerId); } catch (_) {}
+        try { el.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
       }
       if (st.scrubbing) stripSeek(e);
     });

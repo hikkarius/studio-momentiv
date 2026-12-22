@@ -2441,9 +2441,10 @@ def render_vertical(
     music: Optional[Dict[str, Any]] = None,
     crop: Optional[Sequence[float]] = None,
     seams_rel: Optional[Sequence[Tuple[float, float]]] = None,
+    task: Any = None,
 ) -> str:
     """
-    Renders one vertical clip. seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
+    Renders one vertical clip. task: the backend.activity.Task that shows the percent (ffmpeg writes it to a file). seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
     planned on the trimmed frame, works on the rest. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
@@ -2514,6 +2515,7 @@ def render_vertical(
             filters = [head + f.replace("[0:v]", "[sv]").replace("[0:a]", "[sa]") for f in filters]
         a_in = "[sa]" if glued else "[0:a]"
         last_err = ""
+        progress = task.watch_ffmpeg((work / "progress.txt").resolve(), final_dur) if task is not None else []
         for fc, enc in ((f, e) for f in filters for e in _encoders(has_nvenc)):
             amap_now, af = list(amap), []
             if mute_filter and amap_now:
@@ -2548,7 +2550,7 @@ def render_vertical(
                 return [*piece(*stretches[0]), *extra, *[x for a, b in stretches[1:] for x in piece(a, b)]]
             # frames stay on the GPU until the whole graph needs them (a glued clip reads several inputs: the old way)
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *inputs(hw, extra), "-t", f"{final_dur:.3f}",
+                "ffmpeg", "-y", "-v", "error", *progress, *inputs(hw, extra), "-t", f"{final_dur:.3f}",
                 "-filter_complex", fc if glued else frames_to_cpu(hw, fc, entry), "-map", "[v]", *amap_now, *af, *enc,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=not glued, cwd=str(work), text=True, encoding="utf-8", errors="replace")

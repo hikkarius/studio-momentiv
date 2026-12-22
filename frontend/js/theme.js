@@ -38,7 +38,7 @@ const StudioTheme = (() => {
 
   function set(mode) {
     if (!MODES.includes(mode)) return;
-    try { localStorage.setItem(KEY, mode); } catch (_) {}
+    try { localStorage.setItem(KEY, mode); } catch (_) { /* no storage */ }
     apply(mode);
   }
 

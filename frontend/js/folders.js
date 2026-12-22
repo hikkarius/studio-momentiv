@@ -17,7 +17,7 @@ const Folders = (() => {
   let onChange = () => {};
   let toastTimer = null;
 
-  try { view = localStorage.getItem(VIEW_KEY); } catch (_) {}
+  try { view = localStorage.getItem(VIEW_KEY); } catch (_) { /* no storage */ }
 
   const byId = (id) => list.find((f) => f.id === id) || null;
   const nameOf = (id) => byId(id)?.name || "";
@@ -36,7 +36,7 @@ const Folders = (() => {
   }
   function setView(v) {
     view = v;
-    try { localStorage.setItem(VIEW_KEY, v); } catch (_) {}
+    try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* no storage */ }
     onChange();
   }
   function matches(p) {
@@ -52,21 +52,13 @@ const Folders = (() => {
   const countIn = (fid) => getProjects().filter((p) => p.folder_id === fid).length;
 
   // ── server ─────────────────────────────────────────────────────────────────
-  async function api(method, url, body) {
-    const res = await fetch(url, {
-      method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
-      body: body ? JSON.stringify(body) : undefined,
-    });
-    if (!res.ok) {
-      let msg = "Не вдалося. Спробуй ще раз.";
-      try { msg = (await res.json()).detail || msg; } catch (_) {}
-      throw new Error(typeof msg === "string" ? msg : "Не вдалося. Спробуй ще раз.");
-    }
-    return res.json();
-  }
+  const api = (method, url, body) => Api.json(url, {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
+  });
   async function load() {
-    try { list = (await api("GET", "/api/folders")).folders || []; loaded = true; } catch (err) { console.warn("Could not load folders:", err); }
+    try { list = (await api("GET", "/api/folders")).folders || []; loaded = true; } catch (err) { Api.note("Folders did not load", err); }
   }
   async function refresh() {
     await load();
@@ -214,7 +206,7 @@ const Folders = (() => {
       const done = (v) => {
         document.removeEventListener("keydown", onKey, true);
         back.remove();
-        if (before && before.focus) try { before.focus(); } catch (_) {}
+        if (before && before.focus) try { before.focus(); } catch (_) { /* the button is gone */ }
         resolve(v);
       };
       const onKey = (e) => {
@@ -368,7 +360,7 @@ const Folders = (() => {
       dragging = p;
       e.dataTransfer.effectAllowed = "move";
       e.dataTransfer.setData("text/plain", p.id);
-      try { e.dataTransfer.setDragImage(dragImage(p), 24, 24); } catch (_) {}
+      try { e.dataTransfer.setDragImage(dragImage(p), 24, 24); } catch (_) { /* the browser's own drag picture */ }
       document.body.classList.add("vid-dragging");
       Home.closeMenus();
       setTimeout(() => el.classList.add("dragging"), 0);

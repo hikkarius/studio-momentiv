@@ -1,0 +1,73 @@
+"""«Зараз: …» while the studio works, and one calm bar when it does not answer."""
+import threading
+import time
+
+import pytest
+
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import expect  # noqa: E402
+
+import vertical_render  # noqa: E402
+from backend import activity  # noqa: E402
+from tests.e2e.test_ui import open_editor  # noqa: E402
+
+
+def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch):
+    go_on = threading.Event()
+    real = vertical_render.render_vertical
+
+    def slow(*a, task=None, **kw):
+        out = real(*a, **kw)
+        f = vertical_render.Path(a[3]).with_name("progress.txt")
+        task.watch_ffmpeg(f, 10.0)
+        f.write_text("out_time_us=4200000\n")
+        go_on.wait(15)
+        return out
+
+    monkeypatch.setattr(vertical_render, "render_vertical", slow)
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    btn = page.locator("#vxDlSubs")
+    btn.click()
+    line = page.locator("#editor .now-line")
+    expect(line).to_contain_text("Збираю 9:16 «Найкращий момент» 42%", timeout=15000)
+    expect(btn).to_contain_text("42%")
+    assert "busy" in btn.get_attribute("class")
+    page.screenshot(path="/tmp/now.png")
+    go_on.set()
+    expect(line).to_be_hidden(timeout=15000)
+    expect(btn).to_contain_text("Скачати із субтитрами")
+    assert page.errors == []
+
+
+def test_backup_is_seen_on_the_home_page(page, studio, project):
+    with activity.running("backup", "Роблю резервну копію бази"):
+        page.goto(studio["url"])
+        expect(page.locator(".app-header .now-line")).to_contain_text("Зараз: Роблю резервну копію бази")
+    expect(page.locator(".app-header .now-line")).to_be_hidden(timeout=10000)
+
+
+def test_dead_server_shows_one_bar(page, studio, project):
+    page.goto(studio["url"])
+    page.wait_for_selector("#historyList .hv-card, #historyList > *")
+    page.route("**/api/**", lambda r: r.abort())
+    page.evaluate("Queue.refresh()")
+    bar = page.locator(".offline-bar")
+    expect(bar).to_be_visible()
+    page.evaluate("showToast('Не вдалося зберегти', 'error')")
+    expect(page.locator("#toast.show")).to_have_count(0)
+    page.get_by_role("button", name="Спробувати ще раз").click()
+    expect(bar).to_be_visible()
+    page.unroute("**/api/**")
+    with page.expect_navigation():
+        page.get_by_role("button", name="Спробувати ще раз").click()
+    expect(page.locator(".offline-bar")).to_have_count(0)
+
+
+def test_uncaught_error_goes_to_the_log(page, studio, project, caplog):
+    page.goto(studio["url"])
+    with caplog.at_level("WARNING", logger="shorts_core"):
+        with page.expect_response("**/api/client-error"):
+            page.evaluate("setTimeout(() => { throw new Error('зламалось у тесті'); }, 0)")
+        time.sleep(0.2)
+    assert "зламалось у тесті" in caplog.text

@@ -42,7 +42,7 @@ import title_ideas
 import translation
 import vertical_render
 import js_runtime
-from backend import backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
+from backend import activity, backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
 from state import app_state
@@ -274,6 +274,23 @@ class TrimClipRequest(BaseModel):
 
 
 # ─── REST Endpoints ───────────────────────────────────────────────────────────
+
+@app.get("/api/ping")
+def ping():
+    """Is the studio alive? (api.js asks before it says «Студія не відповідає»)."""
+    return {"ok": True}
+
+
+class ClientErrorRequest(BaseModel):
+    text: str = Field(max_length=2000)
+
+
+@app.post("/api/client-error")
+def log_client_error(payload: ClientErrorRequest):
+    """An error in the interface goes to the studio's log, so «Зібрати звіт про проблему» has it too."""
+    log.warning("Interface: %s", " | ".join(payload.text.split("\n")))
+    return {"ok": True}
+
 
 @app.get("/api/health")
 def get_health():
@@ -1644,7 +1661,8 @@ def _clip_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> 
         e0 = min(float(proj.get("duration") or end + pad), end + pad) if pad else end
         e0 = max(e0, end)
         try:
-            with timings.step("faces", f"clip {idx}, {e0 - s0:.0f} s{', Light-ASD' if asd else ''}"):
+            with timings.step("faces", f"clip {idx}, {e0 - s0:.0f} s{', Light-ASD' if asd else ''}"), \
+                    activity.running("faces", f"Шукаю обличчя в «{clip.get('title') or 'кліпі'}»", project_id=project_id, clip_index=idx):
                 faces = _faces_of_pieces(source_path, s0, e0, seams, asd, idx)
         except ImportError:
             raise HTTPException(status_code=500, detail="Не встановлено OpenCV. Виконай: pip install opencv-python")
@@ -1854,11 +1872,13 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             waited = time.perf_counter() - t_wait
             detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
                       f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
-            with timings.step("render_9x16", detail):
+            with timings.step("render_9x16", detail), activity.running(
+                    "render", f"Збираю 9:16 «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
                 vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                                 has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                                 mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
-                                                seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None)
+                                                seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None,
+                                                task=task)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
