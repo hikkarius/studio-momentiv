@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import re
+import subprocess
 import tempfile
 import time
 import threading
@@ -109,8 +110,12 @@ def load_transcript_cache_for(video_path: str, language: str) -> tuple[list, lis
             return None
         data = json.loads(p.read_text(encoding="utf-8"))
         requested = data.get("requested") or data["lang"]
+        # «auto» already checked against this transcript's language (see cached_for_auto)
+        auto_ok = language == AUTO and data.get("auto_lang") == data["lang"] and requested != MIXED_UK_RU
         # a «Ukrainian + Russian» transcript is saved as "uk" but must not serve the plain Ukrainian choice
-        if requested != language and not (language != AUTO and data["lang"] == language and requested != MIXED_UK_RU):
+        if not auto_ok and requested != language and not (
+            language != AUTO and data["lang"] == language and requested != MIXED_UK_RU
+        ):
             log.info(f"Cache {p.name} is for language {requested!r}, need {language!r}: transcribing again")
             return None
         log.info(f"Cache HIT → {p.name}")
@@ -496,6 +501,9 @@ def transcribe_video(
     cfg_lang = resolve_language(language)
     with timings.step("transcript_cache_read"):
         cached = load_transcript_cache_for(video_path, cfg_lang)
+    if not cached and cfg_lang == AUTO:
+        with timings.step("auto_language_check"):
+            cached = cached_for_auto(video_path, status_cb)
     if cached:
         if status_cb:
             status_cb("✅ Транскрипцію знайдено у кеші — Whisper пропущено!")
@@ -505,6 +513,86 @@ def transcribe_video(
     segments, words = fix_with_gemini(segments, words, detected_lang, status_cb)
     save_transcript_cache(video_path, segments, words, detected_lang, requested=cfg_lang)
     return segments, words, detected_lang, False
+
+
+AUTO_CHECK_MIN_PROB = 0.8
+
+
+def _sample_language(video_path: str) -> tuple[str, float] | None:
+    """Language of a 60 s piece of the video (from the 2nd minute, or the start of a short one).
+    Faster-Whisper only; None when it cannot tell."""
+    with tempfile.NamedTemporaryFile(suffix=".wav", delete=False) as tmp:
+        wav = tmp.name
+    acquired = False
+    try:
+        from faster_whisper.audio import decode_audio
+
+        for start in (120, 0):
+            subprocess.run(
+                ["ffmpeg", "-y", "-ss", str(start), "-i", video_path, "-t", "60",
+                 "-vn", "-acodec", "pcm_s16le", "-ar", str(SAMPLE_RATE), "-ac", "1", wav],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True, timeout=120,
+            )
+            audio = decode_audio(wav, sampling_rate=SAMPLE_RATE)
+            if len(audio) >= SAMPLE_RATE * 10:
+                break
+        if len(audio) < SAMPLE_RATE * 3:
+            return None
+        app_state.whisper_acquire()
+        acquired = True
+        model = get_whisper()
+        if getattr(app_state, "_whisper_engine", "faster_whisper") != "faster_whisper":
+            return None
+        from faster_whisper.vad import VadOptions
+
+        # detect_language takes VadOptions only: a plain dict raises inside faster-whisper 1.2.1
+        lang, prob, _ = model.detect_language(
+            audio, vad_filter=True, vad_parameters=VadOptions(**vad_parameters(AUTO)),
+            language_detection_segments=2,
+        )
+        return lang, float(prob)
+    finally:
+        if acquired:
+            app_state.whisper_release()
+        try:
+            os.unlink(wav)
+        except OSError:
+            pass
+
+
+def cached_for_auto(video_path: str, status_cb=None) -> tuple[list, list, str] | None:
+    """
+    Language «auto», but the cached transcript was made for a chosen language (e.g. Spanish):
+    listen to a minute of the video and reuse the transcript when it is the same language.
+    A match is remembered in the cache file, so the next «auto» run skips the check.
+    """
+    if not CONFIG["cache"]["enabled"]:
+        return None
+    try:
+        p = _cache_path(video_path)
+        if not p.exists():
+            return None
+        data = json.loads(p.read_text(encoding="utf-8"))
+        requested = data.get("requested") or data["lang"]
+        if requested in (AUTO, MIXED_UK_RU):
+            return None
+        if status_cb:
+            status_cb("Перевіряю мову відео, щоб узяти готовий текст...")
+        found = _sample_language(video_path)
+        if not found:
+            return None
+        lang, prob = found
+        if lang != data["lang"] or prob < AUTO_CHECK_MIN_PROB:
+            log.info(f"Auto check: video sounds like {lang!r} (p={prob:.2f}), "
+                     f"cache is {data['lang']!r}: transcribing again")
+            return None
+        data["auto_lang"] = lang
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        log.info(f"Auto check: video is {lang!r} (p={prob:.2f}) like cache {p.name} → reused")
+        return data["segments"], data["words"], data["lang"]
+    except Exception as e:
+        log.warning(f"Auto language check failed ({e}); transcribing again")
+    return None
 
 
 def transcribe_media(
