@@ -560,13 +560,20 @@ const Vertical = (() => {
     const range = document.createRange();
     range.selectNodeContents(span);
     const host = hook.getBoundingClientRect(), pad = parseFloat(getComputedStyle(span).fontSize) * 0.47;
+    // one plate per LINE: a line with an emoji comes as several pieces, and each piece's own round corners left a notch between them
+    const lines = [];
     for (const r of range.getClientRects()) {
       if (r.width < 1) continue;
+      const l = lines.find((x) => Math.min(x.bottom, r.bottom) - Math.max(x.top, r.top) > Math.min(x.bottom - x.top, r.height) / 2);
+      if (l) Object.assign(l, { left: Math.min(l.left, r.left), right: Math.max(l.right, r.right), top: Math.min(l.top, r.top), bottom: Math.max(l.bottom, r.bottom) });
+      else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
+    }
+    for (const r of lines) {
       // two layers, as in the render: all edges first, all fills over them, so neighbouring lines merge into one plate with one outline
       for (const kind of ["vx-hpe", "vx-hp"]) {
         const p = document.createElement("i");
         p.className = kind;
-        p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.width + 2 * pad}px;height:${r.height + 2 * pad}px`;
+        p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.right - r.left + 2 * pad}px;height:${r.bottom - r.top + 2 * pad}px`;
         hook.insertBefore(p, span);
       }
     }

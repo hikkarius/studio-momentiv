@@ -59,6 +59,15 @@ def test_quick_look_is_saved_and_undone(page, studio, project):
     assert (saved["style"], saved["hook_preset"], saved["hook"]) == ("yellow", "yel", True)
 
 
+def test_title_with_an_emoji_has_one_plate_per_line(page, studio, project):
+    open_step2(page, studio)
+    page.evaluate("() => { Vertical.state().opts.hook_text = '¿Quién es ese tipo 🤨 en la foto? 🤨'; }")
+    page.click("#vxQuick button[data-q='talk']")
+    page.wait_for_timeout(700)  # the renderer's line breaks come from the server
+    plates = page.evaluate("[...document.querySelectorAll('#vxHook .vx-hp')].map((p) => Math.round(p.getBoundingClientRect().top))")
+    assert plates and len(plates) == len(set(plates)), plates
+
+
 def test_stream_look_only_where_there_is_a_webcam(page, studio, project):
     open_step2(page, studio)
     stream = page.locator("#vxQuick button[data-q='stream']")
