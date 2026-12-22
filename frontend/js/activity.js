@@ -29,8 +29,62 @@ const Activity = (() => {
       more.textContent = running.length > 1 ? `ще ${running.length - 1}` : "";
       el.title = running.map((i) => line(i) + (i.hint ? ` · ${i.hint}` : "")).join("\n");
     });
+    if (pop && pop.matches(":popover-open")) fill();
     document.dispatchEvent(new Event("studio:activity"));
   }
+
+  // ─── «Навіщо це»: a click on the line (or on the hint over the video) says what the work is for ───────────────
+  /** kind → [name, why]. The same words stand in «Налаштування → Про студію». */
+  const ABOUT = {
+    queue: ["Обробка відео", "Завантажує відео, розпізнає мову й шукає моменти. Відео йдуть по черзі."],
+    copy: ["Легка копія 4K", "Щоб важке 4K не гальмувало під час перегляду. Готові кліпи робляться з оригіналу, якість та сама."],
+    faces: ["Пошук облич", "Щоб людина завжди була у вертикальному кадрі. Потім цей кліп відкривається одразу."],
+    render: ["Збирання 9:16", "Складає готове вертикальне відео: кадр, субтитри, ефекти. Кліпи йдуть по одному."],
+    backup: ["Резервна копія", "Раз на день зберігає кліпи, позначки й тексти, щоб їх можна було повернути."],
+    cleanup: ["Очищення диска", "Прибирає файли, які студія за потреби зробить знову. Відео, позначки й тексти лишаються."],
+  };
+  const row = ([name, why], percent) => {
+    const el = document.createElement("div"), b = document.createElement("b"), small = document.createElement("small");
+    el.className = "now-row";
+    b.textContent = name + (percent != null ? ` · ${percent}%` : "");
+    small.textContent = why;
+    el.append(b, small);
+    return el;
+  };
+
+  let pop = null, asked = "", wasOpen = false;
+  function fill() {
+    const kinds = [...new Set([...(asked ? [asked] : []), ...running.map((i) => i.kind)])].filter((k) => ABOUT[k]);
+    if (!kinds.length) { pop.hidePopover(); return; } // the work is over
+    pop.querySelector(".now-rows").replaceChildren(...kinds.map((k) => row(ABOUT[k], running.find((i) => i.kind === k)?.percent)));
+  }
+  /** Opens the short explanation under `anchor`; `kind` is shown even while that work still waits for its turn. */
+  function explain(anchor, kind = "") {
+    if (!pop) {
+      pop = document.createElement("div");
+      pop.className = "now-pop";
+      pop.popover = "auto"; // closes by itself on Esc and on a click outside
+      pop.setAttribute("role", "dialog");
+      pop.setAttribute("aria-label", "Що зараз робить студія");
+      pop.innerHTML = `<div class="now-rows"></div><p>Можна працювати далі, лише не закривай студію.</p><button type="button">Що ще студія робить сама</button>`;
+      pop.querySelector("button").addEventListener("click", () => { pop.hidePopover(); Settings.open("about"); });
+    }
+    (anchor.closest("#editor") || document.body).append(pop); // inside the open layer: what is under it is inert (Layers in app.js)
+    asked = kind;
+    pop.showPopover();
+    fill();
+    const a = anchor.getBoundingClientRect(), w = pop.offsetWidth;
+    pop.style.top = `${a.bottom + 8}px`;
+    pop.style.left = `${Math.max(8, Math.min(a.left, innerWidth - w - 8))}px`;
+  }
+  document.addEventListener("DOMContentLoaded", () => {
+    document.querySelectorAll(".now-line").forEach((el) => {
+      // the press itself closes an open explanation: the click after it must not open it again
+      el.addEventListener("pointerdown", () => { wasOpen = !!pop && pop.matches(":popover-open"); });
+      el.addEventListener("click", () => { if (!wasOpen) explain(el); wasOpen = false; });
+    });
+    document.getElementById("aboutWork")?.append(...Object.values(ABOUT).map((a) => row(a)));
+  });
 
   /** The running work of this kind for this video (and clip), or undefined. */
   const find = (kind, projectId, clipIndex) => running.find((i) => i.kind === kind && i.project_id === projectId
@@ -39,5 +93,5 @@ const Activity = (() => {
   /** Something long has just been started from the page: do not wait for the next slow poll. */
   const kick = () => setTimeout(() => { if (typeof Queue !== "undefined") Queue.refresh(); }, 300);
 
-  return { update, find, kick, busy: () => running.length > 0 };
+  return { update, find, kick, explain, busy: () => running.length > 0 };
 })();

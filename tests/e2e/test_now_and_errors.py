@@ -77,3 +77,28 @@ def test_uncaught_error_goes_to_the_log(page, studio, project, caplog):
             page.evaluate("setTimeout(() => { throw new Error('зламалось у тесті'); }, 0)")
         time.sleep(0.2)
     assert "зламалось у тесті" in caplog.text
+
+
+def test_click_on_the_line_says_what_the_work_is_for(page, studio, project):
+    with activity.running("copy", "Роблю легку копію 4K для плавного перегляду", project_id="x"):
+        open_editor(page, studio)
+        line, pop = page.locator("#editor .now-line"), page.locator(".now-pop")
+        line.click()
+        expect(pop).to_be_visible()
+        expect(pop).to_contain_text("Готові кліпи робляться з оригіналу")
+        expect(pop).to_contain_text("Можна працювати далі")
+        line.click()
+        expect(pop).to_be_hidden()
+        line.click()
+        page.keyboard.press("Escape")
+        expect(pop).to_be_hidden()
+        line.click()
+        pop.get_by_role("button").click()  # everything the studio does by itself, to read at any time
+        expect(page.locator("#aboutWork .now-row")).to_have_count(6)
+        page.keyboard.press("Escape")
+        expect(page.locator("#settingsScreen")).to_be_hidden()
+        assert page.evaluate("document.body.style.overflow") == "hidden"  # the page behind the editor does not scroll
+        line.click()
+        expect(pop).to_be_visible()
+    expect(pop).to_be_hidden(timeout=15000)  # the work is over
+    assert page.errors == []

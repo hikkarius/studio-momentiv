@@ -14,7 +14,7 @@
 | Крок 2, «Вертикальні кліпи» | `js/vertical.js` (ядро: стан, збереження, прев'ю, субтитри, заголовок), `js/vertical_geometry.js` (геометрія стріму), `js/safe_zone.js` | `vertical_render.py`, `streamer.py`, `active_speaker.py`, `music.py`, `title_ideas.py`, `subtitle_cleaner.py` («Почистити субтитри»: моно-MP3 кліпу в пам'яті + слова → один запит Gemini, новий текст лягає на ті самі слова), `emoji_plate.py` (кольорові емодзі в заголовку: пропуск в ASS + PNG-накладка; прев'ю і пікер — `js/vx/emoji.js`, картинки — `frontend/emoji/`), `ban_risk.py`, `translation.py`, `backend/media_routes.py` (музика, шаблони) |
 | Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
 | Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
-| Рядок «Зараз: …» (головна й монтаж), відсоток збирання | `js/activity.js` (оновлює `queue.js`) | `backend/activity.py` (`running(...)` навколо довгої роботи), віддає `GET /api/queue` |
+| Рядок «Зараз: …» (головна й монтаж), відсоток збирання | `js/activity.js` (оновлює `queue.js`; тут же короткі пояснення «навіщо це», `ABOUT`) | `backend/activity.py` (`running(...)` навколо довгої роботи), віддає `GET /api/queue` |
 | Усі запити до бекенда, «Студія не відповідає», помилки сторінки в лог | `js/api.js` (`Api.json/fetch/note`; напряму `fetch` не кличемо) | `/api/ping`, `/api/client-error` у `server.py` |
 | Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |
 
