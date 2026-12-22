@@ -282,10 +282,11 @@ def test_seconds_panel_undo_redo_keys_and_buttons(page, studio, project, monkeyp
 def test_seconds_panel_ruler_and_labels(page, studio, project, monkeypatch):
     _open_sec(page, studio, monkeypatch, two_shot(0, 25, TALK, QUIET))
     ticks = page.locator("#vxSecRuler i")
-    assert ticks.count() >= 3 and ticks.first.inner_text() == "0:00"
+    page.wait_for_function("document.querySelectorAll('#vxSecRuler i').length >= 3")
+    assert ticks.first.inner_text() == "0:00"
     page.locator("#vxSecTiles button[data-v='left']").click()
     page.wait_for_function("Vertical.state().sec.marks.length === 1")
-    assert "Лівий" in page.locator("#vxSecLane .seg").first.inner_text() and " с" in page.locator("#vxSecLane .seg").first.inner_text()
+    page.wait_for_function("(() => { const s = document.querySelector('#vxSecLane .seg'); return s && s.innerText.includes('Лівий') && s.innerText.includes(' с'); })()")  # drawn on the next frame
     page.wait_for_function("document.querySelector('#vxSecLane .ph').dataset.t")  # the time over the red line
     assert not page.errors
 

@@ -372,7 +372,7 @@ def test_snapping_and_undo(page, studio, project, monkeypatch):
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
     page.click("#vxLay button[data-v='pip']")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
-    assert page.locator("#vxUndo").is_disabled() is False  # switching the layout is one step back already
+    page.wait_for_function("!document.getElementById('vxUndo').disabled")  # switching the layout is one step back already (noted right after the click)
     page.evaluate("document.getElementById('edVideo').pause()")
     box = page.locator("#vxCanvas").bounding_box()
     k = box["height"] / 1920
