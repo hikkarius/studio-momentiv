@@ -4,7 +4,7 @@
 window.VxParts = window.VxParts || {};
 VxParts.focus = (K) => {
   const ctx = K.ctx;
-  const { $, st, fmtT, save, loadPlan } = K;
+  const { $, st, fmtT, save, loadPlan, kept, optsFor, flush } = K;
   const renderSec = (...a) => K.renderSec(...a);  // built after this part
   // ─── «Кого показувати» (Авто, two people in a shot) ─────────────────────────
   const FOCUS_NAMES = { auto: "Хто говорить", left: "Лівого", p1: "Середнього", p2: "Третього", right: "Правого", both: "Обох навпіл", swap: "Обох навпіл ⇅" };
@@ -17,6 +17,7 @@ VxParts.focus = (K) => {
     const acts = $("vxFrameActs");
     if (acts.hidden === on) acts.hidden = !on;
     if (!on) return;
+    if ($("vxSolo").checked !== !!st.opts.solo) $("vxSolo").checked = !!st.opts.solo;
     const hv =!!(st.opts.halves && Object.keys(st.opts.halves).length);
     K.renderSwap();
     if ($("vxHalvesReset").disabled === hv) $("vxHalvesReset").disabled = !hv;
@@ -70,5 +71,27 @@ VxParts.focus = (K) => {
     loadPlan(true);
   }
 
-  return { focusAt, renderFocus, setFocus, setFocusList };
+  // ─── «Не ділити екран на двох»: one person on screen even when both talk («Обидва» by hand still splits) ───
+  const SOLO_KEY = "studio-vx-solo";
+  const soloDefault = () => { try { return localStorage.getItem(SOLO_KEY) === "1"; } catch (_) { return false; } };
+  const putSolo = (o, on) => { if (on) o.solo = true; else delete o.solo; };
+  async function soloForAll() {
+    if (!st.opts) return;
+    const on = !!st.opts.solo;
+    const rest = kept().filter((c) => c.clip_index !== ctx.clip().clip_index && optsFor(c).frame === "auto");
+    const text = `${on ? "Не ділити екран" : "Ділити екран, коли говорять двоє,"} на інших кліпах «В роботі» в «Авто» (${rest.length})? Нові кліпи теж будуть такі.`;
+    if (!(await window.askConfirm(text, { ok: "Для всіх", title: "Двоє в кадрі" }))) return;
+    await flush();
+    try { localStorage.setItem(SOLO_KEY, on ? "1" : "0"); } catch (_) { /* no storage */ }
+    for (const c of rest) {
+      const next = JSON.parse(JSON.stringify(optsFor(c)));
+      putSolo(next, on);
+      await ctx.patch({ vertical_opts: next }, true, c);
+    }
+    ctx.toast(on ? "Готово: екран не ділиться на жодному кліпі в «Авто»" : "Готово: екран знову ділиться, коли говорять двоє");
+  }
+  $("vxSolo").addEventListener("change", (e) => { if (!st.opts) return; putSolo(st.opts, e.target.checked); save(); loadPlan(true); });
+  $("vxSoloAll").addEventListener("click", soloForAll);
+
+  return { focusAt, renderFocus, setFocus, setFocusList, soloDefault };
 };

@@ -513,3 +513,28 @@ def test_reset_style_to_default(page, studio, project):
     o = page.evaluate("Vertical.state().opts")
     assert o["style"] == "kar"  # the style itself stays
     assert not o.get("ital") and not o.get("light") and not o.get("caps") and o.get("size") == 1
+
+
+def test_solo_switch_keeps_one_person_on_screen(page, studio, project, monkeypatch):
+    from backend import server
+    for f in server._vertical_dir(PROJECT_ID).glob("faces4_*.json"):
+        f.unlink()
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 320, "h": 180, "cuts": [],
+                                                              "samples": two_shot(0, 25, TALK, TALK)})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    vx_tab(page, "frame")
+    page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл')", timeout=20000)
+    page.check("#vxSolo")
+    page.wait_for_function("!document.getElementById('vxNote').innerText.includes('навпіл')")
+    page.click("#vxSoloAll")
+    page.click(".ask-dialog button:has-text('Для всіх')")
+    page.wait_for_function("localStorage.getItem('studio-vx-solo') === '1'")
+    page.wait_for_timeout(600)
+    clip = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep")
+    assert clip["vertical_opts"]["solo"] is True
+    page.keyboard.press("Control+z")  # the switch is a step like any other
+    page.wait_for_function("document.getElementById('vxNote').innerText.includes('навпіл') && !document.getElementById('vxSolo').checked")
+    page.evaluate("localStorage.removeItem('studio-vx-solo')")
+    assert not page.errors

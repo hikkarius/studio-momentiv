@@ -1431,13 +1431,15 @@ def _runs(labels: List[Any]) -> List[List[int]]:
 
 
 def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Dict[str, Any]],
-                    speech: Optional[Sequence[Tuple[float, float]]], focus: Sequence[Tuple[float, str]]) -> List[Any]:
+                    speech: Optional[Sequence[Tuple[float, float]]], focus: Sequence[Tuple[float, str]],
+                    solo: bool = False) -> List[Any]:
     """
     Per sample of a shot with two or more people: the index of the person on screen (0 = leftmost), or
     ("both", i, j) / ("swap", i, j) for the split screen of persons i < j (swap: person j on top).
     The one whose mouth moves clearly more than everybody else's while someone speaks is on screen; two talking
     (or no telling which of two) is the split screen of those two. The user's choice («Кого показувати») wins
     from its moment on.
+    solo («Не ділити екран»): no telling which one = whoever is on the screen stays; only «Обидва» by hand splits.
     """
     n = len(shot)
     k_all = len(people)
@@ -1460,10 +1462,14 @@ def _speaker_labels(shot: List[Tuple[float, List[List[float]]]], people: List[Di
         (a, ka), b = known[0], (known[1] if len(known) > 1 else (0.0, None))
         if b[1] is None or a >= SPEAKER_RATIO * b[0] or (k_all >= 3 and _logit(a) - _logit(b[0]) >= LOGIT_GAP):
             auto.append(ka)
+        elif solo:
+            auto.append(None)
         else:
             auto.append(("both", min(ka, b[1]), max(ka, b[1])))
     # quiet moments keep what was on screen; a shot that starts quiet takes its first answer
-    first = next((x for x in auto if x is not None), ("both", 0, k_all - 1))
+    # nobody stands out in the whole shot: both, or with `solo` the one with the bigger face
+    unsure = max(range(k_all), key=lambda k: people[k]["h"]) if solo else ("both", 0, k_all - 1)
+    first = next((x for x in auto if x is not None), unsure)
     last: Any = first
     for j in range(n):
         if auto[j] is None:
@@ -1534,7 +1540,7 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
         left person on top; two people close together: one crop for both;
       - nobody (a graphic, the table): the whole frame on a blurred background.
     faces may carry "speech" ([(start, end)] when someone speaks) and "focus" ([(t, "auto"|"left"|"right"|"both"|"swap")],
-    the user's «Кого показувати» from that moment on).
+    the user's «Кого показувати» from that moment on), and "solo": never split the screen by itself.
     """
     cuts = [float(c) for c in faces.get("cuts") or []]
     joins = [float(j) for j in faces.get("joins") or []]
@@ -1599,7 +1605,7 @@ def _plan_auto(clean: List[Tuple[float, List[List[float]]]], faces: Dict[str, An
             add(s0, s1, "one")
             continue
         two = True
-        labels = _speaker_labels(shot, people, speech, focus)
+        labels = _speaker_labels(shot, people, speech, focus, bool(faces.get("solo")))
         if len(people) == 2 and _together(*people, cw):
             a, b = people
             # one crop holds both; «left»/«right» still pick one of them
@@ -2791,6 +2797,10 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
         o["swap"] = True
     else:
         o.pop("swap", None)
+    if raw.get("solo") is True:  # «Авто»: «Не ділити екран на двох»
+        o["solo"] = True
+    else:
+        o.pop("solo", None)
     seg_frames = normalize_seg_frames(raw.get("seg_frames"))
     if seg_frames:
         o["seg_frames"] = seg_frames

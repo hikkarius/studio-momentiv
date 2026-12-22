@@ -53,7 +53,7 @@ const Vertical = (() => {
   // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
   // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
   const TAB_KEYS = {
-    frame: ["frame", "focus", "halves", "swap", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
+    frame: ["frame", "focus", "halves", "swap", "solo", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
     hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_sec", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
@@ -475,6 +475,7 @@ const Vertical = (() => {
     else if (!Object.keys(own).length && ctx.framing && ["auto", "blur", "stream"].includes(ctx.framing())) o.frame = ctx.framing();
     if (o.frame === "track" || o.frame === "split") o.frame = "auto"; // these now live inside «Авто»
     if (!Object.keys(own).length && allFrame) allFrame.fillDefault(o);  // a new clip in «Весь кадр» gets the remembered look
+    if (!Object.keys(own).length && soloDefault && soloDefault()) o.solo = true;  // «Не ділити екран» picked for new clips too
     o.stroke = null; o.hook_stroke = null;  // the edge rows are gone: an old saved edge would show with no way to remove it
     return o;
   }
@@ -735,7 +736,7 @@ const Vertical = (() => {
   // ─── «Авто»: split screen, the two halves moved by hand: frontend/js/vx/halves.js ───
   let HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel;
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
-  let focusAt, renderFocus, setFocus, setFocusList;
+  let focusAt, renderFocus, setFocus, setFocusList, soloDefault;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
   let wireSrt, resetClean;
   // ─── «Швидко»: ready looks beside the phone: frontend/js/vx/quick.js ───
@@ -1011,7 +1012,7 @@ const Vertical = (() => {
     const halves = JSON.stringify(o.halves || {});
     const frames = JSON.stringify(o.seg_frames || []);
     const crop = JSON.stringify(o.crop || []);
-    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}:${o.swap ? 1 : 0}`;
+    const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}:${o.swap ? 1 : 0}:${o.solo ? 1 : 0}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
     const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…"
@@ -1027,7 +1028,7 @@ const Vertical = (() => {
       if (sec >= 3) setBusy(`${busyText} ${sec} с`, sec >= 10 ? "У довгому 4K-кліпі це до двох хвилин. Можна працювати далі" : why, true);
     }, 1000);
     try {
-      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}`;
+      const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}&solo=${o.solo ? 1 : 0}`;
       const plan = await ctx.api(url);
       if (st.planKey !== key) return;
       if (stream && (!st.stream || st.streamPid !== ctx.pid())) {
@@ -2144,7 +2145,7 @@ const Vertical = (() => {
     allFrame = VxParts.allframe(K);
     ({ HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel } = VxParts.halves(K));
     Object.assign(K, { HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel });
-    ({ focusAt, renderFocus, setFocus, setFocusList } = VxParts.focus(K));
+    ({ focusAt, renderFocus, setFocus, setFocusList, soloDefault } = VxParts.focus(K));
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });

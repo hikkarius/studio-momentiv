@@ -1731,6 +1731,7 @@ def _auto_frame_faces(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
         words = vertical_render.clip_words(cached[1], clip["start_sec"], clip["end_sec"])
         faces["speech"] = vertical_render.speech_spans(words)
     faces["focus"] = opts.get("focus") or []
+    faces["solo"] = bool(opts.get("solo"))
     faces["seg_frames"] = opts.get("seg_frames") or []
     return faces
 
@@ -2143,7 +2144,7 @@ def post_hook_lines(payload: HookLinesRequest):
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")
 def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = None, part: int = 0,
                       focus: Optional[str] = None, halves: Optional[str] = None, seg_frames: Optional[str] = None,
-                      crop: Optional[str] = None, swap: Optional[int] = None):
+                      crop: Optional[str] = None, swap: Optional[int] = None, solo: Optional[int] = None):
     """What the vertical clip will look like: crop plan + caption words (for the live preview)."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
@@ -2160,6 +2161,10 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
         opts["frame"] = frame if frame in vertical_render.FRAME_MODES else "auto"
     if swap is not None:  # «Поміняти місцями» the user just pressed
         opts["swap"] = bool(swap)
+    if solo is not None:  # «Не ділити екран на двох», the same
+        opts.pop("solo", None)
+        if solo:
+            opts["solo"] = True
     if opts["frame"] == "stream":
         info = _stream_info(project_id, proj)
         layout = _stream_layout(info, opts, _stream_clip_faces(project_id, proj, clip, info))
