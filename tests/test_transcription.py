@@ -6,6 +6,15 @@ import tempfile
 from unittest.mock import MagicMock, patch
 
 import pytest
+
+
+@pytest.fixture(autouse=True)
+def _no_real_audio(monkeypatch):
+    """These tests use fake audio files: language detection (auto) is replaced by a fixed answer."""
+    import faster_whisper.audio
+
+    monkeypatch.setattr(faster_whisper.audio, "decode_audio", lambda *a, **k: object())
+    monkeypatch.setattr("transcription.detect_language_quick", lambda model, audio, params: ("uk", 0.9))
 from transcription import (
     _cache_path,
     load_transcript_cache,
@@ -101,6 +110,9 @@ def test_transcribe_video_runs_whisper_on_cache_miss(
     call_kwargs = mock_whisper.transcribe.call_args[1]
     assert call_kwargs.get("vad_filter") is True
     assert "українською мовою" in call_kwargs.get("initial_prompt", "")
+    # language «auto»: detected on its own, then ONE transcription (no second start, one VAD pass)
+    assert mock_whisper.transcribe.call_count == 1
+    assert call_kwargs.get("language") == "uk"
 
 
 @patch("transcription.load_transcript_cache_for", return_value=None)

@@ -64,6 +64,7 @@ def gpu_whisper(monkeypatch):
     monkeypatch.setattr(faster_whisper, "BatchedInferencePipeline", FakePipeline)
     monkeypatch.setattr(faster_whisper.audio, "decode_audio", lambda *a, **k: np.zeros(30 * 16000, np.float32))
     monkeypatch.setattr(faster_whisper.vad, "get_speech_timestamps", lambda audio, opts: list(VAD))
+    monkeypatch.setattr(faster_whisper.transcribe, "get_speech_timestamps", lambda audio, opts: list(VAD))
     monkeypatch.setattr(transcription, "get_whisper", lambda: model)
     monkeypatch.setattr(transcription, "extract_audio", lambda src, dst: dst)
     monkeypatch.setattr(app_state, "_whisper_engine", "faster_whisper")
