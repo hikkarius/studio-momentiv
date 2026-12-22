@@ -256,6 +256,49 @@ const Editor = (() => {
   /** Step 2 while no clip is «В роботі»: an explanation instead of the phone. */
   const vxEmpty = () => st.mode === "vx" && !!st.project && st.vxFilter === "keep" && !st.clips.some((c) => c.review_status === "keep");
 
+  /**
+   * Pictures of the clips: only the cards in view (and near it), two at a time. A picture of a 4K video takes the
+   * server seconds, and the browser keeps six connections: asked all at once, they hold up the video itself.
+   */
+  const thumbs = { ready: new Set(), busy: new Set(), wait: [], seen: null };
+  function thumbNext() {
+    while (thumbs.busy.size < 2 && thumbs.wait.length) {
+      const img = thumbs.wait.shift(), url = img.dataset.thumb;
+      if (!img.isConnected) continue; // the list was drawn again: its new card asks for itself
+      if (thumbs.busy.has(url)) continue; // the same picture is on its way: when it comes, every card with it is filled
+      thumbs.busy.add(url);
+      const load = new Image();
+      const end = (ok) => {
+        thumbs.busy.delete(url);
+        if (ok) thumbs.ready.add(url);
+        $("edList").querySelectorAll("img[data-thumb]").forEach((el) => {
+          if (el.dataset.thumb !== url) return;
+          if (ok) el.src = url; else el.remove();
+        });
+        thumbNext();
+      };
+      load.onload = () => end(true);
+      load.onerror = () => end(false);
+      load.src = url;
+    }
+  }
+  function watchThumbs(L) {
+    thumbs.seen?.disconnect();
+    thumbs.wait = [];
+    thumbs.seen = new IntersectionObserver((es) => {
+      es.forEach((e) => {
+        const at = thumbs.wait.indexOf(e.target);
+        if (e.isIntersecting && at < 0) thumbs.wait.push(e.target);
+        else if (!e.isIntersecting && at >= 0) thumbs.wait.splice(at, 1); // scrolled past: not needed now
+      });
+      thumbNext();
+    }, { root: L, rootMargin: "200px" });
+    L.querySelectorAll("img[data-thumb]").forEach((img) => {
+      if (thumbs.ready.has(img.dataset.thumb)) img.src = img.dataset.thumb; // from the browser's cache
+      else thumbs.seen.observe(img);
+    });
+  }
+
   function renderList() {
     const L = $("edList");
     const hadFocus = L.contains(document.activeElement); // the rebuild must not drop the keyboard to <body>
@@ -271,7 +314,7 @@ const Editor = (() => {
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
-      const html = (pc) => `<div class="ed-th"><img src="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false" loading="lazy" onerror="this.remove()">
+      const html = (pc) => `<div class="ed-th"><img data-thumb="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false">
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
@@ -311,6 +354,7 @@ const Editor = (() => {
       L.appendChild(wrap);
     });
     L.classList.toggle("has-grp", !!L.querySelector(".ed-grp"));
+    watchThumbs(L);
     if (!vis.length) {
       const empty = { new: "Вірусних кліпів не лишилось: усі розібрано.", keep: "У роботі поки нічого. Познач кліп «В роботі» в меню статусу.",
         done: "Виконаних ще немає.", drop: "Відкинутих кліпів немає.", reserve: "У запасі порожньо: усі кліпи на полиці «Вірусні»." };
