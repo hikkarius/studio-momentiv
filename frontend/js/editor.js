@@ -992,6 +992,7 @@ const Editor = (() => {
     if (!c) return;
     const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}`;
     if (st.levels && st.levels.key === key) return;
+    trackLoading(1);
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/levels?lo=${Math.max(0, c.start_sec - TEXT_PAD)}&hi=${c.end_sec + TEXT_PAD}`);
       if (clip() !== c || !d.db || !d.db.length) return;
@@ -1000,6 +1001,15 @@ const Editor = (() => {
       st.levels = { key, start: d.start, rate: d.rate, db: d.db, floor: q(0.1) - 3, top: q(0.97) };
       drawWave();
     } catch (_) { /* no sound wave: words still work */ }
+    finally { trackLoading(-1); }
+  }
+
+  /** A thin running line on the timeline while its text and sound wave are loading. */
+  let loadingN = 0;
+  function trackLoading(d) {
+    loadingN = Math.max(0, loadingN + d);
+    const t = $("edTrack");
+    if (t) t.classList.toggle("loading", loadingN > 0);
   }
 
   function placePlayhead(t) {
@@ -1060,6 +1070,7 @@ const Editor = (() => {
     st.wordsFor = key;
     st.textRange = null;
     $("edWords").textContent = "Завантаження тексту…";
+    trackLoading(1);
     let words = [];
     const lo = Math.max(0, c.start_sec - TEXT_PAD), hi = c.end_sec + TEXT_PAD;
     try {
@@ -1067,6 +1078,7 @@ const Editor = (() => {
       words = data.words || [];
       st.textRange = { lo, hi };
     } catch (_) { /* no transcript: the editor still works with the edges */ }
+    finally { trackLoading(-1); }
     if (st.wordsFor !== key) return;
     st.words = words;
     renderWords();
@@ -2455,6 +2467,10 @@ const Editor = (() => {
     const v = video();
     v.src = `/api/media?path=${encodeURIComponent(project.preview_path || project.source_path)}`;
     v.load();
+    st.building = !!project.preview_building;
+    st.waiting = false;
+    updateChip();
+    watchPreviewCopy(project);
     $("editor").hidden = false;
     document.body.style.overflow = "hidden";
     st.cur = 0; // a clip of this video (not of the previous one) until select() picks the right one
@@ -2475,7 +2491,49 @@ const Editor = (() => {
     select(fromRoute >= 0 ? fromRoute : (st.mode === "vx" ? stripClips()[0] : visible()[0]) ?? ordered()[0] ?? 0);
   }
 
+  /** The hint in the corner of the video: waiting for the file, or making the light copy of a 4K video. */
+  function updateChip() {
+    const el = $("edChip");
+    if (!el) return;
+    const msg = st.waiting ? (st.building ? "Відео вантажиться… 4K важке, роблю легку копію" : "Відео вантажиться…")
+      : st.building ? "Роблю легку копію 4K: потім перемотка буде плавнішою" : "";
+    el.textContent = msg;
+    el.hidden = !msg;
+    el.classList.toggle("wait", st.waiting);
+  }
+  let waitTimer = 0, copyTimer = 0;
+  function setWaiting(on) {
+    clearTimeout(waitTimer);
+    if (!on) { if (st.waiting) { st.waiting = false; updateChip(); } return; }
+    waitTimer = setTimeout(() => { st.waiting = true; updateChip(); }, 350); // a short wait is not worth a flash
+  }
+  /** While the light copy is being made, ask now and then; when it is ready, switch to it (paused, same moment). */
+  function watchPreviewCopy(project) {
+    clearInterval(copyTimer);
+    if (!project.preview_building) return;
+    const id = project.id;
+    copyTimer = setInterval(async () => {
+      if (!st.project || st.project.id !== id || $("editor").hidden) { clearInterval(copyTimer); return; }
+      try {
+        const r = await api(`/api/projects/${id}/preview-state`);
+        if (!r.building) { st.building = false; updateChip(); }
+        if (!r.ready || !r.preview_path) { if (!r.building) clearInterval(copyTimer); return; }
+        const v = video();
+        if (!v.paused) return; // not in the middle of playing: swap on the next check
+        const t = v.currentTime;
+        st.project.preview_path = r.preview_path;
+        v.src = `/api/media?path=${encodeURIComponent(r.preview_path)}`;
+        v.addEventListener("loadedmetadata", () => { v.currentTime = t; }, { once: true });
+        v.load();
+        clearInterval(copyTimer);
+        toast("Легка копія готова: відео стало плавнішим");
+      } catch (_) { /* try again at the next tick */ }
+    }, 15000);
+  }
+
   function close() {
+    clearInterval(copyTimer);
+    st.waiting = false; st.building = false; updateChip();
     const v = video();
     v.pause();
     v.removeAttribute("src");
@@ -2590,6 +2648,8 @@ const Editor = (() => {
     v.addEventListener("timeupdate", onTime);
     v.addEventListener("play", onPlayState);
     v.addEventListener("pause", onPlayState);
+    ["waiting", "seeking"].forEach((n) => v.addEventListener(n, () => setWaiting(true)));
+    ["playing", "canplay", "seeked", "loadeddata"].forEach((n) => v.addEventListener(n, () => setWaiting(false)));
     $("edScreen").addEventListener("click", togglePlay);
     $("edPlay").addEventListener("click", togglePlay);
     $("edSpeed").addEventListener("click", (e) => {

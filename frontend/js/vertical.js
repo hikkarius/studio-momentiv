@@ -977,13 +977,14 @@ const Vertical = (() => {
     const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…"
       : (o.frame === "blur" || o.frame === "center") ? "Готую кадр…" : "Шукаю обличчя…";
     $("vxBusy").textContent = busyText;
+    $("vxBusy").classList.add("run"); // spinner + running line while the search is on
     // a long 4K clip can take half a minute: show that the studio is working, not stuck
     const t0 = Date.now();
     clearInterval(st.busyTick);
     st.busyTick = setInterval(() => {
       if (st.planKey !== key || $("vxBusy").hidden) { clearInterval(st.busyTick); return; }
       const sec = Math.round((Date.now() - t0) / 1000);
-      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до хвилини, решта студії працює" : ""}`;
+      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до двох хвилин, решта студії працює" : ""}`;
     }, 1000);
     try {
       const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}`;
@@ -996,12 +997,14 @@ const Vertical = (() => {
       st.plan = plan;
       st.words = mergeWords(plan.words || []);
       $("vxBusy").hidden = true;
+      $("vxBusy").classList.remove("run");
       clearInterval(st.busyTick);
     } catch (e) {
       if (st.planKey !== key) return;
       st.plan = null;
       st.words = [];
       clearInterval(st.busyTick);
+      $("vxBusy").classList.remove("run");
       $("vxBusy").textContent = e.message === "Not Found"
         ? "Студію запущено зі старою версією. Закрий вікно студії, запусти її знову й онови сторінку (Ctrl+F5)."
         : "Попередній вигляд недоступний: " + e.message;
