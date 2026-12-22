@@ -75,18 +75,27 @@ def _whisper(lang):
     return m
 
 
+def _fake_detection(monkeypatch, lang):
+    """Fake audio files: decoding and the quick language detection are replaced by a fixed answer."""
+    import faster_whisper.audio
+
+    monkeypatch.setattr(faster_whisper.audio, "decode_audio", lambda *a, **k: object())
+    monkeypatch.setattr("transcription.detect_language_quick", lambda model, audio, params: (lang, 0.9))
+
+
 @patch("transcription.load_transcript_cache_for", return_value=None)
 @patch("transcription.extract_audio")
 @patch("transcription.save_transcript_cache")
-def test_auto_detected_ukrainian_restarts_with_spelling_hint(mock_save, _ex, _cache):
+def test_auto_detected_ukrainian_starts_once_with_spelling_hint(mock_save, _ex, _cache, monkeypatch):
+    _fake_detection(monkeypatch, "uk")
     model = _whisper("uk")
     msgs = []
     with patch("transcription.get_whisper", return_value=model):
         _, _, lang, _ = transcribe_video("v.mp4", status_cb=msgs.append, language="auto")
     assert lang == "uk"
-    first, second = model.transcribe.call_args_list
-    assert "language" not in first.kwargs and "initial_prompt" not in first.kwargs
-    assert second.kwargs["language"] == "uk" and "українською" in second.kwargs["initial_prompt"]
+    assert model.transcribe.call_count == 1  # the language is found first, so one start only
+    only = model.transcribe.call_args
+    assert only.kwargs["language"] == "uk" and "українською" in only.kwargs["initial_prompt"]
     assert any("Мова відео: українська" in str(m) for m in msgs)
     assert mock_save.call_args.kwargs["requested"] == "auto"
 
@@ -94,7 +103,8 @@ def test_auto_detected_ukrainian_restarts_with_spelling_hint(mock_save, _ex, _ca
 @patch("transcription.load_transcript_cache_for", return_value=None)
 @patch("transcription.extract_audio")
 @patch("transcription.save_transcript_cache")
-def test_auto_detected_english_runs_once_without_hint(_save, _ex, _cache):
+def test_auto_detected_english_runs_once_without_hint(_save, _ex, _cache, monkeypatch):
+    _fake_detection(monkeypatch, "en")
     model = _whisper("en")
     with patch("transcription.get_whisper", return_value=model):
         _, _, lang, _ = transcribe_video("v.mp4", language="auto")
