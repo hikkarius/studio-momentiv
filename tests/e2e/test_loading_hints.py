@@ -4,7 +4,7 @@ the browser waits for the file (or the light 4K copy is being made), and a thin 
 """
 import re
 
-from .test_ui import PROJECT_ID, open_editor
+from .test_ui import PROJECT_ID, keep_first_clip, open_editor
 
 
 def test_chip_shows_while_video_waits_and_hides_after(page, studio, project):
@@ -80,3 +80,46 @@ def test_clip_pictures_do_not_hold_up_the_video(page, studio, project):
     page.wait_for_timeout(500)
     assert len(asked) == 4, "the next two pictures start when the first two are ready"
     assert page.locator("#edList img[src]").count() == 2
+
+
+def shown(page, selector, pseudo=""):
+    return page.evaluate("([s, p]) => { const c = getComputedStyle(document.querySelector(s), p || null); return { opacity: c.opacity, font: c.fontSize, spin: c.animationName }; }",
+                         [selector, pseudo])
+
+
+def test_spinner_stands_in_place_of_play_while_the_video_loads(page, studio, project):
+    keep_first_clip()
+    open_editor(page, studio)
+    page.wait_for_timeout(1500)
+    for button, big in (("#edPlay", ".ed-bigplay"), ("#vxPlay", "#vxBigPlay")):
+        if button == "#vxPlay":
+            page.click("#edMode button[data-m='vx']")
+            page.wait_for_function("document.getElementById('vxBusy').hidden && !document.querySelector('#editor.vx-loading')", timeout=60000)
+            page.wait_for_timeout(500)
+        assert shown(page, button)["font"] != "0px"
+        page.evaluate("document.getElementById('edVideo').dispatchEvent(new Event('waiting'))")
+        page.wait_for_selector("#editor.vid-loading")
+        for s in (button, big):
+            assert shown(page, s)["font"] == "0px", f"▶ is still seen in {s}"
+            assert shown(page, s, "::before")["spin"] == "ed-spin"
+        page.evaluate("document.getElementById('edVideo').dispatchEvent(new Event('error'))")  # a broken file must not spin forever
+        page.wait_for_selector("#editor:not(.vid-loading)")
+
+
+def test_no_play_under_the_face_search(page, studio, project):
+    held = []
+    page.route(re.compile(r"/vertical-plan"), lambda r: held.append(r))
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_selector("#editor.vx-loading")
+    page.wait_for_function("getComputedStyle(document.getElementById('vxBigPlay')).opacity === '0'")
+    assert shown(page, "#vxPlay")["font"] == "0px"
+    assert "щоб людина завжди була в кадрі" in page.locator("#vxBusy").inner_text()
+    assert shown(page, "#vxBusy", "::after")["spin"] == "q-busy"  # the line at the bottom stays: Artur likes it
+    for r in held:
+        r.continue_()
+    page.unroute(re.compile(r"/vertical-plan"))
+    page.wait_for_function("document.getElementById('vxBusy').hidden && !document.querySelector('#editor.vx-loading')", timeout=60000)
+    assert shown(page, "#vxPlay")["font"] != "0px"
+    assert page.errors == []

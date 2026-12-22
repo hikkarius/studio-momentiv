@@ -23,7 +23,7 @@ const Settings = (() => {
 
   function close() {
     sheet().hidden = true;
-    document.body.style.overflow = "";
+    document.body.style.overflow = document.getElementById("editor").hidden ? "" : "hidden"; // opened over the editor: it stays
     if (typeof Queue !== "undefined") Queue.refresh(); // the home disk notice may have changed after a cleanup
   }
 

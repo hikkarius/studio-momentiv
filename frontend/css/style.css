@@ -790,6 +790,19 @@ body {
 /* «Зараз: …» (activity.js): what the studio is doing, at the top of the home page and of the editor */
 .now-line { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 0 1 auto; max-width: 460px; padding: 6px 12px; border-radius: var(--r-pill); background: rgb(var(--accent-rgb) / .12); color: var(--text-main); font-size: var(--fs-sm); }
 .now-line[hidden] { display: none; }
+:is(#editor, body) button.now-line { border: 0; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
+button.now-line:hover { background: rgb(var(--accent-rgb) / .2); }
+button.now-line:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 1px; }
+/* «навіщо це»: a click on the line */
+.now-pop { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); padding: 16px; border: 1px solid var(--border-color); border-radius: var(--r-md);
+  background: var(--bg-card); color: var(--text-main); box-shadow: var(--pop-shadow); font-size: var(--fs-sm); }
+.now-rows { display: grid; gap: 12px; }
+.now-row { display: grid; gap: 2px; }
+.now-row b { color: var(--text-strong); font-size: var(--fs-md); }
+.now-row small { color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.4; }
+.now-pop p { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border-color); }
+:is(#editor, body) .now-pop button { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 700; cursor: pointer; }
+:is(#editor, body) .now-pop button:hover { text-decoration: underline; }
 .now-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: nowPulse 1.6s ease-in-out infinite; }
 .now-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .now-line b { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }

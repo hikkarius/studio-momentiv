@@ -2637,7 +2637,9 @@ const Editor = (() => {
       : st.building ? `Роблю легку копію 4K${pct}: потім перемотка буде плавнішою` : "";
     el.textContent = msg;
     el.hidden = !msg;
-    el.classList.toggle("wait", st.waiting);
+    el.classList.toggle("ask", !!msg && st.building);
+    el.title = st.building ? "Клік: навіщо це" : "";
+    $("editor").classList.toggle("vid-loading", st.waiting); // a spinner instead of ▶ (editor.css)
   }
   document.addEventListener("studio:activity", () => { if (st.building) updateChip(); });
   /** «Шукати кліпи заново»: under it, how these clips were searched, and why when «Авто» picked it. */
@@ -2681,11 +2683,12 @@ const Editor = (() => {
 
   function close() {
     clearInterval(copyTimer);
-    st.waiting = false; st.building = false; updateChip();
+    st.building = false; updateChip();
     const v = video();
     v.pause();
     v.removeAttribute("src");
     v.load();
+    setWaiting(false);
     closePop();
     hidePhraseCard(true);
     closeStatusMenu();
@@ -2796,8 +2799,9 @@ const Editor = (() => {
     v.addEventListener("timeupdate", onTime);
     v.addEventListener("play", onPlayState);
     v.addEventListener("pause", onPlayState);
-    ["waiting", "seeking"].forEach((n) => v.addEventListener(n, () => setWaiting(true)));
-    ["playing", "canplay", "seeked", "loadeddata"].forEach((n) => v.addEventListener(n, () => setWaiting(false)));
+    ["loadstart", "waiting", "seeking"].forEach((n) => v.addEventListener(n, () => setWaiting(true)));
+    ["playing", "canplay", "seeked", "loadeddata", "error"].forEach((n) => v.addEventListener(n, () => setWaiting(false)));
+    $("edChip").addEventListener("click", (e) => { if (st.building) { e.stopPropagation(); Activity.explain(e.currentTarget, "copy"); } });
     $("edScreen").addEventListener("click", togglePlay);
     $("edPlay").addEventListener("click", togglePlay);
     $("edSpeed").addEventListener("click", (e) => {

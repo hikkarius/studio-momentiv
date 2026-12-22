@@ -974,6 +974,19 @@ const Vertical = (() => {
     if (st.pending) await st.pending();
   }
 
+  /** The message over the phone, with a short «why» under it; run = a spinner instead of ▶ («» hides everything). */
+  function setBusy(text, why = "", run = false) {
+    const el = $("vxBusy"), small = document.createElement("small");
+    small.textContent = why;
+    el.replaceChildren(text, ...(why ? [small] : []));
+    el.hidden = !text;
+    el.classList.toggle("run", run);
+    clearTimeout(st.busyBtn);
+    // a cached answer comes at once: the small ▶ must not blink then
+    if (run) st.busyBtn = setTimeout(() => $("editor").classList.add("vx-loading"), 300);
+    else $("editor").classList.remove("vx-loading");
+  }
+
   // ─── Plan (faces + words) ──────────────────────────────────────────────────
   async function loadPlan(force = false) {
     const c = ctx.clip();
@@ -987,18 +1000,17 @@ const Vertical = (() => {
     const key = `${c.clip_index}:${c.start_sec}:${c.end_sec}:${o.frame}:${focus}:${halves}:${frames}:${crop}:${o.swap ? 1 : 0}`;
     if (!force && key === st.planKey && st.plan) return;
     st.planKey = key;
-    $("vxBusy").hidden = false;
     const busyText = stream && !st.stream ? "Шукаю вебку на стрімі…"
       : (o.frame === "blur" || o.frame === "center") ? "Готую кадр…" : "Шукаю обличчя…";
-    $("vxBusy").textContent = busyText;
-    $("vxBusy").classList.add("run"); // spinner + running line while the search is on
+    const why = busyText.startsWith("Шукаю обличчя") ? "щоб людина завжди була в кадрі" : "";
+    setBusy(busyText, why, true);
     // a long 4K clip can take half a minute: show that the studio is working, not stuck
     const t0 = Date.now();
     clearInterval(st.busyTick);
     st.busyTick = setInterval(() => {
       if (st.planKey !== key || $("vxBusy").hidden) { clearInterval(st.busyTick); return; }
       const sec = Math.round((Date.now() - t0) / 1000);
-      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до двох хвилин, решта студії працює" : ""}`;
+      if (sec >= 3) setBusy(`${busyText} ${sec} с`, sec >= 10 ? "У довгому 4K-кліпі це до двох хвилин. Можна працювати далі" : why, true);
     }, 1000);
     try {
       const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}`;
@@ -1010,18 +1022,16 @@ const Vertical = (() => {
       }
       st.plan = plan;
       st.words = mergeWords(plan.words || []);
-      $("vxBusy").hidden = true;
-      $("vxBusy").classList.remove("run");
+      setBusy("");
       clearInterval(st.busyTick);
     } catch (e) {
       if (st.planKey !== key) return;
       st.plan = null;
       st.words = [];
       clearInterval(st.busyTick);
-      $("vxBusy").classList.remove("run");
-      $("vxBusy").textContent = e.message === "Not Found"
+      setBusy(e.message === "Not Found"
         ? "Студію запущено зі старою версією. Закрий вікно студії, запусти її знову й онови сторінку (Ctrl+F5)."
-        : "Попередній вигляд недоступний: " + e.message;
+        : "Попередній вигляд недоступний: " + e.message);
     }
     renderControls();
     renderNote();
