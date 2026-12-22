@@ -692,6 +692,7 @@ const Vertical = (() => {
     });
     paintPhoneLook(o, capPos, hookPos);
     paintDl();
+    renderQuick();
     st.capKey = "";
     renderFx();
     renderMusic();
@@ -712,6 +713,8 @@ const Vertical = (() => {
   let focusAt, renderFocus, setFocus, setFocusList;
   // ─── «Слова»: the author's own SRT replaces the clip's text: frontend/js/vx/srt.js ───
   let wireSrt, resetClean;
+  // ─── «Швидко»: ready looks beside the phone: frontend/js/vx/quick.js ───
+  let renderQuick, wireQuick;
 
   function renderNote() {
     const n = $("vxNote");
@@ -2096,6 +2099,8 @@ const Vertical = (() => {
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
+    ({ renderQuick, wireQuick } = VxParts.quick(K));
+    wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
     ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));

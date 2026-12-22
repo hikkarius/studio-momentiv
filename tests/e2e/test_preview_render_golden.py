@@ -64,6 +64,11 @@ LOOKS = [
                                "hook_preset": "blk", "hook_size": 1.2, "hook_font": "unbounded", "hook_lh": 0.8}),
     ("title-long-word-shrinks", {"style": "one", "frame": "blur", "hook": True, "hook_full": True,   # the render shrinks it to the frame: so does the preview
                                  "hook_text": "Як Буткевич ловив фальшивомонетчиків", "hook_size": 2.0}),
+    # the ready looks of «Швидко» (frontend/js/vx/quick.js), on the plain grey picture
+    ("quick-talk", {"style": "hl", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "wbk", "hook_round": True}),
+    ("quick-standup", {"style": "yellow", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "yel", "hook_round": True}),
+    ("quick-stream", {"style": "kar", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "pur", "hook_round": True}),
+    ("quick-clean", {"style": "min", "frame": "blur"}),
 ]
 if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
     LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])
