@@ -2126,6 +2126,11 @@ def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src
     return chain
 
 
+# A still picture is laid over the video in the video's own format. With overlay=format=auto and an RGBA picture ffmpeg
+# turned every frame of the video into RGBA and back: a third of the filter time of a clip with an emoji in the title.
+STILL_FORMAT = "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"
+
+
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
                  precropped: bool = False, fx: Optional[Dict[str, Any]] = None,
                  plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None) -> str:
@@ -2172,8 +2177,9 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         chain += f";[{cur}]null[{after_ass}]"
     if emoji:
         t0, t1, fade = float(emoji["t0"]), float(emoji["t1"]), float(emoji.get("fade") or 0)
-        pic = "[1:v]format=rgba" + (f",fade=t=out:st={max(0.0, t1 - fade):.3f}:d={fade:.3f}:alpha=1" if fade > 0 else "")
-        chain += f";{pic}[emo];[{after_ass}][emo]overlay=0:0:format=auto:enable='between(t,{t0:.3f},{t1:.3f})'[{last}]"
+        # the picture is read and converted once; only a fading one needs a stream of frames (loop repeats the ready frame)
+        pic = f"[1:v]format=rgba,{STILL_FORMAT}" + (f",loop=loop=-1:size=1,fade=t=out:st={max(0.0, t1 - fade):.3f}:d={fade:.3f}:alpha=1" if fade > 0 else "")
+        chain += f";{pic}[emo];[{after_ass}][emo]overlay=0:0:format=yuv420:enable='between(t,{t0:.3f},{t1:.3f})'[{last}]"
     if plate_pic:
         chain += ";" + plate_overlay(plate_pic, "pv", "v", input_idx=2 if emoji else 1)
     return chain
@@ -2329,12 +2335,12 @@ def plate_overlay(plate: Dict[str, Any], src: str, dst: str, input_idx: int = 1)
     if plate.get("key"):
         sim = 0.06 + max(0.0, min(100.0, float(plate.get("keysens", 40)))) / 100 * 0.34
         pic += f",chromakey=0x00FF00:{sim:.3f}:0.08"
-    pic += f",scale={w}:-2:flags=lanczos,setsar=1[pl]"
+    pic += f",scale={w}:-2:flags=lanczos,setsar=1,{STILL_FORMAT}[pl]"
     x = max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
     y = max(0.0, min(100.0, float(plate.get("y", 72)))) / 100
     en = "" if plate.get("all", True) else f":enable='between(t,{plate['start']:.3f},{plate['end']:.3f})'"
     return (f"{pic};[{src}][pl]overlay=x='max(0,min(W-w,{x:.4f}*W-w/2))':y='max(0,min(H-h,{y:.4f}*H-h/2))'"
-            f":format=auto{en}[{dst}]")
+            f":format=yuv420{en}[{dst}]")
 
 # ─── 3. Rendering ─────────────────────────────────────────────────────────────
 
@@ -2372,19 +2378,6 @@ def seam_read_plan(dur: float, seams_rel: Sequence[Tuple[float, float]]) -> Tupl
         gaps.append(float(gap))
     stretches.append((cur, dur))
     return stretches, gaps
-
-
-def _source_fps(source: str) -> str:
-    """The source's frame rate as ffmpeg writes it («30000/1001»); 30 when unreadable."""
-    try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
-                              "-of", "csv=p=0", source], capture_output=True, text=True, timeout=20).stdout.strip()
-        num, _, den = out.partition("/")
-        if float(num) > 0 and float(den or 1) > 0:
-            return out
-    except (OSError, ValueError, subprocess.SubprocessError):
-        pass
-    return "30"
 
 
 def seam_prefix(stretches: Sequence[Tuple[float, float]], gaps: Sequence[float], src_w: int, src_h: int, audio: bool,
@@ -2501,8 +2494,9 @@ def render_vertical(
                 vpost = (segment_crops(layout.keyframes, segs, src_w, src_h, layout.one) if layout.kind == "track"
                          else segment_mix(layout, segs, src_w, src_h))
                 fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
+            fps = pauses.source_fps(source)
             # smooth joins first, the plain jump if this ffmpeg refuses them
-            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost) + ";"
+            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost, fps=fps) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
         if pre:
@@ -2515,7 +2509,7 @@ def render_vertical(
             # the picture / plate / music inputs keep the numbers video_filter gives them (1, 2, ...): the stretches after
             # the first one come after them
             n_extra = int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music))
-            head = seam_prefix(stretches, gaps, full_w, full_h, audio, _source_fps(source),
+            head = seam_prefix(stretches, gaps, full_w, full_h, audio, pauses.source_fps(source),
                                [0] + [n_extra + k for k in range(1, len(stretches))])
             filters = [head + f.replace("[0:v]", "[sv]").replace("[0:a]", "[sa]") for f in filters]
         a_in = "[sa]" if glued else "[0:a]"
@@ -2530,11 +2524,11 @@ def render_vertical(
                     af = ["-af", mute_filter]
             extra: List[str] = []
             if emoji_pic:
-                extra += ["-loop", "1", "-framerate", str(OUT_FPS), "-i", str((work / "emoji.png").resolve())]
+                extra += ["-framerate", str(OUT_FPS), "-i", str((work / "emoji.png").resolve())]
             if plate_pic:
                 pp = os.path.abspath(plate_pic["path"])
                 is_video = Path(pp).suffix.lower() in (".mp4", ".mov", ".webm", ".m4v", ".gif")
-                extra += ["-stream_loop", "-1", "-i", pp] if is_video else ["-loop", "1", "-i", pp]
+                extra += ["-stream_loop", "-1", "-i", pp] if is_video else ["-i", pp]  # overlay keeps showing a still
             if music:
                 # the track mixed under the speech (the swear-word mute stays on the speech only)
                 speech = None
@@ -2549,7 +2543,7 @@ def render_vertical(
                 amap_now, af = ["-map", "[aout]"], []
             def inputs(hw, extra):
                 if not glued:
-                    return [*hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra]
+                    return [*hw, "-ss", f"{start:.3f}", "-t", f"{dur + pauses.READ_MARGIN:.3f}", "-i", os.path.abspath(source), *extra]
                 piece = lambda a, b: (*hw, "-ss", f"{start + a:.3f}", "-t", f"{b - a:.3f}", "-i", os.path.abspath(source))
                 return [*piece(*stretches[0]), *extra, *[x for a, b in stretches[1:] for x in piece(a, b)]]
             # frames stay on the GPU until the whole graph needs them (a glued clip reads several inputs: the old way)

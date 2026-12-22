@@ -15,6 +15,7 @@ audio_levels() and render_with_cuts(), which call ffmpeg.
 from __future__ import annotations
 
 import logging
+import math
 import os
 import subprocess
 import uuid
@@ -269,8 +270,71 @@ def has_audio(source: str, timeout: int = 20) -> bool:
         return True
 
 
+READ_MARGIN = 1.0  # s of the source read after the clip's end, so that its last frames are surely there
+
+
+def source_fps(source: str) -> str:
+    """The source's frame rate as ffmpeg writes it («30000/1001»); 30 when unreadable."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=avg_frame_rate",
+                              "-of", "csv=p=0", source], capture_output=True, text=True, timeout=20).stdout.strip()
+        num, _, den = out.partition("/")
+        if float(num) > 0 and float(den or 1) > 0:
+            return out
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return "30"
+
+
+def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, vin: str) -> str:
+    """
+    [vin] → [cv]: the kept pieces with a crossfade of 2 * ext[k] seconds at join k; the same picture as an xfade chain.
+    xfade only works in 4:4:4, so ffmpeg converted every frame of the clip for the sake of a few at the joins, and one
+    removed pause made the whole render ~1.6 times slower. Here two copies of the finished timeline are made, one that
+    leaves a piece late (after the crossfade) and one that enters the next piece early (before it). They are the same
+    frames everywhere but at the joins, and only there are they mixed; all the other frames pass untouched.
+    The caller limits both the input (READ_MARGIN: no frame after the last piece gets through select, so ffmpeg would
+    read the video to its very end waiting for one) and the output (the last frame is held a moment longer here).
+    """
+    n = len(segments_rel)
+    starts = [0.0]  # where each piece starts on the finished timeline
+    for a, b in segments_rel:
+        starts.append(starts[-1] + b - a)
+
+    num, _, den = fps.partition("/")
+    rate = float(num) / float(den or 1)
+    # the frame rate filter moves a frame by up to half a frame: the late one leaves that much sooner, or a frame of the
+    # old piece could land just after its crossfade
+    late = [max(0.0, e - 0.5 / rate) for e in ext]
+    early = [-e for e in ext]
+
+    def timeline(edge: Sequence[float]) -> str:  # edge[k]: how much later than join k this copy changes the piece
+        keep, shift, before = [], "", 0.0
+        for k, (a, b) in enumerate(segments_rel):
+            lo = a + edge[k - 1] if k else a
+            hi = b + edge[k] if k < n - 1 else b
+            # half a millisecond early: a frame exactly on the edge must fall on one side in select and in setpts alike
+            lo, hi = lo - 0.0005, hi - 0.0005 if k < n - 1 else hi
+            keep.append(f"gte(t,{lo:.4f})*lt(t,{hi:.4f})")
+            step = a - starts[k] - before
+            before += step
+            shift += f"+{step:.3f}*gte(T,{lo:.4f})"
+        return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
+
+    joins = [(starts[k + 1] - ext[k], 2 * ext[k]) for k in range(n - 1) if ext[k] >= 0.02]
+    steps = max(2, math.ceil(max(d for _t0, d in joins) * rate))  # one per frame of a crossfade
+    parts = [f"[{vin}]format=yuv420p,split=2[pl][pe]", f"[pl]{timeline(late)}[j0]",
+             f"[pe]{timeline(early)},split={steps}" + "".join(f"[e{i}]" for i in range(steps))]
+    for i in range(steps):  # step i of every crossfade: a fixed mix (a per-pixel formula of time is ~10 times slower)
+        when = "+".join(f"gte(t,{t0 + d * i / steps:.4f})*lt(t,{t0 + d * (i + 1) / steps:.4f})" for t0, d in joins)
+        out = "cv" if i == steps - 1 else f"j{i + 1}"
+        parts.append(f"[j{i}][e{i}]blend=all_mode=normal:all_opacity={1 - (i + 0.5) / steps:.4f}:enable='{when}'[{out}]")
+    return ";".join(parts)
+
+
 def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ain: str = "0:a",
-                  smooth: float = SMOOTH, vpost: Optional[Callable[[int, float], str]] = None) -> str:
+                  smooth: float = SMOOTH, vpost: Optional[Callable[[int, float], str]] = None,
+                  fps: Optional[str] = None) -> str:
     """
     filter_complex part that keeps only segments_rel of the input and joins them into [cv] (+ [ca]).
     smooth > 0: each join is a short crossfade (picture and sound) instead of a hard jump. Both sides
@@ -280,6 +344,8 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
     (the 9:16 crop per piece, see vertical_render.segment_crops).
     The input is split explicitly (split/asplit): naming [0:v] once per piece makes ffmpeg queue every decoded
     frame for each piece, which on a 4K source fills gigabytes of memory in seconds.
+    fps: the source's frame rate ("30000/1001"). With it (and without vpost) the picture is joined by _smooth_joins
+    instead of xfade, several times cheaper.
     """
     post = (lambda k, lead: "," + vpost(k, lead)) if vpost else (lambda k, lead: "")
     n = len(segments_rel)
@@ -307,12 +373,16 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
         parts.append("".join(ins) + f"concat=n={n}:v=1:a={1 if audio else 0}[cv]" + ("[ca]" if audio else ""))
         return ";".join(parts)
 
+    fast = fps is not None and vpost is None
+    if fast:
+        head = [_smooth_joins(segments_rel, ext, fps, vin), *head[1:]]
     parts, lens = list(head), []
     for k, (a, b) in enumerate(segments_rel):
         a2 = a - (ext[k - 1] if k > 0 else 0.0)
         b2 = b + (ext[k] if k < n - 1 else 0.0)
         lens.append(b2 - a2)
-        parts.append(f"[{vsrc(k)}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
+        if not fast:
+            parts.append(f"[{vsrc(k)}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
         if audio:
             parts.append(f"[{asrc(k)}]atrim=start={a2:.3f}:end={b2:.3f},asetpts=PTS-STARTPTS[a{k}]")
     vprev, aprev, total = "v0", "a0", lens[0]
@@ -321,11 +391,13 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
         vout = "cv" if k == n - 1 else f"vx{k}"
         aout = "ca" if k == n - 1 else f"ax{k}"
         if d >= 0.04:
-            parts.append(f"[{vprev}][v{k}]xfade=transition=fade:duration={d:.3f}:offset={total - d:.3f}[{vout}]")
+            if not fast:
+                parts.append(f"[{vprev}][v{k}]xfade=transition=fade:duration={d:.3f}:offset={total - d:.3f}[{vout}]")
             if audio:
                 parts.append(f"[{aprev}][a{k}]acrossfade=d={d:.3f}:c1=tri:c2=tri[{aout}]")
         else:
-            parts.append(f"[{vprev}][v{k}]concat=n=2:v=1:a=0[{vout}]")
+            if not fast:
+                parts.append(f"[{vprev}][v{k}]concat=n=2:v=1:a=0[{vout}]")
             if audio:
                 parts.append(f"[{aprev}][a{k}]concat=n=2:v=0:a=1[{aout}]")
             d = 0.0
@@ -339,7 +411,7 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline)."""
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
-    filters = [concat_filter(segs, audio), concat_filter(segs, audio, smooth=0)]
+    filters = [concat_filter(segs, audio, fps=source_fps(source)), concat_filter(segs, audio, smooth=0)]
     if audio and mute_filter:
         filters = [f + f";[ca]{mute_filter}[cam]" for f in filters]
     out = Path(output_path)
@@ -352,7 +424,8 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     try:
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
             cmd = lambda hw, fc=fc, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
+                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-t", f"{end - start + READ_MARGIN:.3f}", "-i", os.path.abspath(source),
+                "-t", f"{sum(b - a for a, b in segs):.3f}",
                 "-filter_complex", frames_to_cpu(hw, fc), "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                 *enc, "-movflags", "+faststart", *clean_metadata_args(), str(tmp.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=True, text=True, encoding="utf-8", errors="replace")

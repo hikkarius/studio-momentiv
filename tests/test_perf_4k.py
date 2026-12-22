@@ -1,8 +1,10 @@
 """Speed and memory on big sources (4K): one decode for faces + cuts, the decoder stops at the clip's end,
 pause cuts don't queue whole frames per piece, hardware decoding falls back to the CPU."""
+import re
 import shutil
 import subprocess
 
+import numpy as np
 import pytest
 
 import hwdec
@@ -31,7 +33,7 @@ def test_hardware_decoding_falls_back_to_cpu(monkeypatch):
     monkeypatch.setattr(hwdec.subprocess, "run", fake_run)
     monkeypatch.setitem(hwdec.HWDEC, "on", True)
     proc = hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5)
-    assert proc.returncode == 0 and calls == [["ffmpeg", "-hwaccel", "auto", "-i", "x"], ["ffmpeg", "-i", "x"]]
+    assert proc.returncode == 0 and calls == [["ffmpeg", "-hwaccel", "cuda", "-i", "x"], ["ffmpeg", "-i", "x"]]
     calls.clear()
     monkeypatch.setitem(hwdec.HWDEC, "on", False)
     hwdec.run_decoding(lambda hw: ["ffmpeg", *hw, "-i", "x"], timeout=5)
@@ -79,14 +81,14 @@ def test_av1_decoders(monkeypatch):
     monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libdav1d", "libaom-av1", "av1"})
     monkeypatch.setitem(hwdec.HWDEC, "on", True)
     hwdec._gpu_good.add("av1")  # this GPU passed the test decode
-    assert hwdec.decode_tries("x.webm") == [["-hwaccel", "auto", "-c:v", "av1"], ["-c:v", "libdav1d"], []]
+    assert hwdec.decode_tries("x.webm") == [["-hwaccel", "cuda", "-c:v", "av1"], ["-c:v", "libdav1d"], []]
     monkeypatch.setitem(hwdec.HWDEC, "on", False)
     assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
     monkeypatch.setattr(hwdec, "available_decoders", lambda: {"libaom-av1", "av1"})
     assert hwdec.decode_tries("x.webm") == [[]]
     monkeypatch.setattr(hwdec, "video_codec", lambda s: "h264")
     monkeypatch.setitem(hwdec.HWDEC, "on", True)
-    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "auto"], []]
+    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "cuda"], []]
 
 
 def test_gpu_without_av1_decoding_is_skipped_after_a_quick_test(monkeypatch):
@@ -133,7 +135,7 @@ def test_a_gpu_that_failed_once_is_tried_again_later(monkeypatch):
     clock[0] += hwdec.RECHECK_AFTER - 1
     assert hwdec.decode_tries("x.mp4") == [[]]
     clock[0] += 2
-    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "auto"], []]
+    assert hwdec.decode_tries("x.mp4") == [["-hwaccel", "cuda"], []]
     assert not hwdec._gpu_bad and not hwdec._bad_until
 
 
@@ -146,14 +148,14 @@ def test_av1_gpu_test_is_repeated_once_and_rechecked_after_a_failure(monkeypatch
     results = iter([1, 0])  # the first test decode fails (GPU busy), the second passes
 
     monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, next(results), b"", b""))
-    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "auto", "-c:v", "av1"]  # not written off by one failure
+    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "cuda", "-c:v", "av1"]  # not written off by one failure
     # a GPU that fails every test is skipped for a while, then tried again
     hwdec._gpu_good.clear()
     monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 1, b"", b"busy"))
     assert hwdec.decode_tries("x.webm") == [["-c:v", "libdav1d"], []]
     clock[0] += hwdec.RECHECK_AFTER + 1
     monkeypatch.setattr(hwdec.subprocess, "run", lambda cmd, **kw: subprocess.CompletedProcess(cmd, 0, b"", b""))
-    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "auto", "-c:v", "av1"]
+    assert hwdec.decode_tries("x.webm")[0] == ["-hwaccel", "cuda", "-c:v", "av1"]
 
 
 def test_a_run_that_fails_everywhere_keeps_the_gpu(monkeypatch):
@@ -248,7 +250,7 @@ def test_cuda_scale_try_comes_first_and_is_dropped_after_a_failure(monkeypatch):
 def test_frames_to_cpu_only_touches_graphs_with_frames_on_the_gpu():
     graph = "[0:v]split=2[a][b];[a]crop=100:100[v]"
     assert hwdec.frames_to_cpu(["-c:v", "libdav1d"], graph) == graph
-    assert hwdec.frames_to_cpu(["-hwaccel", "auto"], graph) == graph
+    assert hwdec.frames_to_cpu(["-hwaccel", "cuda"], graph) == graph
     gpu = hwdec.frames_to_cpu(["-hwaccel", "cuda", "-hwaccel_output_format", "cuda"], graph)
     assert gpu == "[0:v]hwdownload,format=nv12[hwd];[hwd]split=2[a][b];[a]crop=100:100[v]"
     # boxblur would blur the interleaved colour plane of nv12 as one: it gets planar frames
@@ -307,3 +309,89 @@ def test_blur_entry_size_only_for_big_whole_frame_pictures():
     assert blur_entry_size(Layout("track"), 3840, 2160) is None  # face windows need the real pixels
     # a source crop: the cropped part (1920 wide) must still reach 1080, so the whole frame goes to 2160 wide
     assert blur_entry_size(Layout("blur"), 3840, 2160, crop=[0.0, 0.0, 0.5, 0.5]) == (2160, 1216)
+
+
+def _formats(args, graph):
+    """Pixel formats ffmpeg really picks inside a filter graph (its verbose log)."""
+    log = subprocess.run(["ffmpeg", "-hide_banner", "-v", "verbose", *args, "-filter_complex", graph, "-map", "[v]",
+                          "-t", "0.3", "-f", "null", "-"], capture_output=True, text=True, timeout=60)
+    assert log.returncode == 0, log.stderr[-600:]
+    return log.stderr
+
+
+@needs_ffmpeg
+def test_pause_joins_keep_the_video_in_420():
+    """xfade refuses nv12 (what the GPU gives): so the joins do without it."""
+    joined = pauses.concat_filter([(0.0, 0.5), (1.5, 2.0)], False, fps="30")
+    out = _formats(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=2"],
+                   "[0:v]format=nv12[hwd];" + joined.replace("[0:v]", "[hwd]") + ";[cv]null[v]")
+    assert "444p" not in out
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("fps", ["30", "24", "30000/1001", "50"])
+def test_pause_joins_play_the_right_moment(fps):
+    """The brightness of the source tells its time, so every joined frame shows which moment it plays: within one frame
+    of the plan, crossfades included (uneven cuts, and a gap too short for a crossfade)."""
+    segs = [(0.0, 1.013), (1.777, 2.9), (2.93, 4.05), (4.9, 6.0)]
+    per_sec, rate = 36, eval(fps)
+    graph = pauses.concat_filter(segs, False, fps=fps) + ";[cv]scale=16:16,format=gray[v]"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"nullsrc=s=64x36:r={fps}:d=6,format=yuv420p,geq=lum='16+T*{per_sec}':cb=128:cr=128",
+                          "-filter_complex", graph, "-map", "[v]", "-t", str(sum(b - a for a, b in segs)), "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+    assert raw.returncode == 0, raw.stderr[-600:]
+    seen = (np.frombuffer(raw.stdout, np.uint8).reshape(-1, 256).mean(axis=1)) * 219 / 255 / per_sec  # gray is full range
+    assert abs(len(seen) / rate - sum(b - a for a, b in segs)) <= 1.01 / rate
+
+    def planned(t):
+        pos = 0.0
+        for k, (a, b) in enumerate(segs):
+            half = min(pauses.SMOOTH / 2, (segs[k + 1][0] - b) / 2 - 0.01) if k < len(segs) - 1 else 0
+            end = pos + b - a
+            if half >= 0.02 and abs(t - end) <= half:
+                p = (t - end + half) / (2 * half)
+                return (1 - p) * (a + t - pos) + p * (segs[k + 1][0] + t - end)
+            if t < end:
+                return a + t - pos
+            pos = end
+        return segs[-1][1]
+    off = [abs(s - planned(i / rate)) for i, s in enumerate(seen)]
+    # at a crossfade the mix moves by up to the gap / its length per frame: the plan is met within one frame there too
+    slack = [max(abs(planned((i + d) / rate) - planned(i / rate)) for d in (-1, 1)) + 0.03 for i in range(len(seen))]
+    assert all(o <= s for o, s in zip(off, slack)), [(i, round(o, 3), round(s, 3)) for i, (o, s) in enumerate(zip(off, slack)) if o > s]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("fade", [0.0, 0.1])
+def test_title_emoji_does_not_turn_the_video_into_rgb(tmp_path, fade):
+    from PIL import Image
+    Image.new("RGBA", (vr.OUT_W, vr.OUT_H), (0, 0, 0, 0)).save(tmp_path / "e.png")
+    graph = vr.video_filter(vr.Layout(kind="blur"), 640, 360, None, ".", emoji={"t0": 0.0, "t1": 0.3, "fade": fade})
+    out = _formats(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1,format=yuv420p", "-framerate", "30", "-i", str(tmp_path / "e.png")], graph)
+    assert "main w:1080 h:1920 fmt:yuv420p overlay w:1080 h:1920 fmt:yuva420p" in out
+    assert "main w:1080 h:1920 fmt:rgba" not in out
+
+
+@needs_ffmpeg
+def test_a_render_does_not_read_the_video_past_the_clip(tmp_path, monkeypatch):
+    """A clip with pauses from the start of a long video: ffmpeg used to go on to the end of the file (+50 s for a 20-min 4K one)."""
+    src = tmp_path / "long.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=120", "-f", "lavfi", "-i", "sine=r=48000:d=120",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
+    real, read = subprocess.run, []
+
+    def spy(cmd, **kw):
+        if "-filter_complex" not in cmd:
+            return real(cmd, **kw)
+        text = {**kw, "text": True, "encoding": "utf-8", "errors": "replace"}
+        proc = real([c if c != "error" else "verbose" for c in cmd], **text)
+        read.extend(int(n) for n in re.findall(r"Input stream #0:0 \(video\): (\d+) packets read", proc.stderr))
+        return proc
+    monkeypatch.setattr(subprocess, "run", spy)
+    cuts = [(2.0, 2.6), (4.0, 4.5)]
+    vr.render_vertical(str(src), 1.0, 7.0, str(tmp_path / "v.mp4"), vr.Layout(kind="blur"), None, cuts_rel=cuts)
+    pauses.render_with_cuts(str(src), 1.0, 7.0, [(a + 1, b + 1) for a, b in cuts], str(tmp_path / "c.mp4"))
+    assert len(read) == 2 and max(read) < 24 * 15, read  # 8 s and the frames up to the next keyframe, not 120 s
+    for name in ("v.mp4", "c.mp4"):
+        v, a = (float(real(["ffprobe", "-v", "error", "-select_streams", s, "-show_entries", "stream=duration", "-of", "csv=p=0",
+                            str(tmp_path / name)], capture_output=True, text=True, timeout=20).stdout) for s in ("v", "a"))
+        assert abs(v - 4.9) < 0.045 and abs(v - a) < 0.045, (name, v, a)

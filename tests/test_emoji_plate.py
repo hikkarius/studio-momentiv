@@ -83,8 +83,8 @@ def test_video_filter_overlays_the_emoji_layer_before_the_plate_picture():
     lay = vr.Layout("track", keyframes=[(0.0, 0.5)])
     g = vr.video_filter(lay, 1920, 1080, "subs.ass", "f", emoji={"t0": 0, "t1": 3, "fade": 0.25},
                         plate_pic={"path": "x.png", "x": 50, "y": 50, "size": 50, "all": True})
-    assert "[1:v]format=rgba,fade=t=out:st=2.750:d=0.250:alpha=1[emo]" in g
-    assert "[ev][emo]overlay=0:0:format=auto:enable='between(t,0.000,3.000)'[pv]" in g
+    assert f"[1:v]format=rgba,{vr.STILL_FORMAT},loop=loop=-1:size=1,fade=t=out:st=2.750:d=0.250:alpha=1[emo]" in g
+    assert "[ev][emo]overlay=0:0:format=yuv420:enable='between(t,0.000,3.000)'[pv]" in g
     assert "[2:v]" in g  # the plate picture moved to input 2
     plain = vr.video_filter(lay, 1920, 1080, "subs.ass", "f")
     assert "emo" not in plain and "[v]" in plain

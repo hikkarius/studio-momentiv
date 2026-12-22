@@ -79,7 +79,8 @@ def video_codec(source: str) -> str:
 
 
 def _gpu_args(codec: str) -> List[str]:
-    return ["-hwaccel", "auto", *(["-c:v", "av1"] if codec == "av1" else [])]
+    # not «auto»: on a laptop with two graphics chips it takes the built-in one (AMD through DXVA2), which has no AV1
+    return ["-hwaccel", "cuda", *(["-c:v", "av1"] if codec == "av1" else [])]
 
 
 def _gpu_decodes(source: str, codec: str) -> bool:
@@ -185,7 +186,7 @@ def scale(dec: List[str], w: int, h: int, fmt: str) -> str:
 def frames_to_cpu(dec: List[str], graph: str, size: Optional[Tuple[int, int]] = None) -> str:
     """filter_complex text for the decoder options dec (one of decode_tries(..., gpu_scale=True)) when the whole
     filter graph works on ordinary frames: with frames kept on the GPU they are copied to memory first. Decoding on
-    the GPU and copying the frames out in one go is ~2.5x faster than ffmpeg's own copy (-hwaccel auto) for a 4K
+    the GPU and copying the frames out in one go is ~2.5x faster than ffmpeg's own copy (-hwaccel cuda alone) for a 4K
     source: 3 s instead of 7.5 s for 30 s of AV1. The graph must read the source only as [0:v].
     size=(w, h): the graph was built for a source scaled to that size (even numbers): the frames are scaled right
     where they enter, on the GPU when they are there (before the copy: the CPU never sees the 4K picture), else on the CPU."""
