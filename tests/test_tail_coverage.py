@@ -33,6 +33,7 @@ def test_short_video_is_one_window(monkeypatch):
 def test_193_minute_video_gets_windows_of_at_most_20_minutes(monkeypatch):
     seen = _count_windows(monkeypatch, 193, 30)
     assert len(seen) == math.ceil(193 * 60 / MAX_WINDOW_SEC) == 10
+    seen.sort(key=lambda kw: kw["segments"][0]["start"])  # the windows run in parallel, so they end in any order
     for kw in seen:
         span = kw["segments"][-1]["end"] - kw["segments"][0]["start"]
         assert span <= MAX_WINDOW_SEC + 60
