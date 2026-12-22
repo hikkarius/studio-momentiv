@@ -71,6 +71,7 @@ from transcription import (
 from ai_selector import (
     GeminiUnavailableError,
     analyze_and_find_clips,
+    extend_to_payoff,
     validate_clips,
 )
 
@@ -104,6 +105,7 @@ __all__ = [
     "transcribe_video",
     # AI Selection
     "GeminiUnavailableError",
+    "extend_to_payoff",
     "validate_clips",
     "analyze_and_find_clips",
     # Logger

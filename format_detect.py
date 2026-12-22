@@ -8,7 +8,7 @@ the dating show 122). It is only a hint: the user decides, nothing changes the c
 import json
 import logging
 import re
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from constants import FilterMode
 
@@ -68,13 +68,30 @@ _FORMATS = {
     "exposure": FilterMode.EXPOSE,       # prank, hidden camera, loyalty test, confrontation
     "other": None,                       # interview, podcast, lecture, stream, anything else: Viral Hooks
 }
+# What else a mixed video has: strong moments of this kind are taken too (ai_selector, «also»)
+_ALSO = {
+    "humor": "гумор (жарти, іронія, смішні відповіді)",
+    "advice": "поради (конкретний практичний крок, цифра чи інсайт)",
+    "story": "історії (випадок з життя з поворотом і фіналом)",
+    "none": "",
+}
+
+
+class Pick(NamedTuple):
+    """What «Авто» chose. reason: why, in Ukrainian ('' for an ordinary talk); also: the second kind of moments or ''."""
+    mode: FilterMode
+    reason: str = ""
+    also: str = ""
+
+
 _FORMAT_SCHEMA = {
     "type": "object",
     "properties": {
         "format": {"type": "string", "enum": list(_FORMATS)},
+        "also": {"type": "string", "enum": list(_ALSO)},
         "reason": {"type": "string"},
     },
-    "required": ["format", "reason"],
+    "required": ["format", "also", "reason"],
 }
 _SAMPLE_CHARS = 1500
 
@@ -96,9 +113,9 @@ def _samples(segments: list[dict], duration: float) -> str:
     return "\n---\n".join(p for p in parts if p)
 
 
-def classify_with_gemini(segments: list[dict], duration: float, client=None) -> Optional[tuple[Optional[FilterMode], str]]:
-    """Ask Gemini which kind of video this is. Returns (mode or None for «ordinary talk», reason),
-    or None when it cannot be asked or answers nonsense: the caller then uses suggest_mode()."""
+def classify_with_gemini(segments: list[dict], duration: float, client=None) -> Optional[Pick]:
+    """Ask Gemini which kind of video this is (and what else is mixed in it), or None when it cannot be asked or answers
+    nonsense: the caller then uses suggest_mode()."""
     if not segments or duration < 180:
         return None
     try:
@@ -110,7 +127,10 @@ def classify_with_gemini(segments: list[dict], duration: float, client=None) -> 
             "round_show (ведучий ставить питання, учасники відповідають: знайомства, вікторина, гра, опитування), "
             "exposure (розіграш, прихована камера, перевірка вірності, конфронтація), "
             "other (інтерв'ю, подкаст, лекція, стрім, будь-що інше). "
-            "Відповідай лише JSON: format і reason (одне коротке речення українською, чому саме так).\n\n"
+            "Поле also: чого ще у відео ПОМІТНО багато, крім головного формату: humor (жарти), advice (практичні поради), "
+            "story (історії з життя), none (нічого помітного; якщо сумніваєшся, теж none; для standup не пиши humor). "
+            "Відповідай лише JSON: format, also і reason (коротка причина українською, до 6 слів, без назви формату, "
+            "наприклад: «багато сміху в залі», «ведучий ставить питання учасникам»).\n\n"
             + _samples(segments, duration)
         )
         last_error = None
@@ -120,7 +140,8 @@ def classify_with_gemini(segments: list[dict], duration: float, client=None) -> 
                 data = json.loads(response.text)
                 fmt = data.get("format")
                 if fmt in _FORMATS:
-                    return _FORMATS[fmt], str(data.get("reason") or "").strip()
+                    also = "" if (fmt, data.get("also")) == ("standup", "humor") else _ALSO.get(data.get("also"), "")
+                    return Pick(_FORMATS[fmt] or FilterMode.VIRAL_HOOKS, str(data.get("reason") or "").strip().rstrip("."), also)
             except Exception as e:  # a hint must never break the analysis
                 last_error = e
         if last_error:
@@ -130,11 +151,9 @@ def classify_with_gemini(segments: list[dict], duration: float, client=None) -> 
     return None
 
 
-def pick_mode(segments: list[dict], duration: float, client=None) -> Optional[tuple[FilterMode, str]]:
-    """The mode «Авто» runs: Gemini first, text statistics when Gemini cannot answer.
-    None means ordinary talk: Viral Hooks."""
+def pick_mode(segments: list[dict], duration: float, client=None) -> Pick:
+    """The mode «Авто» runs: Gemini first, text statistics when Gemini cannot answer, Viral Hooks for an ordinary talk."""
     answered = classify_with_gemini(segments, duration, client)
     if answered is not None:
-        mode, reason = answered
-        return (mode, reason or "формат визначив Gemini") if mode else None
-    return suggest_mode(segments, duration)
+        return answered
+    return Pick(*(suggest_mode(segments, duration) or (FilterMode.VIRAL_HOOKS,)))

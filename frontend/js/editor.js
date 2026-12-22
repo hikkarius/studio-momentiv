@@ -2459,6 +2459,7 @@ const Editor = (() => {
     st.anchor = 0;
     st.tab = "text";
     $("edProjTitle").textContent = project.title || "Відео";
+    renderSearchMode(project);
     $("edProjMeta").textContent = `${fmtS(project.duration || 0)} · ${clips.length} кліпів`;
     const v = video();
     v.src = `/api/media?path=${encodeURIComponent(project.preview_path || project.source_path)}`;
@@ -2500,6 +2501,15 @@ const Editor = (() => {
     el.classList.toggle("wait", st.waiting);
   }
   document.addEventListener("studio:activity", () => { if (st.building) updateChip(); });
+  /** «Шукати кліпи заново»: under it, how these clips were searched, and why when «Авто» picked it. */
+  function renderSearchMode(project) {
+    const raw = project.search_mode || "", auto = raw.startsWith("Auto: ");
+    const name = raw.includes("(") ? raw.replace("Auto: ", "").split(" (")[0] : ""; // older videos: unknown
+    const b = $("edReanalyze");
+    b.querySelector("small").textContent = name ? `зараз: ${auto ? "Авто · " : ""}${name}` : "інший набір моментів";
+    b.title = (name && project.search_note ? `«Авто» обрало «${name}»: ${project.search_note}.\n` : "") + REANALYZE_HINT;
+  }
+  const REANALYZE_HINT = "Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.";
   let waitTimer = 0, copyTimer = 0;
   function setWaiting(on) {
     clearTimeout(waitTimer);

@@ -56,7 +56,7 @@ def test_gemini_answer_is_used(monkeypatch):
     monkeypatch.setattr(ai_selector, "_generate",
                         lambda c, m, p, s, t: _Resp('{"format": "standup", "reason": "жарти для залу"}'))
     segs = _segs(200, 3.0, 0, "joke")
-    assert classify_with_gemini(segs, 1800, client=object()) == (FilterMode.COMEDY, "жарти для залу")
+    assert classify_with_gemini(segs, 1800, client=object()) == (FilterMode.COMEDY, "жарти для залу", "")
     assert pick_mode(segs, 1800, client=object())[0] == FilterMode.COMEDY
 
 
@@ -66,7 +66,7 @@ def test_gemini_other_means_viral_even_when_statistics_say_show(monkeypatch):
     monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
     monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp('{"format": "other", "reason": "інтерв\'ю"}'))
     segs = _segs(900, 1.5, 1, "pregunta amigo")
-    assert pick_mode(segs, 1800, client=object()) is None
+    assert pick_mode(segs, 1800, client=object()) == (FilterMode.VIRAL_HOOKS, "інтерв'ю", "")
 
 
 def test_gemini_failure_falls_back_to_statistics(monkeypatch):
@@ -87,3 +87,19 @@ def test_gemini_garbage_falls_back(monkeypatch):
     monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
     monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp("not json"))
     assert classify_with_gemini(_segs(200, 3.0, 0), 1800, client=object()) is None
+
+
+def test_a_mixed_video_names_its_second_kind(monkeypatch):
+    import ai_selector
+    from format_detect import pick_mode
+    monkeypatch.setattr(ai_selector, "available_models", lambda: ["m1"])
+    answer = {"text": '{"format": "other", "also": "humor", "reason": "подкаст із жартами."}'}
+    monkeypatch.setattr(ai_selector, "_generate", lambda c, m, p, s, t: _Resp(answer["text"]))
+    segs = _segs(200, 3.0, 0, "joke")
+    pick = pick_mode(segs, 1800, client=object())
+    assert pick.mode == FilterMode.VIRAL_HOOKS and pick.reason == "подкаст із жартами" and "гумор" in pick.also
+    # humour in a stand-up is not a second kind; «none» and an unknown word mean nothing else
+    for text in ('{"format": "standup", "also": "humor", "reason": "x"}', '{"format": "other", "also": "none", "reason": "x"}',
+                 '{"format": "other", "also": "???", "reason": "x"}'):
+        answer["text"] = text
+        assert pick_mode(segs, 1800, client=object()).also == ""

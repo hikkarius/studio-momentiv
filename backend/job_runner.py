@@ -20,11 +20,12 @@ from typing import Any, Callable, Dict, List, Optional, Set
 import timings
 from backend import db
 from format_detect import is_auto, pick_mode, suggest_mode
-from constants import resolve_filter_mode
+from constants import FilterMode, resolve_filter_mode
 from core import (
     analyze_and_find_clips,
     app_config,
     transcribe_video,
+    extend_to_payoff,
     validate_clips,
 )
 from ai_selector import (
@@ -229,9 +230,11 @@ def find_clips_for(
     canonical_filter: Any,
     progress: Callable[[float, str], None] = lambda p, m: None,
     stories: bool = False,
+    also: str = "",
 ) -> List[Dict[str, Any]]:
     """
     Transcript → finished clips (not saved): reaction hints, Gemini, sentence boundaries, re-ranking.
+    also: the second kind of moments «Авто» saw in a mixed video.
     """
     video_path = proj["source_path"]
 
@@ -245,6 +248,10 @@ def find_clips_for(
         progress(0.58, "Стрім: шукаю реакції (крик, сміх, чат)...")
         with timings.step("stream_reactions"):
             hints = _reaction_hints(project_id, video_path)
+    elif canonical_filter in (FilterMode.COMEDY, FilterMode.SHOW_ROUND) and app_config.clips.laugh_hints:
+        progress(0.58, "Слухаю, де сміявся зал...")
+        with timings.step("laugh_hints"):
+            hints = _laugh_hints(project_id, video_path, words)
     if hints:
         ai_segments = _mark_hints(project_id, segments, hints)
 
@@ -270,6 +277,7 @@ def find_clips_for(
                 detected_lang=detected_lang,
                 target_len=target_len,
                 done_windows=done_windows,
+                also=also,
             )
     except GeminiIncompleteError as e:
         if e.done:
@@ -285,7 +293,7 @@ def find_clips_for(
                 c[k] = re.sub(r"\[реакція:[^\]]*\]\s*", "", c[k]).strip()
     # Loose sanity check only: the refiner below snaps short clips out to full sentences
     with timings.step("refine"):
-        rough = validate_clips(raw_candidates, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+        rough = validate_clips(extend_to_payoff(raw_candidates, max_len), proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
         valid_clips = refine_clips(
             rough,
             words,
@@ -305,7 +313,7 @@ def find_clips_for(
 
     with timings.step("gap_fill"):
         valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
-                                 min_len, max_len, target_len, progress)
+                                 min_len, max_len, target_len, progress, also)
 
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
@@ -353,7 +361,7 @@ def find_gaps(clips: List[Dict[str, Any]], duration: float, min_gap: float = GAP
 
 
 def _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
-               min_len, max_len, target_len, progress):
+               min_len, max_len, target_len, progress, also=""):
     """Safety net for long videos: ask Gemini again about stretches that got no clips. Never fails the job."""
     try:
         gaps = find_gaps(valid_clips, proj["duration"])
@@ -366,12 +374,12 @@ def _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filt
             progress(0.88, f"Дивлюся ще раз ділянку {int(g_start // 60)}–{int(g_end // 60)} хв...")
             try:
                 raw = find_clips_in_range(part, want, min_len, max_len, canonical_filter,
-                                          detected_lang, target_len)
+                                          detected_lang, target_len, also=also)
             except Exception as e:  # noqa: BLE001 - the main result stands without the extra clips
                 log.warning(f"Gap {g_start:.0f}-{g_end:.0f}s: extra search failed ({e}); keeping what we have")
                 continue
             raw = [c for c in raw if g_start - 5 <= float(c.get("start", -1)) and float(c.get("end", 0)) <= g_end + 5]
-            rough = validate_clips(raw, proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
+            rough = validate_clips(extend_to_payoff(raw, max_len), proj["duration"], min_len=8, max_len=max_len + 30, tolerance=0)
             added += refine_clips(
                 rough, words, video_duration=proj["duration"], count=want, min_len=min_len, max_len=max_len,
                 max_overlap=app_config.clips.max_overlap_sec, segments=part, merge=False)
@@ -474,18 +482,18 @@ def _run_analyze_worker_locked(
         if not segments:
             raise RuntimeError("У відео не виявлено мовлення або транскрипція порожня.")
 
-        hint_text = ""
+        hint_text = picked = also = ""
         with timings.step("search_mode", "Gemini" if is_auto(filter_mode) else "text statistics"):
             if is_auto(filter_mode):
-                hint = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
+                auto = pick_mode(segments, proj["duration"])  # Gemini first, text statistics if it cannot answer
             else:
                 hint = suggest_mode(segments, proj["duration"])
         if is_auto(filter_mode):  # «Авто»: the transcript tells which kind of show this is
-            canonical_filter = hint[0] if hint else resolve_filter_mode("Viral Hooks")
-            log.info("Auto search mode → %s", canonical_filter.value)
+            canonical_filter, picked, also = auto
+            log.info("Auto search mode → %s%s", canonical_filter.value, f" + {also}" if also else "")
+            name = canonical_filter.value.split(" (")[0]
             broadcast_update(job_id, {"status": "running", "progress": 0.56, "message": (
-                f"Авто: {hint[1]}, шукаю в режимі «{canonical_filter.value.split(' (')[0]}»." if hint
-                else "Авто: звичайна розмова, шукаю вірусні гачки.")})
+                f"Авто: {picked}, шукаю в режимі «{name}»." if picked else f"Авто: шукаю в режимі «{name}».")})
         elif hint and hint[0] != canonical_filter:
             hint_text = f" Підказка: {hint[1]}, спробуйте режим «{hint[0].value.split(' (')[0]}»."
 
@@ -493,6 +501,7 @@ def _run_analyze_worker_locked(
             project_id, proj, segments, words, detected_lang, clips_count, canonical_filter,
             progress=lambda p, m: broadcast_update(job_id, {"status": "running", "progress": p, "message": m}),
             stories=app_config.studio.find_stories if stories is None else bool(stories),
+            also=also,
         )
 
         # 3. Generate structured metadata files in OUTPUT_DIR/{project_id}
@@ -545,6 +554,7 @@ def _run_analyze_worker_locked(
         with timings.step("auto_pauses"):
             apply_auto_pauses(project_id, proj, words, app_config.studio.auto_pauses)
         db.set_project_ai_model(project_id, clip_ai_model(valid_clips))
+        db.set_project_search(project_id, canonical_filter.value, picked if is_auto(filter_mode) else None)
         db.update_project_status(project_id, "ready")
 
         broadcast_update(job_id, {
@@ -640,11 +650,21 @@ def _reaction_hints(project_id: str, source_path: str) -> Dict[str, Any]:
     return hints
 
 
+def _laugh_hints(project_id: str, source_path: str, words: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Where the crowd laughed or clapped in a comedy or a host-led show. Never fails the job."""
+    import reactions
+    try:
+        return {"laughs": reactions.laugh_moments(reactions.loudness_per_second(source_path), words)}
+    except Exception as e:
+        log.warning(f"Laugh hints skipped for {project_id}: {e}")
+        return {}
+
+
 def _mark_hints(project_id: str, segments: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[Dict[str, Any]]:
     import reactions
-    marked, n = reactions.mark_segments(segments, hints.get("loud", []), hints.get("chat", []))
-    log.info(f"Reaction hints for {project_id}: {len(hints.get('loud', []))} loud, {len(hints.get('chat', []))} chat spikes "
-             f"→ {n} marked lines")
+    marked, n = reactions.mark_segments(segments, hints.get("loud", []), hints.get("chat", []), hints.get("laughs", []))
+    log.info(f"Reaction hints for {project_id}: {len(hints.get('loud', []))} loud, {len(hints.get('chat', []))} chat spikes, "
+             f"{len(hints.get('laughs', []))} laughs → {n} marked lines")
     return marked
 
 
@@ -652,7 +672,7 @@ def _apply_signals(clips: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[D
     """Marks the clips where the audience reacted (shown in the editor as the reason the clip was liked)."""
     import reactions
     return [
-        {**c, "signals": reactions.clip_signals(float(c["start"]), float(c["end"]), hints.get("loud", []),
+        {**c, "signals": reactions.clip_signals(float(c["start"]), float(c["end"]), hints.get("loud") or hints.get("laughs", []),
                                                 hints.get("chat", []))}
         for c in clips
     ]

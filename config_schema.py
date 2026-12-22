@@ -35,6 +35,8 @@ class ClipsConfig(BaseModel):
     longer_auto: bool = False
     # «Склеювати сусідні»: clips that follow each other within 2 s become one (up to default_max_len)
     merge_adjacent: bool = False
+    # Comedy and host-led shows: where the crowd laughs or claps goes to Gemini as a hint (reactions.laugh_moments)
+    laugh_hints: bool = True
 
     @model_validator(mode="after")
     def validate_lengths(self) -> ClipsConfig:

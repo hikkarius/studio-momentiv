@@ -19,6 +19,7 @@ from config_loader import CANDIDATE_MODELS, app_config, get_gemini_client
 from clip_refiner import rubric_score
 from constants import FILTER_INSTRUCTIONS, FilterMode, resolve_filter_mode
 from languages import language_name
+import reactions
 
 
 DEFAULT_TITLE_RULE = "'title' — короткий чіпкий заголовок КАПСЛОКОМ мовою відео, що розкриває головну тему моменту (до 5 слів)."
@@ -48,6 +49,25 @@ _MAX_TRANSCRIPT_CHARS: int = 100_000
 # ~400k characters is about 4 hours of speech). Longer videos use windows that overlap by 2 minutes.
 STORY_MAX_CHARS: int = 400_000
 STORY_OVERLAP_SEC: float = 120.0
+
+
+PAYOFF_TAIL = 1.0  # a second of air after the punchline
+
+
+def extend_to_payoff(clips: list[dict], max_len: float) -> list[dict]:
+    """A clip that ends before its own punchline (Gemini's 'payoff_end') runs on to it, within max_len.
+    Answers without the field, or with a payoff outside the clip's reach, stay as they are."""
+    out = []
+    for c in clips:
+        try:
+            start, end, payoff = float(c["start"]), float(c["end"]), float(c["payoff_end"])
+        except (KeyError, TypeError, ValueError):
+            out.append(c)
+            continue
+        if start < end < payoff and payoff - start <= max_len:
+            c = {**c, "end": min(payoff + PAYOFF_TAIL, start + max_len)}
+        out.append(c)
+    return out
 
 
 def validate_clips(
@@ -259,6 +279,7 @@ _CLIPS_SCHEMA: dict = {
             "hook_text": {"type": "string"},
             "caption": {"type": "string"},
             "hashtags": {"type": "array", "items": {"type": "string"}},
+            "payoff_end": {"type": "number"},  # optional: when the punchline / conclusion / reaction is over
         },
         "required": [
             "start", "end", "title", "category", "hook", "emotion", "standalone", "value",
@@ -546,8 +567,10 @@ def _call_gemini_single_window(
     max_chars: int = _MAX_TRANSCRIPT_CHARS,
     overload: Optional["_OverloadWatch"] = None,
     story: bool = False,
+    also: str = "",
 ) -> list[dict]:
     """Sends a single chunk of transcript segments to Gemini and returns parsed clips.
+    also: what else a mixed video has («Авто», format_detect.Pick.also): strong moments of that kind are taken too.
     story: look for whole long stories (min_len…max_len, usually 60–180 s) instead of short moments.
     gate: shared with the other parallel windows (a 503/429 here makes all of them hold off).
     overload: shared by the windows of one analysis; once Google is clearly down, stop asking."""
@@ -572,6 +595,9 @@ def _call_gemini_single_window(
 
     canonical_mode = resolve_filter_mode(filter_mode)
     filter_hint = FILTER_INSTRUCTIONS.get(canonical_mode, "Цікаві завершені думки")
+    if also:
+        filter_hint += (f"\n  Це головний стиль відео, але в ньому трапляється й інше: {also}. Якщо в цьому фрагменті є "
+                        "СИЛЬНИЙ момент такого типу, бери і його; слабкий заради різноманіття не бери.")
 
     lang = language_name(detected_lang)
     if (detected_lang or "uk").lower() == "uk":
@@ -584,7 +610,13 @@ def _call_gemini_single_window(
         )
 
     reaction_hint = ""
-    if "[реакція:" in transcript_text:  # stream recordings: reactions.mark_segments
+    if reactions.LAUGH_MARK in transcript_text:  # comedy and host-led shows: laughter of the crowd
+        reaction_hint = (
+            f"\nПозначки «{reactions.LAUGH_MARK}]» — не мовлення, а підказки: одразу після цих слів зал сміявся або аплодував. "
+            "Жарт чи відповідь перед такою позначкою спрацювали на живих людях: перевір їх першими, бери момент з його "
+            "підводкою і закінчуй на реакції. Не копіюй позначки в 'hook_text' і не обирай кліп лише через позначку.\n"
+        )
+    elif reactions.MARK in transcript_text:  # stream recordings: reactions.mark_segments
         reaction_hint = (
             "\nЦе запис стріму. Позначки «[реакція: ...]» — не мовлення, а підказки: у цю мить стрімер різко "
             "голоснішав (крик, сміх) або чат вибухнув повідомленнями. Такі місця часто найвірусніші: перевір їх "
@@ -617,7 +649,7 @@ def _call_gemini_single_window(
         "Кожна історія має бути САМОДОСТАТНЬОЮ: зрозумілою без решти відео, починатися з початку речення й "
         "закінчуватися завершеною фразою. Історії НЕ повинні перетинатися між собою."
         if story else
-        "Обирай НАЙВІРУСНІШІ моменти: сильний хук у перші 1-3 секунди, емоція, несподіванка,\n"
+        "Обирай НАЙВІРУСНІШІ моменти: сильний хук у перші 3 секунди, емоція, несподіванка,\n"
         "суперечлива думка, смішний або цінний інсайт. Кожен кліп має бути САМОДОСТАТНІМ:\n"
         "зрозумілим без решти відео, починатися з початку речення й закінчуватися завершеною фразою\n"
         "(не обривай речення). Кліпи НЕ повинні перетинатися між собою."
@@ -656,11 +688,12 @@ def _call_gemini_single_window(
 6. 'hook_text' — точна перша фраза з транскрипції, з якої починається фрагмент.
 7. 'caption' — захоплюючий текст-опис для публікації в соцмережах (1-2 речення).
 8. 'hashtags' — список із 4 релевантних хештегів, наприклад: ["#shorts", "#інсайти", "#тренди", "#мотивація"].
+9. 'payoff_end' — секунда, коли закінчилась розв'язка кліпу: панчлайн, висновок або реакція, заради якої його дивляться. 'end' не може бути раніше.
 
 Мова: {lang_rule}
 
 Поверни результат ВИКЛЮЧНО у валідному JSON масиві об'єктів:
-[{{"start": 10.0, "end": 42.5, "title": "{example_title}", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"]}}]
+[{{"start": 10.0, "end": 42.5, "title": "{example_title}", "category": "content", "hook": 8, "emotion": 6, "standalone": 9, "value": 7, "reason": "Розповідає про фатальну помилку підприємців і чим вона закінчилась.", "hook_text": "Найбільша помилка, якої припускаються майже всі...", "caption": "Головна помилка, якої припускаються майже всі! Дивіться до кінця.", "hashtags": ["#shorts", "#помилки", "#інсайти", "#тренди"], "payoff_end": 41.8}}]
 """
     last_err = ""
     error_kinds: list[str] = []
@@ -836,7 +869,7 @@ def _window_with_rate_retry(index: int, total: int, **kwargs) -> list[dict]:
 
 
 def window_key(segments: list[dict], count: int, min_len: int, max_len: int, filter_mode: str,
-               detected_lang: str, target_len: Optional[float]) -> str:
+               detected_lang: str, target_len: Optional[float], also: str = "") -> str:
     """Identifies one window's request, so a finished window can be reused after a pause or restart."""
     sig = {
         "n": len(segments),
@@ -847,6 +880,8 @@ def window_key(segments: list[dict], count: int, min_len: int, max_len: int, fil
         "filter": resolve_filter_mode(filter_mode), "lang": detected_lang,
         "target": round(float(target_len), 1) if target_len else None,
     }
+    if also:
+        sig["also"] = also
     return hashlib.sha1(json.dumps(sig, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:16]
 
 
@@ -869,6 +904,7 @@ def find_clips_in_range(
     detected_lang: str,
     target_len: Optional[float] = None,
     client=None,
+    also: str = "",
 ) -> list[dict]:
     """One extra request for a stretch of the video that got no clips (gap-fill). Raises like a window."""
     if not segments:
@@ -878,7 +914,7 @@ def find_clips_in_range(
         client=client or get_gemini_client(),
         segments=segments, count=count, min_len=min_len, max_len=max_len,
         filter_mode=filter_mode, detected_lang=detected_lang, target_len=target_len,
-        gate=None, overload=_OverloadWatch(),
+        gate=None, overload=_OverloadWatch(), also=also,
     )
 
 
@@ -892,6 +928,7 @@ def analyze_and_find_clips(
     detected_lang: str = "uk",
     target_len: Optional[float] = None,
     done_windows: Optional[dict] = None,
+    also: str = "",
 ) -> list[dict]:
     """
     High-level AI clip selector with context protection and smart chunking.
@@ -934,7 +971,7 @@ def analyze_and_find_clips(
             f"into {len(windows)} chronological windows (~{per_window} clips per window)."
         )
 
-    keys = [window_key(w, per_window, min_len, max_len, filter_mode, detected_lang, target_len) for w in windows]
+    keys = [window_key(w, per_window, min_len, max_len, filter_mode, detected_lang, target_len, also) for w in windows]
     done: dict = {k: v for k, v in (done_windows or {}).items() if k in keys}
     if done:
         log.info(f"Reusing {len(done)} of {len(windows)} windows analysed before; asking Gemini only for the rest")
@@ -955,6 +992,7 @@ def analyze_and_find_clips(
             target_len=target_len,
             gate=gate,
             overload=overload,
+            also=also,
         )
 
     pending = [i for i, k in enumerate(keys) if k not in done]
