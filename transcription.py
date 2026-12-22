@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import time
 import threading
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Callable, Optional
 
@@ -221,6 +222,88 @@ def _open_stream(transcribe, source, kwargs: dict, cfg_lang: str, status_cb):
     return stream, info, lang
 
 
+LANG_PROBE_STEPS_S = (240, 900)  # how much of the start to listen to when detecting the language, then all of it
+LANG_PROBE_SPEECH_S = 35.0  # speech needed before the cut-off: Whisper looks at the first 30 s of it
+
+
+def _vad_options(vad_params: Optional[dict]):
+    """The VadOptions the batched pipeline builds itself (speech pieces up to the 30 s chunk length)."""
+    from faster_whisper.vad import VadOptions
+
+    params = dict(vad_params or {})
+    params.pop("max_speech_duration_s", None)
+    return VadOptions(**params, max_speech_duration_s=30)
+
+
+def detect_language_quick(model, audio, vad_params: Optional[dict]) -> tuple[str, float]:
+    """Language of the video without a pass over all of it: runs the VAD on the first minutes only and
+    asks Whisper about the first 30 s of speech, the same audio the full pipeline would have used.
+    Listens to more of the start (up to everything) while there is not enough speech yet."""
+    import numpy as np
+    from faster_whisper.vad import collect_chunks, get_speech_timestamps
+
+    opts = _vad_options(vad_params)
+    total = audio.shape[0]
+    steps = [int(s * SAMPLE_RATE) for s in LANG_PROBE_STEPS_S if s * SAMPLE_RATE < total] + [total]
+    for n in steps:
+        sub = audio[:n]
+        chunks = get_speech_timestamps(sub, opts)
+        if n < total:  # a piece near the cut-off may be cut in the middle
+            chunks = [c for c in chunks if c["end"] <= n - 2 * SAMPLE_RATE]
+            if sum(c["end"] - c["start"] for c in chunks) / SAMPLE_RATE < LANG_PROBE_SPEECH_S:
+                continue
+        if not chunks:
+            break
+        audio_chunks, _meta = collect_chunks(sub, chunks, max_duration=30)
+        fe = model.feature_extractor
+        feats = [fe(c)[..., :-1] for c in audio_chunks]
+        feats.append(np.full((model.model.n_mels, 1), -1.5, dtype="float32"))
+        lang, prob, _all = model.detect_language(features=np.concatenate(feats, axis=1))
+        return lang, prob
+    # no speech found: let Whisper look at the very beginning, as it would have done anyway
+    lang, prob, _all = model.detect_language(audio=audio)
+    return lang, prob
+
+
+def _pin_language(model, audio, kwargs: dict, cfg_lang: str, status_cb) -> str:
+    """With language «auto»: detects it once, quickly, and sets it (with its VAD settings and prompt) in
+    kwargs, so the transcription starts once and the VAD runs once. Otherwise returns the chosen language."""
+    if cfg_lang != AUTO:
+        return cfg_lang
+    with timings.step("language"):
+        lang, prob = detect_language_quick(model, audio, vad_parameters(AUTO))
+    log.info(f"Detected language (faster-whisper): {lang} (p={prob:.2f})")
+    kwargs["language"] = lang
+    kwargs["vad_parameters"] = vad_parameters(lang)
+    if lang in INITIAL_PROMPTS:
+        kwargs["initial_prompt"] = INITIAL_PROMPTS[lang]
+    return lang
+
+
+@contextmanager
+def _vad_memo():
+    """Within the block the VAD of faster-whisper remembers its answer for the same audio and settings:
+    the pipeline and the search for unheard speech then share one pass over the audio."""
+    import copy
+
+    import faster_whisper.transcribe as fwt
+
+    real = fwt.get_speech_timestamps
+    memo: dict = {}
+
+    def cached(audio, options=None, **kw):
+        key = (id(audio), getattr(audio, "shape", None), repr(options), repr(sorted(kw.items())))
+        if key not in memo:
+            memo[key] = real(audio, options, **kw)
+        return copy.deepcopy(memo[key])
+
+    fwt.get_speech_timestamps = cached
+    try:
+        yield cached
+    finally:
+        fwt.get_speech_timestamps = real
+
+
 def _duration(info) -> float:
     try:
         return float(getattr(info, "duration", 0.0) or 0.0)
@@ -316,12 +399,10 @@ def merge_refilled_words(words: list[dict], refills: dict) -> list[dict]:
 
 
 def _speech_regions(audio, vad_parameters: Optional[dict]) -> list[tuple[float, float]]:
-    from faster_whisper.vad import VadOptions, get_speech_timestamps
+    import faster_whisper.transcribe as fwt  # its get_speech_timestamps is the one _vad_memo remembers
 
-    params = dict(vad_parameters or {})
-    params["max_speech_duration_s"] = 30
     return [(c["start"] / SAMPLE_RATE, c["end"] / SAMPLE_RATE)
-            for c in get_speech_timestamps(audio, VadOptions(**params))]
+            for c in fwt.get_speech_timestamps(audio, _vad_options(vad_parameters))]
 
 
 def _refill_gaps(model, audio, gaps, kwargs: dict) -> dict:
@@ -344,12 +425,13 @@ def _batched_pass(model, audio, kwargs: dict, cfg_lang: str, status_cb, batch_si
     from faster_whisper import BatchedInferencePipeline
 
     pipe = BatchedInferencePipeline(model)
-    stream, info, lang = _open_stream(
-        lambda src, **kw: pipe.transcribe(src, batch_size=batch_size, **kw), audio, kwargs, cfg_lang, status_cb
-    )
-    _segs, words = consume_segments(stream, _duration(info), status_cb, label)
-
-    gaps = find_unheard_regions(_speech_regions(audio, kwargs.get("vad_parameters")), words)
+    cfg_lang = _pin_language(model, audio, kwargs, cfg_lang, status_cb)
+    with _vad_memo():
+        stream, info, lang = _open_stream(
+            lambda src, **kw: pipe.transcribe(src, batch_size=batch_size, **kw), audio, kwargs, cfg_lang, status_cb
+        )
+        _segs, words = consume_segments(stream, _duration(info), status_cb, label)
+        gaps = find_unheard_regions(_speech_regions(audio, kwargs.get("vad_parameters")), words)
     if gaps:
         refills = _refill_gaps(model, audio, gaps, kwargs)
         before = len(words)
@@ -413,6 +495,12 @@ def faster_whisper_pass(model, audio_path: str, kwargs: dict, cfg_lang: str, sta
                     status_cb("Забракло відеопам'яті, розпізнаємо меншими порціями...")
         log.warning("Batched Whisper does not fit in video memory; using the sequential mode")
 
+    if cfg_lang == AUTO:
+        from faster_whisper.audio import decode_audio
+
+        if isinstance(source, str):
+            source = decode_audio(source, sampling_rate=SAMPLE_RATE)
+        cfg_lang = _pin_language(model, source, kwargs, cfg_lang, status_cb)
     stream, info, lang = _open_stream(model.transcribe, source, kwargs, cfg_lang, status_cb)
     segments, words = consume_segments(stream, _duration(info), status_cb, label)
     return segments, words, lang
