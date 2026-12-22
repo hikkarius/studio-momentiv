@@ -1,5 +1,7 @@
 """tests/e2e/test_word_swear_menu.py — step 2, «Слова»: the word menu opens at the word, and «Це мат» stars the word out in the
 captions (with or without silencing it in the sound)."""
+from playwright.sync_api import expect
+
 from tests.e2e.test_ui import clip, keep_first_clip, open_editor, vx_tab, wait_for
 
 
@@ -30,7 +32,7 @@ def test_word_menu_next_to_word_and_swear_modes(page, studio, project):
     page.click("#vxWsave")
     assert wait_for(page, lambda: len(clip(idx)["mutes"]) == 1 and clip(idx)["mutes"][0][2] == "swear")
     page.wait_for_function("document.querySelector('#vxWords button[data-i=\"6\"]').classList.contains('swear')")
-    assert "*" in page.locator("#vxWords button[data-i='6']").inner_text()
+    expect(page.locator("#vxWords button[data-i='6']")).to_contain_text("*")
     assert "Заглушено" in page.locator("#vxSwearNote").inner_text()
 
     # only the captions: the sound comes back
@@ -41,7 +43,7 @@ def test_word_menu_next_to_word_and_swear_modes(page, studio, project):
     assert wait_for(page, lambda: clip(idx)["mutes"] == []
                     and any(e.get("s") for e in clip(idx)["vertical_opts"].get("edits", {}).values()))
     page.wait_for_function("document.querySelector('#vxWords button[data-i=\"6\"]').classList.contains('swear')")
-    assert "*" in page.locator("#vxWords button[data-i='6']").inner_text()
+    expect(page.locator("#vxWords button[data-i='6']")).to_contain_text("*")
 
     # not a swear word any more
     page.locator("#vxWords button[data-i='6']").click()

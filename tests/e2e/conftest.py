@@ -199,6 +199,9 @@ def drop_stream_file():
 def project(studio):
     """A fresh ready project with 4 unreviewed clips for every test."""
     drop_stream_file()
+    from backend import server
+    for f in server._vertical_dir(PROJECT_ID).glob("faces*.json"):  # what an earlier test's (often fake) face search found
+        f.unlink(missing_ok=True)
     if db.get_project(PROJECT_ID):
         db.delete_project(PROJECT_ID)
     db.create_project(PROJECT_ID, "Тестовий подкаст", studio["video"], VIDEO_SEC)
