@@ -984,7 +984,7 @@ const Vertical = (() => {
     st.busyTick = setInterval(() => {
       if (st.planKey !== key || $("vxBusy").hidden) { clearInterval(st.busyTick); return; }
       const sec = Math.round((Date.now() - t0) / 1000);
-      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до хвилини, решта студії працює" : ""}`;
+      if (sec >= 3) $("vxBusy").textContent = `${busyText} ${sec} с${sec >= 10 ? " · у довгому 4K-кліпі це до двох хвилин, решта студії працює" : ""}`;
     }, 1000);
     try {
       const url = `/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical-plan?frame=${o.frame}&focus=${encodeURIComponent(focus)}&halves=${encodeURIComponent(halves)}&seg_frames=${encodeURIComponent(frames)}&crop=${encodeURIComponent(crop)}&swap=${o.swap ? 1 : 0}`;
