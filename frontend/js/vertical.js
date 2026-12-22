@@ -1081,7 +1081,6 @@ const Vertical = (() => {
     const W = cv.width, H = cv.height;
     const vw = v.videoWidth, vh = v.videoHeight;
     if (!vw || !vh || v.readyState < 2) return;
-    // playing: the video shows ~30 new frames a second, the loop runs 60; the repeats only cost 4K decoding
     const now = performance.now();
     if (st.lastDrawT === v.currentTime) {
       if (!v.paused) return;
@@ -1089,7 +1088,7 @@ const Vertical = (() => {
       // drawing every frame of the screen kept the GPU busy with the effects all the time the clip stood still
       if (v.seeking) st.touchedAt = now;
       if (now - (st.touchedAt || 0) > 1000 && now - (st.drawnAt || 0) < IDLE_DRAW_MS) return;
-    } else st.touchedAt = now;
+    } else if (v.paused) st.touchedAt = now;
     st.drawnAt = now;
     st.lastDrawT = v.currentTime;
     const c = ctx.clip();
@@ -1723,9 +1722,25 @@ const Vertical = (() => {
     st.wheelTimer = setTimeout(() => { const l = st.live; st.live = null; if (l) commitLook(l); }, 500);
   }
 
+  /** Playing: is there anything new to draw? The video has 24-60 pictures a second, the screen may ask 144 times. */
+  function nothingNew(v) {
+    if (!v.requestVideoFrameCallback) return false;
+    if (!st.frameWatch) {
+      const seen = () => { st.newFrame = true; v.requestVideoFrameCallback(seen); };
+      st.frameWatch = st.newFrame = true;
+      v.requestVideoFrameCallback(seen);
+    }
+    const now = performance.now();
+    // a drag or a setting answers on every screen frame; 100 ms: never frozen, even if the browser reports no frames
+    const rest = !v.paused && !st.newFrame && now - (st.touchedAt || 0) > 1000 && now - (st.loopAt || 0) < 100;
+    if (!rest) { st.newFrame = false; st.loopAt = now; }
+    return rest;
+  }
+
   function loop() {
     st.raf = 0;
     if ($("edVx").hidden || $("editor").hidden) return;
+    if (nothingNew(ctx.video())) { startLoop(); return; }
     if (st.view === "frame") drawSource(); else { draw(); if (st.sec) drawSec(); }
     st.raf = requestAnimationFrame(loop);
   }
