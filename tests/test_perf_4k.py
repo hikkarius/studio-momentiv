@@ -285,7 +285,9 @@ def test_render_copies_frames_off_the_gpu_in_one_go(monkeypatch, tmp_path):
     cmds = _render_commands(monkeypatch, tmp_path)
     graphs = [c[c.index("-filter_complex") + 1] for c in cmds]
     assert "-hwaccel_output_format" in cmds[0]
-    assert graphs[0].startswith("[0:v]hwdownload,format=nv12")  # (a «blur» layout has boxblur: planar frames, see frames_to_cpu)
+    # a «Весь кадр» picture is shown 1080 wide: the 4K frame is scaled down on the GPU before the copy (3840x2160 -> 1080x608)
+    assert graphs[0].startswith("[0:v]scale_cuda=1080:608:interp_algo=lanczos:format=nv12,hwdownload,format=nv12")
+    assert any(g.startswith("[0:v]scale=1080:608:flags=lanczos[hwd];") for g in graphs[1:])  # the way back scales on the CPU
     assert "[hwd]" in graphs[0]
     assert "[0:v]" not in graphs[0][len("[0:v]"):]  # the source is read once
     assert any("-hwaccel_output_format" not in c and graphs[i].startswith("[0:v]") for i, c in enumerate(cmds))  # the way back
@@ -294,3 +296,14 @@ def test_render_copies_frames_off_the_gpu_in_one_go(monkeypatch, tmp_path):
 def test_glued_render_keeps_the_old_decode_way(monkeypatch, tmp_path):
     cmds = _render_commands(monkeypatch, tmp_path, cuts_rel=[(3.0, 8.0)], seams_rel=[(3.0, 8.0)])
     assert cmds and all("-hwaccel_output_format" not in c for c in cmds)
+
+
+def test_blur_entry_size_only_for_big_whole_frame_pictures():
+    from vertical_render import Layout, blur_entry_size
+    assert blur_entry_size(Layout("blur"), 3840, 2160) == (1080, 608)
+    assert blur_entry_size(Layout("blur", fit=[0.0, 0.0, 1.98]), 3840, 2026) == (2138, 1128)  # hand zoom keeps its sharpness
+    assert blur_entry_size(Layout("blur", fit=[0.0, 0.0, 4.0]), 3840, 2160) is None  # nothing to save
+    assert blur_entry_size(Layout("blur"), 1920, 1080) is None  # small source
+    assert blur_entry_size(Layout("track"), 3840, 2160) is None  # face windows need the real pixels
+    # a source crop: the cropped part (1920 wide) must still reach 1080, so the whole frame goes to 2160 wide
+    assert blur_entry_size(Layout("blur"), 3840, 2160, crop=[0.0, 0.0, 0.5, 0.5]) == (2160, 1216)

@@ -2413,6 +2413,25 @@ def seam_prefix(stretches: Sequence[Tuple[float, float]], gaps: Sequence[float],
     return ";".join(parts) + ";"
 
 
+ENTRY_MARGIN = 1.0  # source pixels per shown pixel kept when a 4K picture is scaled down at the entrance
+
+
+def blur_entry_size(layout: "Layout", src_w: int, src_h: int, crop: Optional[Sequence[float]] = None) -> Optional[Tuple[int, int]]:
+    """For a «Весь кадр» layout: the (even) size the whole source frame can be scaled to before anything else, so that
+    the picture (OUT_W × the hand zoom wide, from the cropped part of the source) is still shown at full sharpness.
+    None when that saves little (source already small) or the layout cuts the source into smaller windows."""
+    if layout.kind != "blur" or src_w < 2000:
+        return None
+    fit_w = _even(OUT_W * (layout.fit[2] if layout.fit else 1.0))
+    crop_w = crop_px(crop, src_w, src_h)[2] if crop else src_w
+    f = fit_w * ENTRY_MARGIN / crop_w
+    if f > 0.85:
+        return None
+    w = max(2, int(round(src_w * f / 2)) * 2)  # nearest even: the picture keeps its height to the pixel (ffmpeg's -2 rounds so too)
+    h = max(2, int(round(src_h * f / 2)) * 2)
+    return (w, h) if w >= 2 and h >= 2 else None
+
+
 def render_vertical(
     source: str,
     start: float,
@@ -2438,6 +2457,13 @@ def render_vertical(
     """
     src_w, src_h = probe_size(source)
     full_w, full_h = src_w, src_h
+    # a «Весь кадр» picture needs only as many pixels as it is shown with: a 4K source is scaled down where it enters
+    # the graph (on the GPU) and everything after works on that smaller picture
+    entry = None if (cuts_rel and seams_rel and len(seam_read_plan(max(0.5, end - start), seams_rel)[0]) > 1) \
+        else blur_entry_size(layout, src_w, src_h, crop)
+    if entry:
+        src_w, src_h = entry
+        full_w, full_h = entry
     pre = ""
     if crop:
         cx, cy, src_w, src_h = crop_px(crop, src_w, src_h)
@@ -2529,7 +2555,7 @@ def render_vertical(
             # frames stay on the GPU until the whole graph needs them (a glued clip reads several inputs: the old way)
             cmd = lambda hw, fc=fc, extra=extra, amap_now=amap_now, af=af, enc=enc: [
                 "ffmpeg", "-y", "-v", "error", *inputs(hw, extra), "-t", f"{dur:.3f}",
-                "-filter_complex", fc if glued else frames_to_cpu(hw, fc), "-map", "[v]", *amap_now, *af, *enc,
+                "-filter_complex", fc if glued else frames_to_cpu(hw, fc, entry), "-map", "[v]", *amap_now, *af, *enc,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=not glued, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
