@@ -1,5 +1,6 @@
 """Speed and memory on big sources (4K): one decode for faces + cuts, the decoder stops at the clip's end,
 pause cuts don't queue whole frames per piece, hardware decoding falls back to the CPU."""
+import re
 import shutil
 import subprocess
 
@@ -336,7 +337,7 @@ def test_pause_joins_play_the_right_moment(fps):
     per_sec, rate = 36, eval(fps)
     graph = pauses.concat_filter(segs, False, fps=fps) + ";[cv]scale=16:16,format=gray[v]"
     raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"nullsrc=s=64x36:r={fps}:d=6,format=yuv420p,geq=lum='16+T*{per_sec}':cb=128:cr=128",
-                          "-filter_complex", graph, "-map", "[v]", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+                          "-filter_complex", graph, "-map", "[v]", "-t", str(sum(b - a for a, b in segs)), "-f", "rawvideo", "-"], capture_output=True, timeout=60)
     assert raw.returncode == 0, raw.stderr[-600:]
     seen = (np.frombuffer(raw.stdout, np.uint8).reshape(-1, 256).mean(axis=1)) * 219 / 255 / per_sec  # gray is full range
     assert abs(len(seen) / rate - sum(b - a for a, b in segs)) <= 1.01 / rate
@@ -368,3 +369,29 @@ def test_title_emoji_does_not_turn_the_video_into_rgb(tmp_path, fade):
     out = _formats(["-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1,format=yuv420p", "-framerate", "30", "-i", str(tmp_path / "e.png")], graph)
     assert "main w:1080 h:1920 fmt:yuv420p overlay w:1080 h:1920 fmt:yuva420p" in out
     assert "main w:1080 h:1920 fmt:rgba" not in out
+
+
+@needs_ffmpeg
+def test_a_render_does_not_read_the_video_past_the_clip(tmp_path, monkeypatch):
+    """A clip with pauses from the start of a long video: ffmpeg used to go on to the end of the file (+50 s for a 20-min 4K one)."""
+    src = tmp_path / "long.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=24:d=120", "-f", "lavfi", "-i", "sine=r=48000:d=120",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
+    real, read = subprocess.run, []
+
+    def spy(cmd, **kw):
+        if "-filter_complex" not in cmd:
+            return real(cmd, **kw)
+        text = {**kw, "text": True, "encoding": "utf-8", "errors": "replace"}
+        proc = real([c if c != "error" else "verbose" for c in cmd], **text)
+        read.extend(int(n) for n in re.findall(r"Input stream #0:0 \(video\): (\d+) packets read", proc.stderr))
+        return proc
+    monkeypatch.setattr(subprocess, "run", spy)
+    cuts = [(2.0, 2.6), (4.0, 4.5)]
+    vr.render_vertical(str(src), 1.0, 7.0, str(tmp_path / "v.mp4"), vr.Layout(kind="blur"), None, cuts_rel=cuts)
+    pauses.render_with_cuts(str(src), 1.0, 7.0, [(a + 1, b + 1) for a, b in cuts], str(tmp_path / "c.mp4"))
+    assert len(read) == 2 and max(read) < 24 * 15, read  # 8 s and the frames up to the next keyframe, not 120 s
+    for name in ("v.mp4", "c.mp4"):
+        v, a = (float(real(["ffprobe", "-v", "error", "-select_streams", s, "-show_entries", "stream=duration", "-of", "csv=p=0",
+                            str(tmp_path / name)], capture_output=True, text=True, timeout=20).stdout) for s in ("v", "a"))
+        assert abs(v - 4.9) < 0.045 and abs(v - a) < 0.045, (name, v, a)

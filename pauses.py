@@ -270,6 +270,9 @@ def has_audio(source: str, timeout: int = 20) -> bool:
         return True
 
 
+READ_MARGIN = 1.0  # s of the source read after the clip's end, so that its last frames are surely there
+
+
 def source_fps(source: str) -> str:
     """The source's frame rate as ffmpeg writes it («30000/1001»); 30 when unreadable."""
     try:
@@ -290,6 +293,8 @@ def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
     removed pause made the whole render ~1.6 times slower. Here two copies of the finished timeline are made, one that
     leaves a piece late (after the crossfade) and one that enters the next piece early (before it). They are the same
     frames everywhere but at the joins, and only there are they mixed; all the other frames pass untouched.
+    The caller limits both the input (READ_MARGIN: no frame after the last piece gets through select, so ffmpeg would
+    read the video to its very end waiting for one) and the output (the last frame is held a moment longer here).
     """
     n = len(segments_rel)
     starts = [0.0]  # where each piece starts on the finished timeline
@@ -314,7 +319,7 @@ def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
             step = a - starts[k] - before
             before += step
             shift += f"+{step:.3f}*gte(T,{lo:.4f})"
-        return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1]:.3f}"
+        return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
 
     joins = [(starts[k + 1] - ext[k], 2 * ext[k]) for k in range(n - 1) if ext[k] >= 0.02]
     steps = max(2, math.ceil(max(d for _t0, d in joins) * rate))  # one per frame of a crossfade
@@ -419,7 +424,8 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     try:
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
             cmd = lambda hw, fc=fc, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), "-t", f"{end - start:.3f}",
+                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-t", f"{end - start + READ_MARGIN:.3f}", "-i", os.path.abspath(source),
+                "-t", f"{sum(b - a for a, b in segs):.3f}",
                 "-filter_complex", frames_to_cpu(hw, fc), "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                 *enc, "-movflags", "+faststart", *clean_metadata_args(), str(tmp.resolve())]
             proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=True, text=True, encoding="utf-8", errors="replace")

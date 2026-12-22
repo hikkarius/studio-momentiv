@@ -2543,7 +2543,7 @@ def render_vertical(
                 amap_now, af = ["-map", "[aout]"], []
             def inputs(hw, extra):
                 if not glued:
-                    return [*hw, "-ss", f"{start:.3f}", "-i", os.path.abspath(source), *extra]
+                    return [*hw, "-ss", f"{start:.3f}", "-t", f"{dur + pauses.READ_MARGIN:.3f}", "-i", os.path.abspath(source), *extra]
                 piece = lambda a, b: (*hw, "-ss", f"{start + a:.3f}", "-t", f"{b - a:.3f}", "-i", os.path.abspath(source))
                 return [*piece(*stretches[0]), *extra, *[x for a, b in stretches[1:] for x in piece(a, b)]]
             # frames stay on the GPU until the whole graph needs them (a glued clip reads several inputs: the old way)
