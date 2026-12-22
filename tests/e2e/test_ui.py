@@ -668,12 +668,16 @@ def test_vertical_preview_settings_and_download(page, studio, project):
                            "-of", "csv=p=0", dl.value.path()], capture_output=True, text=True).stdout.strip()
     assert info == "1080,1920"
 
-    # The clean 16:9 clip is still one click away.
-    with expect_saved(page) as dl:
-        vx_more(page, "#vxMp4")
-    assert "9x16" not in dl.value.suggested_filename
-    # …and is the big button now, also after a reload; one click downloads it again
-    assert "чисте 16:9" in page.locator("#vxDlSubs").inner_text()
+    # Choosing a format in «▾» only makes it the big button: nothing starts until that button is clicked.
+    started = []
+    page.on("download", started.append)
+    for item, name in (("#vxMp4", "чисте 16:9"), ("#vxSrt", "субтитри SRT"), ("#vxDlClean", "чисте 9:16")):
+        vx_more(page, item)
+        page.wait_for_timeout(700)
+        assert name in page.locator("#vxDlSubs").inner_text()
+        assert not started and "busy" not in page.get_attribute("#vxDlSubs", "class")
+    # …remembered also after a reload; the big button downloads it
+    vx_more(page, "#vxMp4")
     assert page.evaluate("localStorage.getItem('studio-vx-dl')") == "mp4"
     with expect_saved(page) as dl:
         page.click("#vxDlSubs")
