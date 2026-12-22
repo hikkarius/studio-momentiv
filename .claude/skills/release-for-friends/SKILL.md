@@ -13,6 +13,8 @@ description: Ship a new version of the studio to friends - bump version.json, ch
 1. **Тести зелені**: `pytest tests -q` (див. скіл `run-studio`), разом з `tests/e2e`.
 2. **Номер версії** у `version.json` (`"version": "X.Y.Z"`): виправлення → Z+1, нова можливість → Y+1.
    Нічого більше в цьому файлі не міняти (`repo`, `asset` читає кнопка «Оновити»).
+   У тому самому PR додай `docs/releases/vX.Y.Z.md`: 2–6 пунктів українською, простими словами, що змінилося для друзів.
+   GitHub підставить його в реліз сам. Ліцензію, CONTRIBUTING і COMMERCIAL не згадувати.
 3. **Дані друзів у безпеці**: якщо додано новий файл чи папку з даними користувача, додай їх у `$Keep`
    у `installer/update.ps1` і в `.gitignore`.
 4. **Що потрапить в архів**: workflow бере `git ls-files` і викидає `tests/`, `.github/`, `.agents/`,
@@ -27,7 +29,7 @@ description: Ship a new version of the studio to friends - bump version.json, ch
 7. **PR → merge в `main`**. Після злиття перевір вкладку Actions: job «Release for friends» зелений,
    з'явився Release `vX.Y.Z` з `Studio-Momentiv.zip` і `Studio-Momentiv-Setup.exe`. Якщо такий реліз уже є, workflow нічого не робить:
    тоді треба підняти номер ще раз.
-8. **Перевірка оновлення**: на ноутбуці зі старішою версією має з'явитися «⬆ Оновити», після нього —
+8. **Перевірка оновлення** (кілька релізів поспіль її пропускали; не зробив — напиши про це автору): на ноутбуці зі старішою версією має з'явитися «⬆ Оновити», після нього —
    нова версія, а відео, ключ і налаштування на місці.
 
 ## Повідомлення автору

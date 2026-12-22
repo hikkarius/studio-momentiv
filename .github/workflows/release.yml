@@ -4,6 +4,8 @@ name: Release for friends
 # GitHub Release v<version> with it. The studio's «Оновити» button downloads that file.
 # The same release also gets Studio-Momentiv-Setup.exe (Windows installer, built with Inno Setup).
 # Nothing happens if a release for that version already exists.
+# The text friends see is docs/releases/v<version>.md, written by hand in the same pull request
+# (tests/test_release_notes.py fails without it).
 on:
   push:
     branches: [main]
@@ -53,7 +55,7 @@ jobs:
           target_commitish: ${{ github.sha }}
           name: Студія моментів ${{ steps.v.outputs.tag }}
           files: dist/Studio-Momentiv.zip
-          generate_release_notes: true
+          body_path: docs/releases/${{ steps.v.outputs.tag }}.md
 
   installer:
     needs: release
