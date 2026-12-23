@@ -225,7 +225,7 @@ async def revalidate_interface_files(request, call_next):
     people see the new look without Ctrl+F5. Unchanged files still come back as a cheap 304."""
     response = await call_next(request)
     path = request.url.path
-    if path == "/" or path.startswith(("/css/", "/js/")):
+    if path == "/" or path.startswith(("/css/", "/js/", "/news/")):
         response.headers["Cache-Control"] = "no-cache"
     return response
 
@@ -2872,6 +2872,8 @@ static_dir = os.path.abspath("frontend")
 if os.path.exists(static_dir):
     app.mount("/css", StaticFiles(directory=os.path.join(static_dir, "css")), name="css")
     app.mount("/js", StaticFiles(directory=os.path.join(static_dir, "js")), name="js")
+    if os.path.isdir(os.path.join(static_dir, "news")):
+        app.mount("/news", StaticFiles(directory=os.path.join(static_dir, "news")), name="news")
     if os.path.isdir(os.path.join(static_dir, "emoji")):
         app.mount("/emoji", StaticFiles(directory=os.path.join(static_dir, "emoji")), name="emoji")
     if os.path.isdir(os.path.join(static_dir, "fonts")):

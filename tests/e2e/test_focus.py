@@ -145,11 +145,11 @@ def test_one_focus_ring_everywhere(page, studio, project):
     assert ring.startswith("solid"), ring
     page.evaluate("Settings.open()")
     page.locator("#settingsScreen").wait_for(state="visible")
-    kfocus(page, ".settings-tablist [role='tab']")
+    kfocus(page, "#settingsScreen .settings-tablist [role='tab']")
     page.wait_for_timeout(400)
     ring2 = page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineColor")
     assert ring2 == ring, (ring, ring2, accent)
     page.keyboard.press("ArrowDown")
-    assert page.locator(".settings-tablist [role='tab'][data-tab='find']").get_attribute("aria-selected") == "true"
+    assert page.locator("#settingsScreen .settings-tablist [role='tab'][data-tab='find']").get_attribute("aria-selected") == "true"
     assert not page.errors
 

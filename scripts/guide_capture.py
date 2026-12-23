@@ -118,7 +118,7 @@ with sync_playwright() as pw:
         pg.wait_for_timeout(int(sec * 1000))
 
     pg.goto(URL + "/")
-    pg.evaluate("localStorage.setItem('studio-theme','dark')")
+    pg.evaluate("localStorage.setItem('studio-theme','dark'); localStorage.setItem('studio-news-seen','999.0.0')")
     pg.reload()
     pg.locator("#welcomeScreen").wait_for(state="visible"); wait(1.5); shot("01-welcome")
     pg.locator("a[href*='aistudio']:visible").first.hover(); wait(1.2)

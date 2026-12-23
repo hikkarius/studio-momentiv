@@ -33,7 +33,8 @@
   спільне ядро — стан, збереження, прев'ю, субтитри й заголовок), частини вкладок у `frontend/js/vx/*.js`
   (`VxParts.<назва>(K)`, підключаються в `index.html` перед `vertical.js`). Кожна вкладка міняє лише свої ключі
   налаштувань: список `TAB_KEYS` у `vertical.js`, перевірки `tests/test_vertical_tabs.py` і `tests/e2e/test_tab_isolation.py`.
-  `api.js` (усі запити й помилки; напряму `fetch` не кличемо), `activity.js` («Зараз: …»), `queue.js`, `settings.js`, `welcome.js` (перший запуск, ключ), `theme.js` (ключ localStorage `studio-theme`).
+  `api.js` (усі запити й помилки; напряму `fetch` не кличемо), `activity.js` («Зараз: …»), `queue.js`, `settings.js`, `welcome.js` (перший запуск, ключ), `theme.js` (ключ localStorage `studio-theme`),
+  `news.js` («Що нового»; тексти кожної версії — `frontend/news/news.json`).
   Стилі: `frontend/css/tokens.css` — єдина дизайн-система (кольори обох тем, шкала шрифтів `--fs-*`, заокруглення
   `--r-*`); інші CSS беруть значення лише звідти. `scripts/design_shots.py` — знімки екранів до/після, `scripts/css_stats.py` — підрахунок.
 - `installer/install.ps1`, `installer/update.ps1` + `Встановити.bat`, `Запустити.bat`, `Оновити.bat` —
