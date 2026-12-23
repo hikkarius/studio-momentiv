@@ -1788,6 +1788,8 @@ const Vertical = (() => {
   // ─── Rendering & downloads ─────────────────────────────────────────────────
   // «Скачати … ▾», the menu and the progress of every download: frontend/js/vx/dl.js
   let paintDl, wireDl;
+  // «Вибрати кілька»: pick clips on the strip or in the list and download them together: frontend/js/vx/pick.js
+  let paintPick = () => {};
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
   let renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
@@ -1868,6 +1870,7 @@ const Vertical = (() => {
         `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —", clipMode(c))}</select></span>` +
         `<span role="cell" class="vx-lstate">${state}</span></div>`;
     }).join("");
+    paintPick();
   }
   async function makeAll() {
     try {
@@ -2049,6 +2052,8 @@ const Vertical = (() => {
     Object.assign(K, { zipDoneToast, undoneWord });
     ({ paintDl, wireDl } = VxParts.dl(K));
     wireDl();
+    Object.assign(K, { failedNote, isList, refreshList });
+    ({ paintPick } = VxParts.pick(K));
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
@@ -2453,5 +2458,5 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
+  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
 })();

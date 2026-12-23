@@ -143,8 +143,9 @@ const Downloads = (() => {
     setFresh(0); // the person has seen them
   }
 
-  /** Saves a studio file (a link starting with /api/) into the download folder. Returns the saved file or null. */
-  async function save(url) {
+  /** Saves a studio file (a link starting with /api/) into the download folder. Returns the saved file or null.
+   *  quiet: no message for this file (the page shows the progress of many files itself); a failure is always said. */
+  async function save(url, { quiet = false } = {}) {
     try {
       if (!asking) asking = askOncePerDay().finally(() => { asking = null; });
       await asking;
@@ -156,7 +157,7 @@ const Downloads = (() => {
       if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();
       setFresh(fresh + 1);
-      toast(`Збережено: ${saved.name}`, "success", saved.path);
+      if (!quiet) toast(`Збережено: ${saved.name}`, "success", saved.path);
       return saved;
     } catch (err) {
       toast(`Не вдалося зберегти: ${err.message}`, "error");
@@ -184,5 +185,5 @@ const Downloads = (() => {
     try { el.textContent = (await info()).folder; } catch (e) { el.textContent = "не вдалося дізнатися"; Api.note("Download folder unknown", e); }
   }
 
-  return { save, openFolder, changeFolder, paintSettings };
+  return { save, toast, openFolder, changeFolder, paintSettings };
 })();

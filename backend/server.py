@@ -2341,6 +2341,8 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
         written: List[Dict[str, Any]] = []
         with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
             for rank, c in enumerate(chosen, 1):
+                if job.get("cancel"):
+                    break
                 job["current"] = c.get("title", "")
                 job["current_index"] = c["clip_index"]
                 try:
@@ -2353,6 +2355,9 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
                 job["done"] = rank
             if written and closing:
                 add(zf, closing(written))
+        if job.get("cancel"):
+            job["status"] = "cancelled"
+            return
         if not written:
             job["status"] = "failed"
             job["error"] = _batch_error(job["failed"]) or "Жоден кліп не вдалося зробити."
@@ -2507,6 +2512,16 @@ def get_vertical_job(job_id: str):
     job = _vjobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Задачу не знайдено (сервер перезапускався?).")
+    return _job_view(job)
+
+
+@app.post("/api/vertical-jobs/{job_id}/cancel")
+def cancel_vertical_job(job_id: str):
+    """«Зупинити» while an archive is being made: the clip in work is finished (it stays ready), the archive is dropped."""
+    job = _vjobs.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Задачу не знайдено (сервер перезапускався?).")
+    job["cancel"] = True
     return _job_view(job)
 
 

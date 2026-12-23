@@ -1995,3 +1995,27 @@
 .ed-track .partlab.glab { border: 1px solid var(--ed-accent); color: var(--ed-accent-text); }
 .ed-wseam { display: inline-block; margin: 2px 4px 2px 0; padding: 0 8px; border-radius: var(--r-pill); font: 800 var(--fs-xs) var(--ed-sans);
   background: var(--ed-accent); color: var(--ed-accent-ink); vertical-align: middle; }
+
+/* «Вибрати кілька» on step 2: circles on the cards and rows, and the head of the strip turns into the download bar */
+#editor.is-vx .vx-pickbtn { margin-left: auto; }
+.vx-pickbtn, .vx-pickbar .ed-btn { white-space: nowrap; flex: none; }
+.vx-pickbtn[hidden], .vx-pickbar[hidden], .vx-pickbar > [hidden] { display: none; }
+#editor #vxPickGo { color: var(--ed-accent-ink); font-weight: 700; }
+#editor.picking .ed-strip-head > :not(.vx-pickbar) { display: none; }
+.vx-pickbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.vx-pickbar > b { font-size: var(--fs-lg); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-pickbar.run > small { text-align: left; font-variant-numeric: tabular-nums; }
+.vx-pickprog { flex: 0 1 260px; height: 6px; border-radius: var(--r-pill); background: var(--ed-line); overflow: hidden; }
+.vx-pickprog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .4s; }
+.vx-pickc { position: absolute; top: 5px; right: 5px; z-index: 2; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--white); background: rgb(var(--scrim-rgb) / .45); color: var(--ed-accent-ink); display: grid; place-items: center; font: 800 var(--fs-sm)/1 var(--ed-sans); pointer-events: none; }
+.vx-pickc.on { background: var(--ed-accent); }
+.vx-pickc.got { background: var(--ed-keep); color: var(--white); }
+.picking .ed-row .ed-ok { display: none; }
+.picking .ed-row[aria-current="true"] { border-color: var(--ed-line); box-shadow: none; }
+.picking .ed-row.picked { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
+.picking #vxLRows .vx-lrow { cursor: pointer; }
+.picking #vxLRows .vx-lrow.picked { background: var(--ed-accent-soft); }
+.picking #vxLRows .vx-lrow > :first-child { position: relative; }
+@media (max-width: 760px) { .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run) > small { display: none; } }
+@media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }

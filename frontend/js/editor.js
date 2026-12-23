@@ -376,6 +376,7 @@ const Editor = (() => {
     $("edShelfNote").textContent = cur && !matches(cur) && st.mode !== "vx" ? `№${cur.num} тепер на полиці «${shelfName(shelfOf(cur))}»` : "";
     if (hadFocus) (L.querySelector('[aria-current="true"]') || L.querySelector(".ed-row") || $("edShelves").querySelector('[aria-pressed="true"]'))?.focus({ preventScroll: true });
     renderProgress();
+    if (typeof Vertical !== "undefined") Vertical.paintPick(); // the circles of «Вибрати кілька» on the new cards
     updateScroll();
   }
 
