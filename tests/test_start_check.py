@@ -126,3 +126,14 @@ def test_analysis_keeps_scores_and_adds_labels(monkeypatch, is_talk, is_stream, 
     out = jr.find_clips_for("p", {"source_path": "v.mp4", "duration": 100.0}, [], [], "uk", 2, FilterMode.VIRAL_HOOKS, is_talk=is_talk)
     assert [c["score"] for c in out] == [90, 89]
     assert [("unclear" in c) for c in out] == [False, labelled]
+
+
+def test_found_start_stays_when_the_author_moves_the_start():
+    from backend import db
+    db.create_project("found1", "Т", "v.mp4", 100.0)
+    db.save_candidate_clips("found1", [{**CLIP, "end": 60.0}])
+    db.update_clip_bounds("found1", 1, 20.0, 60.0)
+    c = db.get_candidate_clips("found1")[0]
+    assert (c["start_sec"], c["found_start_sec"]) == (20.0, 25.9)
+    pieces = db.split_clip("found1", 1, [40.0])
+    assert [p["found_start_sec"] for p in pieces] == [25.9, None]  # the second piece was not found by the AI
