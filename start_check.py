@@ -25,6 +25,7 @@ log = logging.getLogger("shorts_core")
 BATCH = 14               # clips per request
 CONTEXT_SEC = 45.0       # talk before the clip shown to the model
 MAX_EARLIER_SEC = 30.0   # a suggested start further back was usually wrong: the label stays, without the button
+REQUEST_TIMEOUT_MS = 30_000  # an answer takes 5–14 s; a stuck request must not hold the analysis
 LOST_FROM = 2            # 0 clear, 1 clears up by itself, 2 the viewer is lost, 3 makes no sense
 MAX_PHRASE_CHARS = 400
 MAX_MISSING_CHARS = 90
@@ -114,7 +115,7 @@ def _ask_gemini(prompt: str) -> Any:
     for model in ai_selector.available_models()[:2]:
         try:
             response = ai_selector._generate(client, model, prompt, SCHEMA, 0.2, thinking_level="HIGH",
-                                             timeout_ms=ai_selector.RERANK_REQUEST_TIMEOUT_MS)
+                                             timeout_ms=REQUEST_TIMEOUT_MS)
             return json.loads(ai_selector._strip_fences((response.text or "").strip()))
         except Exception as e:
             last = e

@@ -323,6 +323,12 @@ def find_clips_for(
         valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
                                  min_len, max_len, target_len, progress)
 
+    start_check = None
+    if is_talk and not is_stream:  # runs next to the second pass, which takes about as long, so nobody waits for both
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="start-check")
+        start_check = pool.submit(mark_unclear, valid_clips, words, segments, app_config.gemini.parallel_windows)
+        pool.shutdown(wait=False)
+
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
         full = bool(getattr(app_config.gemini, "rerank_full_text", False))
@@ -336,10 +342,11 @@ def find_clips_for(
             c.pop("full_text", None)
     if hints:
         valid_clips = _apply_signals(valid_clips, hints)
-    if is_talk and not is_stream:
+    if start_check:
         progress(0.94, "Перевіряю, чи зрозумілі початки кліпів...")
-        with timings.step("start_check", f"{len(valid_clips)} clips"):
-            valid_clips = mark_unclear(valid_clips, words, segments, workers=app_config.gemini.parallel_windows)
+        with timings.step("start_check_wait"):
+            notes = {(c["start"], c["end"]): c["unclear"] for c in start_check.result() if "unclear" in c}
+        valid_clips = [{**c, "unclear": notes[k]} if (k := (c["start"], c["end"])) in notes else c for c in valid_clips]
     if stories:
         progress(0.95, "Шукаю довгі історії (1–3 хв)...")
         with timings.step("stories"):

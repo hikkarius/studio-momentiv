@@ -108,3 +108,21 @@ def test_only_ordinary_talks_are_checked(monkeypatch, mode, picked, on, checked)
     monkeypatch.setattr(job_runner.app_config.gemini, "check_start", on)
     assert job_runner.wants_start_check(mode, job_runner.resolve_filter_mode(mode) if mode != "Auto" else picked,
                                         [], 600.0) is checked
+
+
+@pytest.mark.parametrize("is_talk,is_stream,labelled", [(True, False, True), (False, False, False), (True, True, False)])
+def test_analysis_keeps_scores_and_adds_labels(monkeypatch, is_talk, is_stream, labelled):
+    """The check runs next to the re-ranking pass: both results must end up on the same clip."""
+    from backend import job_runner as jr
+    clips = [{"start": 5.0, "end": 25.0, "title": "А", "score": 50}, {"start": 30.0, "end": 55.0, "title": "Б", "score": 60}]
+    monkeypatch.setattr(jr, "_find_webcam_once", lambda *a: is_stream)
+    monkeypatch.setattr(jr, "_reaction_hints", lambda *a: {})
+    monkeypatch.setattr(jr, "analyze_and_find_clips", lambda **k: [dict(c) for c in clips])
+    monkeypatch.setattr(jr, "refine_clips", lambda c, *a, **k: c)
+    monkeypatch.setattr(jr, "_fill_gaps", lambda c, *a, **k: c)
+    monkeypatch.setattr(jr, "rerank_clips", lambda c, **k: [{**x, "score": 90 - i} for i, x in enumerate(c)])
+    monkeypatch.setattr(jr, "mark_unclear", lambda c, *a: [c[0], {**c[1], "unclear": {"at": 30.0, "missing": "хто"}}])
+    monkeypatch.setattr(jr.app_config.gemini, "rerank", True)
+    out = jr.find_clips_for("p", {"source_path": "v.mp4", "duration": 100.0}, [], [], "uk", 2, FilterMode.VIRAL_HOOKS, is_talk=is_talk)
+    assert [c["score"] for c in out] == [90, 89]
+    assert [("unclear" in c) for c in out] == [False, labelled]
