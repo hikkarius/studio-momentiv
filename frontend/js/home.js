@@ -299,7 +299,33 @@ const Home = (() => {
     });
   }
 
+  /** «Меню» in the header. A pick closes it (the theme does not: the result is seen at once and can be changed again). */
+  function initHeaderMenu() {
+    const btn = $("homeMenuBtn"), pop = $("homeMenuPop");
+    const set = (on, refocus) => {
+      if (pop.hidden === !on) return;
+      pop.hidden = !on;
+      btn.setAttribute("aria-expanded", String(on));
+      if (on) pop.querySelector("button").focus({ preventScroll: true });
+      else if (refocus) btn.focus({ preventScroll: true });
+    };
+    btn.addEventListener("click", () => set(pop.hidden));
+    // capture: closed before the item opens its window, so that window gives the focus back to «Меню»
+    pop.addEventListener("click", (e) => { if (e.target.closest(".home-menu-it")) set(false, true); }, true);
+    $("homeMenu").addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !pop.hidden) { e.stopPropagation(); set(false, true); return; }
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!step || pop.hidden) return;
+      e.preventDefault();
+      const items = [...pop.querySelectorAll("button")];
+      items[(items.indexOf(document.activeElement) + step + items.length) % items.length].focus();
+    });
+    document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#homeMenu")) set(false); });
+    $("homeMenu").addEventListener("focusout", (e) => { if (e.relatedTarget && !$("homeMenu").contains(e.relatedTarget)) set(false); });
+  }
+
   function init() {
+    initHeaderMenu();
     Folders.init({ projects: () => projects, onChange: render });
     initDrop();
     renderOpts();

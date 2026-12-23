@@ -102,6 +102,7 @@ def _set_range(page, key, value):
 
 def test_settings_change_applies_to_home(page, studio, project):
     page.goto(studio["url"] + "/")
+    page.click("#homeMenuBtn")
     page.click("#btnOpenSettings")
     page.wait_for_function("document.getElementById('setLenBig').textContent.includes('15–60')")
     _set_range(page, "clips.default_max_len", 45)
@@ -142,6 +143,7 @@ def test_settings_key_status_and_sections(page, studio, project, monkeypatch):
     calls = []
     monkeypatch.setattr(app_update, "check_gemini_key", lambda k: calls.append(k) or {"ok": True, "message": "Ключ працює."})
     page.goto(studio["url"] + "/")
+    page.click("#homeMenuBtn")
     page.click("#btnOpenSettings")
     page.click(".settings-tabs [data-tab=ai]")
     assert page.locator("#settingsSection").inner_text() == "Ключ і розпізнавання"
@@ -184,6 +186,7 @@ def test_disk_tab_shows_sizes_and_cleans_clip_files(page, studio, project):
     d.mkdir(parents=True, exist_ok=True)
     (d / "c.mp4").write_bytes(b"\0" * 3_000_000)
     page.goto(studio["url"] + "/")
+    page.click("#homeMenuBtn")
     page.click("#btnOpenSettings")
     page.click(".settings-tabs [data-tab=disk]")
     row = page.locator("#diskProjects li", has_text="Тестовий подкаст")
@@ -207,6 +210,7 @@ def test_safe_cleanup_button_previews_asks_and_deletes(page, studio, project):
     os.utime(d, (old, old))
     os.utime(server.OUTPUT_DIR / PROJECT_ID, (old, old))
     page.goto(studio["url"] + "/")
+    page.click("#homeMenuBtn")
     page.click("#btnOpenSettings")
     page.click(".settings-tabs [data-tab=disk]")
     page.click("#btnSafeClean")

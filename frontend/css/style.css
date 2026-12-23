@@ -815,6 +815,25 @@ button.now-line:focus-visible { outline: 2px solid var(--focus-color); outline-o
 @media (prefers-reduced-motion: reduce) { .now-line i { animation: none; } }
 @media (max-width: 760px) { .app-header .now-line { order: 3; flex: 1 1 100%; max-width: none; } }
 
+/* «Меню» in the home header (home.js): settings, downloads folder, theme */
+.home-menu { position: relative; }
+.header-tools { margin-left: auto; }
+.home-menu-btn { gap: 9px; min-height: 38px; font-family: inherit; }
+.home-menu-btn[aria-expanded="true"] { border-color: var(--accent); background: rgb(var(--accent-rgb) / .1); }
+.home-menu-pop { position: absolute; top: calc(100% + 8px); right: 0; z-index: 90; box-sizing: border-box; width: min(300px, calc(100vw - 32px)); padding: 8px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--panel); box-shadow: var(--pop-shadow); }
+.home-menu-pop[hidden] { display: none; }
+.home-menu-it, .home-menu-theme > span { display: flex; align-items: center; gap: 12px; color: var(--fg); font: 600 var(--fs-md)/1.2 var(--font-sans); }
+.home-menu-it { width: 100%; padding: 11px 12px; border: 0; border-radius: var(--r-sm); background: none; text-align: left; cursor: pointer; }
+.home-menu-it:hover, .home-menu-it:focus-visible { background: rgb(var(--tint) / .06); }
+.home-menu-it:focus-visible { outline: 2px solid var(--focus-color); outline-offset: -2px; }
+.home-menu-pop svg { flex: none; width: 17px; height: 17px; color: var(--muted); }
+.home-menu-it .dl-new { margin-left: auto; }
+.home-menu-theme { margin-top: 6px; padding: 14px 12px 8px; border-top: 1px solid var(--line); }
+.home-menu-theme .theme-switch { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; margin-top: 10px; padding: 4px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunk); }
+.home-menu-theme .theme-switch button { justify-content: center; padding: 8px 4px; color: var(--muted); font-size: var(--fs-sm); }
+.home-menu-theme .theme-switch button[aria-pressed="true"] { color: var(--accent-text); }
+.home-menu-theme .theme-switch button[aria-pressed="true"]::after { content: none; }
+
 /* «Студія не відповідає» (api.js): one calm bar instead of a pile of error toasts */
 .offline-bar { position: fixed; z-index: 10000; left: 50%; top: 14px; transform: translateX(-50%); display: flex; align-items: center; gap: 14px; max-width: min(680px, calc(100vw - 32px)); padding: 12px 14px 12px 18px; border: 1px solid var(--border-color); border-left: 4px solid var(--danger-solid); border-radius: var(--r-md); background: var(--bg-card); color: var(--text-main); font-size: var(--fs-md); box-shadow: 0 8px 24px rgb(var(--scrim-rgb) / 0.4); }
 .offline-bar[hidden] { display: none; }

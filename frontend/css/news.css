@@ -1,6 +1,9 @@
-/* news.css — «Що нового» (js/news.js): the button dot, the bar after an update, the window (its frame is .settings-sheet) */
-.news-open { position: relative; }
-.news-dot { position: absolute; top: -4px; right: -4px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
+/* news.css — «Що нового» (js/news.js): the chip by the studio name, the bar after an update, the window (its frame is .settings-sheet) */
+.news-chip { position: relative; display: inline-flex; align-items: center; gap: 7px; min-height: 32px; padding: 5px 12px; border: 1px solid var(--line); border-radius: var(--r-pill); background: none; color: var(--text-muted); font: 600 var(--fs-sm)/1.2 var(--font-sans); white-space: nowrap; cursor: pointer; }
+.news-chip[hidden] { display: none; }
+.news-chip:hover { color: var(--text-strong); border-color: var(--muted); }
+.news-chip svg { width: 14px; height: 14px; color: var(--accent-text); }
+.news-dot { position: absolute; top: -3px; right: 2px; width: 11px; height: 11px; border-radius: 50%; background: var(--accent); border: 2px solid var(--bg); }
 .news-dot[hidden], .news-bar[hidden], .news-more[hidden] { display: none; }
 
 .news-bar { display: flex; align-items: center; gap: 14px; padding: 12px 18px; border: 1px solid rgb(var(--accent-rgb) / .45); border-radius: var(--r-lg); background: rgb(var(--accent-rgb) / .1); font-size: var(--fs-md); }

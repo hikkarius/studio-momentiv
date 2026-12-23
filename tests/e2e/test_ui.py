@@ -52,34 +52,69 @@ def open_editor(page, studio):
 
 # ─── Home page ───────────────────────────────────────────────────────────────
 
-def pick_theme(page, scope, mode):
-    """Themes live in a drop-down: open it, pick one, it closes again."""
-    page.click(f"{scope} .theme-menu-btn")
-    page.click(f"{scope} .theme-switch button[data-theme='{mode}']")
-    assert page.locator(f"{scope} .theme-menu-pop").is_hidden()
+def pick_editor_theme(page, mode):
+    """In the editor the theme lives in a drop-down: open it, pick one, it closes again."""
+    page.click("#editor .theme-menu-btn")
+    page.click(f"#editor .theme-switch button[data-theme='{mode}']")
+    assert page.locator("#editor .theme-menu-pop").is_hidden()
+
+
+def pick_theme(page, mode):
+    """The theme is picked right in «Меню», which stays open to show the result."""
+    if page.locator("#homeMenuPop").is_hidden():
+        page.click("#homeMenuBtn")
+    page.click(f"#homeMenuPop .theme-switch button[data-theme='{mode}']")
+    assert page.locator("#homeMenuPop").is_visible()
 
 
 def test_home_theme_switch_persists(page, studio, project):
     page.goto(studio["url"] + "/")
-    assert page.locator(".app-header .theme-menu-pop").is_hidden()
-    pick_theme(page, ".app-header", "light")
+    assert page.locator("#homeMenuPop").is_hidden()
+    pick_theme(page, "light")
     assert page.evaluate("document.documentElement.dataset.theme") == "light"
     light_bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
 
-    assert "світла" in page.locator(".app-header .theme-menu-btn").inner_text()
-    pick_theme(page, ".app-header", "dark")
+    pick_theme(page, "dark")
     dark_bg = page.evaluate("getComputedStyle(document.body).backgroundColor")
     assert light_bg != dark_bg
 
     page.reload()
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
-    assert page.locator(".app-header .theme-switch button[data-theme='dark']").get_attribute("aria-pressed") == "true"
-
-    page.click(".app-header .theme-menu-btn")
-    page.keyboard.press("Escape")  # Escape closes the menu without a change
-    assert page.locator(".app-header .theme-menu-pop").is_hidden()
-    pick_theme(page, ".app-header", "system")
+    assert page.locator("#homeMenuPop button[data-theme='dark']").get_attribute("aria-pressed") == "true"
+    pick_theme(page, "system")
     assert page.evaluate("document.documentElement.hasAttribute('data-theme')") is False
+    assert not page.errors
+
+
+def test_header_menu(page, studio, project):
+    """«Меню» holds the downloads folder, settings and theme; the count of new files shows on the closed button too."""
+    page.add_init_script("localStorage.setItem('studio-dl-new', '2')")
+    page.route("**/api/downloads/reveal", lambda r: r.fulfill(json={"ok": True}))
+    page.goto(studio["url"] + "/")
+    btn, pop = page.locator("#homeMenuBtn"), page.locator("#homeMenuPop")
+    assert btn.locator(".dl-new").inner_text() == "2"
+
+    btn.click()
+    assert pop.is_visible() and btn.get_attribute("aria-expanded") == "true"
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.id") == "btnOpenDownloads"
+    page.keyboard.press("Escape")
+    assert pop.is_hidden() and page.evaluate("document.activeElement.id") == "homeMenuBtn"
+
+    btn.click()
+    page.click(".home-add-title")
+    assert pop.is_hidden()
+
+    btn.click()
+    page.click("#btnOpenSettings")
+    page.locator("#settingsScreen").wait_for(state="visible")
+    assert pop.is_hidden()
+    page.keyboard.press("Escape")
+    page.wait_for_function("document.activeElement.id === 'homeMenuBtn'")
+
+    btn.click()
+    page.click("#btnOpenDownloads")
+    page.locator("#homeMenuBtn .dl-new").wait_for(state="hidden")
     assert not page.errors
 
 
@@ -118,7 +153,7 @@ def test_open_project_shows_editor_sorted_by_score(page, studio, project):
 
 def test_editor_theme_menu(page, studio, project):
     open_editor(page, studio)
-    pick_theme(page, "#editor", "dark")
+    pick_editor_theme(page, "dark")
     assert page.evaluate("document.documentElement.dataset.theme") == "dark"
     page.click("#editor .theme-menu-btn")
     page.mouse.click(5, 300)  # a click elsewhere closes it

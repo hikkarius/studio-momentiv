@@ -80,22 +80,26 @@
         <div>
           <h1 class="brand-title">Студія моментів</h1>
         </div>
+        <button type="button" class="news-chip" id="btnNews" hidden title="Що змінилося в останніх оновленнях"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span id="newsChip">Що нового</span><i class="news-dot" id="newsDot" hidden></i></button>
       </div>
       <button type="button" class="now-line" aria-haspopup="dialog" hidden><i aria-hidden="true"></i><span></span><b></b><small></small></button>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
-      <button type="button" class="btn btn-secondary btn-settings news-open" id="btnNews" hidden title="Що змінилося в останніх оновленнях"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Що нового<i class="news-dot" id="newsDot" hidden></i></button>
-      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень<em class="dl-new" hidden></em></button>
-      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
-      <div class="theme-menu">
-          <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
-          <div class="theme-switch theme-menu-pop" role="group" aria-label="Тема" hidden>
-            <span class="theme-menu-cap">Тема</span>
-            <button type="button" data-theme="light">Світла</button>
-            <button type="button" data-theme="dark">Темна</button>
-            <button type="button" data-theme="system">Авто, як у системі</button>
+      <div class="home-menu" id="homeMenu">
+        <button type="button" class="btn btn-secondary btn-settings home-menu-btn" id="homeMenuBtn" aria-haspopup="true" aria-expanded="false" aria-controls="homeMenuPop"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>Меню<em class="dl-new" hidden></em></button>
+        <div class="home-menu-pop" id="homeMenuPop" role="group" aria-label="Меню" hidden>
+          <button type="button" class="home-menu-it" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
+          <button type="button" class="home-menu-it" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень<em class="dl-new" hidden></em></button>
+          <div class="home-menu-theme">
+            <span><svg class="i" aria-hidden="true"><use href="#i-theme"/></svg>Тема</span>
+            <div class="theme-switch" role="group" aria-label="Тема">
+              <button type="button" data-theme="light">Світла</button>
+              <button type="button" data-theme="dark">Темна</button>
+              <button type="button" data-theme="system" title="Як у системі">Авто</button>
+            </div>
           </div>
         </div>
+      </div>
       </div>
     </div>
   </header>
