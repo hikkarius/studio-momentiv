@@ -50,6 +50,7 @@ textarea.hero-input { resize: none; line-height: 1.45; min-height: 46px; max-hei
 .set-grp > h4 { font-size: var(--fs-sm); letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); font-weight: 800; }
 .set-box { background: var(--bg-card-alt); border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .set-line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+.set-line[hidden] { display: none; }
 .set-l { flex: 1 1 260px; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .set-l b { color: var(--text-strong); font-size: var(--fs-md); }
 .set-l small, .set-note { color: var(--text-muted); font-size: var(--fs-sm); font-weight: 400; }

@@ -13,7 +13,7 @@ const Zoom = (() => {
 
   function paint() {
     document.querySelectorAll(".zoom-val").forEach((el) => { el.textContent = `${percent}%`; });
-    document.querySelectorAll(".zoom-ctl").forEach((el) => { el.hidden = !available; });
+    document.querySelectorAll(".zoom-ctl, .window-only").forEach((el) => { el.hidden = !available; });
     document.querySelectorAll(".zoom-browser-note").forEach((el) => { el.hidden = available; });
   }
 
