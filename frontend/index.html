@@ -83,7 +83,7 @@
       <button type="button" class="now-line" aria-haspopup="dialog" hidden><i aria-hidden="true"></i><span></span><b></b><small></small></button>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
-      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень</button>
+      <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень<em class="dl-new" hidden></em></button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
           <button type="button" class="theme-menu-btn" aria-haspopup="true" aria-expanded="false" title="Тема оформлення"><span class="theme-menu-cur">Тема: авто</span><span class="theme-menu-caret" aria-hidden="true">▾</span></button>
@@ -797,7 +797,7 @@
             <button type="button" data-theme="system">Авто, як у системі</button>
           </div>
         </div>
-        <button class="ed-fold ed-dlbtn" id="edDownloads" type="button" onclick="Downloads.openFolder()" title="Відкрити папку завантажень"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="ed-lab">Папка завантажень</span></button>
+        <button class="ed-fold ed-dlbtn" id="edDownloads" type="button" onclick="Downloads.openFolder()" title="Відкрити папку завантажень"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg><span class="ed-lab">Папка завантажень</span><em class="dl-new" hidden></em></button>
         <button class="ed-fold" id="edFold" type="button" aria-expanded="true" title="Згорнути меню"><span class="ed-fold-ic" aria-hidden="true">«</span><span class="ed-lab"> Згорнути</span></button>
       </div>
     </nav>
@@ -927,7 +927,7 @@
               <label class="vx-ltpl"><span>Шаблон для всіх</span><select id="vxLTpl"></select></label>
               <button type="button" class="ed-btn" id="vxLApply">Застосувати</button>
               <button type="button" class="vx-big vx-lmake" id="vxLMake">Зробити незроблені</button>
-              <button type="button" class="ed-btn" id="vxLZip"><svg class="i" aria-hidden="true"><use href="#i-zip"/></svg>Скачати готові · ZIP</button>
+              <button type="button" class="ed-btn" id="vxLZip"><svg class="i" aria-hidden="true"><use href="#i-zip"/></svg><span id="vxLZipName">Скачати готові · ZIP</span></button>
             </div>
             <div class="vx-lprog" id="vxLProg" hidden><i id="vxLProgBar"></i></div>
             <div class="vx-ltable" role="table" aria-label="Кліпи «В роботі»">
@@ -1071,22 +1071,21 @@
               <div class="vx-dlbar">
                 <button class="vx-big" id="vxDlSubs" type="button" title="MP4 1080×1920 із субтитрами"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span id="vxDlName">Скачати із субтитрами</span></button>
                 <div class="vx-more">
-                  <button class="vx-big" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Обрати формат" title="Обрати формат, потім натиснути «Скачати»">▾</button>
-                  <div class="vx-more-pop" id="vxMorePop" role="menu" hidden>
-                    <button class="vx-mi" id="vxDlFull" type="button" role="menuitem" title="MP4 1080×1920 із субтитрами"><b>9:16 із субтитрами</b><small>готове до публікації</small></button>
-                    <button class="vx-mi" id="vxDlClean" type="button" role="menuitem" title="Вертикальне 9:16 без субтитрів і заголовка"><b>Чисте 9:16 · без субтитрів</b><small>свої титри додаси в CapCut</small></button>
-                    <button class="vx-mi" id="vxDlTitle" type="button" role="menuitem" title="Вертикальне 9:16 із заголовком, без субтитрів"><b>9:16 із заголовком · без субтитрів</b><small>заголовок і плашка лишаються</small></button>
-                    <button class="vx-mi" id="vxMp4" type="button" role="menuitem" title="Чистий горизонтальний кліп"><b>Чисте 16:9</b><small>для монтажу в CapCut</small></button>
-                    <button class="vx-mi" id="vxSrt" type="button" role="menuitem" title="Субтитри .srt"><b>Субтитри SRT</b><small>для CapCut чи Premiere</small></button>
-                    <hr class="vx-mi-sep">
-                    <button class="vx-mi" id="vxCopyPost" type="button" role="menuitem"><b>Копіювати текст допису</b><small>заголовок, опис, хештеги</small></button>
-                    <button class="vx-mi" id="vxCopyShorts" type="button" role="menuitem"><b>Копіювати назву для Shorts</b><small>заголовок-гачок, до 100 знаків</small></button>
-                    <button class="vx-mi" id="vxZip" type="button" role="menuitem"><b>ZIP усіх «В роботі» · 9:16</b><small id="vxZipInfo">із субтитрами, видно прогрес</small></button>
-                    <button class="vx-mi" id="vxZipClean" type="button" role="menuitem"><b>ZIP усіх «В роботі» · чисті 16:9</b><small>для монтажу</small></button>
+                  <button class="vx-big" id="vxMoreBtn" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Обрати, що скачати" title="Обрати, що скачати. Почнеться після кнопки «Скачати»">▾</button>
+                  <div class="vx-more-pop" id="vxMorePop" role="menu" aria-label="Що скачати" hidden>
+                    <div class="vx-mi-h"><i class="vx-ar v" aria-hidden="true"></i><b>Вертикальне 9:16</b><small>цей кліп</small></div>
+                    <button class="vx-mi" id="vxDlFull" type="button" role="menuitemradio" aria-checked="false" title="MP4 1080×1920 із субтитрами"><b>Із субтитрами</b><small id="vxDlFullInfo">готове для TikTok, Reels і Shorts</small><span class="vx-mi-st"></span></button>
+                    <button class="vx-mi" id="vxDlTitle" type="button" role="menuitemradio" aria-checked="false" title="Вертикальне 9:16 із заголовком, без субтитрів"><b>Із заголовком, без субтитрів</b><small>заголовок і плашка лишаються</small><span class="vx-mi-st"></span></button>
+                    <button class="vx-mi" id="vxDlClean" type="button" role="menuitemradio" aria-checked="false" title="Вертикальне 9:16 без субтитрів і заголовка"><b>Чисте, без написів</b><small>свої титри додаси в CapCut</small><span class="vx-mi-st"></span></button>
+                    <div class="vx-mi-h"><i class="vx-ar h" aria-hidden="true"></i><b>Горизонтальне 16:9</b><small>цей кліп</small></div>
+                    <button class="vx-mi" id="vxMp4" type="button" role="menuitemradio" aria-checked="false" title="Чистий горизонтальний кліп"><b>Чисте відео</b><small>для монтажу в CapCut</small><span class="vx-mi-st"></span></button>
+                    <button class="vx-mi" id="vxSrt" type="button" role="menuitemradio" aria-checked="false" title="Субтитри .srt"><b>Субтитри окремим файлом</b><small>SRT для CapCut чи Premiere</small><span class="vx-mi-st"></span></button>
+                    <div class="vx-mi-h"><i class="vx-ar z" aria-hidden="true"></i><b>ZIP одним архівом</b><small>усі «В роботі»: <span id="vxZipCount">0</span></small></div>
+                    <button class="vx-mi" id="vxZip" type="button" role="menuitemradio" aria-checked="false" title="Архів вертикальних відео всіх кліпів «В роботі»"><b>Вертикальні 9:16</b><small>усі відео із субтитрами</small><span class="vx-mi-st"></span></button>
+                    <button class="vx-mi" id="vxZipClean" type="button" role="menuitemradio" aria-checked="false" title="Архів чистих горизонтальних відео всіх кліпів «В роботі»"><b>Горизонтальні 16:9</b><small>чисті відео, субтитри SRT і тексти дописів</small><span class="vx-mi-st"></span></button>
                   </div>
                 </div>
               </div>
-              <div class="vx-prog" id="vxProg" hidden><i id="vxProgBar"></i></div>
             </div>
             <nav class="vx-tabs" id="vxTabs" role="tablist" aria-label="Налаштування вертикального кліпу">
               <button type="button" role="tab" data-t="frame" aria-selected="false" title="Кадр"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg></span><b class="vx-tl">Кадр</b></button>
@@ -1652,6 +1651,7 @@
   <script src="/js/vx/ideas.js"></script>
   <script src="/js/vx/srt.js"></script>
   <script src="/js/vx/tpl.js"></script>
+  <script src="/js/vx/dl.js"></script>
   <script src="/js/vx/quick.js"></script>
   <script src="/js/vertical.js"></script>
   <script src="/js/safe_zone.js"></script>

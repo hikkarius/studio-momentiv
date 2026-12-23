@@ -62,7 +62,7 @@ const Vertical = (() => {
     stage: ["safe"],  // «Безпечна зона» above the phone
   };
   let ctx = null;
-  const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, zipJob: null, capKey: "",
+  const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, capKey: "",
     half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
     ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
@@ -1786,100 +1786,8 @@ const Vertical = (() => {
   function startLoop() { if (!st.raf) st.raf = requestAnimationFrame(loop); }
 
   // ─── Rendering & downloads ─────────────────────────────────────────────────
-  // «Скачати … ▾»: the menu only chooses the format (remembered), the big button downloads it
-  const DL = {
-    subs: { item: "vxDlFull", name: "Скачати із субтитрами", run: (b) => renderAndDownload(b, true) },
-    clean: { item: "vxDlClean", name: "Скачати чисте 9:16", run: (b) => renderAndDownload(b, false) },
-    title: { item: "vxDlTitle", name: "Скачати із заголовком", run: (b) => renderAndDownload(b, false, true) },
-    mp4: { item: "vxMp4", name: "Скачати чисте 16:9", run: () => ctx.downloadClean() },
-    srt: { item: "vxSrt", name: "Скачати субтитри SRT", run: () => ctx.downloadSrt() },
-  };
-  const DL_KEY = "studio-vx-dl";
-  let dl = "subs";
-  try { dl = localStorage.getItem(DL_KEY) in DL ? localStorage.getItem(DL_KEY) : "subs"; } catch (_) { /* no storage */ }
-  function paintDl() {
-    const btn = $("vxDlSubs"), noSubs = !!st.opts && st.opts.style === "none";
-    btn.disabled = dl === "subs" && noSubs;
-    $("vxDlFull").disabled = noSubs;
-    if (!btn.classList.contains("busy")) { $("vxDlName").textContent = DL[dl].name; btn.title = $(DL[dl].item).title; }
-    Object.entries(DL).forEach(([k, d]) => $(d.item).classList.toggle("on", k === dl));
-  }
-  function pickDl(kind) {
-    dl = kind;
-    try { localStorage.setItem(DL_KEY, kind); } catch (_) { /* no storage */ }
-    paintDl();
-  }
-
-  async function renderAndDownload(btn, subs, titleOnly = false) {
-    if (btn.classList.contains("busy")) return;
-    const c = ctx.clip();
-    const label = btn.innerHTML;
-    btn.classList.add("busy");
-    const t0 = Date.now();
-    let part = "";
-    const tick = () => { // percent once ffmpeg reports it; seconds while the clip waits for another render or looks for faces
-      const job = Activity.find("render", ctx.pid(), c.clip_index);
-      btn.textContent = `⏳ ${part || "Збираю відео…"} ${job && job.percent != null ? `${job.percent}%` : `${Math.round((Date.now() - t0) / 1000)} с`}`;
-    };
-    tick();
-    Activity.kick();
-    const h = setInterval(tick, 1000);
-    try {
-      if (!Object.keys(c.vertical_opts || {}).length) save();  // a clip nobody touched: render what the phone shows
-      await flush();
-      // a long story in «2 частини» gives two files
-      const parts = c.kind === "story" && c.story_view === "parts" ? [1, 2] : [0];
-      for (const p of parts) {
-        const q = `subs=${subs}${titleOnly ? "&title=true" : ""}${p ? `&part=${p}` : ""}`;
-        if (p) { part = `Частина ${p} з 2…`; tick(); }
-        await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`, { method: "POST" });
-        ctx.download(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/vertical?${q}`);
-      }
-      ctx.toast(parts.length > 1 ? "Готово, скачую обидві частини" : "Готово, скачую");
-    } catch (e) {
-      ctx.toast("Не вдалося зібрати відео: " + e.message, true);
-    } finally {
-      clearInterval(h);
-      btn.classList.remove("busy");
-      btn.innerHTML = label;
-      paintDl();  // another format may have been chosen meanwhile
-    }
-  }
-
-  async function startZip() {
-    const btn = $("vxZip");
-    if (st.zipJob) return;
-    try {
-      await flush();
-      const job = await ctx.api(`/api/projects/${ctx.pid()}/export-vertical-zip`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subs: true }),
-      });
-      st.zipJob = job.id;
-      btn.classList.add("busy");
-      $("vxProg").hidden = false;
-      pollZip();
-    } catch (e) {
-      ctx.toast(e.message, true);
-    }
-  }
-
-  async function pollZip() {
-    const id = st.zipJob;
-    if (!id) return;
-    try {
-      const j = await ctx.api(`/api/vertical-jobs/${id}`);
-      $("vxProgBar").style.width = `${Math.round((j.done / Math.max(1, j.total)) * 100)}%`;
-      $("vxZipInfo").textContent = `${j.done} з ${j.total}`;
-      if (j.status === "running") { setTimeout(pollZip, 1500); return; }
-      if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${id}/file`); zipDoneToast(j); }
-      else ctx.toast("Архів не вдалося зібрати: " + (j.error || ""), true);
-    } catch (e) {
-      ctx.toast(e.message, true);
-    }
-    st.zipJob = null;
-    $("vxZip").classList.remove("busy");
-    setTimeout(() => { $("vxProg").hidden = true; $("vxProgBar").style.width = "0"; $("vxZipInfo").textContent = ""; }, 1500);
-  }
+  // «Скачати … ▾», the menu and the progress of every download: frontend/js/vx/dl.js
+  let paintDl, wireDl;
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
   let renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
@@ -1938,6 +1846,7 @@ const Vertical = (() => {
     $("vxLMake").disabled = !!job || !todo;
     $("vxLMake").textContent = job ? `Роблю ${Math.min(job.done + 1, job.total)} з ${job.total}…` : todo ? `Зробити ${todo} ${undoneWord(todo)}` : "Усі зроблені";
     $("vxLZip").disabled = !ready.length || !!st.listZip;
+    $("vxLZipName").textContent = st.listZip ? `Збираю ZIP · ${st.listZip.percent}%` : "Скачати готові · ZIP";
     $("vxLProg").hidden = !job;
     if (job) $("vxLProgBar").style.width = `${Math.round((job.done / Math.max(1, job.total)) * 100)}%`;
     const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
@@ -1977,11 +1886,13 @@ const Vertical = (() => {
       const job = await ctx.api(`/api/projects/${ctx.pid()}/export-vertical-zip`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subs: true, clips: ready }),
       });
-      st.listZip = job.id;
+      st.listZip = job;
       renderList();
       for (;;) {
         const j = await ctx.api(`/api/vertical-jobs/${job.id}`);
         if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${job.id}/file`); zipDoneToast(j); break; }
+        st.listZip = j;
+        $("vxLZipName").textContent = `Збираю ZIP · ${j.percent}%`;
         if (j.status !== "running") { ctx.toast("Архів не вдалося зібрати: " + (j.error || ""), true); break; }
         await new Promise((res) => setTimeout(res, 1000));
       }
@@ -2135,6 +2046,9 @@ const Vertical = (() => {
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
     Object.assign(K, { hookColors });
+    Object.assign(K, { zipDoneToast, undoneWord });
+    ({ paintDl, wireDl } = VxParts.dl(K));
+    wireDl();
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
@@ -2428,14 +2342,6 @@ const Vertical = (() => {
     $("vxWinput").addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); applyWordEdit("save"); }
       if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeWordEdit(); }
-    });
-    $("vxDlSubs").addEventListener("click", (e) => { if (!e.currentTarget.classList.contains("busy")) DL[dl].run(e.currentTarget); });
-    Object.keys(DL).forEach((k) => $(DL[k].item).addEventListener("click", () => pickDl(k)));
-    $("vxZip").addEventListener("click", startZip);
-    $("vxZipClean").addEventListener("click", () => {
-      if (!ctx.keptCount()) { ctx.toast("Спершу познач кліпи «В роботі».", true); return; }
-      ctx.toast("Готуємо архів… Великі архіви можуть зайняти хвилину.");
-      ctx.download(`/api/projects/${ctx.pid()}/export-zip`);
     });
     const toggle = () => { if (st.suppressClick) { st.suppressClick = false; return; } ctx.togglePlay(); };
     $("vxPhone").addEventListener("click", toggle);

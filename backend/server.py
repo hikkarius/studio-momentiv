@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -939,9 +939,11 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                     old.unlink()
                 except OSError:
                     pass
-            pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
-                                    has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
-                                    mute_filter=_mute_filter(clip, cuts))
+            with activity.running("cut", f"Збираю 16:9 «{clip.get('title') or 'кліп'}»", project_id=project_id,
+                                  clip_index=clip["clip_index"]) as task:
+                pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
+                                        has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
+                                        mute_filter=_mute_filter(clip, cuts), task=task)
     return str(path), _download_name(project_id, clip, "без пауз" if cuts else "заглушено")
 
 
@@ -1367,64 +1369,6 @@ def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0, lo: float
         if lo <= float(w.get("start", -1)) <= hi
     ]
     return {"words": out, "available": True, "lo": lo, "hi": hi}
-
-
-@app.get("/api/projects/{project_id}/export-zip")
-def export_selected_zip(project_id: str, clips: str = ""):
-    """
-    One archive with everything needed to publish: an MP4 + SRT per clip and posts.txt with
-    titles, captions and hashtags. `clips` = comma-separated clip indexes; empty = clips marked 'keep'.
-    """
-    _validate_project_id(project_id)
-    proj = db.get_project(project_id)
-    if not proj:
-        raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-    all_clips = db.get_candidate_clips(project_id)
-    if clips.strip():
-        try:
-            wanted = {int(x) for x in clips.split(",") if x.strip()}
-        except ValueError:
-            raise HTTPException(status_code=400, detail="Некоректний список кліпів.")
-        chosen = [c for c in all_clips if c["clip_index"] in wanted]
-    else:
-        chosen = [c for c in all_clips if c.get("review_status") == "keep"]
-    if not chosen:
-        raise HTTPException(status_code=400, detail="Жодного кліпу «В роботі». Познач їх на кроці 1.")
-    chosen.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
-
-    project_out_dir = _safe_project_output_dir(project_id)
-    project_out_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = project_out_dir / f"{project_id}_selected.zip"
-    tmp_zip = project_out_dir / f"tmp_{uuid.uuid4().hex[:6]}.zip"
-    posts: List[str] = []
-    import zipfile
-    try:
-        with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
-            for c in chosen:
-                slice_path, slice_name = _ensure_clip_file(project_id, proj, c)
-                zf.write(slice_path, arcname=slice_name)
-                srt = subtitles_generator.generate_srt_for_clip(
-                    video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
-                    cuts=_clip_cuts(c), mutes=_clip_mutes(c), star_ids=_star_ids(c),
-                )
-                zf.writestr(slice_name[:-4] + ".srt", srt)
-                s_m, s_s = divmod(int(c["start_sec"]), 60)
-                posts.append(
-                    f"№{_clip_number(project_id, c)}. {c['title']}  (оцінка {c.get('virality_score', '')}, {s_m:02d}:{s_s:02d}, {int(c['duration'])} с)\n"
-                    f"{c.get('caption', '')}\n{' '.join(c.get('hashtags') or [])}\n"
-                )
-            zf.writestr("posts.txt", f"{proj.get('title', '')}\n\n" + "\n".join(posts))
-        os.replace(tmp_zip, zip_path)
-    finally:
-        if tmp_zip.exists():
-            try:
-                tmp_zip.unlink()
-            except OSError:
-                pass
-
-    safe_proj_title = "".join(ch for ch in proj.get("title", "video") if ch.isalnum() or ch in (" ", "_", "-")).strip()
-    safe_proj_title = safe_proj_title[:40].replace(" ", "_") or "video"
-    return FileResponse(str(zip_path), media_type="application/zip", filename=f"{safe_proj_title}_{len(chosen)}_clips.zip")
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/export-srt")
@@ -2272,6 +2216,16 @@ _vjobs: Dict[str, Dict[str, Any]] = {}
 _vjobs_lock = threading.Lock()
 
 
+def _job_view(job: Dict[str, Any]) -> Dict[str, Any]:
+    """A background job as the page sees it; percent = finished clips plus the part of the clip being made right now."""
+    part = 0
+    if job["status"] == "running" and job.get("current_index") is not None:
+        part = next((t["percent"] or 0 for t in activity.snapshot() if t["kind"] in ("render", "cut")
+                     and t.get("project_id") == job["project_id"] and t.get("clip_index") == job["current_index"]), 0)
+    percent = 100 if job["status"] == "completed" else min(99, int((job["done"] * 100 + part) / max(1, job["total"])))
+    return {**{k: v for k, v in job.items() if k != "file"}, "percent": percent}
+
+
 def _clip_failure(c: Dict[str, Any], e: BaseException) -> Dict[str, Any]:
     """One clip a batch could not make: shown to the author at the end, the other clips go on."""
     detail = e.detail if isinstance(e, HTTPException) else str(e)
@@ -2317,42 +2271,81 @@ def _run_vertical_batch(job_id: str, project_id: str, proj: Dict[str, Any], chos
         job["current_index"] = None
 
 
-def _run_vertical_zip(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Dict[str, Any]], subs: bool) -> None:
-    """The archive of the chosen clips; a clip that fails is left out and listed in job["failed"]."""
+def _vertical_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any], subs: bool) -> List[tuple]:
+    """What one clip puts into the 9:16 archive: (name, file path)."""
+    return [(name, Path(path)) for path, name in (_ensure_vertical(project_id, proj, one, subs) for one in _story_parts(proj, c))]
+
+
+def _clean_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any]) -> List[tuple]:
+    """What one clip puts into the clean 16:9 archive: the video (a path) and its SRT (text)."""
+    path, name = _ensure_clip_file(project_id, proj, c)
+    srt = subtitles_generator.generate_srt_for_clip(
+        video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
+        cuts=_clip_cuts(c), mutes=_clip_mutes(c), star_ids=_star_ids(c),
+    )
+    return [(name, Path(path)), (name[:-4] + ".srt", srt)]
+
+
+def _posts_text(project_id: str, proj: Dict[str, Any], clips: List[Dict[str, Any]]) -> str:
+    """posts.txt of the clean archive: titles, captions and hashtags of its clips."""
+    posts = []
+    for c in clips:
+        s_m, s_s = divmod(int(c["start_sec"]), 60)
+        posts.append(
+            f"№{_clip_number(project_id, c)}. {c['title']}  (оцінка {c.get('virality_score', '')}, {s_m:02d}:{s_s:02d}, {int(c['duration'])} с)\n"
+            f"{c.get('caption', '')}\n{' '.join(c.get('hashtags') or [])}\n"
+        )
+    return f"{proj.get('title', '')}\n\n" + "\n".join(posts)
+
+
+def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: str,
+             entries: Callable[[Dict[str, Any]], List[tuple]], closing: Optional[Callable[[List[Dict[str, Any]]], List[tuple]]] = None) -> None:
+    """The archive of the chosen clips; a clip that fails is left out and listed in job["failed"].
+    entries(clip) and closing(clips that made it) give (name in the archive, file path or text)."""
     import zipfile
     job = _vjobs[job_id]
-    job.setdefault("failed", [])
     out_dir = _safe_project_output_dir(project_id)
     out_dir.mkdir(parents=True, exist_ok=True)
-    zip_path = out_dir / f"{project_id}_vertical.zip"
-    tmp_zip = out_dir / f"tmp_{uuid.uuid4().hex[:6]}_vertical.zip"
+    zip_path = out_dir / f"{project_id}_{kind}.zip"
+    tmp_zip = out_dir / f"tmp_{uuid.uuid4().hex[:6]}_{kind}.zip"
+
+    def add(zf, items: List[tuple]) -> None:
+        for name, what in items:
+            if isinstance(what, Path):
+                zf.write(what, arcname=name)
+            else:
+                zf.writestr(name, what)
+
     try:
-        written = 0
+        written: List[Dict[str, Any]] = []
         with zipfile.ZipFile(tmp_zip, "w", compression=zipfile.ZIP_STORED) as zf:
             for rank, c in enumerate(chosen, 1):
                 job["current"] = c.get("title", "")
+                job["current_index"] = c["clip_index"]
                 try:
-                    files = [_ensure_vertical(project_id, proj, one, subs) for one in _story_parts(proj, c)]
+                    items = entries(c)
                 except Exception as e:  # noqa: BLE001 - the archive goes on without this clip
                     job["failed"].append(_clip_failure(c, e))
                 else:
-                    for path, name in files:
-                        zf.write(path, arcname=name)
-                    written += 1
+                    add(zf, items)
+                    written.append(c)
                 job["done"] = rank
+            if written and closing:
+                add(zf, closing(written))
         if not written:
             job["status"] = "failed"
             job["error"] = _batch_error(job["failed"]) or "Жоден кліп не вдалося зробити."
             return
         os.replace(tmp_zip, zip_path)
-        job["status"] = "completed"
         job["file"] = str(zip_path)
+        job["status"] = "completed"
     except Exception as e:
         detail = e.detail if isinstance(e, HTTPException) else str(e)
-        log.error(f"Vertical ZIP failed: {detail}")
+        log.error(f"ZIP ({kind}) failed: {detail}")
         job["status"] = "failed"
         job["error"] = str(detail)
     finally:
+        job["current_index"] = None
         if tmp_zip.exists():
             try:
                 tmp_zip.unlink()
@@ -2360,19 +2353,15 @@ def _run_vertical_zip(job_id: str, project_id: str, proj: Dict[str, Any], chosen
                 pass
 
 
-@app.post("/api/projects/{project_id}/export-vertical-zip")
-def start_vertical_zip(project_id: str, payload: VerticalZipRequest):
-    """Starts rendering all chosen clips as vertical videos in the background; poll /api/vertical-jobs/{id}."""
+def _start_zip(project_id: str, clips: List[int], kind: str, name_end: str, entries: Callable, closing: Optional[Callable] = None) -> Dict[str, Any]:
+    """Starts an archive of the clips (none given = every clip «В роботі») in the background; poll /api/vertical-jobs/{id}."""
     _validate_project_id(project_id)
     proj = db.get_project(project_id)
     if not proj:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
-    all_clips = db.get_candidate_clips(project_id)
-    if payload.clips:
-        wanted = set(payload.clips)
-        chosen = [c for c in all_clips if c["clip_index"] in wanted]
-    else:
-        chosen = [c for c in all_clips if c.get("review_status") == "keep"]
+    wanted = set(clips)
+    chosen = [c for c in db.get_candidate_clips(project_id)
+              if (c["clip_index"] in wanted if wanted else c.get("review_status") == "keep")]
     if not chosen:
         raise HTTPException(status_code=400, detail="Жодного кліпу «В роботі». Познач їх на кроці 1.")
     chosen.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
@@ -2380,10 +2369,31 @@ def start_vertical_zip(project_id: str, payload: VerticalZipRequest):
     safe = "".join(ch for ch in proj.get("title", "video") if ch.isalnum() or ch in (" ", "_", "-")).strip()
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "project_id": project_id, "status": "running", "done": 0, "total": len(chosen),
-                          "current": "", "error": "", "file": "", "failed": [],
-                          "filename": f"{(safe[:40].replace(' ', '_') or 'video')}_{len(chosen)}_vertical.zip"}
-    threading.Thread(target=_run_vertical_zip, args=(job_id, project_id, proj, chosen, payload.subs), daemon=True).start()
-    return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
+                          "current": "", "current_index": None, "error": "", "file": "", "failed": [],
+                          "filename": f"{(safe[:40].replace(' ', '_') or 'video')}_{len(chosen)}_{name_end}.zip"}
+    threading.Thread(target=_run_zip, daemon=True, kwargs={
+        "job_id": job_id, "project_id": project_id, "chosen": chosen, "kind": kind,
+        "entries": lambda c: entries(proj, c), "closing": (lambda made: closing(proj, made)) if closing else None}).start()
+    return _job_view(_vjobs[job_id])
+
+
+@app.post("/api/projects/{project_id}/export-vertical-zip")
+def start_vertical_zip(project_id: str, payload: VerticalZipRequest):
+    """One archive of 9:16 videos, rendered when they are not ready yet."""
+    return _start_zip(project_id, payload.clips, "vertical", "vertical",
+                      lambda proj, c: _vertical_zip_entries(project_id, proj, c, payload.subs))
+
+
+class CleanZipRequest(BaseModel):
+    clips: List[int] = Field(default_factory=list, max_length=200)
+
+
+@app.post("/api/projects/{project_id}/export-zip")
+def start_clean_zip(project_id: str, payload: CleanZipRequest):
+    """One archive for editing: a clean 16:9 MP4 + SRT per clip and posts.txt with titles, captions and hashtags."""
+    return _start_zip(project_id, payload.clips, "selected", "clips",
+                      lambda proj, c: _clean_zip_entries(project_id, proj, c),
+                      lambda proj, made: [("posts.txt", _posts_text(project_id, proj, made))])
 
 
 def _kept_clips(project_id: str, wanted: Optional[List[int]] = None) -> tuple[Dict[str, Any], List[Dict[str, Any]]]:
@@ -2476,7 +2486,7 @@ def get_vertical_job(job_id: str):
     job = _vjobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Задачу не знайдено (сервер перезапускався?).")
-    return {k: v for k, v in job.items() if k != "file"}
+    return _job_view(job)
 
 
 @app.get("/api/vertical-jobs/{job_id}/file")

@@ -407,8 +407,9 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
 
 
 def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut], output_path: str,
-                     has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "") -> str:
-    """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline)."""
+                     has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "", task: Any = None) -> str:
+    """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline).
+    task: the backend.activity.Task that shows the percent."""
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
     filters = [concat_filter(segs, audio, fps=source_fps(source)), concat_filter(segs, audio, smooth=0)]
@@ -417,6 +418,8 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
     tmp = out.with_name(f"tmp_{uuid.uuid4().hex[:6]}_{out.name}")
+    prog = tmp.with_suffix(".progress")
+    progress = task.watch_ffmpeg(prog.resolve(), sum(b - a for a, b in segs)) if task is not None else []
     encoders = [["-c:v", "libx264", "-preset", "veryfast", "-crf", "18", "-pix_fmt", "yuv420p"]]
     if has_nvenc:
         encoders.insert(0, ["-c:v", "h264_nvenc", "-preset", "p5", "-rc", "vbr", "-cq", "19", "-b:v", "12M", "-pix_fmt", "yuv420p"])
@@ -424,7 +427,7 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     try:
         for fc, enc in ((f, e) for f in dict.fromkeys(filters) for e in encoders):
             cmd = lambda hw, fc=fc, enc=enc: [
-                "ffmpeg", "-y", "-v", "error", *hw, "-ss", f"{start:.3f}", "-t", f"{end - start + READ_MARGIN:.3f}", "-i", os.path.abspath(source),
+                "ffmpeg", "-y", "-v", "error", *progress, *hw, "-ss", f"{start:.3f}", "-t", f"{end - start + READ_MARGIN:.3f}", "-i", os.path.abspath(source),
                 "-t", f"{sum(b - a for a, b in segs):.3f}",
                 "-filter_complex", frames_to_cpu(hw, fc), "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                 *enc, "-movflags", "+faststart", *clean_metadata_args(), str(tmp.resolve())]
@@ -436,8 +439,9 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
             log.warning(f"Cut render with {enc[1]} failed: {last}")
         raise RuntimeError("Не вдалося зібрати кліп без пауз: " + last.strip()[-300:])
     finally:
-        if tmp.exists():
-            try:
-                tmp.unlink()
-            except OSError:
-                pass
+        for f in (tmp, prog):
+            if f.exists():
+                try:
+                    f.unlink()
+                except OSError:
+                    pass

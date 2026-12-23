@@ -40,6 +40,7 @@ const Activity = (() => {
     copy: ["Легка копія 4K", "Щоб важке 4K не гальмувало під час перегляду. Готові кліпи робляться з оригіналу, якість та сама."],
     faces: ["Пошук облич", "Щоб людина завжди була у вертикальному кадрі. Потім цей кліп відкривається одразу."],
     render: ["Збирання 9:16", "Складає готове вертикальне відео: кадр, субтитри, ефекти. Кліпи йдуть по одному."],
+    cut: ["Збирання 16:9", "Вирізає паузи й заглушені слова з чистого горизонтального відео."],
     backup: ["Резервна копія", "Раз на день зберігає кліпи, позначки й тексти, щоб їх можна було повернути."],
     cleanup: ["Очищення диска", "Прибирає файли, які студія за потреби зробить знову. Відео, позначки й тексти лишаються."],
   };
@@ -86,8 +87,8 @@ const Activity = (() => {
     document.getElementById("aboutWork")?.append(...Object.values(ABOUT).map((a) => row(a)));
   });
 
-  /** The running work of this kind for this video (and clip), or undefined. */
-  const find = (kind, projectId, clipIndex) => running.find((i) => i.kind === kind && i.project_id === projectId
+  /** The running work of this kind for this video (and clip), or undefined. No video given = any video. */
+  const find = (kind, projectId, clipIndex) => running.find((i) => i.kind === kind && (projectId === undefined || i.project_id === projectId)
     && (clipIndex === undefined || i.clip_index === clipIndex));
 
   /** Something long has just been started from the page: do not wait for the next slow poll. */

@@ -4,6 +4,7 @@ FastAPI REST API, SQLite DB, Background Worker, and Metadata Export.
 """
 import json
 import os
+import time
 import shutil
 import tempfile
 import uuid
@@ -907,14 +908,25 @@ def test_export_zip_of_kept_clips(tmp_path, monkeypatch):
     monkeypatch.setattr("backend.server.extract_clip_slice", fake_slice)
     monkeypatch.setattr("backend.server.subtitles_generator.generate_srt_for_clip", lambda **kw: "1\n00:00:00,000 --> 00:00:01,000\nпривіт\n")
 
+    def archive(clips=()):
+        """Starts the archive in the background, waits for it and opens it."""
+        job = client.post(f"/api/projects/{pid}/export-zip", json={"clips": list(clips)}).json()
+        for _ in range(200):
+            now = client.get(f"/api/vertical-jobs/{job['id']}").json()
+            if now["status"] != "running":
+                break
+            time.sleep(0.02)
+        assert now["status"] == "completed" and now["percent"] == 100 and now["done"] == now["total"]
+        res = client.get(f"/api/vertical-jobs/{job['id']}/file")
+        assert res.status_code == 200
+        return zipfile.ZipFile(io.BytesIO(res.content))
+
     # Nothing kept yet → clear error
-    assert client.get(f"/api/projects/{pid}/export-zip").status_code == 400
+    assert client.post(f"/api/projects/{pid}/export-zip", json={}).status_code == 400
 
     for idx in (1, 2):
         client.patch(f"/api/projects/{pid}/clips/{idx}", json={"review_status": "keep"})
-    res = client.get(f"/api/projects/{pid}/export-zip")
-    assert res.status_code == 200
-    zf = zipfile.ZipFile(io.BytesIO(res.content))
+    zf = archive()
     names = zf.namelist()
     assert sum(n.endswith(".mp4") for n in names) == 2
     assert sum(n.endswith(".srt") for n in names) == 2
@@ -924,9 +936,20 @@ def test_export_zip_of_kept_clips(tmp_path, monkeypatch):
     assert sorted(n for n in names if n.endswith(".mp4")) == ["01 Перший.mp4", "02 Другий.mp4"]
 
     # Explicit list overrides marks; bad list is rejected
-    one = zipfile.ZipFile(io.BytesIO(client.get(f"/api/projects/{pid}/export-zip?clips=1").content))
-    assert sum(n.endswith(".mp4") for n in one.namelist()) == 1
-    assert client.get(f"/api/projects/{pid}/export-zip?clips=a,b").status_code == 400
+    assert sum(n.endswith(".mp4") for n in archive([1]).namelist()) == 1
+    assert client.post(f"/api/projects/{pid}/export-zip", json={"clips": ["a", "b"]}).status_code == 422
+
+
+def test_archive_percent_counts_the_clip_being_made(tmp_path):
+    from backend import activity, server
+    job = {"id": "x", "project_id": "p", "status": "running", "done": 1, "total": 4, "current_index": 7, "file": "secret"}
+    log = tmp_path / "progress.txt"
+    log.write_text("out_time_us=5000000\n")
+    with activity.running("render", "Збираю", project_id="p", clip_index=7) as task:
+        task.watch_ffmpeg(log, 10.0)
+        view = server._job_view(job)
+    assert view["percent"] == 37 and "file" not in view  # 1 whole clip of 4 and a half of the next one
+    assert server._job_view(job)["percent"] == 25
 
 
 # ─── Clip statuses (todo-like) and «Підрізати тишу» ──────────────────────────

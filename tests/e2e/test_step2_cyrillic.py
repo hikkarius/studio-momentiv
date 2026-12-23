@@ -1,10 +1,17 @@
 """Step 2 on a video whose id has Cyrillic letters and spaces (like real uploads): every request must succeed."""
 import io
+import threading
 import zipfile
 
-from backend import db
+import pytest
 
-from .conftest import CLIPS, expect_saved
+pytest.importorskip("playwright.sync_api")
+from playwright.sync_api import expect  # noqa: E402
+
+import vertical_render  # noqa: E402
+from backend import db  # noqa: E402
+
+from .conftest import CLIPS, expect_saved  # noqa: E402
 
 PID = "2026-11-19_1039_друга_частина_відео_c047"
 
@@ -70,3 +77,35 @@ def test_step2_walkthrough_with_cyrillic_video_id(page, studio, project):
         db.delete_project(PID)
         for t in db.list_vertical_templates():
             db.delete_vertical_template(t["name"])
+
+
+def test_percent_of_a_single_clip_with_cyrillic_video_id(page, studio, project, monkeypatch):
+    """The page keeps the id encoded for links, the server reports its work with the plain one: they must still meet."""
+    go_on = threading.Event()
+    real = vertical_render.render_vertical
+
+    def slow(*a, task=None, **kw):
+        out = real(*a, **kw)
+        f = vertical_render.Path(a[3]).with_name("progress.txt")
+        task.watch_ffmpeg(f, 10.0)
+        f.write_text("out_time_us=4200000\n")
+        go_on.wait(60)
+        return out
+
+    monkeypatch.setattr(vertical_render, "render_vertical", slow)
+    _project(studio)
+    try:
+        page.goto(studio["url"] + "/")
+        page.evaluate("localStorage.setItem('studio-vx-view', 'one')")
+        page.locator(".history-item-left", has_text="друга частина відео").click()
+        page.click("#edMode button[data-m='vx']")
+        page.wait_for_function("Vertical.state().layout", timeout=20000)
+        page.click("#vxDlSubs")
+        expect(page.locator("#vxDlSubs")).to_contain_text("Збираю відео · 42%", timeout=30000)
+        expect(page.locator("#vxDlFull .vx-mi-st")).to_have_text("42%")
+        go_on.set()
+        expect(page.locator("#vxDlSubs")).to_have_text("✓ Скачано", timeout=15000)
+        assert not page.errors
+    finally:
+        go_on.set()
+        db.delete_project(PID)
