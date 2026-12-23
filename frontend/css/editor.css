@@ -444,7 +444,7 @@
 .ed-unclear { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-size: var(--fs-md); color: var(--ed-fg); }
 .ed-unclear[hidden], .ed-unclear button[hidden] { display: none; }
 .ed-unclear-tag { font-weight: 700; color: var(--ed-accent-text); background: var(--ed-accent-soft); border-radius: var(--r-pill); padding: 3px 12px; white-space: nowrap; }
-.ed-unclear button { font: 700 var(--fs-md) var(--ed-sans); color: var(--ed-accent-text); background: none; border: 1.5px solid currentColor; border-radius: var(--r-pill); padding: 3px 14px; cursor: pointer; white-space: nowrap; }
+#editor .ed-unclear button { font: 700 var(--fs-md) var(--ed-sans); color: var(--ed-accent-text); background: none; border: 1.5px solid currentColor; border-radius: var(--r-pill); padding: 3px 14px; cursor: pointer; white-space: nowrap; }
 .ed-unclear button:hover { background: var(--ed-accent-soft); }
 .ed-sigs { display: inline-flex; flex-wrap: wrap; gap: 4px; margin-right: 8px; vertical-align: 1px; }
 .ed-sig { font-size: var(--fs-sm); color: var(--ed-accent-text); background: var(--ed-accent-soft); border-radius: var(--r-pill); padding: 1px 8px; white-space: nowrap; }

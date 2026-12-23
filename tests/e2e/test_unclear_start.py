@@ -22,6 +22,8 @@ def test_label_button_and_undo(page, studio, project):
     page.wait_for_selector("#edUnclear:not([hidden])")
     assert page.inner_text("#edUnclearWhy") == "не чути питання <b>"
     assert page.inner_text("#edEarlier") == "Почати раніше · 3 с"
+    colour = "id => getComputedStyle(document.querySelector(id)).color"
+    assert page.evaluate(colour, "#edEarlier") == page.evaluate(colour, ".ed-unclear-tag")  # the theme colour, as in the mockup
     with page.expect_response(lambda r: r.url.endswith("/trim")):
         page.click("#edEarlier")
     clip = db.get_candidate_clips(project)[idx - 1]
