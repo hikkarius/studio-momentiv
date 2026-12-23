@@ -71,4 +71,4 @@
 
 ## Інсталятор і релізи
 
-`installer/install.ps1`, `update.ps1` + `.bat` у корені; `version.json` + `.github/workflows/release.yml` (скіл `release-for-friends`); опис релізу для друзів — `docs/releases/vX.Y.Z.md`.
+`installer/install.ps1`, `update.ps1` + `.bat` у корені; точні версії бібліотек — `requirements-lock.txt` (`scripts/update_lock.py`); `version.json` + `.github/workflows/release.yml` (скіл `release-for-friends`); опис релізу для друзів — `docs/releases/vX.Y.Z.md`.
