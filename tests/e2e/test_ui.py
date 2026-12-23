@@ -6,6 +6,9 @@ scrubbing and changing clip bounds on the track under the video, editing the pos
 import io
 import zipfile
 
+from playwright.sync_api import expect as pw_expect
+
+import title_ideas
 from backend import db
 
 from .conftest import PROJECT_ID, expect_saved
@@ -757,6 +760,47 @@ def test_vertical_title_ideas_pick_and_shorts(page, studio, project):
     assert "мільйонером" in page.locator("#vxHook").inner_text().lower()
     assert wait_for(page, lambda: db.title_choices()["recent"][:1] == [{"kind": "питання", "text": "Чи можна стати мільйонером чесно?"}])
     assert clip(idx)["title_variants"][0]["kind"] == "шок"
+    assert not page.errors
+
+
+def test_vertical_title_wishes(page, studio, project, monkeypatch):
+    """«Який заголовок ти хочеш?»: a wish gives three new titles, the wishes stay above them and lead back."""
+    keep_first_clip()
+    prompts = []
+
+    def suggest(text, title, lang, taste=None, client=None, why="", chat=()):
+        prompts.append([s["wish"] for s in chat])
+        if chat and chat[-1]["wish"] == "зламайся":
+            raise title_ideas.TitleIdeasError(title_ideas.QUOTA_MESSAGE)
+        return [{"kind": k, "text": f"{k} {len(prompts)}"} for k in title_ideas.KINDS]
+    monkeypatch.setattr(title_ideas, "suggest_titles", suggest)
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    idx = page.evaluate("Editor.state().clipIndex")
+    vx_tab(page, "hook")
+    first, steps, line = page.locator("#vxIdeaList .vx-idea").first, page.locator("#vxWishSteps button"), page.locator("#vxWishText")
+    pw_expect(first).to_contain_text("шок 1")
+    assert page.locator("#vxWishSteps").is_hidden() and page.locator("#vxWishGo").is_disabled()
+    line.fill("Акцент на зраді")
+    line.press("Enter")
+    pw_expect(first).to_contain_text("шок 2")
+    pw_expect(steps).to_have_text(["Перші", "Акцент на зраді"])
+    assert line.input_value() == ""
+    page.click("#vxWishQuick button:has-text('Коротше')")
+    pw_expect(first).to_contain_text("шок 3")
+    assert prompts[-1] == ["", "Акцент на зраді", "Коротше"]
+    # A failed wish stays in the line, the titles stay on the screen
+    line.fill("зламайся")
+    page.click("#vxWishGo")
+    pw_expect(page.locator("#vxIdeaNote")).to_have_text(title_ideas.QUOTA_MESSAGE)
+    assert line.input_value() == "зламайся" and steps.count() == 3
+    # Back to an earlier wish: its titles are there and can be picked
+    steps.nth(1).click()
+    pw_expect(first).to_contain_text("шок 2")
+    first.click()
+    assert wait_for(page, lambda: clip(idx).get("vertical_opts", {}).get("hook_text") == "шок 2")
+    assert [s["wish"] for s in clip(idx)["title_chat"]] == ["", "Акцент на зраді", "Коротше"]
     assert not page.errors
 
 

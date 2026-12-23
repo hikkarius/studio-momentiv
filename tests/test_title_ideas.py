@@ -94,7 +94,7 @@ def test_title_ideas_endpoint_stores_variants(monkeypatch):
     monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: (
         [], [{"start": 5.0, "end": 5.5, "word": "до"}, {"start": 12.0, "end": 12.4, "word": "Чесно"}, {"start": 13.0, "end": 13.3, "word": "кажучи"}], "uk"))
 
-    def fake_suggest(text, title, lang, taste=None, client=None, why=""):
+    def fake_suggest(text, title, lang, taste=None, client=None, why="", chat=()):
         seen.update(text=text, title=title, lang=lang)
         return [{"kind": "шок", "text": "90% людей"}]
     monkeypatch.setattr(server.title_ideas, "suggest_titles", fake_suggest)
@@ -161,3 +161,88 @@ def test_suggest_titles_passes_spanish_limit(monkeypatch):
     answer = json.dumps([{"kind": "шок", "text": text}, {"kind": "питання", "text": "¿Y tú?"}], ensure_ascii=False)
     out = title_ideas.suggest_titles("texto", "", "es", client=fake_client(answer))
     assert out[0]["text"] == text  # 101 chars survive for Spanish
+
+
+# ─── The author's wishes: a small conversation about one clip's title ─────────
+
+def _steps(*wishes):
+    return [{"wish": w, "variants": [{"kind": "шок", "text": f"Заголовок {i}"}]} for i, w in enumerate(wishes)]
+
+
+def test_prompt_remembers_the_conversation():
+    chat = [*_steps("", "акцент на зраді"), {"wish": "коротше", "variants": []}]
+    p = title_ideas.build_prompt("текст", "НАЗВА", "es", chat=chat)
+    assert p.index("Заголовок 0") < p.index("акцент на зраді") < p.index("Заголовок 1") < p.index("«коротше»")
+    assert "вір автору" in p and "мовою кліпу" in p
+    plain = title_ideas.build_prompt("текст", "НАЗВА", "uk")
+    assert "розмова" not in plain and "Не повторюй заголовків" not in plain
+    more = title_ideas.build_prompt("текст", "НАЗВА", "uk", chat=_steps(""))  # «Ще 3 варіанти» before any wish
+    assert "Не повторюй заголовків" in more and "побажання" not in more.split("Ваша розмова")[1]
+
+
+def test_a_wish_may_get_three_titles_of_one_kind(monkeypatch):
+    raw = json.dumps([{"kind": "питання", "text": "А ти?"}, {"kind": "питання", "text": "А він?"}, {"kind": "мем", "text": "А вона?"},
+                      {"kind": "шок", "text": "Четвертий"}], ensure_ascii=False)
+    monkeypatch.setattr(title_ideas, "CANDIDATE_MODELS", ["m1"])
+    out = title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(raw), chat=[{"wish": "лише питання", "variants": []}])
+    assert out == [{"kind": "питання", "text": "А ти?"}, {"kind": "питання", "text": "А він?"}, {"kind": "", "text": "А вона?"}]
+
+
+def test_long_conversation_keeps_the_first_titles_and_the_latest_wishes():
+    chat = _steps("", *[f"п{i}" for i in range(1, title_ideas.MAX_STEPS)])
+    out = title_ideas.add_step(chat, "нове", [])
+    assert len(out) == title_ideas.MAX_STEPS
+    assert out[0]["wish"] == "" and out[1]["wish"] == "п2" and out[-1]["wish"] == "нове"
+
+
+def test_title_wishes_endpoint(monkeypatch):
+    pid = _project()
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: ([], [{"start": 12.0, "end": 12.4, "word": "слово"}], "uk"))
+    asked = []
+
+    def fake_suggest(text, title, lang, taste=None, client=None, why="", chat=()):
+        asked.append([s["wish"] for s in chat])
+        return [{"kind": "шок", "text": f"Відповідь {len(asked)}"}]
+    monkeypatch.setattr(server.title_ideas, "suggest_titles", fake_suggest)
+    url = f"/api/projects/{pid}/clips/1/title-ideas"
+    db.update_clip_fields(pid, 1, title_variants=[{"kind": "шок", "text": "Старий"}])  # titles made before the wishes existed
+
+    r = client.post(url, json={"wish": "  про   зраду "}).json()
+    assert asked[-1] == ["", "про зраду"] and r["step"] == 1
+    assert [s["variants"][0]["text"] for s in r["chat"]] == ["Старий", "Відповідь 1"]
+
+    client.post(url, json={"wish": "коротше", "step": 1})
+    r = client.post(url, json={"step": 1}).json()  # «Ще 3 варіанти» for an earlier step: the later one stays
+    assert asked[-1] == ["", "про зраду"] and r["step"] == 1
+    assert [s["variants"][0]["text"] for s in r["chat"]] == ["Старий", "Відповідь 3", "Відповідь 2"]
+
+    r = client.post(url, json={"wish": "інакше", "step": 0}).json()  # a wish after going back starts from there
+    assert [s["wish"] for s in r["chat"]] == ["", "інакше"]
+    saved = db.get_candidate_clips(pid)[0]
+    assert saved["title_chat"] == r["chat"] and saved["title_variants"] == r["chat"][-1]["variants"]
+    assert client.post(url, json={"wish": "а" * 301}).status_code == 422
+
+
+def test_failed_wish_changes_nothing(monkeypatch):
+    pid = _project()
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: ([], [{"start": 12.0, "end": 12.4, "word": "слово"}], "uk"))
+
+    def boom(*a, **k):
+        raise title_ideas.TitleIdeasError(title_ideas.QUOTA_MESSAGE)
+    monkeypatch.setattr(server.title_ideas, "suggest_titles", boom)
+    assert client.post(f"/api/projects/{pid}/clips/1/title-ideas", json={"wish": "коротше"}).status_code == 503
+    assert db.get_candidate_clips(pid)[0]["title_chat"] == []
+
+
+def test_repeated_titles_go_to_the_next_model(monkeypatch):
+    """Seen on a real clip: «Коротше» came back with the same three titles word for word."""
+    monkeypatch.setattr(title_ideas, "CANDIDATE_MODELS", ["m1", "m2"])
+    old = [{"kind": k, "text": t} for k, t in (("шок", "Він зберіг фото!"), ("питання", "А ти б пробачила?"), ("інтрига", "Вона все побачила..."))]
+    chat = [{"wish": "", "variants": old}, {"wish": "коротше", "variants": []}]
+    same = json.dumps([{**v, "text": v["text"].upper() + " 😳"} for v in old], ensure_ascii=False)
+    new = json.dumps([old[1], {"kind": "шок", "text": "Фото лишив"}, {"kind": "інтрига", "text": "Побачила..."}], ensure_ascii=False)
+    out = title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(same, new), chat=chat)
+    assert [v["text"] for v in out] == ["А ти б пробачила?", "Фото лишив", "Побачила..."]
+    with pytest.raises(title_ideas.TitleIdeasError) as e:
+        title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(same, same), chat=chat)
+    assert str(e.value) == title_ideas.REPEAT_MESSAGE
