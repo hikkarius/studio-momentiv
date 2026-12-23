@@ -116,9 +116,31 @@ const Downloads = (() => {
     toastTimer = setTimeout(() => el.classList.remove("show"), folderPath ? 8000 : 4500);
   }
 
+  // ─── the green number on «Папка завантажень»: files saved since the folder was last opened (remembered) ───
+  const NEW_KEY = "studio-dl-new";
+  let fresh = 0;
+  try { fresh = Number(localStorage.getItem(NEW_KEY)) || 0; } catch (_) { /* no storage */ }
+  function setFresh(n) {
+    fresh = n;
+    try { localStorage.setItem(NEW_KEY, String(n)); } catch (_) { /* no storage */ }
+    paintFresh();
+  }
+  function paintFresh() {
+    document.querySelectorAll(".dl-new").forEach((el) => {
+      const btn = el.parentElement;
+      if (!btn.dataset.title) btn.dataset.title = btn.title;
+      el.hidden = !fresh;
+      el.textContent = fresh > 99 ? "99+" : fresh;
+      el.setAttribute("aria-label", `нових файлів: ${fresh}`);
+      btn.title = fresh ? `Нових файлів: ${fresh}. Натисни, щоб подивитися` : btn.dataset.title;
+    });
+  }
+  document.addEventListener("DOMContentLoaded", paintFresh);
+
   async function reveal(path) {
     const res = await postJson("/api/downloads/reveal", { path });
-    if (!res.ok) toast(await Api.errorText(res), "error");
+    if (!res.ok) { toast(await Api.errorText(res), "error"); return; }
+    setFresh(0); // the person has seen them
   }
 
   /** Saves a studio file (a link starting with /api/) into the download folder. Returns the saved file or null. */
@@ -133,6 +155,7 @@ const Downloads = (() => {
       const res = await postJson("/api/downloads/save", { url });
       if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();
+      setFresh(fresh + 1);
       toast(`Збережено: ${saved.name}`, "success", saved.path);
       return saved;
     } catch (err) {

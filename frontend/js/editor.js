@@ -2482,15 +2482,12 @@ const Editor = (() => {
     if (vis[pos] !== st.cur) select(vis[pos]);
   }
 
-  /** The current clip as 16:9 / as SRT; a story in «2 частини» gives two files. Used by both steps. */
-  function downloadParts(path) {
-    const c = clip(), url = `/api/projects/${pid()}/clips/${c.clip_index}/${path}`;
-    if (!inParts(c)) { download(url); return; }
-    download(`${url}?part=1`);
-    setTimeout(() => download(`${url}?part=2`), 800);
+  /** The clip as 16:9 / as SRT; a story in «2 частини» gives two files. Used by both steps. True = everything is saved. */
+  async function downloadParts(path, c = clip()) {
+    const url = `/api/projects/${pid()}/clips/${c.clip_index}/${path}`;
+    if (!inParts(c)) return !!await download(url);
+    return !!await download(`${url}?part=1`) && !!await download(`${url}?part=2`);
   }
-  function downloadClean() { toast(inParts(clip()) ? "Готуємо обидві частини…" : "Готуємо відео…"); downloadParts("download"); }
-  function downloadSrt() { downloadParts("export-srt"); }
 
   function postText() { return `${$("edTitle").value}\n\n${$("edCaption").value}\n\n${$("edTags").value}`; }
   /** Shorts shows only the title (up to 100 characters): the 9:16 hook title, else the clip title, plus #shorts when it fits. */
@@ -2738,10 +2735,9 @@ const Editor = (() => {
   function init() {
     wireSideResize();
     if (typeof Vertical !== "undefined") {
-      const keptCount = () => st.clips.filter((c) => c.review_status === "keep").length;
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, postText, copy, keptCount, clips, openClip, splitOf, downloadClean, downloadSrt });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts });
     }
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
@@ -3001,12 +2997,10 @@ const Editor = (() => {
       const b = e.target.closest("button[data-v]");
       if (b && clip() && clip().story_view !== b.dataset.v) setStory({ story_view: b.dataset.v });
     });
-    $("edSrt").addEventListener("click", downloadSrt);
+    $("edSrt").addEventListener("click", () => downloadParts("export-srt"));
     document.querySelectorAll("#edMode button").forEach((b) => b.addEventListener("click", () => setMode(b.dataset.m)));
     document.querySelectorAll("#edSort button").forEach((b) => b.addEventListener("click", () => setSort(b.dataset.s)));
     $("edGoVx").addEventListener("click", () => setMode("vx"));
-    $("vxCopyPost").addEventListener("click", () => copy(postText()));
-    $("vxCopyShorts").addEventListener("click", () => copy(shortsTitle()));
     // «Вертикальні кліпи»: one settings tab at a time (remembered), «Ще ▾» downloads, previous / next kept clip
     // 5 tabs (Кадр · Субтитри · Заголовок · Ефекти · Допис). Inside a tab: sub-tabs. A sub-tab either shows another
     // pane («Слова», «Музика») or another group of the same pane (Стиль / Текст / Позиція: elements with data-g).

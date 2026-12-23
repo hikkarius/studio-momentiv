@@ -297,8 +297,6 @@
 .vx-words button.swear { background: rgb(var(--danger-rgb) / .22); border-color: var(--danger); }
 .vx-pane .vx-words button.swear { background: rgb(var(--danger-rgb) / .22); border-color: var(--danger); }
 .vx-wedit input[type="text"] { font: inherit; font-size: 15px; color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: 8px; padding: 7px 10px; flex: 0 0 auto; min-width: 0; }
-.vx-prog { height: 6px; border-radius: 3px; background: var(--ed-sunk); overflow: hidden; }
-.vx-prog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .3s; }
 
 /* Caption preview: colours are burned into the video, so they are the same in both themes.
    --vx-s = size, --vx-acc = highlight colour, --vx-txt = text colour, --vx-hs = title size (set from JS). */
@@ -403,6 +401,8 @@
 #editor.rail-mini .ed-rail { width: 80px; padding: 14px 8px; }
 #editor.rail-mini .ed-lab, #editor.rail-mini .ed-mode b, #editor.rail-mini .ed-mode small, #editor.rail-mini .ed-step { display: none; }
 #editor.rail-mini .ed-rail .theme-menu-cur { display: inline-block; width: 1.05em; overflow: hidden; white-space: nowrap; }
+#editor.rail-mini .ed-dlbtn { position: relative; }
+#editor.rail-mini .ed-dlbtn .dl-new { position: absolute; top: 2px; right: 8px; }
 #editor.rail-mini .ed-mode button { padding: 10px 4px; }
 #editor.rail-mini .ed-ill { width: 54px; height: 40px; }
 #editor.rail-mini .ed-mode em { font-size: var(--fs-xs); padding: 1px 6px; }
@@ -631,14 +631,31 @@
 .vx-big.busy { cursor: progress; opacity: .85; }
 .vx-dlbar .ed-btn { white-space: nowrap; }
 .vx-more { position: relative; }
-.vx-more-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 90; width: 300px; padding: 6px; border-radius: 12px; border: 1px solid var(--ed-line); background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); }
-.vx-mi { display: flex; flex-direction: column; gap: 2px; width: 100%; text-align: left; border: 0; background: none; border-radius: 8px; padding: 9px 11px; cursor: pointer; }
+.vx-more-pop { position: absolute; right: 0; bottom: calc(100% + 8px); z-index: 90; width: min(380px, calc(100vw - 32px)); max-height: calc(100vh - 170px); overflow-y: auto; box-sizing: border-box; padding: 6px; border-radius: var(--r-lg); border: 1px solid var(--ed-line); background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); }
+/* a group of the menu: the shape of the picture, the name, whose clips */
+.vx-mi-h { display: flex; align-items: center; gap: 10px; padding: 10px 11px 6px; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-mi + .vx-mi-h { margin-top: 6px; border-top: 1px solid var(--ed-line); padding-top: 13px; }
+.vx-mi-h b { color: var(--ed-accent-text); font-size: var(--fs-md); font-weight: 800; } .vx-mi-h small { margin-left: auto; font-size: var(--fs-sm); }
+.vx-ar { flex: none; box-sizing: border-box; border: 2px solid var(--ed-accent-text); border-radius: 3px; width: 20px; height: 12px; }
+.vx-ar.v { width: 12px; height: 20px; margin: 0 4px; }
+.vx-ar.z { height: 14px; margin-top: 4px; box-shadow: 0 -5px 0 -2px var(--ed-panel), 0 -5px 0 0 var(--ed-accent-text); }
+/* one choice: radio dot, name and what it is for, its state on the right; the thin line at the bottom is the progress */
+.vx-mi { position: relative; display: grid; grid-template-columns: 16px minmax(0, 1fr) auto; column-gap: 11px; row-gap: 2px; align-items: center; width: 100%; text-align: left; border: 0; background: none; border-radius: var(--r-md); padding: 8px 11px; cursor: pointer; overflow: hidden; }
+.vx-mi::before { content: ""; grid-row: 1 / 3; width: 16px; height: 16px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--ed-muted); }
+.vx-mi[aria-checked="true"] { background: var(--ed-accent-soft); }
+.vx-mi[aria-checked="true"]::before { border: 5px solid var(--ed-accent); }
 .vx-mi:hover, .vx-mi:focus-visible { background: var(--ed-panel2); }
-.vx-mi.on b::after { content: " ✓"; color: var(--ed-accent-text); }
-.vx-mi b { font-size: 14.5px; color: var(--ed-fg); } .vx-mi small { font-size: 12.5px; color: var(--ed-muted); }
+.vx-mi[aria-checked="true"]:is(:hover, :focus-visible) { background: var(--ed-accent-soft); }
+.vx-mi b { grid-area: 1 / 2; font-size: var(--fs-md); color: var(--ed-fg); } .vx-mi small { grid-area: 2 / 2; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-mi-st { grid-area: 1 / 3 / 3 / 4; font-size: var(--fs-sm); font-weight: 800; white-space: nowrap; font-variant-numeric: tabular-nums; color: var(--ed-accent-text); }
+.vx-mi[data-state="done"] .vx-mi-st { color: var(--ok); } .vx-mi[data-state="err"] .vx-mi-st { color: var(--danger-text); }
+.vx-mi[data-state="run"]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p, 0%); background: var(--ed-accent); transition: width .4s; }
 .vx-mi:disabled { opacity: .5; cursor: default; }
-.vx-mi.busy { cursor: progress; opacity: .8; }
-.vx-stage .vx-prog { width: min(100%, 640px); flex: none; }
+/* the big button is the progress bar of what it downloads */
+#edVx #vxDlSubs.busy { opacity: 1; color: var(--ed-fg); font-variant-numeric: tabular-nums; background: linear-gradient(var(--ed-accent-soft), var(--ed-accent-soft)) no-repeat 0 0 / var(--p, 0%) 100%, var(--ed-panel2); box-shadow: inset 0 0 0 1px var(--ed-accent), inset 0 -4px 0 var(--ed-line); position: relative; transition: background-size .4s; }
+#vxDlSubs.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--p, 0%); background: var(--ed-accent-grad); transition: width .4s; }
+#vxDlSubs.wait::after { width: 35%; animation: q-busy 1.2s ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { #vxDlSubs.wait::after { animation: none; } }
 .vx-tabs { display: flex; flex-direction: column; gap: 4px; padding: 10px 4px; background: var(--ed-panel2); border-left: 1px solid var(--ed-line2); border-right: 1px solid var(--ed-line2); }
 #vxTabs button { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 11px 0; border: 0; border-radius: 10px; background: none;
   font-weight: 700; font-size: var(--fs-xs); letter-spacing: -.01em; white-space: nowrap; color: var(--ed-muted); cursor: pointer; }
@@ -1203,7 +1220,6 @@
 
 /* ─── Шаблони: кнопка біля відео, панель з картками, вигляд-мініатюра ─── */
 #edVx .vx-tplbtn { flex: none; align-self: center; display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.vx-mi-sep { border: 0; border-top: 1px solid var(--ed-line); margin: 4px 6px; }
 .vx-tplbtn small { color: var(--ed-accent-text); font-weight: 600; }
 .vx-tplbtn small:empty { display: none; }
 .vx-tdr-back { place-items: stretch end; padding: 0; }

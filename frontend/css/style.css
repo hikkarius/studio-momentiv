@@ -783,6 +783,9 @@ body {
 }
 
 /* «Збережено: …» + «Відкрити папку» (downloads.js) */
+/* «Папка завантажень»: how many new files wait there */
+.dl-new { flex: none; box-sizing: border-box; min-width: 20px; height: 20px; padding: 0 6px; border-radius: var(--r-pill); background: var(--ok-solid); color: var(--white); font: 800 var(--fs-sm)/20px var(--font-sans); text-align: center; }
+.dl-new[hidden] { display: none; }
 .toast.dl-toast { display: flex; align-items: center; gap: 14px; max-width: min(560px, calc(100vw - 48px)); }
 .toast.dl-toast span { overflow-wrap: anywhere; }
 .toast.dl-toast button { flex: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px; border-radius: var(--r-sm); }

@@ -571,8 +571,8 @@ def test_download_single_clip_and_zip(page, studio, project):
     assert wait_for(page, lambda: sum(c["review_status"] == "keep" for c in db.get_candidate_clips(PROJECT_ID)) == 2)
     page.click("#edMode button[data-m='vx']")  # the ZIP of kept clean clips lives on «Вертикальні кліпи» → «Ще»
     with expect_saved(page, timeout=30000) as dl:
-        page.click("#vxMoreBtn")
-        page.click("#vxZipClean")
+        vx_more(page, "#vxZipClean")
+        page.click("#vxDlSubs")
     path = dl.value.path()
     names = zipfile.ZipFile(io.BytesIO(open(path, "rb").read())).namelist()
     assert sum(n.endswith(".mp4") for n in names) == 2
@@ -826,6 +826,7 @@ def test_vertical_zip_of_kept_clips(page, studio, project):
     page.click("#edMode button[data-m='vx']")
     with expect_saved(page, timeout=180000) as dl:
         vx_more(page, "#vxZip")
+        page.click("#vxDlSubs")
     names = zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()
     assert len(names) == 1 and names[0].endswith(" 9x16.mp4")
     assert not page.errors
@@ -953,7 +954,7 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     assert page.locator("#vxZip").is_hidden()
     assert page.locator("#vxDlClean").is_hidden()  # one main download; the other formats wait in the menu
     page.click("#vxMoreBtn")
-    assert page.locator("#vxZip").is_visible() and page.locator("#vxDlClean").is_visible() and "Чисте 9:16" in page.locator("#vxDlClean").inner_text()
+    assert page.locator("#vxZip").is_visible() and page.locator("#vxDlClean").is_visible() and page.locator("#vxCopyPost").count() == 0
     page.keyboard.press("Escape")
     assert page.locator("#vxZip").is_hidden()
     # Previous / next kept clip
