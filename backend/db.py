@@ -230,6 +230,9 @@ def init_db():
         if "signals" not in columns:
             # JSON: why the audience liked the clip, ["loud" (laughter, applause), "chat"]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN signals TEXT NOT NULL DEFAULT '[]';")
+        if "unclear" not in columns:
+            # JSON: the clip makes no sense without the talk before it (see start_check.py), {} = clear or not checked
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN unclear TEXT NOT NULL DEFAULT '{}';")
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,
             # story_view = 'whole' (one clip) or 'parts' (two clips)
@@ -484,9 +487,10 @@ def save_candidate_clips(project_id: str, clips: List[Dict[str, Any]], keep_revi
             split = c.get("split") if kind else None
             conn.execute(
                 "INSERT INTO candidate_clips (id, project_id, clip_index, start_sec, end_sec, duration, "
-                "virality_score, title, hook_text, reason, caption, hashtags, signals, is_selected, kind, split_sec) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
+                "virality_score, title, hook_text, reason, caption, hashtags, signals, unclear, is_selected, kind, split_sec) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?)",
                 (clip_id, project_id, idx, start, end, dur, score, title, hook, reason, caption, tags_json, sig_json,
+                 json.dumps(c["unclear"] if isinstance(c.get("unclear"), dict) else {}, ensure_ascii=False),
                  kind, float(split) if isinstance(split, (int, float)) else None),
             )
         _mark_reserve(conn, project_id, only_new=keep_reviewed)
@@ -534,6 +538,11 @@ def _clip_row(row: Any) -> Dict[str, Any]:
         d["signals"] = sig if isinstance(sig, list) else []
     except Exception:
         d["signals"] = []
+    try:
+        un = json.loads(d.get("unclear") or "{}")
+        d["unclear"] = un if isinstance(un, dict) else {}
+    except Exception:
+        d["unclear"] = {}
     return d
 
 

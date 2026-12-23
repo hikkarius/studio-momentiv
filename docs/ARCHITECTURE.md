@@ -43,7 +43,7 @@
 ## Конвеєр аналізу
 
 `backend/job_runner.py` (одне відео): `utils.py` (ffmpeg, YouTube, дедуплікація) → `transcription.py` (Whisper, кеш `.transcript_cache/`)
-→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим; вибір і причина — колонки `search_mode`, `search_note`) → `clip_refiner.py` → клипи 16:9.
+→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим; вибір і причина — колонки `search_mode`, `search_note`) → `clip_refiner.py` → `start_check.py` (лише інтерв'ю й подкасти: ще один прохід Gemini позначає кліпи, «незрозумілі без початку», і радить, звідки почати; колонка `unclear`, показ і кнопка «Почати раніше» — `renderUnclear` в `js/editor.js`; вимикач `gemini.check_start`) → клипи 16:9.
 Допоміжне: `state.py` (Whisper/Gemini клієнти), `hwdec.py` (декодування на GPU), `core.py` (фасад), `constants.py`, `languages.py`,
 `mixed_language.py` (мова «Українська + російська»: Whisper обирає мову для кожної фрази, а не одну на все відео; викликається з `transcription.py`),
 `subtitles_generator.py` (SRT), `backend/preview_proxy.py` («легка копія» 720p для перегляду).
