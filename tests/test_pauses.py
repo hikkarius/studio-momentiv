@@ -7,7 +7,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 import pauses
-from backend import db, server
+from backend import activity, db, server
 from backend.server import app
 
 client = TestClient(app)
@@ -117,7 +117,10 @@ def test_render_with_cuts_is_shorter(tmp_path):
                     "-f", "lavfi", "-i", "sine=frequency=300", "-t", "6", "-c:v", "libx264", "-preset", "ultrafast",
                     "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
     out = tmp_path / "cut.mp4"
-    pauses.render_with_cuts(str(src), 1.0, 5.0, [(2.0, 3.0)], str(out))
+    with activity.running("cut", "Збираю 16:9") as task:
+        pauses.render_with_cuts(str(src), 1.0, 5.0, [(2.0, 3.0)], str(out), task=task)
+        assert task._file and task._seconds == pytest.approx(3.0)
+    assert [f.name for f in tmp_path.iterdir() if "tmp_" in f.name] == []  # the progress file is gone too
     dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(out)],
                                capture_output=True, text=True, timeout=20).stdout)
     assert 2.8 < dur < 3.3
