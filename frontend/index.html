@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="/css/editor.css">
   <link rel="stylesheet" href="/css/queue-settings.css">
   <link rel="stylesheet" href="/css/welcome.css">
+  <link rel="stylesheet" href="/css/news.css">
   <script src="/js/theme.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -83,6 +84,7 @@
       <button type="button" class="now-line" aria-haspopup="dialog" hidden><i aria-hidden="true"></i><span></span><b></b><small></small></button>
       <div class="header-tools">
       <button type="button" class="btn btn-primary btn-sm update-pill" id="btnUpdate" hidden onclick="Welcome.update()"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Оновити</button>
+      <button type="button" class="btn btn-secondary btn-settings news-open" id="btnNews" hidden title="Що змінилося в останніх оновленнях"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>Що нового<i class="news-dot" id="newsDot" hidden></i></button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenDownloads" onclick="Downloads.openFolder()" title="Відкрити папку, куди зберігаються завантажені кліпи"><svg class="i" aria-hidden="true"><use href="#i-folder"/></svg>Папка завантажень<em class="dl-new" hidden></em></button>
       <button type="button" class="btn btn-secondary btn-settings" id="btnOpenSettings" onclick="Settings.open()"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Налаштування</button>
       <div class="theme-menu">
@@ -101,6 +103,14 @@
   <!-- Main Container -->
   <main class="studio-container">
     
+
+    <!-- Once after an update (news.js) -->
+    <div class="news-bar" id="newsBar" role="status" hidden>
+      <svg class="i" aria-hidden="true"><use href="#i-spark"/></svg>
+      <p><b id="newsBarV"></b> <span id="newsBarT"></span></p>
+      <button type="button" class="btn btn-secondary btn-sm" id="newsBarOpen">Подивитися</button>
+      <button type="button" class="news-x" id="newsBarX" aria-label="Закрити">✕</button>
+    </div>
 
     <!-- STEP 1: Video Source Input Card -->
     <section class="studio-card step-card home-add" id="step1Card">
@@ -427,6 +437,21 @@
         <button class="btn btn-primary" id="btnSaveTrim" type="button" onclick="saveTrimChanges()">💾 Зберегти нові межі</button>
       </div>
     </div>
+  </div>
+
+  <!-- ═══ Що нового (news.js, тексти в news/news.json) ═══ -->
+  <div class="settings-backdrop" id="newsScreen" hidden>
+    <section class="settings-sheet" role="dialog" aria-modal="true" aria-labelledby="newsTitle">
+      <nav class="settings-tabs" aria-label="Версії">
+        <h2 id="newsTitle">Що нового</h2>
+        <div class="settings-tablist" role="tablist" aria-label="Версії студії" id="newsVersions"></div>
+        <span class="settings-nav-note" id="newsNote"></span>
+      </nav>
+      <div class="settings-main">
+        <header class="settings-head"><h3 id="newsHead"></h3><button type="button" class="modal-close-btn" id="newsClose" aria-label="Закрити">✕</button></header>
+        <div class="settings-body news-items" id="newsItems" role="tabpanel" aria-labelledby="newsHead"></div>
+      </div>
+    </section>
   </div>
 
   <!-- ═══ Налаштування ═══ -->
@@ -1670,6 +1695,7 @@
   <script src="/js/queue.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/welcome.js"></script>
+  <script src="/js/news.js"></script>
 <div class="vx-modal modal-backdrop vx-tplm" id="vxTplModal" role="dialog" aria-modal="true" aria-labelledby="vxTmTitle" hidden>
   <div class="vx-tplbox">
     <div class="vx-tplpv"><span class="vx-tpl-lab">Перегляд</span><div class="vx-tplscreen" id="vxTplScreen"></div><b id="vxTplPvName"></b></div>

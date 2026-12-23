@@ -64,6 +64,7 @@ def vpage(browser, studio, theme):  # noqa: F811
     ctx = browser.new_context(viewport=VIEWPORT, device_scale_factor=1, color_scheme=theme,
                               locale="uk-UA", timezone_id="Europe/Kyiv", reduced_motion="reduce")
     ctx.add_init_script(f"try {{ localStorage.setItem('studio-theme', '{theme}') }} catch (e) {{}}")
+    ctx.add_init_script("try { localStorage.setItem('studio-news-seen', '999.0.0') } catch (e) {}")
     p = ctx.new_page()
     p.errors = []
     p.on("pageerror", lambda e: p.errors.append(str(e)))

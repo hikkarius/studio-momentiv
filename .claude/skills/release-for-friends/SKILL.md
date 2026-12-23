@@ -14,7 +14,9 @@ description: Ship a new version of the studio to friends - bump version.json, ch
 2. **Номер версії** у `version.json` (`"version": "X.Y.Z"`): виправлення → Z+1, нова можливість → Y+1.
    Нічого більше в цьому файлі не міняти (`repo`, `asset` читає кнопка «Оновити»).
    У тому самому PR додай `docs/releases/vX.Y.Z.md`: 2–6 пунктів українською, простими словами, що змінилося для друзів.
-   GitHub підставить його в реліз сам. Ліцензію, CONTRIBUTING і COMMERCIAL не згадувати.
+   Те саме додай першим записом у `frontend/news/news.json`: це вікно «Що нового» в студії. Там звертаємось на «ти»; цікаве чи
+   неоднозначне отримує `steps` («Як спробувати»), `note` («Варто знати») і, якщо допомагає, картинку `img` поруч у `frontend/news/`.
+   GitHub підставить текст із `docs/releases` у реліз сам. Ліцензію, CONTRIBUTING і COMMERCIAL не згадувати.
 3. **Дані друзів у безпеці**: якщо додано новий файл чи папку з даними користувача, додай їх у `$Keep`
    у `installer/update.ps1` і в `.gitignore`.
 4. **Що потрапить в архів**: workflow бере `git ls-files` і викидає `tests/`, `.github/`, `.agents/`,

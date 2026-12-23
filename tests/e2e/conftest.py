@@ -34,6 +34,10 @@ CLIPS = [
 ]
 
 
+# The bar «Студія оновилась до …» is a test of its own (test_news.py); elsewhere it would only push the page down
+NEWS_SEEN = "try { localStorage.getItem('studio-news-seen') || localStorage.setItem('studio-news-seen', '999.0.0') } catch (e) {}"
+
+
 class _Saved:
     """Stands in for Playwright's Download: files are saved by the studio into its download folder now."""
     def __init__(self):
@@ -242,6 +246,7 @@ def browser():
 @pytest.fixture
 def page(browser, studio):
     ctx = browser.new_context(viewport={"width": 1440, "height": 900}, accept_downloads=True)
+    ctx.add_init_script(NEWS_SEEN)
     p = ctx.new_page()
     p.errors = []
     p.on("pageerror", lambda e: p.errors.append(str(e)))
