@@ -20,7 +20,7 @@ from typing import Any, Callable, Dict, List, Optional, Set
 import timings
 from backend import db
 from format_detect import is_auto, pick_mode, suggest_mode
-from constants import resolve_filter_mode
+from constants import FilterMode, resolve_filter_mode
 from core import (
     analyze_and_find_clips,
     app_config,
@@ -33,6 +33,7 @@ from ai_selector import (
     rerank_clips,
 )
 from clip_refiner import clip_text, refine_clips, story_split
+from start_check import mark_unclear
 from languages import language_label
 
 log = logging.getLogger("shorts_core")
@@ -215,6 +216,18 @@ def _run_analyze_worker(
             _cancelled_jobs.discard(job_id)
 
 
+# search modes for host-led shows, pranks and stand-up (everything else is an ordinary talk)
+_SHOW_MODES = (FilterMode.SHOW_ROUND, FilterMode.EXPOSE, FilterMode.COMEDY)
+
+
+def wants_start_check(filter_mode: str, canonical_filter: Any, segments: List[Dict[str, Any]], duration: float) -> bool:
+    """Check the clips for «Без початку незрозуміло»? Only in interviews and podcasts: in shows the label was mostly
+    noise (bench 2026-12-23, see start_check.py). «Авто» already knows the format, a mode chosen by hand does not tell it."""
+    if not app_config.gemini.check_start or canonical_filter in _SHOW_MODES:
+        return False
+    return is_auto(filter_mode) or pick_mode(segments, duration).mode not in _SHOW_MODES
+
+
 def _new_job_id(project_id: str) -> str:
     clean_suffix = project_id[-8:] if len(project_id) >= 8 else project_id
     return f"job_analyze_{clean_suffix}_{int(time.time() * 1000) % 100000}"
@@ -230,8 +243,10 @@ def find_clips_for(
     canonical_filter: Any,
     progress: Callable[[float, str], None] = lambda p, m: None,
     stories: bool = False,
+    is_talk: bool = False,
 ) -> List[Dict[str, Any]]:
     """
+    is_talk: an interview or podcast, so the clips are also checked for «Без початку незрозуміло».
     Transcript → finished clips (not saved): reaction hints, Gemini, sentence boundaries, re-ranking.
     """
     video_path = proj["source_path"]
@@ -308,6 +323,12 @@ def find_clips_for(
         valid_clips = _fill_gaps(valid_clips, proj, segments, words, detected_lang, canonical_filter,
                                  min_len, max_len, target_len, progress)
 
+    start_check = None
+    if is_talk and not is_stream:  # runs next to the second pass, which takes about as long, so nobody waits for both
+        pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="start-check")
+        start_check = pool.submit(mark_unclear, valid_clips, words, segments, app_config.gemini.parallel_windows)
+        pool.shutdown(wait=False)
+
     if app_config.gemini.rerank and len(valid_clips) > 1:
         progress(0.92, "Другий прохід: порівнюємо кліпи між собою...")
         full = bool(getattr(app_config.gemini, "rerank_full_text", False))
@@ -321,6 +342,11 @@ def find_clips_for(
             c.pop("full_text", None)
     if hints:
         valid_clips = _apply_signals(valid_clips, hints)
+    if start_check:
+        progress(0.94, "Перевіряю, чи зрозумілі початки кліпів...")
+        with timings.step("start_check_wait"):
+            notes = {(c["start"], c["end"]): c["unclear"] for c in start_check.result() if "unclear" in c}
+        valid_clips = [{**c, "unclear": notes[k]} if (k := (c["start"], c["end"])) in notes else c for c in valid_clips]
     if stories:
         progress(0.95, "Шукаю довгі історії (1–3 хв)...")
         with timings.step("stories"):
@@ -496,6 +522,7 @@ def _run_analyze_worker_locked(
             project_id, proj, segments, words, detected_lang, clips_count, canonical_filter,
             progress=lambda p, m: broadcast_update(job_id, {"status": "running", "progress": p, "message": m}),
             stories=app_config.studio.find_stories if stories is None else bool(stories),
+            is_talk=wants_start_check(filter_mode, canonical_filter, segments, proj["duration"]),
         )
 
         # 3. Generate structured metadata files in OUTPUT_DIR/{project_id}
