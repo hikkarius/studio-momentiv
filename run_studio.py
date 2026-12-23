@@ -212,6 +212,20 @@ def _register_app_name() -> None:
             winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(icon))
 
 
+def _flash_taskbar(hwnd: int) -> None:
+    """Highlights the taskbar button until the window is opened: «Не турбувати» hides the notification itself."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FLASHWINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                    ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+    tray, until_foreground = 0x2, 0xC  # FLASHW_TRAY, FLASHW_TIMERNOFG
+    info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, tray | until_foreground, 3, 0)
+    ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+
+
 def _make_notifier(window):
     """Function (title, text) that shows a Windows notification; a click on it opens the studio.
     It is a tray icon with a balloon (Windows 10/11 draw it as a usual notification): no extra library.
@@ -244,6 +258,7 @@ def _make_notifier(window):
             if ctypes.windll.user32.GetForegroundWindow() == form.Handle.ToInt32():
                 return  # the user is looking at the studio: the page itself says it
             remove()
+            _flash_taskbar(form.Handle.ToInt32())
             path = PROJECT_ROOT / "assets" / "icon.ico"
             icon = NotifyIcon()
             icon.Icon = Icon(str(path)) if path.exists() else SystemIcons.Application

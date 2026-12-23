@@ -24,6 +24,8 @@ def test_texts():
     assert notifier.finished_text([_item("failed", "")]) == ("Не вдалося обробити відео", "Відео")
     assert notifier.finished_text([_item("done"), _item("done"), _item("failed"), _item("cancelled")]) == (
         "Черга закінчилась", "Готово відео: 2. Не вдалося: 1.")
+    assert notifier.finished_text([_item("failed"), _item("failed")]) == (
+        "Черга закінчилась", "Не вдалося обробити відео: 2.")
     assert notifier.finished_text([_item("cancelled")]) is None
     long = notifier.finished_text([_item("done", "а" * 300)])[1]
     assert len(long) < 100 and long.endswith("…»")

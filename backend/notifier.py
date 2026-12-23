@@ -30,6 +30,8 @@ def finished_text(items: List[Dict[str, Any]]) -> Optional[Tuple[str, str]]:
     if len(done) + len(failed) == 1:
         name = _title(done or failed) or "Відео"
         return ("Кліпи готові", name) if done else ("Не вдалося обробити відео", name)
+    if not done:
+        return "Черга закінчилась", f"Не вдалося обробити відео: {len(failed)}."
     text = f"Готово відео: {len(done)}."
     if failed:
         text += f" Не вдалося: {len(failed)}."
