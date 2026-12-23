@@ -38,6 +38,8 @@
   `--r-*`); інші CSS беруть значення лише звідти. `scripts/design_shots.py` — знімки екранів до/після, `scripts/css_stats.py` — підрахунок.
 - `installer/install.ps1`, `installer/update.ps1` + `Встановити.bat`, `Запустити.bat`, `Оновити.bat` —
   інсталятор для друзів (uv + власний Python у `tools/`, ffmpeg у `tools/ffmpeg`, `.venv`).
+- `requirements-lock.txt` — точні версії бібліотек, однакові в друзів, на ноутбуці й у CI (підключені рядком `-c` у
+  `requirements-base.txt` і `requirements-gpu.txt`); руками не правити, лише `python scripts/update_lock.py`. yt-dlp поза ним: завжди найновіший.
 - `version.json` + `.github/workflows/release.yml` — реліз (див. скіл `release-for-friends`).
 - Gemini API: перед зміною коду з Gemini (`ai_selector.py`, `state.py`, `backend/app_update.py`) читати скіл
   `gemini-api-dev` (`.claude/skills/gemini-api-dev`, копія від Google) і шукати актуальну документацію через

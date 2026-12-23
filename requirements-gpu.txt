@@ -1,3 +1,4 @@
 # Бібліотеки для відеокарти NVIDIA (інсталятор ставить їх, тільки якщо знайшов відеокарту)
+-c requirements-lock.txt  # точні версії, однакові в усіх (оновлювати: scripts/update_lock.py)
 nvidia-cublas-cu12>=12.1.0
 nvidia-cudnn-cu12>=9.0.0
