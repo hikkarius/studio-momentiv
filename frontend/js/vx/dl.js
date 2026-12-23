@@ -83,9 +83,10 @@ VxParts.dl = (K) => {
     if (ok) setTimeout(paintDl, SAID_MS + 50);
   }
 
-  /** One clip: what the studio does for it right now, from the same data as the line «Зараз: …». */
+  /** One clip: what the studio does for it right now, from the same data as the line «Зараз: …»
+   *  (ctx.pid() is encoded for links, the server names the plain id). */
   function follow(j) {
-    const find = (kind) => Activity.find(kind, j.pid, j.clip.clip_index);
+    const find = (kind) => Activity.find(kind, decodeURIComponent(j.pid), j.clip.clip_index);
     const work = find("render") || find("cut");
     if (work) { j.text = `${j.part}Збираю відео`; j.percent = work.percent; return; }
     j.percent = null;
