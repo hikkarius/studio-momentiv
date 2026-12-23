@@ -137,8 +137,8 @@ def test_home_card_opens_with_space(page, studio, project):
 def test_one_focus_ring_everywhere(page, studio, project):
     """Home, settings and the editor draw the same ring (2px, --focus-color)."""
     page.goto(studio["url"] + "/")
-    page.locator("#btnOpenSettings").wait_for()
-    kfocus(page, "#btnOpenSettings")
+    page.locator("#homeMenuBtn").wait_for()
+    kfocus(page, "#homeMenuBtn")
     page.wait_for_timeout(400)  # .btn animates every property, the outline too
     ring = page.evaluate("getComputedStyle(document.activeElement).outlineStyle + ' ' + getComputedStyle(document.activeElement).outlineColor")
     accent = page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--accent').trim()")

@@ -1,5 +1,5 @@
 /**
- * news.js — «Що нового»: the header button, its window (versions on the left, what changed on the right) and the
+ * news.js — «Що нового»: the chip with the version beside the studio name, its window (versions on the left, what changed on the right) and the
  * one-time bar «Студія оновилась до …» on the home page. The texts are written by hand in frontend/news/news.json
  * (pictures beside it) and ship with the studio, so no internet is needed. The last version the person has seen is
  * kept in localStorage «studio-news-seen». Keyboard focus and arrows: app.js.
@@ -94,6 +94,7 @@ const News = (() => {
       $("newsVersions").innerHTML = list.map((v, i) =>
         `<button type="button" role="tab" data-i="${i}">${escapeHtml(v.version)}<small>${escapeHtml(v.date.replace(/ \d{4}$/, ""))}</small></button>`).join("");
       $("newsNote").textContent = info.update_available ? `Вийшла нова версія ${info.latest}` : `У тебе версія ${info.version}`;
+      $("newsChip").textContent = `${info.version} · Що нового`;
       $("btnNews").hidden = false;
       await announce();
     } catch (err) { Api.note("news", err); }
