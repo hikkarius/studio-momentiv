@@ -35,6 +35,7 @@ QUOTA_MESSAGE = (
     "Спробуй за годину або напиши свій заголовок."
 )
 BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
+REPEAT_MESSAGE = "ШІ повторив ті самі заголовки. Спробуй ще раз або напиши побажання точніше."
 BUSY_MESSAGE = "Gemini зараз не відповідає. Спробуй ще раз за хвилину або напиши свій заголовок."
 
 
@@ -112,12 +113,20 @@ def _chat_lines(chat: Sequence[Dict[str, Any]], lang: str) -> List[str]:
             "Виконай останнє побажання автора і пам'ятай попередні. Якщо побажання суперечать одне одному, головне останнє.",
             "- Побажання важливіші за правила вище про вид, стиль і тон. Якщо автор просить один вид (наприклад, лише питання), усі 3 варіанти можуть бути цього виду.",
             "- Якщо автор пояснює, хто є хто або що сталося, це правда: вір автору, а не своїм здогадкам із тексту.",
-            "- «Коротше», «гостріше», «більше байту» стосується останніх запропонованих заголовків: переробляй їхню думку, а не починай з нуля.",
+            "- «Коротше», «гостріше», «більше байту» стосується останніх запропонованих заголовків: перепиши кожен із них, зберігши думку.",
+            "- «Коротше» означає: кожен новий заголовок помітно коротший за попередній, приблизно 3–5 слів, навіть якщо вище радили довше.",
             f"- Побажання можуть бути українською, але заголовки пиши мовою кліпу ({lang}), якщо автор прямо не просить іншої.",
             "- Обмеження довжини і заборона вигадувати факти лишаються.",
         ]
-    lines.append("Не повторюй заголовків, які вже пропонував.")
+    lines.append("Не повторюй заголовків, які вже пропонував: повернути той самий текст ще раз — провал.")
+    if chat[-1].get("wish"):
+        lines.append(f"Зараз виконай саме це побажання: «{chat[-1]['wish']}».")
     return lines
+
+
+def _same(text: str) -> str:
+    """The title without case, punctuation and emoji: changing only those is still a repeat."""
+    return re.sub(r"[\W_]+", " ", text.lower()).strip()
 
 
 def build_prompt(clip_text: str, current_title: str, lang_code: str, taste: Optional[Dict[str, Any]] = None,
@@ -235,6 +244,7 @@ def suggest_titles(clip_text: str, current_title: str, lang_code: str = "uk",
             raise TitleIdeasError(BAD_KEY_MESSAGE) from e
     prompt = build_prompt(clip_text, current_title, lang_code, taste, why, chat)
     has_wish = any(step.get("wish") for step in chat)
+    offered = {_same(v.get("text", "")) for step in chat for v in step.get("variants") or []}
     kinds: List[str] = []
     for model_name in CANDIDATE_MODELS:
         try:
@@ -245,6 +255,11 @@ def suggest_titles(clip_text: str, current_title: str, lang_code: str = "uk",
                                                    automatic_function_calling=types.AutomaticFunctionCallingConfig(disable=True)),
             )
             variants = parse_variants(response.text or "", lang_code, any_kinds=has_wish)
+            fresh = sum(1 for v in variants if _same(v["text"]) not in offered)
+            if len(variants) >= 2 and fresh < 2:  # one may stay: «зроби всі питаннями» when it already is a question
+                kinds.append("repeat")
+                log.info(f"Title ideas: {model_name} repeated the titles already offered")
+                continue
             if len(variants) >= 2:
                 log.info(f"Title ideas from {model_name}: {len(variants)}")
                 return variants
@@ -259,4 +274,4 @@ def suggest_titles(clip_text: str, current_title: str, lang_code: str = "uk",
         raise TitleIdeasError(BAD_KEY_MESSAGE)
     if kinds and all(k == "quota" for k in kinds):
         raise TitleIdeasError(QUOTA_MESSAGE)
-    raise TitleIdeasError(BUSY_MESSAGE)
+    raise TitleIdeasError(REPEAT_MESSAGE if "repeat" in kinds else BUSY_MESSAGE)

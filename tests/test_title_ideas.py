@@ -232,3 +232,17 @@ def test_failed_wish_changes_nothing(monkeypatch):
     monkeypatch.setattr(server.title_ideas, "suggest_titles", boom)
     assert client.post(f"/api/projects/{pid}/clips/1/title-ideas", json={"wish": "коротше"}).status_code == 503
     assert db.get_candidate_clips(pid)[0]["title_chat"] == []
+
+
+def test_repeated_titles_go_to_the_next_model(monkeypatch):
+    """Seen on a real clip: «Коротше» came back with the same three titles word for word."""
+    monkeypatch.setattr(title_ideas, "CANDIDATE_MODELS", ["m1", "m2"])
+    old = [{"kind": k, "text": t} for k, t in (("шок", "Він зберіг фото!"), ("питання", "А ти б пробачила?"), ("інтрига", "Вона все побачила..."))]
+    chat = [{"wish": "", "variants": old}, {"wish": "коротше", "variants": []}]
+    same = json.dumps([{**v, "text": v["text"].upper() + " 😳"} for v in old], ensure_ascii=False)
+    new = json.dumps([old[1], {"kind": "шок", "text": "Фото лишив"}, {"kind": "інтрига", "text": "Побачила..."}], ensure_ascii=False)
+    out = title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(same, new), chat=chat)
+    assert [v["text"] for v in out] == ["А ти б пробачила?", "Фото лишив", "Побачила..."]
+    with pytest.raises(title_ideas.TitleIdeasError) as e:
+        title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(same, same), chat=chat)
+    assert str(e.value) == title_ideas.REPEAT_MESSAGE
