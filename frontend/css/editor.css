@@ -1016,8 +1016,23 @@
 #editor .vx-idea[aria-checked="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
 .vx-idea-t { flex: 1; min-width: 0; font-weight: 600; }
 .vx-idea-k { flex: none; font-size: var(--fs-xs); color: var(--ed-muted); background: var(--ed-sunk); border-radius: var(--r-pill); padding: 3px 9px; }
-.vx-idea-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.vx-idea-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 .vx-idea-note { font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-idea-note:empty { display: none; }
+/* the author's wishes about the title: one line to write in, the wishes so far above the titles */
+.vx-wish { display: flex; align-items: center; background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 4px 4px 4px 12px; }
+.vx-wish:hover { border-color: var(--ed-muted); }
+.vx-wish:focus-within { border-color: var(--ed-accent); }
+.vx-wish input { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: none; border: 0; outline: 0; padding: 7px 0; }
+#editor .vx-wish input:focus-visible { outline: none; box-shadow: none; } /* the whole line is lit instead */
+.vx-wish input::placeholder { color: var(--ed-muted); opacity: 1; }
+.vx-wish-go { flex: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--r-md); background: var(--ed-accent-grad); color: var(--ed-accent-ink); cursor: pointer; }
+.vx-wish-go:disabled { background: none; color: var(--ed-muted); cursor: default; }
+.vx-wish-quick, .vx-wish-steps { display: flex; flex-wrap: wrap; gap: 6px; }
+.vx-wish-steps[hidden], .vx-wish-quick[hidden] { display: none; }
+.vx-wish-step { max-width: min(100%, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--fs-sm); color: var(--ed-muted); background: none; border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 4px 11px; cursor: pointer; }
+.vx-wish-step:hover { color: var(--ed-fg); border-color: var(--ed-muted); }
+#editor .vx-wish-step[aria-pressed="true"] { color: var(--ed-fg); border-color: var(--ed-accent); background: var(--ed-accent-soft); }
 .ed-copyrow { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Step 2 «Усі разом»: every clip «В роботі» as a row, named templates, background «Зробити» */

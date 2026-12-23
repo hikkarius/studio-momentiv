@@ -174,6 +174,9 @@ def init_db():
         if "title_variants" not in columns:
             # JSON: hook titles the AI offered for the 9:16 title, [{"text": ..., "kind": ...}, ...]
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN title_variants TEXT NOT NULL DEFAULT '[]';")
+        if "title_chat" not in columns:
+            # JSON: the author's wishes about the title and the answers, [{"wish": ..., "variants": [...]}, ...]
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN title_chat TEXT NOT NULL DEFAULT '[]';")
 
         # Named looks for 9:16 clips («Подкаст», «Стрім»): JSON of vertical_render.TEMPLATE_FIELDS
         conn.execute("""
@@ -521,6 +524,11 @@ def _clip_row(row: Any) -> Dict[str, Any]:
         d["title_variants"] = tv if isinstance(tv, list) else []
     except Exception:
         d["title_variants"] = []
+    try:
+        tc = json.loads(d.get("title_chat") or "[]")
+        d["title_chat"] = tc if isinstance(tc, list) else []
+    except Exception:
+        d["title_chat"] = []
     try:
         sig = json.loads(d.get("signals") or "[]")
         d["signals"] = sig if isinstance(sig, list) else []
@@ -913,6 +921,9 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
     if fields.get("title_variants") is not None:
         sets.append("title_variants = ?")
         values.append(json.dumps(fields["title_variants"], ensure_ascii=False))
+    if fields.get("title_chat") is not None:
+        sets.append("title_chat = ?")
+        values.append(json.dumps(fields["title_chat"], ensure_ascii=False))
     if "split_sec" in fields:
         sp = fields["split_sec"]
         sets.append("split_sec = ?")

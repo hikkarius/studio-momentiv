@@ -1314,11 +1314,20 @@
                 <button type="button" class="ed-btn sm" id="vxHookAll" title="Увімкнути чи вимкнути заголовок так само на всіх кліпах «В роботі» і на нових">Для всіх кліпів</button>
                 <div data-g="text" class="vx-ideas" id="vxIdeas">
                   <div class="vx-lbl">ШІ пропонує</div>
+                  <div class="vx-wish-steps" id="vxWishSteps" role="group" aria-label="Твої побажання" hidden></div>
                   <div class="vx-idea-list" id="vxIdeaList" role="radiogroup" aria-label="Заголовки від ШІ"></div>
                   <div class="vx-idea-row">
                     <button type="button" class="ed-btn sm" id="vxIdeaMore"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Ще 3 варіанти</button>
-                    <span class="vx-idea-note" id="vxIdeaNote" aria-live="polite"></span>
+                    <span class="vx-wish-quick" id="vxWishQuick">
+                      <button type="button" class="ed-btn sm">Коротше</button>
+                      <button type="button" class="ed-btn sm">Більше байту</button>
+                    </span>
                   </div>
+                  <form class="vx-wish" id="vxWish">
+                    <input type="text" id="vxWishText" maxlength="300" autocomplete="off" aria-label="Який заголовок ти хочеш" placeholder="Який заголовок ти хочеш?">
+                    <button type="submit" class="vx-wish-go" id="vxWishGo" title="Отримати 3 заголовки за побажанням (Enter)" aria-label="Отримати 3 заголовки за побажанням"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
+                  </form>
+                  <span class="vx-idea-note" id="vxIdeaNote" aria-live="polite"></span>
                 </div>
                 <div class="vx-hookset" id="vxHookSet">
                   <textarea data-g="text" id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка"></textarea>

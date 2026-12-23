@@ -1218,9 +1218,19 @@ def clean_subtitles(project_id: str, clip_index: int, req: CleanSubtitlesRequest
         raise HTTPException(status_code=503, detail=str(e))
 
 
+class TitleIdeasRequest(BaseModel):
+    wish: str = Field(default="", max_length=title_ideas.MAX_WISH)  # «зроби акцент на зраді»; empty = just three more
+    step: Optional[int] = Field(default=None, ge=0)  # the step on the screen; None = the last one
+
+
 @app.post("/api/projects/{project_id}/clips/{clip_index}/title-ideas")
-def make_title_ideas(project_id: str, clip_index: int):
-    """Three hook titles (шок / питання / інтрига) for the 9:16 title plate, from Gemini; stored on the clip."""
+def make_title_ideas(project_id: str, clip_index: int, req: Optional[TitleIdeasRequest] = None):
+    """
+    Three hook titles (шок / питання / інтрига) for the 9:16 title plate, from Gemini; stored on the clip.
+    A wish adds a step to the clip's conversation after the step on the screen (later steps go, like after an undo);
+    without a wish the step on the screen gets three other titles.
+    """
+    wish = " ".join((req.wish if req else "").split())
     proj, clip = _get_project_and_clip(project_id, clip_index)
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     words = cached[1] if cached else []
@@ -1228,13 +1238,24 @@ def make_title_ideas(project_id: str, clip_index: int):
     seams = db.seam_cuts(clip)  # a glued clip: not the words of the video cut out between its pieces
     words = [w for w in words if not any(a < float(w.get("start", 0)) < b for a, b in seams)]
     text = title_ideas.clip_text_from_words(words, float(clip["start_sec"]), float(clip["end_sec"]))
+    chat = clip.get("title_chat") or []
+    if not chat and clip.get("title_variants"):
+        chat = [{"wish": "", "variants": clip["title_variants"]}]
+    step = len(chat) - 1 if not req or req.step is None else min(req.step, len(chat) - 1)
+    until = chat[:step + 1]  # what the author sees as the conversation so far
     try:
         variants = title_ideas.suggest_titles(text, str(clip.get("title") or ""), lang, taste=db.title_choices(),
-                                              why=str(clip.get("reason") or "")[:300])
+                                              why=str(clip.get("reason") or "")[:300],
+                                              chat=[*until, {"wish": wish, "variants": []}] if wish else until)
     except title_ideas.TitleIdeasError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    updated = db.update_clip_fields(project_id, clip_index, title_variants=variants)
-    return {"variants": variants, "clip": updated, "taste": db.title_choices()["total"]}
+    if wish or not chat:
+        chat = title_ideas.add_step(until, wish, variants)
+        step = len(chat) - 1
+    else:
+        chat = [*until[:-1], {"wish": until[-1]["wish"], "variants": variants}, *chat[step + 1:]]
+    updated = db.update_clip_fields(project_id, clip_index, title_variants=chat[-1]["variants"], title_chat=chat)
+    return {"variants": variants, "chat": chat, "step": step, "clip": updated, "taste": db.title_choices()["total"]}
 
 
 def _translation_path(project_id: str) -> Path:

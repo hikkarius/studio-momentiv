@@ -64,7 +64,7 @@ const Vertical = (() => {
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, capKey: "",
     half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
-    ideasBusy: null, ideasAsked: new Set(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
+    ideasBusy: null, ideasAsked: new Set(), wishDrafts: new Map(), wishStep: new Map(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
 
   // What each style tile shows: one short phrase drawn in that style
   const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО", classic: "<i>Це <u>воно</u></i>", yellow: "ЦЕ <i>ВОНО</i>", ylow: "це <i>воно</i>" };
@@ -1790,7 +1790,7 @@ const Vertical = (() => {
   let paintDl, wireDl;
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
-  let renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
+  let renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
   // ─── Emoji in the title: the same pictures as the render, and the picker: frontend/js/vx/emoji.js ───
   let emojiHtml = escapeText;
   // ─── «Шаблони»: named looks, offered per framing: frontend/js/vx/tpl.js ───
@@ -2037,7 +2037,7 @@ const Vertical = (() => {
     Object.assign(K, { repaintHook: () => { if (st.opts) { setHookText($("vxHook"), hookCase(st.opts, st.opts.hook_text || ctx.clip().title || ""), "t" in $("vxHook").dataset); syncHookWrap(st.opts, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); } renderIdeas && renderIdeas(); } });
     ({ emojiHtml } = VxParts.emoji(K));
     Object.assign(K, { emojiHtml });
-    ({ renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
+    ({ renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
     Object.assign(K, { renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen });
     ({ clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
     Object.assign(K, { clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
@@ -2323,6 +2323,10 @@ const Vertical = (() => {
     loadTemplates();
     $("vxIdeaList").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) pickIdea(Number(b.dataset.i)); });
     $("vxIdeaMore").addEventListener("click", () => fetchIdeas());
+    $("vxWish").addEventListener("submit", (e) => { e.preventDefault(); sendWish(); });
+    $("vxWishText").addEventListener("input", wishTyped);
+    $("vxWishQuick").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) fetchIdeas(b.textContent.trim()); });
+    $("vxWishSteps").addEventListener("click", (e) => { const b = e.target.closest("button[data-s]"); if (b) showStep(Number(b.dataset.s)); });
     $("vxHookText").addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); e.target.blur(); } e.stopPropagation(); });
     // Scrub through the clip under the preview
     wireStrip();
