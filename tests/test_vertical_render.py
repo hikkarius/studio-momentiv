@@ -3,6 +3,7 @@ tests/test_vertical_render.py — vertical 9:16 clips: captions (.ass), face-bas
 ffmpeg filter graph, option cleaning, a real (tiny) render, and the API endpoints.
 """
 import json
+import re
 import shutil
 import subprocess
 import uuid
@@ -202,6 +203,21 @@ def test_normalize_opts():
     assert o["style"] == vr.DEFAULT_STYLE and o["frame"] == "auto" and o["pos"] == 85.0 and o["hook"] is True
     assert o["edits"] == {"12.30": {"w": "слово", "k": True}}
     assert vr.normalize_opts({"style": "none"})["style"] == "none"
+
+
+def test_default_height_is_the_same_in_the_preview_and_the_render():
+    js = (Path(vr.__file__).parent / "frontend" / "js" / "vertical.js").read_text(encoding="utf-8")
+    shown = {m[0]: int(m[1]) for m in re.findall(r'\{ id: "(\w+)", name: [^\n]*?pos: (\d+)', js)}
+    assert shown == {s.id: s.default_pos for s in vr.CAPTION_STYLES.values()}
+
+
+def test_new_default_height_renders_again_only_clips_without_their_own(monkeypatch):
+    own, none = vr.normalize_opts({"pos": 70}), vr.normalize_opts({})
+    a, b, clean = vr.cache_key(1, 20, own, True), vr.cache_key(1, 20, none, True), vr.cache_key(1, 20, none, False)
+    monkeypatch.setattr(vr.CaptionStyle, "default_pos", 60)
+    assert vr.cache_key(1, 20, own, True) == a
+    assert vr.cache_key(1, 20, none, True) != b
+    assert vr.cache_key(1, 20, none, False) == clean
 
 
 def test_cache_key_changes_with_settings():

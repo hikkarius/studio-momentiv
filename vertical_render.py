@@ -71,7 +71,7 @@ class CaptionStyle:
     shadow: float = 3.0
     bold: bool = False
     back_box: Optional[str] = None  # RGBA hex of the plate behind the whole line ("none"-mode box style)
-    default_pos: int = 66
+    default_pos: int = 80  # low enough to stay off the faces: at 66 % it covered the eyes of the lower person of a split screen
     balance: bool = True    # "lines": two lines of equal width; False = fill the width, as many lines as needed
     active2: Optional[str] = None  # "color": the spoken word alternates between active and active2 from phrase to phrase
     split2: bool = False    # break a phrase into two lines of equal width (also for non-"lines" modes)
@@ -86,7 +86,7 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("one", "Одне слово", "Unbounded Black", 116, True, 1, 14, "one", key="FFCF33", outline=8, shadow=5),
         CaptionStyle("box", "Блок", "Rubik", 72, False, 6, 30, "none", outline=16, shadow=0, bold=True, back_box="000000B8"),
         CaptionStyle("gold", "Чорне золото", "Russo One", 96, True, 3, 16, "color", primary="FFF8EC", active="E6C068", outline=5, shadow=4),
-        CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2, default_pos=72),
+        CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2),
         CaptionStyle("pop", "Двоколір", "Montserrat Black", 100, True, 4, 22, "color", active="FF2D6F", active2="2DE6D6", outline=7, shadow=3, split2=True),
         CaptionStyle("neon", "Неон", "Montserrat Black", 125, True, 4, 22, "lines", active="3FA0FF", outline=0, shadow=0, glow=True),
         CaptionStyle("pod", "Подкаст", "Montserrat Black", 100, True, 7, 40, "lines", active="D4FF00", outline=7, shadow=5, balance=False),
@@ -2867,5 +2867,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
         opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
     payload = json.dumps({"v": RENDER_VERSION, "s": round(start, 2), "e": round(end, 2), "o": opts, "subs": subs,
                           "t": (opts.get("hook_text") or title) if opts.get("hook") else "",
+                          # a clip without a height of its own follows the style's: a new default makes a new file, the rest keep theirs
+                          **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

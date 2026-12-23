@@ -67,7 +67,7 @@
     const box = $("vxSafe"), ph = $("vxPhone");
     if (net === "off" || !box || !ph) return;
     const z = NETS[net], pr = ph.getBoundingClientRect();
-    const capTop = parseFloat($("vxCap").style.top) || 66, hookTop = parseFloat($("vxHook").style.top) || 9.9;
+    const capTop = parseFloat($("vxCap").style.top) || 80, hookTop = parseFloat($("vxHook").style.top) || 9.9;
     const cm = margin(z, capTop), hm = margin(z, hookTop);
     cm ? ph.style.setProperty("--vx-capm", cm) : ph.style.removeProperty("--vx-capm");
     hm ? ph.style.setProperty("--vx-hookm", hm) : ph.style.removeProperty("--vx-hookm");

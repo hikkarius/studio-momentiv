@@ -15,18 +15,18 @@ const Vertical = (() => {
   const TEMPLATE_KEY = "studio-vertical-template";
   const STYLES = [
     { id: "none", name: "Без субтитрів", chunk: 0 },
-    { id: "hl", name: "Хайлайт", chunk: 3, chars: 16, mode: "word", pos: 66 },
-    { id: "kar", name: "Караоке", chunk: 6, chars: 22, mode: "fill", pos: 66 },
-    { id: "one", name: "Одне слово", chunk: 1, chars: 14, mode: "word", pos: 66 },
-    { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 66 },
-    { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
-    { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
-    { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 66, cycle: true },
-    { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
-    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
-    { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 66 },
-    { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 66 },
-    { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 66 },
+    { id: "hl", name: "Хайлайт", chunk: 3, chars: 16, mode: "word", pos: 80 },
+    { id: "kar", name: "Караоке", chunk: 6, chars: 22, mode: "fill", pos: 80 },
+    { id: "one", name: "Одне слово", chunk: 1, chars: 14, mode: "word", pos: 80 },
+    { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 80 },
+    { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 80 },
+    { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 80 },
+    { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 80, cycle: true },
+    { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 80 },
+    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 80, fill: 18 },
+    { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 80 },
+    { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 80 },
+    { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 80 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -234,7 +234,7 @@ const Vertical = (() => {
     if (commit) { setOpt(key, hex || null); return; }
     st.opts[key] = hex || null;
     st.capKey = "";
-    paintPhoneLook(st.opts, parseFloat($("vxCap").style.top) || 66, parseFloat($("vxHook").style.top) || 9.9);
+    paintPhoneLook(st.opts, parseFloat($("vxCap").style.top) || 80, parseFloat($("vxHook").style.top) || 9.9);
     syncColors();
   }
   function wireColorFields() {
@@ -660,7 +660,7 @@ const Vertical = (() => {
   }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
-  const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 66), o.hook_pos ?? 9.9];
+  const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 80), o.hook_pos ?? 9.9];
   function renderControls() { holdFocus(renderControlsNow); }
   function renderControlsNow() {
     const o = st.opts;
@@ -679,7 +679,7 @@ const Vertical = (() => {
     const streamPos = ssp ? ssp.pos : null;
     // the slider's own range must not move the text: a clip saved lower than its max (safe zone, a template) or
     // higher than its min is shown where the render puts it (a range input clamps the value it is given)
-    const capPos = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    const capPos = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 80));
     $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
     $("vxPos").min = Math.min(30, Math.floor(capPos));
     $("vxPos").value = capPos;
