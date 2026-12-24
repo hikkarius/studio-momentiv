@@ -107,3 +107,14 @@ def test_preview_jumps_over_the_deleted_piece(page, studio, project):
     page.wait_for_function("document.getElementById('edVideo').currentTime > 42.3", timeout=8000)
     assert not [t for t in page.evaluate("__seen") if 36.4 < t < 41.9]
     assert not page.errors
+
+
+def test_pause_numbers_are_counted_again_after_a_delete(page, studio, project):
+    open_editor(page, studio)
+    asked = []
+    page.on("request", lambda r: asked.append(bool(clip(2)["removed"])) if r.url.endswith("/clips/2/pauses/preview") else None)
+    _three_pieces(page)
+    _click_track(page, 39)
+    page.keyboard.press("Delete")
+    assert wait_for(page, lambda: any(asked))  # asked when the piece is already deleted in the base
+    assert not page.errors

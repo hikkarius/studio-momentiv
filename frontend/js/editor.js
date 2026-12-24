@@ -2891,7 +2891,7 @@ const Editor = (() => {
   }
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
-  const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}`;
+  const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}:${JSON.stringify(removedPieces(c))}`; // a deleted piece takes its pauses along
   async function loadPausePreview(c) {
     const key = previewKey(c);
     if (st.pausePreviewLoading === key) return;
@@ -2899,6 +2899,7 @@ const Editor = (() => {
     clearTimeout(st.pausePreviewTimer);
     st.pausePreviewTimer = setTimeout(async () => {
       try {
+        await st.histSave; // the server counts with the pieces just deleted
         const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/pauses/preview`);
         st.pausePreview = { key, tempos: d.tempos };
         if (clip() === c && previewKey(c) === key) renderPauses();
