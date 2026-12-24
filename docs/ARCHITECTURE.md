@@ -16,7 +16,7 @@
 | Налаштування, ключ, оновлення, резервні копії | `js/settings.js`, `css/queue-settings.css` | `backend/settings_routes.py`, `app_update.py`, `backup.py`, `gemini_models.py`, `support_report.py` |
 | «Що нового» (мітка з версією біля назви студії, вікно з версіями, смужка після оновлення) | `js/news.js`, `css/news.css`, тексти й картинки `news/` (`news.json`: мітка `new`/`better`/`fixed`, `steps`, `note`, `img`) | роздача `/news` у `server.py`; тести `tests/test_news.py`, `tests/e2e/test_news.py` |
 | Перший запуск | `js/welcome.js`, `css/welcome.css` | `settings_routes.py` (перевірка ключа) |
-| Рядок «Зараз: …» (головна й монтаж), відсоток збирання | `js/activity.js` (оновлює `queue.js`; тут же короткі пояснення «навіщо це», `ABOUT`) | `backend/activity.py` (`running(...)` навколо довгої роботи), віддає `GET /api/queue` |
+| Текст «що робить студія» і золота смужка (головна й монтаж), відсоток збирання | `js/activity.js` (оновлює `queue.js`; тут же короткі пояснення «навіщо це», `ABOUT`) | `backend/activity.py` (`running(...)` навколо довгої роботи), віддає `GET /api/queue` |
 | Усі запити до бекенда, «Студія не відповідає», помилки сторінки в лог | `js/api.js` (`Api.json/fetch/note`; напряму `fetch` не кличемо) | `/api/ping`, `/api/client-error` у `server.py` |
 | Завантаження, масштаб, тема | `js/downloads.js`, `js/zoom.js`, `js/theme.js` | `backend/downloads.py`, `ui_zoom.py` |
 

@@ -790,11 +790,16 @@ body {
 .toast.dl-toast span { overflow-wrap: anywhere; }
 .toast.dl-toast button { flex: none; border: 0; background: none; color: inherit; font: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; padding: 6px 4px; border-radius: var(--r-sm); }
 
-/* «Зараз: …» (activity.js): what the studio is doing, at the top of the home page and of the editor */
-.now-line { display: flex; align-items: center; gap: 9px; min-width: 0; flex: 0 1 auto; max-width: 460px; padding: 6px 12px; border-radius: var(--r-pill); background: rgb(var(--accent-rgb) / .12); color: var(--text-main); font-size: var(--fs-sm); }
+/* «Легка копія 4K 83%» (activity.js): what the studio is doing, text in the header of the home page and of the editor */
+.now-line { display: flex; align-items: center; gap: 8px; box-sizing: border-box; min-width: 0; max-width: 300px; height: 38px; margin-left: auto; padding: 0 12px; border-radius: var(--r-sm); background: none; color: var(--text-strong); }
 .now-line[hidden] { display: none; }
-:is(#editor, body) button.now-line { border: 0; font: inherit; font-size: var(--fs-sm); text-align: left; cursor: pointer; }
-button.now-line:hover { background: rgb(var(--accent-rgb) / .2); }
+:is(#editor, body) button.now-line { border: 0; font: inherit; font-size: var(--fs-md); font-weight: 700; text-align: left; cursor: pointer; }
+:is(#editor, body) button.now-line:hover { background: rgb(var(--tint) / .06); }
+/* its percent as a thin gold line along the bottom of the header; no line while the percent is unknown */
+.ed-top { position: relative; }
+.now-busy::after { content: ""; position: absolute; left: 0; bottom: -1px; width: var(--now); height: 3px; border-radius: 0 var(--r-pill) var(--r-pill) 0; background: linear-gradient(90deg, rgb(var(--accent-rgb) / .35), var(--accent)); box-shadow: 0 0 10px rgb(var(--accent-rgb) / .5); pointer-events: none; transition: width .6s ease; }
+@media (min-width: 1080px) { .app-header .now-line { position: absolute; left: 50%; transform: translateX(-50%); } .app-header .now-line + .header-tools { margin-left: auto; } }
+.now-line:not([hidden]) + .header-tools { margin-left: 0; }
 button.now-line:focus-visible { outline: 2px solid var(--focus-color); outline-offset: 1px; }
 /* «навіщо це»: a click on the line */
 .now-pop { position: fixed; inset: auto; margin: 0; box-sizing: border-box; width: min(340px, calc(100vw - 16px)); padding: 16px; border: 1px solid var(--border-color); border-radius: var(--r-md);
@@ -806,14 +811,12 @@ button.now-line:focus-visible { outline: 2px solid var(--focus-color); outline-o
 .now-pop p { margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--border-color); }
 :is(#editor, body) .now-pop button { margin-top: 8px; padding: 0; border: 0; background: none; color: var(--accent-text, var(--accent)); font: inherit; font-weight: 700; cursor: pointer; }
 :is(#editor, body) .now-pop button:hover { text-decoration: underline; }
-.now-line i { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); animation: nowPulse 1.6s ease-in-out infinite; }
 .now-line span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.now-line b { flex: none; white-space: pre; font-variant-numeric: tabular-nums; }
-.now-line small { flex: none; color: var(--text-muted); font-size: var(--fs-xs); }
-.now-line small:empty { display: none; }
-@keyframes nowPulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .now-line i { animation: none; } }
-@media (max-width: 760px) { .app-header .now-line { order: 3; flex: 1 1 100%; max-width: none; } }
+.now-line b { flex: none; font-size: var(--fs-lg); font-weight: 800; color: var(--accent-text, var(--accent)); font-variant-numeric: tabular-nums; }
+.now-line small { flex: none; color: var(--text-muted); font-size: var(--fs-sm); }
+.now-line :is(b, small):empty { display: none; }
+@media (prefers-reduced-motion: reduce) { .now-busy::after { transition: none; } }
+@media (max-width: 760px) { .app-header .now-line { order: 3; flex: 1 1 100%; max-width: none; } .app-header .now-line + .header-tools { margin-left: auto; } }
 
 /* «Меню» in the home header (home.js): settings, downloads folder, theme */
 .home-menu { position: relative; }
