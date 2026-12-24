@@ -15,18 +15,18 @@ const Vertical = (() => {
   const TEMPLATE_KEY = "studio-vertical-template";
   const STYLES = [
     { id: "none", name: "Без субтитрів", chunk: 0 },
-    { id: "hl", name: "Хайлайт", chunk: 3, chars: 16, mode: "word", pos: 66 },
-    { id: "kar", name: "Караоке", chunk: 6, chars: 22, mode: "fill", pos: 66 },
-    { id: "one", name: "Одне слово", chunk: 1, chars: 14, mode: "word", pos: 66 },
-    { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 66 },
-    { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 66 },
-    { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 72 },
-    { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 66, cycle: true },
-    { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 66 },
-    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 66, fill: 18 },
-    { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 66 },
-    { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 66 },
-    { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 66 },
+    { id: "hl", name: "Хайлайт", chunk: 3, chars: 16, mode: "word", pos: 80 },
+    { id: "kar", name: "Караоке", chunk: 6, chars: 22, mode: "fill", pos: 80 },
+    { id: "one", name: "Одне слово", chunk: 1, chars: 14, mode: "word", pos: 80 },
+    { id: "box", name: "Блок", chunk: 6, chars: 30, mode: "none", pos: 80 },
+    { id: "gold", name: "Чорне золото", chunk: 3, chars: 16, mode: "word", pos: 80 },
+    { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 80 },
+    { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 80, cycle: true },
+    { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 80 },
+    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 80, fill: 18 },
+    { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 80 },
+    { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 80 },
+    { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 80 },
   ];
   // Fonts offered for subtitles and the title: [id, name, script]. Same ids as vertical_render.FONT_CHOICES.
   const FONTS = [
@@ -234,7 +234,7 @@ const Vertical = (() => {
     if (commit) { setOpt(key, hex || null); return; }
     st.opts[key] = hex || null;
     st.capKey = "";
-    paintPhoneLook(st.opts, parseFloat($("vxCap").style.top) || 66, parseFloat($("vxHook").style.top) || 9.9);
+    paintPhoneLook(st.opts, parseFloat($("vxCap").style.top) || 80, parseFloat($("vxHook").style.top) || 9.9);
     syncColors();
   }
   function wireColorFields() {
@@ -660,7 +660,16 @@ const Vertical = (() => {
   }
   const hookCase = (o, t) => (o.hook_caps === "low" ? t.toLowerCase()
     : o.hook_caps === "cap" ? t.toLowerCase().replace(/(^|[.!?…]\s+)(\S)/g, (m, a, c) => a + c.toUpperCase()) : t);
-  const lookPos = (o) => [o.pos ?? (styleOf(o.style).pos || 66), o.hook_pos ?? 9.9];
+  /** Where the subtitles of look `o` stand on this clip (twin of vertical_render.caption_pos): its own height, else a place
+   *  off the faces: the seam of a split screen, the place the stream layout leaves, or the style's default above the app's panel. */
+  function autoPos(o) {
+    if (o.pos !== null && o.pos !== undefined) return o.pos;
+    const lay = st.plan && st.plan.layout, sp = curSp();
+    if (lay && (lay.kind === "split" || (lay.kind === "mix" && (lay.parts || []).length && lay.parts.every((p) => p.kind === "split")))) return 50;
+    const pos = (sp && sp.pos) ?? (styleOf(o.style).pos || 80), z = window.VxSafe && window.VxSafe.of(o.safe);
+    return z ? Math.min(pos, Math.floor((1 - z.bottom) * 100 - 7 + 1e-6)) : pos;
+  }
+  const lookPos = (o) => { const sp = curSp(); return [autoPos(o), o.hook_pos ?? (sp ? sp.hook_pos : null) ?? 9.9]; };
   function renderControls() { holdFocus(renderControlsNow); }
   function renderControlsNow() {
     const o = st.opts;
@@ -674,12 +683,10 @@ const Vertical = (() => {
     renderStream();
     renderBg();
     if (allFrame) allFrame.renderAll();
-    const split = st.plan && st.plan.layout.kind === "split";
     const ssp = curSp();
-    const streamPos = ssp ? ssp.pos : null;
     // the slider's own range must not move the text: a clip saved lower than its max (safe zone, a template) or
     // higher than its min is shown where the render puts it (a range input clamps the value it is given)
-    const capPos = o.pos ?? (split ? 50 : streamPos ?? (styleOf(o.style).pos || 66));
+    const capPos = autoPos(o);
     $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
     $("vxPos").min = Math.min(30, Math.floor(capPos));
     $("vxPos").value = capPos;
@@ -1869,9 +1876,24 @@ const Vertical = (() => {
         `<span role="cell" class="vx-lstate">${state}</span></div>`;
     }).join("");
   }
+  /** Clips nobody touched yet get, before they are rendered all together, the look the phone would show for them (style, height,
+   *  title): else the archive would hold the studio's plain look and one clip downloaded by itself another one. */
+  async function saveUntouched() {
+    const bare = kept().filter((c) => !Object.keys(c.vertical_opts || {}).length);
+    if (!bare.length) return;
+    const s = await ctx.api(`/api/projects/${ctx.pid()}/stream?detect=false`).catch(() => ({}));
+    const net = window.VxSafe && window.VxSafe.get();
+    for (const c of bare) {
+      const o = JSON.parse(JSON.stringify(optsFor(c)));
+      if (s.known && s.use && s.cam && o.frame === "auto") o.frame = "stream";  // the server knows it is a stream, this browser does not
+      o.safe = net || null;
+      await ctx.patch({ vertical_opts: o }, true, c);
+    }
+  }
   async function makeAll() {
     try {
       await flush();
+      await saveUntouched();
       st.batch = await ctx.api(`/api/projects/${ctx.pid()}/render-vertical`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clips: [] }),
       });
@@ -2046,7 +2068,7 @@ const Vertical = (() => {
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
     Object.assign(K, { hookColors });
-    Object.assign(K, { zipDoneToast, undoneWord });
+    Object.assign(K, { zipDoneToast, undoneWord, saveUntouched });
     ({ paintDl, wireDl } = VxParts.dl(K));
     wireDl();
     ({ renderQuick, wireQuick } = VxParts.quick(K));

@@ -71,7 +71,7 @@ class CaptionStyle:
     shadow: float = 3.0
     bold: bool = False
     back_box: Optional[str] = None  # RGBA hex of the plate behind the whole line ("none"-mode box style)
-    default_pos: int = 66
+    default_pos: int = 80  # low enough to stay off the faces: at 66 % it covered the eyes of the lower person of a split screen
     balance: bool = True    # "lines": two lines of equal width; False = fill the width, as many lines as needed
     active2: Optional[str] = None  # "color": the spoken word alternates between active and active2 from phrase to phrase
     split2: bool = False    # break a phrase into two lines of equal width (also for non-"lines" modes)
@@ -86,7 +86,7 @@ CAPTION_STYLES: Dict[str, CaptionStyle] = {
         CaptionStyle("one", "Одне слово", "Unbounded Black", 116, True, 1, 14, "one", key="FFCF33", outline=8, shadow=5),
         CaptionStyle("box", "Блок", "Rubik", 72, False, 6, 30, "none", outline=16, shadow=0, bold=True, back_box="000000B8"),
         CaptionStyle("gold", "Чорне золото", "Russo One", 96, True, 3, 16, "color", primary="FFF8EC", active="E6C068", outline=5, shadow=4),
-        CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2, default_pos=72),
+        CaptionStyle("min", "Мінімал", "Oswald SemiBold", 70, False, 7, 34, "none", outline=2.5, shadow=2),
         CaptionStyle("pop", "Двоколір", "Montserrat Black", 100, True, 4, 22, "color", active="FF2D6F", active2="2DE6D6", outline=7, shadow=3, split2=True),
         CaptionStyle("neon", "Неон", "Montserrat Black", 125, True, 4, 22, "lines", active="3FA0FF", outline=0, shadow=0, glow=True),
         CaptionStyle("pod", "Подкаст", "Montserrat Black", 100, True, 7, 40, "lines", active="D4FF00", outline=7, shadow=5, balance=False),
@@ -451,10 +451,10 @@ HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrowe
 # «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
 # real iPhone screenshots). Text that sits lower than `col` is kept narrower than the right-hand column of buttons.
 SAFE_ZONES: Dict[str, Dict[str, float]] = {
-    "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50},
-    "reels": {"right": 0.13, "left": 0.04, "col": 0.49},
-    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47},
-    "fb": {"right": 0.13, "left": 0.03, "col": 0.54},
+    "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50, "bottom": 0.12},
+    "reels": {"right": 0.13, "left": 0.04, "col": 0.49, "bottom": 0.15},
+    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47, "bottom": 0.145},
+    "fb": {"right": 0.13, "left": 0.03, "col": 0.54, "bottom": 0.115},
 }
 
 
@@ -953,6 +953,31 @@ def _apply_seg_frames(layout: Layout, halves: Dict[str, Any]) -> bool:
             p["one"] = list(h.get("one", (0.0, 0.0, 1.0)))
     layout.parts, layout.kind, layout.split = pieces, "mix", []
     return True
+
+
+SAFE_DEFAULT_GAP = 7.0  # % of the frame between the middle of the subtitles and the app's bottom panel: fits two big lines
+
+
+def whole_split(layout: Layout) -> bool:
+    """The screen is split for the whole clip (also when a half of one stretch was moved by hand: then the plan is parts)."""
+    return layout.kind == "split" or (layout.kind == "mix" and bool(layout.parts) and all(p["kind"] == "split" for p in layout.parts))
+
+
+def caption_pos(opts: Dict[str, Any], layout: Layout) -> float:
+    """
+    How low the subtitles stand, in % of the frame: the clip's own height, else a place off the faces — the seam
+    between two people, the place the stream layout leaves, or the style's default — kept above the app's bottom
+    panel when a safe zone is picked. The one rule for every render; vertical.js autoPos() is its twin for the phone.
+    """
+    if opts.get("pos") is not None:
+        return float(opts["pos"])
+    if whole_split(layout):
+        return 50.0
+    pos = layout.stream.get("pos")
+    if pos is None:
+        pos = (CAPTION_STYLES.get(opts.get("style") or "") or CAPTION_STYLES[DEFAULT_STYLE]).default_pos
+    zone = SAFE_ZONES.get(opts.get("safe") or "")
+    return float(min(pos, math.floor((1 - zone["bottom"]) * 100 - SAFE_DEFAULT_GAP + 1e-6)) if zone else pos)
 
 
 def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:
@@ -2867,5 +2892,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
         opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
     payload = json.dumps({"v": RENDER_VERSION, "s": round(start, 2), "e": round(end, 2), "o": opts, "subs": subs,
                           "t": (opts.get("hook_text") or title) if opts.get("hook") else "",
+                          # a clip without a height of its own follows the style's: a new default makes a new file, the rest keep theirs
+                          **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

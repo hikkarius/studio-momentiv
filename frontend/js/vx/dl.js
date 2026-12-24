@@ -3,7 +3,7 @@
  * keeps its own state (working with a percent, saved, failed), shown on its line in the menu and on the big button. */
 window.VxParts = window.VxParts || {};
 VxParts.dl = (K) => {
-  const { ctx, $, st, save, flush, kept, zipDoneToast } = K;
+  const { ctx, $, st, save, flush, kept, zipDoneToast, saveUntouched } = K;
   const DL = {
     subs: { item: "vxDlFull", name: "Скачати 9:16 із субтитрами", tall: true, run: (j) => render(j, "subs=true") },
     title: { item: "vxDlTitle", name: "Скачати 9:16 із заголовком", tall: true, run: (j) => render(j, "subs=false&title=true") },
@@ -107,6 +107,7 @@ VxParts.dl = (K) => {
   }
 
   async function zip(j, path, body) {
+    if (path === "export-vertical-zip") await saveUntouched();
     let job = await ctx.api(`/api/projects/${j.pid}/${path}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
