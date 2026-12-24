@@ -222,6 +222,14 @@ def write_clip_srt_file(
     return str(p)
 
 
+def _clip_cuts(c: Dict[str, Any], start: float, end: float) -> List[Sequence[float]]:
+    """What is cut out of the clip, as backend/server._clip_cuts: with the pauses off only the seams of a glued clip
+    (cuts over 10 s); the pieces the author deleted always go."""
+    import pauses
+    cuts = [x for x in c.get("cuts") or [] if not c.get("cuts_off") or float(x[1]) - float(x[0]) > 10.0]
+    return pauses.with_removed(cuts, c.get("removed"), start, end)
+
+
 def create_all_subtitles_zip(
     project_id: str,
     project_title: str,
@@ -247,8 +255,7 @@ def create_all_subtitles_zip(
                 start_sec=start_s,
                 end_sec=end_s,
                 target_words_per_cue=3,
-                # pauses off: only the seams of a glued clip (cuts over 10 s) stay cut, as in backend/db.seam_cuts
-                cuts=[x for x in (c.get("cuts") or []) if float(x[1]) - float(x[0]) > 10.0] if c.get("cuts_off") else c.get("cuts"),
+                cuts=_clip_cuts(c, start_s, end_s),
                 mutes=None if c.get("mutes_off") else c.get("mutes"),
             )
             arcname = f"clip_{idx:02d}_{int(start_s)}s_{safe_title}.srt"

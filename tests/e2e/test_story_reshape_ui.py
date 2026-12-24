@@ -59,19 +59,28 @@ def _story_pieces():
     return sorted([c for c in _clips() if "Історія з митницею" in c["title"]], key=lambda c: c["start_sec"])
 
 
-def test_cut_at_the_player_with_s_and_the_button_then_group_seam_and_glue(page, studio, story_project):
+def _parts_here(page):
+    """«Розділити на частини ▸ Тут, де стоїть плеєр»: the way to make two videos of one (S only cuts pieces)."""
+    page.evaluate("document.getElementById('edToast').classList.remove('on', 'act')")
+    page.locator("#edList .ed-row[aria-current='true']").click(button="right", force=True)
+    page.click("#edMenuMore")
+    page.hover("#edSubSplit")
+    page.click("#edSplitHere")
+
+
+def test_parts_at_the_player_from_the_menu_then_group_seam_and_glue(page, studio, story_project):
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Історія з митницею").click()
     page.wait_for_function("Editor.state().clipIndex === 2")
     page.evaluate("document.getElementById('edVideo').currentTime = 50")
-    page.click("#edCutHere")  # the button: at the player
+    _parts_here(page)
     assert wait_for(page, lambda: len(_story_pieces()) == 2)
     a, b = _story_pieces()
     assert abs(a["end_sec"] - 50) < 1.6 and a["story_group"] == b["story_group"] and b["title"].endswith("2/2")
     page.locator("#edList .ed-row", has_text="2/2").click()
     page.wait_for_function(f"Editor.state().clipIndex === {b['clip_index']}")
     page.evaluate("document.getElementById('edVideo').currentTime = 80")
-    page.keyboard.press("s")  # the key
+    _parts_here(page)
     assert wait_for(page, lambda: len(_story_pieces()) == 3)
     assert {c["story_group"] for c in _story_pieces()} == {a["story_group"]}
     # one gold frame around the three cards, a badge on each, the label above
@@ -103,7 +112,7 @@ def test_click_on_a_muted_part_of_the_track_switches_focus(page, studio, story_p
     open_editor(page, studio)
     page.locator("#edList .ed-row", has_text="Історія з митницею").click()
     page.evaluate("document.getElementById('edVideo').currentTime = 50")
-    page.click("#edCutHere")
+    _parts_here(page)
     assert wait_for(page, lambda: len(_story_pieces()) == 2)
     page.wait_for_function("document.querySelectorAll('#edTrack .pband').length === 2")
     first, second = _story_pieces()

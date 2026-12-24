@@ -152,7 +152,7 @@ const Editor = (() => {
     });
     return Math.round((best ?? t) * 100) / 100;
   }
-  /** «✂ Розділити тут»: cut the open clip at time t (the player, or the mouse on the track). */
+  /** «Розділити на частини»: the open clip becomes two clips of one story (Ч1 | Ч2) at time t. Only from a menu, never by S. */
   function cutAt(t, exact = false) {
     const c = clip();
     if (!c) return;
@@ -160,7 +160,111 @@ const Editor = (() => {
     if (at - c.start_sec < MIN_PIECE || c.end_sec - at < MIN_PIECE) { toast(`Розріз має бути не ближче ${MIN_PIECE} с до краю кліпу.`, true); return; }
     reshape(`/api/projects/${pid()}/clips/${c.clip_index}/split`, { at: [at] }, `✂ Розрізано на ${fmt(at)}`, c.clip_index);
   }
-  const cutHere = (exact = false) => cutAt(video().currentTime, exact);
+
+  // ─── Pieces of a clip, like in CapCut: S cuts, a click picks a piece, Del deletes it. The clip stays one clip ───
+  // c.splits: moments of the cuts (they take nothing out); c.removed: deleted pieces [[a, b], ...]. Both are kept apart
+  // from the pauses (c.cuts), so no tempo and no switch ever brings a deleted piece back.
+  const MIN_BIT = 0.3; // the shortest piece S can make
+  /** The deleted pieces inside the clip's bounds (twin of db.removed_pieces). */
+  const removedPieces = (c) => (c?.removed || []).map(([a, b]) => [Math.max(a, c.start_sec), Math.min(b, c.end_sec)]).filter(([a, b]) => b > a).sort((x, y) => x[0] - y[0]);
+  /** What is out of the clip for good: the seams of a glued clip and the deleted pieces, joined when they touch. */
+  const goneOf = (c) => mergeCuts([...seamsOf(c), ...removedPieces(c)]);
+  /** The pieces that stay, in time order: [{ a, b }]. One piece = the clip was never cut. */
+  function piecesOf(c) {
+    const out = [];
+    let from = c.start_sec;
+    for (const [a, b] of [...goneOf(c), [c.end_sec, c.end_sec]]) {
+      if (a - from > 0.05) {
+        for (const t of [...(c.splits || [])].sort((x, y) => x - y)) if (t > from + 0.05 && t < a - 0.05) { out.push({ a: from, b: t }); from = t; }
+        out.push({ a: from, b: a });
+      }
+      from = b;
+    }
+    return out;
+  }
+  const marksOf = (c) => { const p = piecesOf(c); return p.slice(1).filter((x, k) => Math.abs(p[k].b - x.a) < 0.01).map((x) => x.a); };
+  /** The piece with the white frame, or null. */
+  function pickedPiece(c = clip()) {
+    if (!c || !st.piece || st.piece.c !== c) return null;
+    const p = piecesOf(c);
+    return p.length > 1 ? p.find((x) => st.piece.at >= x.a && st.piece.at < x.b) || null : null;
+  }
+  function pickPiece(t) {
+    const c = clip();
+    const hit = c && t != null && piecesOf(c).length > 1 && t >= c.start_sec && t < c.end_sec;
+    if (!hit && !st.piece) return;
+    st.piece = hit ? { c, at: t } : null;
+    renderTrack();
+  }
+  /** Where S cuts: never through a word, and at the end of a sentence when one ends within 0.6 s. Silence stays exact. */
+  function snapPiece(t) {
+    const gap = (j) => { const w = st.words[j], nx = st.words[j + 1]; return nx ? w.end + Math.min(0.6, Math.max(0, nx.start - w.end)) / 2 : w.end; };
+    let best = null;
+    st.words.forEach((w, j) => { if (/[.!?…]["»”)]*$/.test(String(w.word || "").trim()) && Math.abs(gap(j) - t) <= 0.6 && (best == null || Math.abs(gap(j) - t) < Math.abs(best - t))) best = gap(j); });
+    const j = st.words.findIndex((w) => t > w.start && t < w.end);
+    if (best == null && j >= 0) best = j > 0 && t - st.words[j].start < st.words[j].end - t ? gap(j - 1) : gap(j);
+    return Math.round((best ?? t) * 100) / 100;
+  }
+  function cutPiece(t, exact = false) {
+    const c = clip();
+    if (!c) return;
+    if (t <= c.start_sec || t >= c.end_sec) { toast("Постав плеєр усередині кліпу, де розрізати.", true); return; }
+    const fits = (x) => piecesOf(c).some((p) => x - p.a >= MIN_BIT && p.b - x >= MIN_BIT);
+    const raw = Math.round(t * 100) / 100, at = exact || !fits(snapPiece(t)) ? raw : snapPiece(t);
+    if (!fits(at)) { toast("Тут уже є розріз або край кліпу.", true); return; }
+    st.piece = null;
+    savePieces(c, { splits: [...(c.splits || []), at].sort((x, y) => x - y) }, "розріз", `✂ Розрізано на ${fmt(at)} · клік по шматку вибирає його`);
+  }
+  const cutHere = (exact = false) => cutPiece(video().currentTime, exact);
+  /** Saves the cuts and deleted pieces; `undo` shows «↶ Повернути» in the message. */
+  async function savePieces(c, fields, label, msg, undo = false) {
+    const was = { splits: c.splits || [], removed: c.removed || [] };
+    Object.assign(c, fields);
+    commit(c, label);
+    const mine = histOf(c).base;
+    redrawPieces(c);
+    if (msg) { if (undo) toastUndo(msg, () => { if (clip() === c && histOf(c).base === mine) historyGo(true); }); else toast(msg); }
+    const save = (st.histSave || Promise.resolve()).then(() => api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
+    })).then(() => { if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip(); }).catch((e) => {
+      if (histOf(c).base === mine) { Object.assign(c, was); histOf(c).undo.pop(); histOf(c).base = snapOf(c); redrawPieces(c); }
+      toast("Не вдалося зберегти: " + e.message, true);
+    });
+    st.histSave = save; // one after another: a quick S, S, Del reaches the server in that order
+    await save;
+  }
+  function redrawPieces(c) {
+    if (clip() !== c) return;
+    renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
+    renderTc();
+  }
+  /** Del: the picked piece leaves the clip and its neighbours close up. At the clip's own edge the edge simply moves. */
+  function deletePiece() {
+    const c = clip(), p = pickedPiece(c);
+    if (!c || !p) return;
+    const all = piecesOf(c), k = all.findIndex((x) => x.a === p.a), sec = p.b - p.a;
+    if (len(c) - goneOf(c).reduce((s, [a, b]) => s + b - a, 0) - sec < MIN_LEN) { toast(`У кліпі має лишитися щонайменше ${MIN_LEN} с`, true); return; }
+    st.piece = null;
+    const glued = gluePieces(c).find((g) => Math.abs(g.start - p.a) < 0.02 && Math.abs(g.end - p.b) < 0.02);
+    if (glued) { reshape(`/api/projects/${pid()}/clips/${c.clip_index}/drop-piece`, { piece: glued.k }, `🗑 Кліп ${glued.k} прибрано`, c.clip_index); return; }
+    const pt = partOf(c), msg = `🗑 Шматок видалено · −${fmt1(sec)} с`;
+    const undo = () => { if (clip() === c) historyGo(true); };
+    // the inner border of a part stays where it is (the next part starts there): such a piece is deleted like a middle one
+    if (k === 0 && Math.abs(p.a - c.start_sec) < 0.01 && (!pt || pt.k === 1)) { if (setBounds(all[1].a, c.end_sec, { label: "видалено шматок" })) toastUndo(msg, undo); return; }
+    if (k === all.length - 1 && Math.abs(p.b - c.end_sec) < 0.01 && (!pt || pt.k === pt.n)) { if (setBounds(c.start_sec, all[k - 1].b, { label: "видалено шматок" })) toastUndo(msg, undo); return; }
+    savePieces(c, { removed: mergeCuts([...(c.removed || []), [p.a, p.b]]) }, "видалено шматок", msg, true);
+    seek(all[k + 1] ? p.b : p.a);
+  }
+  function restorePiece(k) {
+    const c = clip(), x = c && removedPieces(c)[k];
+    if (!x) return;
+    savePieces(c, { removed: (c.removed || []).filter(([a, b]) => b <= x[0] || a >= x[1]) }, "повернуто шматок", `Шматок повернуто · +${fmt1(x[1] - x[0])} с`);
+  }
+  /** Takes the span [a, b] out of the clip («Викинути цю фразу», «Своя вирізка»). */
+  const cutOut = (c, a, b, msg) => {
+    if (len(c) - goneOf(c).reduce((s, [x, y]) => s + y - x, 0) - (b - a) < MIN_LEN) { toast(`У кліпі має лишитися щонайменше ${MIN_LEN} с`, true); return; }
+    savePieces(c, { removed: mergeCuts([...(c.removed || []), [a, b]]) }, "видалено шматок", msg, true);
+  };
   /** The «map of the story» above the track: one segmented line, a block per part, the open one solid gold. */
   function renderStoryRibbon(c) {
     const R = $("edStoryRibbon"), pt = partOf(c);
@@ -194,11 +298,11 @@ const Editor = (() => {
   /** Shift over the track: a hint where a click would cut (the end of the nearest sentence). */
   function showCutTip(e) {
     const T = $("edTrack"), tip = $("edCutTip");
-    const on = e.shiftKey && !e.target.closest(".seam, .hd, .split, .ch, .mh");
+    const on = e.shiftKey && !e.target.closest(".seam, .hd, .split, .ch, .mh, .sp, .rm");
     T.classList.toggle("cutting", on);
     if (!tip) return;
     if (!on) { tip.hidden = true; return; }
-    const t = e.altKey ? trackTime(e) : snapCut(trackTime(e));
+    const t = e.altKey ? trackTime(e) : snapPiece(trackTime(e));
     tip.textContent = `✂ Клац — розрізати тут · ${fmt(t)}`;
     tip.style.left = `${e.clientX + 12}px`;
     tip.style.top = `${e.clientY - 34}px`;
@@ -647,10 +751,17 @@ const Editor = (() => {
     }
     W.innerHTML = "";
     let first = null, seen = 0;
-    const fl = folds();
+    const fl = seamsOf(c), rem = removedPieces(c);
+    let gone = 0;
     st.words.forEach((w, j) => {
       if (inFold(w.start)) return; // a glued clip: not the words of the video cut out between its pieces
       const k = fl.filter(([, fb]) => w.start >= fb - 0.01).length; // after how many стики
+      while (gone < rem.length && w.start >= rem[gone][1] - 0.01) { // a deleted piece: a small mark in its place, a click brings it back
+        const [ra, rb] = rem[gone], n = gone++, m = document.createElement("button");
+        m.type = "button"; m.className = "ed-wgone"; m.textContent = `✂ −${fmt1(rb - ra)} с`; m.title = "Видалений шматок. Клік: повернути";
+        m.addEventListener("click", () => restorePiece(n));
+        W.append(m, " ");
+      }
       if (k > seen) { seen = k; const m = document.createElement("span"); m.className = "ed-wseam"; m.textContent = `⛓ Кліп ${k + 1}`; W.append(m, " "); }
       const out = w.start < c.start_sec - 0.05 || w.start >= c.end_sec;
       const sp = document.createElement("span");
@@ -761,33 +872,37 @@ const Editor = (() => {
 
   // ─── A glued clip on the track: the video cut out between its pieces folds into a narrow «стик» ───
   // The track (st.zoom) counts «track seconds»: real seconds of the video, except that each seam of the open clip
-  // takes only FOLD_W of them. tv() turns a moment of the video into track seconds, vt() back; both are monotonic,
+  // takes only FOLD_W of them (a deleted piece: FOLD_CUT, its neighbours close up). tv() turns a moment of the video into track seconds, vt() back; both are monotonic,
   // so every drag and click keeps working in real time.
-  const FOLD_W = 0.8;
-  let foldMemo = { c: null, cuts: null, s: 0, e: 0, v: [] };
+  const FOLD_W = 0.8, FOLD_CUT = 0.12;
+  let foldMemo = { c: null, cuts: null, removed: null, s: 0, e: 0, v: [] };
   function folds() {
     const c = clip();
     if (!c) return [];
     const m = foldMemo;
-    if (m.c !== c || m.cuts !== c.cuts || m.s !== c.start_sec || m.e !== c.end_sec) foldMemo = { c, cuts: c.cuts, s: c.start_sec, e: c.end_sec, v: seamsOf(c) };
+    if (m.c !== c || m.cuts !== c.cuts || m.removed !== c.removed || m.s !== c.start_sec || m.e !== c.end_sec) {
+      const seams = seamsOf(c);
+      const v = goneOf(c).map(([a, b]) => [a, b, Math.min(b - a, seams.some(([x]) => x >= a && x < b) ? FOLD_W : FOLD_CUT)]);
+      foldMemo = { c, cuts: c.cuts, removed: c.removed, s: c.start_sec, e: c.end_sec, v };
+    }
     return foldMemo.v;
   }
   function tv(t) {
     let s = 0;
-    for (const [a, b] of folds()) {
-      if (t >= b) { s += b - a - FOLD_W; continue; }
-      if (t > a) return a - s + (FOLD_W * (t - a)) / (b - a);
+    for (const [a, b, w] of folds()) {
+      if (t >= b) { s += b - a - w; continue; }
+      if (t > a) return a - s + (w * (t - a)) / (b - a);
       break;
     }
     return t - s;
   }
   function vt(v) {
     let s = 0;
-    for (const [a, b] of folds()) {
+    for (const [a, b, w] of folds()) {
       const va = a - s;
       if (v <= va) break;
-      if (v < va + FOLD_W) return a + ((v - va) / FOLD_W) * (b - a);
-      s += b - a - FOLD_W;
+      if (v < va + w) return a + ((v - va) / w) * (b - a);
+      s += b - a - w;
     }
     return v + s;
   }
@@ -847,6 +962,7 @@ const Editor = (() => {
     const off = !!c.cuts_off;
     savedCuts(c).forEach(([a, b], k) => {
       if (b < lo || a > hi || b - a > MERGE_MAX_GAP) return; // a seam is drawn as a стик below
+      if (inFold(a) && inFold(b)) return; // inside a deleted piece
       if (off) { h += gapMark(a, b, " off", `data-k="${k}"`, "Паузи вимкнено. Клік: увімкнути"); return; }
       h += gapMark(a, b, "", `data-k="${k}"`, `Вирізано ${fmt1(b - a)} с. Клік: повернути. Краї можна тягнути`);
       h += `<div class="ch" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: початок вирізки"></div>`
@@ -867,7 +983,7 @@ const Editor = (() => {
         + `<div class="mh" data-k="${k}" data-s="1" style="left:calc(${p(b)}% - 4px)" title="Тягни: де закінчується тиша"></div>`;
     });
     st.restored.forEach(([a, b], k) => {
-      if (b < lo || a > hi || a < c.start_sec || b > c.end_sec) return;
+      if (b < lo || a > hi || a < c.start_sec || b > c.end_sec || inFold((a + b) / 2)) return;
       h += gapMark(a, b, " ghost", `data-r="${k}"`, "Пауза повернута. Клік: вирізати знову").replace('<div class="cutw"', '<div class="cutw" hidden');
     });
     if (st.trace && st.trace.clip === c && st.trace.moved) { // where the bounds were before Ctrl+Z / Ctrl+Y
@@ -901,7 +1017,7 @@ const Editor = (() => {
     if (pcs.length) { // a glued clip: «Кліп 1 з 2» over each piece and a стик between them instead of the minutes cut out
       pcs.forEach((pc) => {
         if (pc.end < lo || pc.start > hi) return;
-        const played = pc.end - pc.start - cutsOf(c).filter((x) => !isSeam(x) && x[0] >= pc.start && x[1] <= pc.end).reduce((t, [a, b]) => t + (b - a), 0);
+        const played = pc.end - pc.start - cutsOf(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, pc.end) - Math.max(a, pc.start)), 0);
         h += `<div class="partlab glab" style="left:${(p(Math.max(lo, pc.start)) + p(Math.min(hi, pc.end))) / 2}%">Кліп ${pc.k} з ${pc.n} · ${fmtS(played)}</div>`;
       });
       seamsOf(c).forEach(([a, b], k) => {
@@ -909,6 +1025,7 @@ const Editor = (() => {
         h += `<div class="fold" data-fa="${a}" data-fb="${b}" style="left:${(p(a) + p(b)) / 2}%" title="Стик: кінець кліпу ${k + 1} (${fmt(a)}) → початок кліпу ${k + 2} (${fmt(b)}). Відео між ними не входить. Клік: меню"><b>⛓</b></div>`;
       });
     }
+    h += piecesHtml(c, p, lo, hi, W);
     insideOf(c).forEach((x) => { // a short clip that already covers part of this story
       const a = Math.max(lo, x.start_sec), b = Math.min(hi, x.end_sec);
       if (b <= a) return;
@@ -918,6 +1035,7 @@ const Editor = (() => {
     h += `<div class="zph" id="edZph"></div>`;
     hidePhraseCard(true);
     T.innerHTML = h;
+    $("edDelPiece").hidden = !pickedPiece(c);
     renderStoryRibbon(c);
     // a phrase whose text does not fit gets the full text in a card above the track on hover
     T.querySelectorAll(".phr .tx").forEach((el) => {
@@ -927,6 +1045,35 @@ const Editor = (() => {
     drawWave();
     renderRuler();
     placePlayhead(video().currentTime || 0);
+  }
+
+  /** The pieces on the track: a gold frame and the length of each, ✂ on every cut, «✂ −7,9 с» where a piece was deleted. */
+  function piecesHtml(c, p, lo, hi, W) {
+    const all = piecesOf(c), on = pickedPiece(c), rem = removedPieces(c);
+    let h = "";
+    const plain = !(c.splits || []).length && !rem.length; // a glued clip that was never cut has its own labels already
+    if (all.length > 1) {
+      all.forEach((x) => {
+        if (x.b < lo || x.a > hi || (plain && x !== on && !(on && on.a === x.a))) return;
+        const sel = !!on && on.a === x.a, l = p(x.a), w = p(x.b) - l;
+        h += `<div class="pc${sel ? " on" : ""}" style="left:${l}%;width:${w}%"></div>`;
+        const play = x.b - x.a - (c.cuts_off ? 0 : savedCuts(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, x.b) - Math.max(a, x.a)), 0));
+        if (!plain && !partOf(c) && (w / 100) * W > 74) h += `<div class="pcl${sel ? " on" : ""}" style="left:${(p(Math.max(lo, x.a)) + p(Math.min(hi, x.b))) / 2}%">${fmt1(play)} с</div>`;
+      });
+    }
+    marksOf(c).forEach((t) => {
+      if (t < lo || t > hi) return;
+      h += `<div class="sp" data-t="${t}" style="left:${p(t)}%" title="Розріз на ${fmt(t)}. Тягни: посунути. Клік: меню"><b>✂</b></div>`;
+    });
+    let last = -1e9;
+    rem.forEach(([a, b], k) => {
+      if (b < lo || a > hi) return;
+      const x = p(b), tight = ((x - last) / 100) * W < 96 || rem[k + 1] && ((p(rem[k + 1][1]) - x) / 100) * W < 96;
+      last = x;
+      h += `<div class="rm${tight ? " tight" : ""}" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
+        + `<b title="Тут видалено ${fmt1(b - a)} с (${fmt(a)} – ${fmt(b)}). Клік: повернути">✂${tight ? "" : ` −${fmt1(b - a)} с`}</b><i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i></div>`;
+    });
+    return h;
   }
 
   // ─── Moving around the track: wheel scrolls, Ctrl+wheel and − + zoom, the map above shows where you are ───
@@ -1147,6 +1294,7 @@ const Editor = (() => {
     writeHash();
     st.zoomManual = false;
     st.restored = [];
+    st.piece = null;
     st.cutMode = false;
     st.muteMode = false;
     st.levels = null;
@@ -1317,7 +1465,7 @@ const Editor = (() => {
   // ─── Editing bounds ────────────────────────────────────────────────────────
   // ─── Ctrl+Z / Ctrl+Y on step 1: bounds, pauses and muted words of a clip, one history per clip ───
   const hist = {};
-  const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0]);
+  const snapOf = (c) => JSON.stringify([c.start_sec, c.end_sec, c.cuts || [], c.cuts_off ? 1 : 0, c.mutes || [], c.mutes_off ? 1 : 0, c.splits || [], c.removed || []]);
   /** Status changes (Нове / В роботі / Виконано / Не беру) live in the same Ctrl+Z line: the newest action, of either kind, is undone first. */
   const sLog = [], sRedo = [];
   let tick = 0;
@@ -1340,6 +1488,8 @@ const Editor = (() => {
     if (was[1] !== now[1]) parts.push(`кінець ${fmt(was[1])} → ${fmt(now[1])}`);
     if (was[2].length !== now[2].length) parts.push(`паузи ${was[2].length} → ${now[2].length}`);
     if (was[4].length !== now[4].length) parts.push(`заглушені слова ${was[4].length} → ${now[4].length}`);
+    if (was[6].length !== now[6].length) parts.push(`розрізи ${was[6].length} → ${now[6].length}`);
+    if (String(was[7]) !== String(now[7])) parts.push(was[7].length !== now[7].length ? `видалені шматки ${was[7].length} → ${now[7].length}` : "край шматка");
     if (was[3] !== now[3]) parts.push(now[3] ? "паузи вимкнено" : "паузи увімкнено");
     if (was[5] !== now[5]) parts.push(now[5] ? "заглушення вимкнено" : "заглушення увімкнено");
     st.trace = { clip: c, was, label, back, text: parts.join(" · "), wasLen: was[1] - was[0], moved: was[0] !== now[0] || was[1] !== now[1] };
@@ -1418,11 +1568,12 @@ const Editor = (() => {
     clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
     const [snap, label] = from.pop();
     to.push([h.base, label]);
-    const was = JSON.parse(h.base), [s0, e0, cuts, co, mutes, mo] = JSON.parse(snap);
+    const was = JSON.parse(h.base), [s0, e0, cuts, co, mutes, mo, splits, removed] = JSON.parse(snap);
     h.base = snap;
     c.start_sec = s0; c.end_sec = e0; c.duration = e0 - s0;
-    c.cuts = cuts; c.cuts_off = co; c.mutes = mutes; c.mutes_off = mo;
-    showTrace(c, was, [s0, e0, cuts, co, mutes, mo], label, back);
+    c.cuts = cuts; c.cuts_off = co; c.mutes = mutes; c.mutes_off = mo; c.splits = splits; c.removed = removed;
+    st.piece = null;
+    showTrace(c, was, [s0, e0, cuts, co, mutes, mo, splits, removed], label, back);
     seek(clamp(video().currentTime));
     renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
     ensureText();
@@ -1436,16 +1587,20 @@ const Editor = (() => {
         }
         await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
           method: "PATCH", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ cuts, cuts_off: !!co, mutes, mutes_off: !!mo }),
+          body: JSON.stringify({ cuts, cuts_off: !!co, mutes, mutes_off: !!mo, splits, removed }),
         });
         if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
       } catch (e) { toast("Не вдалося зберегти: " + e.message, true); }
     });
   }
 
-  function setBounds(start, end, { save = true } = {}) {
+  function setBounds(start, end, { save = true, label = "" } = {}) {
     const c = clip();
     const dur = st.project.duration || end;
+    if (save) for (const [a, b] of removedPieces({ ...c, start_sec: 0, end_sec: Infinity })) { // an edge dropped inside a deleted piece goes to its side
+      if (start > a + 0.01 && start < b) start = b;
+      if (end > a && end < b - 0.01) end = a;
+    }
     start = Math.max(0, Math.round(start * 100) / 100);
     end = Math.min(dur, Math.round(end * 100) / 100);
     if (end - start < MIN_LEN) { toast(`Кліп має тривати щонайменше ${MIN_LEN} с`, true); return false; }
@@ -1457,7 +1612,7 @@ const Editor = (() => {
     renderTrack();
     ensureText();
     if (!save) return true;
-    commit(c, "межі кліпу");
+    commit(c, label || "межі кліпу");
     renderOverview();
     renderList();
     renderWords();
@@ -1469,7 +1624,7 @@ const Editor = (() => {
           method: "PUT", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ start_sec: start, end_sec: end }),
         });
-        toast(`Межі збережено: ${fmt(start)} – ${fmt(end)}`);
+        if (!label) toast(`Межі збережено: ${fmt(start)} – ${fmt(end)}`); // a deleted piece has its own message
         if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
       } catch (e) { toast("Не вдалося зберегти межі: " + e.message, true); }
     }, 500);
@@ -1538,7 +1693,18 @@ const Editor = (() => {
     }
     const dimEl = e.target.closest(".pband.dim");
     if (dimEl) { select(Number(dimEl.dataset.go)); return; }
-    if (e.shiftKey && !e.target.closest(".hd, .split, .ch, .mh")) { cutAt(trackTime(e), e.altKey); return; }
+    const spEl = e.target.closest(".sp"), rhEl = e.target.closest(".rh"), rmEl = e.target.closest(".rm");
+    if (spEl || rhEl) {
+      video().pause();
+      closePop();
+      const c = clip(), t = spEl ? Number(spEl.dataset.t) : 0;
+      st.pdrag = spEl ? { x: e.clientX, t, splits: c.splits || [], el: spEl } : { x: e.clientX, k: Number(rhEl.dataset.k), side: Number(rhEl.dataset.s), orig: removedPieces(c), removed: c.removed };
+      $("edTrack").setPointerCapture(e.pointerId);
+      $("edTrack").classList.add("dragging");
+      return;
+    }
+    if (rmEl) { restorePiece(Number(rmEl.dataset.k)); return; }
+    if (e.shiftKey && !e.target.closest(".hd, .split, .ch, .mh")) { cutPiece(trackTime(e), e.altKey); return; }
     const chEl = e.target.closest(".ch");
     if (chEl) {
       const c = clip();
@@ -1575,7 +1741,7 @@ const Editor = (() => {
     if (cutEl && clip().cuts_off) { setCutsOff(clip(), false); return; }
     if (cutEl) {
       const c = clip();
-      const cuts = cutsOf(c);
+      const cuts = savedCuts(c);
       if (cutEl.dataset.k != null) {
         const k = Number(cutEl.dataset.k);
         st.restored.push(cuts[k]);
@@ -1612,11 +1778,49 @@ const Editor = (() => {
     }
     const w = e.target.closest(".w");
     if (st.muteMode && w) { toggleWordMute(Number(w.dataset.j)); return; } // «＋ Слова вручну»: a click on a word mutes it
-    st.scrub = { x: e.clientX, word: w ? Number(w.dataset.j) : null, moved: !w, wasPlaying: !video().paused };
+    st.scrub = { x: e.clientX, x0: e.clientX, word: w ? Number(w.dataset.j) : null, moved: !w, wasPlaying: !video().paused };
     if (!w) { video().pause(); seek(trackTime(e)); $("edTrack").classList.add("scrubbing"); }
+  }
+  /** Dragging a cut mark, or an edge of a piece next to a deleted one (it gives back or takes more of the video). */
+  function movePiece(x) {
+    const c = clip(), d = st.pdrag;
+    if (!c || !d || (!d.moved && Math.abs(x - d.x) < 4)) return;
+    d.moved = true;
+    const sec = ((x - d.x) / ($("edTrack").clientWidth || 600)) * (st.zoom.hi - st.zoom.lo);
+    if (d.orig) {
+      const [a, b] = d.orig[d.k], pcs = piecesOf({ ...c, removed: d.orig });
+      const L = pcs.filter((q) => q.b <= a + 0.01).pop(), R = pcs.find((q) => q.a >= b - 0.01);
+      d.now = d.side === 0 ? [Math.max((L ? L.a : c.start_sec) + MIN_BIT, Math.min(b - MIN_CUT, a + sec)), b] : [a, Math.min((R ? R.b : c.end_sec) - MIN_BIT, Math.max(a + MIN_CUT, b + sec))];
+      c.removed = d.orig.map((q, k) => (k === d.k ? d.now : q));
+      renderTrack();
+      seek(d.side === 0 ? d.now[0] : d.now[1]);
+      return;
+    }
+    const pcs = piecesOf(c), i = d.i ??= pcs.findIndex((q) => Math.abs(q.a - d.t) < 0.01);
+    d.lim ||= [pcs[i - 1].a + MIN_BIT, pcs[i].b - MIN_BIT];
+    d.now = Math.max(d.lim[0], Math.min(d.lim[1], d.t + sec));
+    c.splits = d.splits.map((q) => (Math.abs(q - d.t) < 0.01 ? d.now : q));
+    renderTrack();
+    seek(d.now);
+  }
+  function finishPiece(e) {
+    const c = clip(), d = st.pdrag;
+    st.pdrag = null;
+    if (!c) return;
+    if (d.orig) c.removed = d.removed; else c.splits = d.splits;
+    if (e.type !== "pointerup" || !d.moved) { renderTrack(); if (e.type === "pointerup" && !d.orig) openMarkMenu(d.t, e.clientX, e.clientY); return; }
+    if (d.orig) {
+      let [a, b] = d.now;
+      if (!e.altKey) { if (d.side === 0) a = Math.min(b - MIN_CUT, snap("end", a)); else b = Math.max(a + MIN_CUT, snap("start", b)); } // to a clean word edge; Alt = exact
+      savePieces(c, { removed: mergeCuts(d.orig.map((q, k) => (k === d.k ? [a, b] : q))) }, "край шматка", "");
+    } else {
+      const s = e.altKey ? d.now : snapPiece(d.now), at = s >= d.lim[0] && s <= d.lim[1] ? s : d.now;
+      savePieces(c, { splits: d.splits.map((q) => (Math.abs(q - d.t) < 0.01 ? Math.round(at * 100) / 100 : q)) }, "розріз", "");
+    }
   }
   function onTrackMove(e) {
     if (st.sdrag) { moveSeam(e.clientX); return; }
+    if (st.pdrag) { movePiece(e.clientX); return; }
     if (!st.drag && !st.scrub) showCutTip(e);
     if (st.cdrag) { moveCutEdge(e.clientX); return; }
     if (st.mdrag) { moveMuteEdge(e.clientX); return; }
@@ -1694,6 +1898,7 @@ const Editor = (() => {
   function onTrackUp(e) {
     $("edTrack").classList.remove("scrubbing", "dragging");
     if (st.sdrag) { if (e.type === "pointerup") finishSeam(); else { st.sdrag = null; renderTrack(); } return; }
+    if (st.pdrag) { finishPiece(e); return; }
     if (st.mdrag) {
       const c = clip(), d = st.mdrag;
       st.mdrag = null;
@@ -1714,13 +1919,14 @@ const Editor = (() => {
       $("edTrack").querySelector(".cutsel")?.remove();
       if (!c) return;
       const a = Math.max(c.start_sec + 0.05, Math.min(n.t0, n.t1)), b = Math.min(c.end_sec - 0.05, Math.max(n.t0, n.t1));
-      if (b - a >= MIN_CUT && e.type === "pointerup") savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Вирізано ${fmt1(b - a)} с`);
+      if (b - a >= MIN_CUT && e.type === "pointerup") cutOut(c, a, b, `Вирізано ${fmt1(b - a)} с`);
       else if (e.type === "pointerup") seek(n.t0);
       return;
     }
     if (st.scrub) {
       const s = st.scrub;
       st.scrub = null;
+      if (e.type === "pointerup" && Math.abs(e.clientX - s.x0) < 5) pickPiece(trackTime(e)); // a click, not a drag: the piece under it
       if (!s.moved && s.word != null && e.type === "pointerup") openWordMenu(s.word, e.clientX, e.clientY);
       else if (s.wasPlaying) playClip();
       return;
@@ -1935,6 +2141,30 @@ const Editor = (() => {
     st.pop = pop;
     pop.querySelector("button").focus();
   }
+  /** A cut mark: make it a real border between two parts (two videos), or take the cut away. */
+  function openMarkMenu(t, x, y) {
+    closePop();
+    const c = clip(), short = t - c.start_sec < MIN_PIECE || c.end_sec - t < MIN_PIECE;
+    const pop = document.createElement("div");
+    pop.className = "ed-wpop ed-markpop";
+    pop.id = "edPop";
+    pop.setAttribute("role", "menu");
+    pop.innerHTML = `<div class="cap">✂ Розріз · ${fmt(t)}</div>
+      <button class="ed-btn" type="button" role="menuitem" data-p="parts"${short ? " disabled" : ""}><span>⛓ Зробити межею частин (Ч1 | Ч2)<small>${short ? `частина має бути від ${MIN_PIECE} с` : "лише тоді вийде два окремі відео"}</small></span></button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="off">× Прибрати розріз</button>`;
+    $("editor").appendChild(pop);
+    pop.style.left = `${Math.max(8, Math.min(x + 8, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${Math.min(y + 8, window.innerHeight - pop.offsetHeight - 8)}px`;
+    pop.addEventListener("click", (ev) => {
+      const act = ev.target.closest("[data-p]")?.dataset.p;
+      if (!act) return;
+      closePop();
+      if (act === "parts") cutAt(t, true);
+      else { st.piece = null; savePieces(c, { splits: (c.splits || []).filter((q) => Math.abs(q - t) > 0.01) }, "прибрано розріз", "Розріз прибрано"); }
+    });
+    st.pop = pop;
+    pop.querySelector("button:not(:disabled)").focus();
+  }
   const unglue = (c, a, b) => reshape(`/api/projects/${pid()}/clips/${c.clip_index}/unglue`, { at: (a + b) / 2 }, "✂ Розʼєднано на два кліпи", c.clip_index);
 
   /** Right mouse button on the timeline: split at that moment, or cut out the phrase under the pointer. */
@@ -1944,18 +2174,24 @@ const Editor = (() => {
     e.preventDefault();
     closePop();
     hidePhraseCard(true);
+    if (e.target.closest(".sp")) { openMarkMenu(Number(e.target.closest(".sp").dataset.t), e.clientX, e.clientY); return; }
+    if (e.target.closest(".rm")) return;
+    pickPiece(trackTime(e));
     const t = trackTime(e), phr = e.target.closest(".phr");
     const a = phr ? Math.max(c.start_sec + 0.05, Number(phr.dataset.a)) : 0, b = phr ? Math.min(c.end_sec - 0.05, Number(phr.dataset.b)) : 0;
     const cut = b - a >= MIN_CUT && !cutsOf(c).some(([x, y]) => x <= a && y >= b);
     const inside = t > c.start_sec && t < c.end_sec;
     if (!inside && !cut) return;
+    const pc = pickedPiece(c), two = inside && t - c.start_sec >= MIN_PIECE && c.end_sec - t >= MIN_PIECE;
     const pop = document.createElement("div");
     pop.className = "ed-wpop";
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
     pop.innerHTML = `<div class="cap">${fmt(t)}</div>
-      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="split">✂ Розділити тут<kbd>Shift + клік</kbd></button>` : ""}
-      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">🗑 Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}`;
+      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="piece">✂ Розрізати тут<kbd>Shift + клік</kbd></button>` : ""}
+      ${pc ? `<button class="ed-btn" type="button" role="menuitem" data-p="del">🗑 Видалити цей шматок<kbd>Del</kbd></button>` : ""}
+      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">🗑 Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}
+      ${two ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="split">⛓ Розділити на частини тут<small>Ч1 | Ч2</small></button>` : ""}`;
     $("editor").appendChild(pop);
     pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
     pop.style.top = `${Math.min(e.clientY + 6, window.innerHeight - pop.offsetHeight - 8)}px`;
@@ -1964,7 +2200,9 @@ const Editor = (() => {
       if (!act) return;
       closePop();
       if (act === "split") cutAt(t);
-      else savePauses(c, mergeCuts([...savedCuts(c), [a, b]]), `Фразу викинуто: −${fmt1(b - a)} с`);
+      else if (act === "piece") cutPiece(t);
+      else if (act === "del") deletePiece();
+      else cutOut(c, a, b, `Фразу викинуто: −${fmt1(b - a)} с`);
     });
     st.pop = pop;
     pop.querySelector("button").focus();
@@ -2161,7 +2399,7 @@ const Editor = (() => {
           method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
         });
         if (here !== pid()) return;
-        c.cuts = d.cuts;
+        c.cuts = d.clip.cuts;
         c.cuts_off = 0;
         commit(c, "автопаузи");
         if (d.count) { undo.push([c, was]); sec += d.removed_sec; }
@@ -2319,7 +2557,10 @@ const Editor = (() => {
   /** The clip's cut pauses that still lie inside its bounds. */
   const savedCuts = (c) => (c?.cuts || []).filter(([a, b]) => a >= c.start_sec && b <= c.end_sec && b > a);
   /** The cuts that really apply: none while the user has switched the pause cuts off (they stay saved). */
-  const cutsOf = (c) => (c?.cuts_off ? seamsOf(c) : savedCuts(c)); // the seams of a glued clip stay cut even with pauses off
+  const cutsOf = (c) => { // the seams of a glued clip and the deleted pieces stay cut even with pauses off
+    const own = c?.cuts_off ? seamsOf(c) : savedCuts(c);
+    return c?.removed?.length ? mergeCuts([...own, ...removedPieces(c)]) : own;
+  };
   /** The seams of a glued clip: its saved cuts longer than MERGE_MAX_GAP (twin of db.seam_cuts). They are its shape, not pauses. */
   const isSeam = ([a, b]) => b - a > MERGE_MAX_GAP;
   const seamsOf = (c) => savedCuts(c).filter(isSeam).sort((x, y) => x[0] - y[0]);
@@ -2353,7 +2594,7 @@ const Editor = (() => {
   const FILLER = /^(?:е+|е+х+|м{1,}|гм+|хм+|а{2,}|э+|u+h+|u+m+|e+r+|e+h+|h+m+)$/i;
   function fillersOf(c) {
     if (!c || c.cuts_off) return [];
-    const cuts = savedCuts(c);
+    const cuts = cutsOf(c);
     return st.words.filter((w) => {
       const t = String(w.word || "").trim().toLowerCase().replace(/[.,!?…:;"«»\-–—]/g, "");
       return t && FILLER.test(t) && w.start >= c.start_sec && w.end <= c.end_sec && w.end - w.start > 0.05
@@ -2434,12 +2675,13 @@ const Editor = (() => {
   function renderPauses() {
     const c = clip();
     if (!c) return;
-    const cuts = cutsOf(c).filter((x) => !isSeam(x)); // the pauses only: the seams of a glued clip are not pauses
+    const cuts = c.cuts_off ? [] : savedCuts(c).filter((x) => !isSeam(x)); // the pauses only: seams and deleted pieces are not pauses
     const saved = savedCuts(c).filter((x) => !isSeam(x));
     const off = !!c.cuts_off && saved.length > 0;
     const fl = fillersOf(c);
-    const rm = cuts.reduce((t, [a, b]) => t + (b - a), 0);
-    const base = len(c) - seamsOf(c).reduce((t, [a, b]) => t + (b - a), 0); // a glued clip: its pieces only, without the video between them
+    const base = len(c) - goneOf(c).reduce((t, [a, b]) => t + (b - a), 0); // without the video between glued pieces and the deleted ones
+    const rm = base - playLen(c); // the pauses alone
+    const gone = removedPieces(c).length > 0;
     $("edLen").textContent = cutsOf(c).length ? `${fmt1(playLen(c))} с` : durLabel(len(c)); // what really plays, not the length with the cut-out parts
     if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
     renderTraceChip();
@@ -2487,8 +2729,8 @@ const Editor = (() => {
     }
     const nMu = mutesOf(c).length;
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
-    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(base - rm)} с` : nMu ? `${durLabel(base)}<span class="q"> · слова без звуку</span>` : `${durLabel(base)}<span class="q"> · оригінальна якість</span>`;
-    $("edMp4Raw").hidden = !cuts.length && !nMu;
+    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(base - rm)} с` : nMu ? `${durLabel(base)}<span class="q"> · слова без звуку</span>` : gone ? `${fmt1(base)} с` : `${durLabel(base)}<span class="q"> · оригінальна якість</span>`;
+    $("edMp4Raw").hidden = !cuts.length && !nMu && !gone;
     // a story: «Ціла історія», or one button per part
     const parts = inParts(c);
     $("edMp4").hidden = parts;
@@ -2497,10 +2739,10 @@ const Editor = (() => {
     if (isStory(c) && !parts) $("edMp4Lab").textContent = cuts.length ? "Ціла історія 16:9 · без пауз" : "Ціла історія 16:9 · MP4";
     if (parts) {
       const cut = splitOf(c);
-      const rmIn = (a, b) => cuts.reduce((s, [x, y]) => s + (x >= a && y <= b ? y - x : 0), 0);
+      const rmIn = (a, b) => cutsOf(c).reduce((s, [x, y]) => s + Math.max(0, Math.min(y, b) - Math.max(x, a)), 0);
       const durs = [cut - c.start_sec - rmIn(c.start_sec, cut), c.end_sec - cut - rmIn(cut, c.end_sec)];
       $("edMp4Parts").querySelectorAll("small").forEach((el, k) => { el.textContent = fmtS(durs[k]); });
-      $("edMp4WholeBtn").textContent = `⬇ ціла історія ${fmtS(len(c) - rm)}`;
+      $("edMp4WholeBtn").textContent = `⬇ ціла історія ${fmtS(playLen(c))}`;
     }
     renderMutes();
     POPS.forEach(([b, p]) => fitPop($(p), $(b)));
@@ -2718,7 +2960,7 @@ const Editor = (() => {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/pauses`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
       });
-      c.cuts = d.cuts;
+      c.cuts = d.clip.cuts; // with the seams of a glued clip
       c.cuts_off = 0;
       commit(c, "автопаузи");
       if (clip() === c) st.restored = [];
@@ -2838,7 +3080,7 @@ const Editor = (() => {
   }
   function onKey(e) {
     if ($("editor").hidden) return;
-    if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); closePop(); closeStatusMenu(); return; }
+    if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
@@ -2846,7 +3088,7 @@ const Editor = (() => {
       historyGo(!(e.code === "KeyY" || e.shiftKey));
       return;
     }
-    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || e.altKey) return;
+    if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || (e.altKey && e.code !== "KeyS")) return; // Alt + S: cut exactly here
     if (e.target.closest && e.target.closest(".theme-menu")) return; // the theme drop-down handles its own keys
     const k = e.key;
     // A control reached with the keyboard keeps its own keys: Space presses it, arrows move inside a group.
@@ -2864,12 +3106,12 @@ const Editor = (() => {
     else if (k === "ArrowLeft") { e.preventDefault(); seek(video().currentTime - 2); }
     else if (k === "ArrowRight") { e.preventDefault(); seek(video().currentTime + 2); }
     else if (s !== null) pick(s);
-    else if (k === "Delete" && partOf(clip())) { // glue at the seam nearest to the player
-      const pt = partOf(clip()), t = video().currentTime;
-      const k2 = pt.m.slice(1).map((o, n) => ({ n, d: Math.abs(o.start_sec - t) })).sort((x, y) => x.d - y.d)[0];
-      if (k2) mergeSeam(pt.m[k2.n].clip_index, pt.m[k2.n + 1].clip_index);
+    else if ((k === "Delete" || k === "Backspace") && st.mode === "table") {
+      e.preventDefault();
+      if (pickedPiece()) deletePiece();
+      else if (clip() && piecesOf(clip()).length > 1) toast("Спершу клікни по шматку, який видалити.");
     }
-    else if (/^[sSіІ]$/.test(k) && !e.ctrlKey && !e.metaKey) cutHere(e.altKey);
+    else if (/^[sSіІ]$/.test(k) && st.mode === "table") cutHere(e.altKey);
     else if (k === "[" || k === "х") boundToPlayhead("start");
     else if (k === "]" || k === "ї") boundToPlayhead("end");
   }
@@ -3127,7 +3369,7 @@ const Editor = (() => {
       const target = st.menuClip || clip();
       if (e.detail > 1 && st.menuSwap) return; // a double click on «Дії з кліпом…» must not hit the action that came under the pointer
       if (e.target.closest("#edPromote")) { promote(target); return; }
-      if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutHere(); return; }
+      if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutAt(video().currentTime); return; }
       if (e.target.closest("#edMenuUnglue")) { const [a, b] = seamsOf(target).pop(); unglue(target, a, b); return; }
       if (e.target.closest("#edMenuPauses")) { closeStatusMenu(); if (target.cuts_off) setCutsOff(target, false); else findPauses(pauseMode(), target); return; }
       if (e.target.closest("#edMenuMore")) { showActions(); return; }
@@ -3190,7 +3432,8 @@ const Editor = (() => {
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
-    $("edCutHere").addEventListener("click", () => cutHere());
+    $("edCutHere").addEventListener("click", (e) => cutHere(e.altKey));
+    $("edDelPiece").addEventListener("click", deletePiece);
     $("edStoryRibbon").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !b.classList.contains("on")) select(Number(b.dataset.go)); });
     document.addEventListener("keyup", (e) => { if (e.key === "Shift") { $("edTrack").classList.remove("cutting"); $("edCutTip").hidden = true; } });
     POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));

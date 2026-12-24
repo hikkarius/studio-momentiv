@@ -21,7 +21,7 @@ VxParts.dl = (K) => {
   const keyOf = (kind) => [ctx.pid(), DL[kind].all ? "all" : (ctx.clip() || {}).clip_index, kind].join("|");
   /** What the file is made of: once it changes, «скачано» no longer speaks about the clip on the screen. */
   const sigOf = (kind) => JSON.stringify((DL[kind].all ? kept() : [ctx.clip()]).filter(Boolean).map((c) =>
-    [c.clip_index, c.start_sec, c.end_sec, c.title, c.cuts, c.cuts_off, c.mutes, c.mutes_off, c.story_view, c.split_sec, c.vertical_opts]));
+    [c.clip_index, c.start_sec, c.end_sec, c.title, c.cuts, c.cuts_off, c.removed, c.mutes, c.mutes_off, c.story_view, c.split_sec, c.vertical_opts]));
   function jobOf(kind) {
     const j = jobs.get(keyOf(kind));
     return j && (j.state === "run" || j.sig === sigOf(kind)) ? j : null;

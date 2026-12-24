@@ -101,10 +101,12 @@ def _clip_numbers(c: Dict[str, Any]) -> Dict[str, Any]:
             return json.loads(empty)
 
     cuts = [] if c.get("cuts_off") else js("cuts", "[]")
+    removed = js("removed", "[]")
     return {"start": c["start_sec"], "end": c["end_sec"], "found_start": c.get("found_start_sec"), "found_end": c.get("found_end_sec"),
             "score": c["virality_score"], "status": c.get("review_status") or "",
             "why": c.get("drop_reason") or "", "reserve": bool(c.get("reserve")),
             "story": c.get("kind") == "story", "cuts": len(cuts), "cut_sec": round(sum(float(b) - float(a) for a, b in cuts), 1),
+            "removed": len(removed), "removed_sec": round(sum(float(b) - float(a) for a, b in removed), 1),
             "downloads": sorted(js("downloads", "{}")), "refined": js("refined", "{}"), "unclear": bool(js("unclear", "{}"))}
 
 

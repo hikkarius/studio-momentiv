@@ -237,10 +237,13 @@ def test_manual_pause_editing(page, studio, project):
     page.mouse.down()
     page.mouse.move(x0 + 80, y, steps=6)
     page.mouse.up()
-    assert wait_for(page, lambda: len(clip(2)["cuts"]) == 1)
-    a, b = clip(2)["cuts"][0]
-    assert b - a >= 0.15
+    assert wait_for(page, lambda: len(clip(2)["removed"]) == 1)  # a deleted piece, not a pause: no tempo brings it back
+    a, b = clip(2)["removed"][0]
+    assert b - a >= 0.15 and clip(2)["cuts"] == []
     page.click("#edOptsLive button[data-a='own']")  # «✓ Готово»
+    db.update_clip_fields(PROJECT_ID, 2, cuts=[[35.0, 36.0]], removed=[])
+    open_editor(page, studio)
+    b = 36.0
     # drag the end edge to the right: the cut grows
     handle = page.locator("#edTrack .ch[data-s='1']").bounding_box()
     page.mouse.move(handle["x"] + 4, handle["y"] + 15)
