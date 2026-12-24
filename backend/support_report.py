@@ -16,7 +16,7 @@ import sys
 import zipfile
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 ROOT = Path(__file__).resolve().parent.parent
 LOG_TAIL_BYTES = 2 * 1024 * 1024
@@ -74,8 +74,12 @@ def _section(title: str, body: Any) -> str:
     return f"===== {title} =====\n{body}\n\n"
 
 
-def build_report(info: Dict[str, Any], log_file: Path) -> bytes:
-    """`info` holds what the server already knows (version, GPU, settings, queue, disk)."""
+CHOICES_FILE = "вибір.json"
+
+
+def build_report(info: Dict[str, Any], log_file: Path, choices: Optional[List[Dict[str, Any]]] = None) -> bytes:
+    """`info` holds what the server already knows (version, GPU, settings, queue, disk);
+    `choices` = choice_archive.numbers(): which clips were taken, in numbers only."""
     summary = _section("Звіт Студії моментів", {
         "створено": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "система": platform.platform(),
@@ -91,6 +95,9 @@ def build_report(info: Dict[str, Any], log_file: Path) -> bytes:
                        ("studio_window.log", ROOT / "studio_window.log")):
         if path.exists():
             files.append((name, _tail(path)))
+
+    if choices:
+        files.append((CHOICES_FILE, json.dumps({"format": 1, "videos": choices}, ensure_ascii=False)))
 
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:

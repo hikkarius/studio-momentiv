@@ -17,7 +17,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-from backend import app_update, backup, db, downloads, support_report, ui_zoom
+from backend import app_update, backup, choice_archive, db, downloads, support_report, ui_zoom
 from languages import is_supported, language_choices
 
 log = logging.getLogger("shorts_core")
@@ -302,7 +302,14 @@ def get_support_report():
     except Exception as e:
         info["диск"] = f"помилка: {e}"
 
-    data = support_report.build_report(info, _log_file_path())
+    choices = None
+    try:
+        with db.get_db() as conn:
+            choices = choice_archive.numbers(conn)
+    except Exception as e:
+        info["вибір кліпів"] = f"помилка: {e}"
+
+    data = support_report.build_report(info, _log_file_path(), choices)
     name = f"studio-report-{datetime.now().strftime('%Y%m%d-%H%M')}.zip"
     return StreamingResponse(
         iter([data]),
