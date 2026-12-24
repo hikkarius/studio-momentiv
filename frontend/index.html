@@ -901,7 +901,8 @@
             </div>
             <div class="ed-opts" id="edOpts">
               <button type="button" class="ed-silence" id="edPauses" title="Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Прибрати паузи</button>
-              <button type="button" class="ed-silence" id="edCutHere" title="Розрізати кліп на двоє там, де стоїть програвач (клавіша S). Розріз прилипає до кінця речення, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розділити тут <kbd>S</kbd></button>
+              <button type="button" class="ed-silence" id="edCutHere" title="Розрізати кліп на шматки там, де стоїть програвач (клавіша S). Кліп лишається одним. Розріз не ламає слово, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розрізати <kbd>S</kbd></button>
+              <button type="button" class="ed-delpiece" id="edDelPiece" hidden title="Видалити вибраний шматок: сусідні зʼїдуться. Ctrl+Z поверне"><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Видалити шматок <kbd>Del</kbd></button>
               <div class="ed-dock">
                 <button type="button" class="ed-chip" id="edChipTempo" aria-haspopup="true" aria-expanded="false" aria-controls="edPopTempo" title="Темп паузи, вирізки й звуки-паразити"><span>Темп</span><b id="edChipTempoV">Звичайний</b><small aria-hidden="true">▾</small></button>
                 <div class="ed-pop" id="edPopTempo" hidden><div class="ed-pausebar" id="edPauseBar" hidden></div></div>
@@ -1683,11 +1684,11 @@
       <div id="edMenuActs">
       <button type="button" role="menuitem" id="edMenuOpen" hidden><i class="ed-sdot" data-s=""></i><span><b>Відкрити кліп</b></span></button>
       <div class="ed-subwrap" id="edSubSplitW" hidden>
-        <button type="button" role="menuitem" aria-haspopup="true" aria-expanded="false" id="edSubSplit"><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити</b></span><em class="ed-chev">▸</em></button>
+        <button type="button" role="menuitem" aria-haspopup="true" aria-expanded="false" id="edSubSplit"><i class="ed-sdot" data-s=""></i><span><b>⛓ Розділити на частини</b></span><em class="ed-chev">▸</em></button>
         <div class="ed-submenu" role="menu">
-        <button type="button" role="menuitem" id="edSplitHere" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити тут</b><small>де зараз стоїть плеєр</small></span><kbd>S</kbd></button>
-        <button type="button" role="menuitem" id="edSplit2" data-split="2" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити на 2 частини</b><small>по паузі між реченнями</small></span></button>
-        <button type="button" role="menuitem" id="edSplit3" data-split="3" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розділити на 3 частини</b><small>по паузах між реченнями</small></span></button>
+        <button type="button" role="menuitem" id="edSplitHere" hidden><i class="ed-sdot" data-s=""></i><span><b>Тут, де стоїть плеєр</b><small>вийде два окремі відео: Ч1 і Ч2</small></span></button>
+        <button type="button" role="menuitem" id="edSplit2" data-split="2" hidden><i class="ed-sdot" data-s=""></i><span><b>На 2 частини</b><small>по паузі між реченнями</small></span></button>
+        <button type="button" role="menuitem" id="edSplit3" data-split="3" hidden><i class="ed-sdot" data-s=""></i><span><b>На 3 частини</b><small>по паузах між реченнями</small></span></button>
         </div>
       </div>
       <div class="ed-subwrap" id="edSubGlueW" hidden>

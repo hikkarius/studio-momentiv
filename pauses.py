@@ -181,6 +181,25 @@ def normalize_cuts(raw: Any, start: float, end: float) -> List[Cut]:
     return merged
 
 
+def with_removed(cuts: Any, pieces: Any, start: float, end: float) -> List[Cut]:
+    """The cuts of a clip together with the pieces its author deleted. Unlike a pause, a deleted piece may reach the very
+    edge of the clip (a border between two parts moved into it): then not even a frame of it stays."""
+    out = normalize_cuts([*(cuts or []), *(pieces or [])], start, end)
+    if out and any(float(a) <= start for a, _ in pieces or []) and out[0][0] <= start + 0.06:
+        out[0] = (round(start, 2), out[0][1])
+    if out and any(float(b) >= end for _, b in pieces or []) and out[-1][1] >= end - 0.06:
+        out[-1] = (out[-1][0], round(end, 2))
+    return out
+
+
+def outside(cuts: Sequence[Cut], pieces: Sequence[Sequence[float]]) -> List[Cut]:
+    """The cuts without what lies inside deleted pieces: a pause there is gone already and must not be counted."""
+    out = [tuple(c) for c in cuts]
+    for x, y in pieces:
+        out = [q for a, b in out for q in ((a, min(b, x)), (max(a, y), b)) if q[1] - q[0] >= MIN_CUT]
+    return [(round(a, 2), round(b, 2)) for a, b in out]
+
+
 # ─── Timeline after cutting ───────────────────────────────────────────────────
 
 def removed(cuts: Sequence[Cut]) -> float:

@@ -833,7 +833,8 @@ def _part_clip(proj: Dict[str, Any], clip: Dict[str, Any], part: int) -> Dict[st
     start, end = (float(clip["start_sec"]), cut) if part == 1 else (cut, float(clip["end_sec"]))
     return {**clip, "start_sec": start, "end_sec": end, "duration": round(end - start, 2), "part": part,
             "part_label": f"Частина {part}/2", "title": f"{clip.get('title') or 'Історія'} · Частина {part}",
-            "cuts": [c for c in (db.seam_cuts(clip) if clip.get("cuts_off") else clip.get("cuts") or []) if start <= float(c[0]) and float(c[1]) <= end]}
+            "cuts": [c for c in (db.seam_cuts(clip) if clip.get("cuts_off") else clip.get("cuts") or []) if start <= float(c[0]) and float(c[1]) <= end],
+            "removed": [[max(a, start), min(b, end)] for a, b in db.removed_pieces(clip) if a < end and b > start]}
 
 
 def _clip_number(project_id: str, clip: Dict[str, Any]) -> int:
@@ -905,10 +906,10 @@ def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, A
 
 
 def _clip_cuts(clip: Dict[str, Any]) -> List[tuple]:
-    """The clip's pauses to cut, cleaned against its current bounds (none while the user has switched them off)."""
-    if clip.get("cuts_off"):  # pauses off: the seams of a glued clip still stay cut
-        return pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"]))
-    return pauses.normalize_cuts(clip.get("cuts"), float(clip["start_sec"]), float(clip["end_sec"]))
+    """All that is cut out of the clip, cleaned against its current bounds: its pauses (while they are switched off only the
+    seams of a glued clip) and the pieces the author deleted (always)."""
+    cuts = db.seam_cuts(clip) if clip.get("cuts_off") else clip.get("cuts")
+    return pauses.with_removed(cuts, clip.get("removed"), float(clip["start_sec"]), float(clip["end_sec"]))
 
 
 def _clip_mutes(clip: Dict[str, Any]) -> List[tuple]:
@@ -927,7 +928,7 @@ def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
 
 def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False) -> tuple[str, str]:
     """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice."""
-    # raw = no pauses cut and no words muted; the seams of a glued clip are still cut (the video between its pieces is not the clip)
+    # raw = no pauses cut, no pieces deleted and no words muted; the seams of a glued clip are still cut (the video between its pieces is not the clip)
     cuts = pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"])) if raw else _clip_cuts(clip)
     mutes = [] if raw else _clip_mutes(clip)
     if not cuts and not mutes:
@@ -952,7 +953,7 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                 pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
                                         has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
                                         mute_filter=_mute_filter(clip, cuts), task=task)
-    return str(path), _download_name(project_id, clip, "без пауз" if cuts else "заглушено")
+    return str(path), _download_name(project_id, clip, "заглушено" if not cuts else "без пауз" if clip.get("cuts") and not clip.get("cuts_off") else "без вирізаного")
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/download")
@@ -1002,6 +1003,8 @@ class ClipUpdateRequest(BaseModel):
     vertical_opts: Optional[Dict[str, Any]] = None
     cuts: Optional[List[List[float]]] = Field(default=None, max_length=300)
     cuts_off: Optional[bool] = None  # True = keep the cuts saved but cut nothing
+    splits: Optional[List[float]] = Field(default=None, max_length=300)  # moments of the author's cuts (S), nothing is taken out
+    removed: Optional[List[List[float]]] = Field(default=None, max_length=300)  # pieces deleted from the clip, [[start, end], ...]
     mutes: Optional[List[List[Any]]] = Field(default=None, max_length=300)  # [[start, end, kind], ...]
     mutes_off: Optional[bool] = None  # True = keep the mutes saved but mute nothing
     reserve: Optional[bool] = None  # False = «⬆ Перенести в Нові»
@@ -1014,6 +1017,14 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
     fields = payload.model_dump(exclude_none=True)
     if "cuts" in fields:  # pauses never take away a seam of a glued clip (only «Розʼєднати» does)
         fields["cuts"] = pauses.normalize_cuts(fields["cuts"] + db.seam_cuts(current), float(current["start_sec"]), float(current["end_sec"]))
+    if "removed" in fields:
+        a, b = float(current["start_sec"]), float(current["end_sec"])
+        # what sticks out of the bounds stays saved, like the pauses do: a clip made longer again gets it back
+        fields["removed"] = pauses.normalize_cuts(fields["removed"], -1.0, float("inf"))
+        if b - a - pauses.removed(pauses.with_removed(db.seam_cuts(current), fields["removed"], a, b)) < 1:
+            raise HTTPException(status_code=400, detail="Не можна видалити весь кліп. Щоб прибрати його, натисни «Не беру».")
+    if "splits" in fields:
+        fields["splits"] = sorted({round(t, 2) for t in fields["splits"] if t >= 0})
     if "mutes" in fields:
         fields["mutes"] = profanity.normalize_mutes(fields["mutes"], float(current["start_sec"]), float(current["end_sec"]))
     if "vertical_opts" in fields:
@@ -1151,14 +1162,15 @@ def _find_clip_pauses(project_id: str, clip_index: int, start: float, end: float
     """Pauses inside the clip; a glued clip is searched piece by piece (never in the video cut out between its pieces)."""
     clip = next((c for c in db.get_candidate_clips(project_id) if c["clip_index"] == clip_index), None)
     seams = db.seam_cuts(clip) if clip else []
+    gone = db.removed_pieces(clip) if clip else []  # pieces the author deleted: no pauses to cut there
     edges = [start, *[x for s in seams for x in s], end]
     out: List[tuple] = []
     if not seams:
-        return pauses.find_pauses(start, end, levels=levels, words=words, min_gap=min_gap, keep=keep)
+        return pauses.outside(pauses.find_pauses(start, end, levels=levels, words=words, min_gap=min_gap, keep=keep), gone)
     for a, b in zip(edges[::2], edges[1::2]):
         lv = levels[int((a - start) * pauses.LEVEL_RATE):int((b - start) * pauses.LEVEL_RATE)] if levels else levels  # levels count from `start`
         out += pauses.find_pauses(a, b, levels=lv, words=words, min_gap=min_gap, keep=keep)
-    return out
+    return pauses.outside(out, gone)
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/pauses")
@@ -1274,8 +1286,8 @@ def make_title_ideas(project_id: str, clip_index: int, req: Optional[TitleIdeasR
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     words = cached[1] if cached else []
     lang = (cached[2] if cached else "") or "uk"
-    seams = db.seam_cuts(clip)  # a glued clip: not the words of the video cut out between its pieces
-    words = [w for w in words if not any(a < float(w.get("start", 0)) < b for a, b in seams)]
+    gone = db.seam_cuts(clip) + db.removed_pieces(clip)  # not the words cut out between glued pieces, nor of deleted pieces
+    words = [w for w in words if not any(a <= float(w.get("start", 0)) < b for a, b in gone)]
     text = title_ideas.clip_text_from_words(words, float(clip["start_sec"]), float(clip["end_sec"]))
     chat = clip.get("title_chat") or []
     if not chat and clip.get("title_variants"):
@@ -2704,6 +2716,11 @@ def split_clip(project_id: str, clip_index: int, payload: SplitClipRequest):
         raise HTTPException(status_code=400, detail="Вкажи, на скільки частин ділити.")
     if not cuts or not valid_cuts(cuts, start, end, min_len):
         raise HTTPException(status_code=400, detail=f"Кожна частина має бути не коротша за {int(min_len)} с.")
+    edges = [start, *cuts, end]
+    gone = pauses.with_removed(db.seam_cuts(clip), clip.get("removed"), start, end)
+    for a, b in zip(edges, edges[1:]):
+        if b - a - sum(max(0.0, min(b, y) - max(a, x)) for x, y in gone) < 1:
+            raise HTTPException(status_code=400, detail="Одна з частин вийде порожня: там майже все видалено.")
     pieces = db.split_clip(project_id, clip_index, cuts)
     if not pieces:
         raise HTTPException(status_code=404, detail="Кліп не знайдено.")

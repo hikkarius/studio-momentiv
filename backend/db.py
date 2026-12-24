@@ -129,6 +129,13 @@ def init_db():
             # 1 = the pause cuts are switched off for this clip (they stay saved, nothing is cut)
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN cuts_off INTEGER NOT NULL DEFAULT 0;")
 
+        if "splits" not in columns:
+            # JSON: moments where the author cut the clip with S (absolute seconds). They cut nothing, only mark the pieces
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN splits TEXT NOT NULL DEFAULT '[]';")
+        if "removed" not in columns:
+            # JSON: pieces the author deleted from the clip, absolute seconds [[a, b], ...]; no pause setting touches them
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN removed TEXT NOT NULL DEFAULT '[]';")
+
         if "ban_risk" not in columns:
             # JSON: the AI's ban-risk score for the clip (see ban_risk.py), {} until asked
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN ban_risk TEXT NOT NULL DEFAULT '{}';")
@@ -537,6 +544,12 @@ def _clip_row(row: Any) -> Dict[str, Any]:
         d["cuts"] = cuts if isinstance(cuts, list) else []
     except Exception:
         d["cuts"] = []
+    for key in ("splits", "removed"):
+        try:
+            val = json.loads(d.get(key) or "[]")
+            d[key] = val if isinstance(val, list) else []
+        except Exception:
+            d[key] = []
     try:
         mutes = json.loads(d.get("mutes") or "[]")
         d["mutes"] = mutes if isinstance(mutes, list) else []
@@ -631,6 +644,20 @@ def seam_cuts(clip: Dict[str, Any]) -> List[List[float]]:
                   if start <= float(x) and float(y) <= end and float(y) - float(x) > MERGE_MAX_GAP)
 
 
+def removed_pieces(clip: Dict[str, Any]) -> List[List[float]]:
+    """The pieces the author deleted from the clip, inside its current bounds (one that sticks out is clamped)."""
+    start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    out = [[max(float(a), start), min(float(b), end)] for a, b in (clip.get("removed") or [])]
+    return sorted(p for p in out if p[1] > p[0])
+
+
+def _own_cuts(clip: Dict[str, Any], pieces: List[tuple]) -> Dict[str, str]:
+    """`splits` and `removed` of a clip as JSON columns, only what lies inside `pieces` [(a, b), ...]."""
+    removed = [[max(x, a), min(y, b)] for a, b in pieces for x, y in removed_pieces(clip)]
+    return {"splits": json.dumps([t for t in clip.get("splits") or [] if any(a < float(t) < b for a, b in pieces)]),
+            "removed": json.dumps(sorted(p for p in removed if p[1] > p[0]))}
+
+
 def drop_glued_piece(project_id: str, clip_index: int, piece: int) -> Optional[Dict[str, Any]]:
     """
     «Прибрати кліп N»: takes one piece (1-based, in time order) out of a glued clip; the rest stay glued.
@@ -656,8 +683,9 @@ def drop_glued_piece(project_id: str, clip_index: int, piece: int) -> Optional[D
         dur = round(end - start, 2)
         played = sum(b - a for a, b in pieces)
         conn.execute("UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, kind = ?, split_sec = NULL, "
-                     "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
-                     (start, end, dur, _kind_for(played, True), json.dumps(sorted(cuts)), json.dumps(mutes), project_id, clip_index))
+                     "story_view = 'whole', cuts = ?, mutes = ?, splits = ?, removed = ? WHERE project_id = ? AND clip_index = ?",
+                     (start, end, dur, _kind_for(played, True), json.dumps(sorted(cuts)), json.dumps(mutes),
+                      *_own_cuts(src, pieces).values(), project_id, clip_index))
         rows = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ?", (project_id,)).fetchall()
     return next((c for c in with_ranks([_clip_row(r) for r in rows]) if c["clip_index"] == clip_index), None)
 
@@ -706,7 +734,7 @@ def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Di
             dur = round(b - a, 2)
             played = dur - sum(y - x for x, y in cuts if y - x > MERGE_MAX_GAP)
             vals = dict(start_sec=a, end_sec=b, duration=dur, title=title, kind=_kind_for(played, True), split_sec=None,
-                        story_view="whole", cuts=json.dumps(cuts), mutes=json.dumps(mutes))
+                        story_view="whole", cuts=json.dumps(cuts), mutes=json.dumps(mutes), **_own_cuts(src, [(a, b)]))
             if k == 0:
                 sets = ", ".join(f"{c} = ?" for c in vals)
                 conn.execute(f"UPDATE candidate_clips SET {sets} WHERE project_id = ? AND clip_index = ?",
@@ -774,7 +802,7 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
             pmutes = [m for m in (src["mutes"] or []) if a <= float(m[0]) and float(m[1]) <= b]
             vals = dict(start_sec=a, end_sec=b, duration=dur, title=f"{title} · {k + 1}/{n}",
                         kind=_kind_for(dur, src.get("kind") == "story"), split_sec=None, story_view="whole",
-                        cuts=json.dumps(pcuts), mutes=json.dumps(pmutes), story_group=group)
+                        cuts=json.dumps(pcuts), mutes=json.dumps(pmutes), story_group=group, **_own_cuts(src, [(a, b)]))
             if k == 0:
                 sets = ", ".join(f"{c} = ?" for c in vals)
                 conn.execute(f"UPDATE candidate_clips SET {sets} WHERE project_id = ? AND clip_index = ?",
@@ -811,13 +839,17 @@ def move_seam(project_id: str, first_index: int, second_index: int, at: float) -
         a, b = rows[first_index], rows[second_index]
         if at - a["start_sec"] < MIN_PIECE or b["end_sec"] - at < MIN_PIECE:
             return None
+        # a deleted piece the border passes goes over to the other part, still deleted
+        both = {"start_sec": a["start_sec"], "end_sec": b["end_sec"], "splits": sorted({*a["splits"], *b["splits"]}),
+                "removed": removed_pieces(a) + removed_pieces(b)}
         for c, start, end in ((a, a["start_sec"], at), (b, at, b["end_sec"])):
             cuts = [[x, y] for x, y in (c["cuts"] or []) if start <= float(x) and float(y) <= end]
             mutes = [m for m in (c["mutes"] or []) if start <= float(m[0]) and float(m[1]) <= end]
             dur = round(end - start, 2)
             conn.execute("UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, kind = ?, cuts = ?, mutes = ?, "
-                         "split_sec = NULL, story_view = 'whole' WHERE project_id = ? AND clip_index = ?",
-                         (start, end, dur, _kind_for(dur, True), json.dumps(cuts), json.dumps(mutes), project_id, c["clip_index"]))
+                         "splits = ?, removed = ?, split_sec = NULL, story_view = 'whole' WHERE project_id = ? AND clip_index = ?",
+                         (start, end, dur, _kind_for(dur, True), json.dumps(cuts), json.dumps(mutes),
+                          *_own_cuts(both, [(start, end)]).values(), project_id, c["clip_index"]))
         out = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index IN (?, ?)",
                            (project_id, first_index, second_index)).fetchall()
     return with_ranks([_clip_row(r) for r in out])
@@ -873,10 +905,13 @@ def merge_clips(project_id: str, first_index: int, second_index: int) -> Optiona
         cuts = sorted(pause_cuts + seams)
         mutes = sorted((a["mutes"] or []) + (b["mutes"] or []), key=lambda m: m[0])
         gap_cut = sum(y - x for x, y in seams)
+        own = _own_cuts({"start_sec": start, "end_sec": end, "splits": sorted({*a["splits"], *b["splits"]}),
+                         "removed": removed_pieces(a) + removed_pieces(b)}, pieces)
         conn.execute(
             "UPDATE candidate_clips SET start_sec = ?, end_sec = ?, duration = ?, title = ?, kind = ?, split_sec = NULL, "
-            "story_view = 'whole', cuts = ?, mutes = ? WHERE project_id = ? AND clip_index = ?",
-            (start, end, dur, title, _kind_for(dur - gap_cut, True), json.dumps(cuts), json.dumps(mutes), project_id, a["clip_index"]))
+            "story_view = 'whole', cuts = ?, mutes = ?, splits = ?, removed = ? WHERE project_id = ? AND clip_index = ?",
+            (start, end, dur, title, _kind_for(dur - gap_cut, True), json.dumps(cuts), json.dumps(mutes), *own.values(),
+             project_id, a["clip_index"]))
         conn.execute("DELETE FROM candidate_clips WHERE project_id = ? AND clip_index = ?", (project_id, b["clip_index"]))
         group = a.get("story_group") or b.get("story_group")
         conn.execute("UPDATE candidate_clips SET story_group = ? WHERE project_id = ? AND clip_index = ?",
@@ -958,6 +993,12 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
     if fields.get("cuts") is not None:
         sets.append("cuts = ?")
         values.append(json.dumps([[float(a), float(b)] for a, b in fields["cuts"]]))
+    if fields.get("splits") is not None:
+        sets.append("splits = ?")
+        values.append(json.dumps([round(float(t), 2) for t in fields["splits"]]))
+    if fields.get("removed") is not None:
+        sets.append("removed = ?")
+        values.append(json.dumps([[float(a), float(b)] for a, b in fields["removed"]]))
     if fields.get("ban_risk") is not None:
         sets.append("ban_risk = ?")
         values.append(json.dumps(fields["ban_risk"], ensure_ascii=False))
