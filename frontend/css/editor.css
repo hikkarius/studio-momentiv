@@ -214,6 +214,15 @@
   padding: 6px; display: grid; gap: 4px; min-width: 220px; font-family: var(--ed-sans); color: var(--ed-fg); }
 .ed-wpop .cap { font-size: var(--fs-sm); color: var(--ed-muted); padding: 4px 6px; }
 .ed-wpop .ed-btn { justify-content: flex-start; }
+.ed-names { width: 320px; }
+.ed-names #edNameIn { font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 9px 11px; width: 100%; }
+.ed-names .nm-list { max-height: 264px; overflow: auto; display: grid; }
+.ed-names .nm-list label { display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: var(--r-sm); font-size: var(--fs-md); cursor: pointer; }
+.ed-names .nm-list label:hover { background: var(--ed-panel2); }
+.ed-names .nm-list span { min-width: 0; overflow-wrap: anywhere; }
+.ed-names .nm-list small { margin-left: auto; color: var(--ed-muted); font-size: var(--fs-sm); }
+.ed-names .nm-list input { width: 16px; height: 16px; flex: none; margin: 0; accent-color: var(--ed-accent); }
+#editor .ed-names .ed-btn.primary { justify-content: center; color: var(--ed-accent-ink); font-weight: 700; }
 .ed-wpop .ed-btn kbd, .ed-wpop .ed-btn small { margin-left: auto; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-muted); }
 
 /* ─── Right: tabs ───────────────────────────────────────────────────────── */
