@@ -237,6 +237,10 @@ def init_db():
             # where the clip began when the AI found it; start_sec against it shows whether the author moved the start
             # (examples for start_check.py). NULL = found before this was saved, or a piece cut off another clip
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN found_start_sec REAL;")
+        if "refined" not in columns:
+            # JSON from bounds_refine.py: {"was": [start, end], "now": [start, end]} or {"was": ..., "failed": true},
+            # {} = not asked. Against start_sec/end_sec it shows whether the author agreed (scripts/bounds_stats.py)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN refined TEXT NOT NULL DEFAULT '{}';")
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,
             # story_view = 'whole' (one clip) or 'parts' (two clips)
@@ -491,10 +495,11 @@ def save_candidate_clips(project_id: str, clips: List[Dict[str, Any]], keep_revi
             split = c.get("split") if kind else None
             conn.execute(
                 "INSERT INTO candidate_clips (id, project_id, clip_index, start_sec, end_sec, duration, "
-                "virality_score, title, hook_text, reason, caption, hashtags, signals, unclear, is_selected, kind, split_sec, found_start_sec) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+                "virality_score, title, hook_text, reason, caption, hashtags, signals, unclear, refined, is_selected, kind, split_sec, found_start_sec) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
                 (clip_id, project_id, idx, start, end, dur, score, title, hook, reason, caption, tags_json, sig_json,
                  json.dumps(c["unclear"] if isinstance(c.get("unclear"), dict) else {}, ensure_ascii=False),
+                 json.dumps(c["refined"] if isinstance(c.get("refined"), dict) else {}),
                  kind, float(split) if isinstance(split, (int, float)) else None, start),
             )
         _mark_reserve(conn, project_id, only_new=keep_reviewed)
@@ -547,6 +552,11 @@ def _clip_row(row: Any) -> Dict[str, Any]:
         d["unclear"] = un if isinstance(un, dict) else {}
     except Exception:
         d["unclear"] = {}
+    try:
+        rf = json.loads(d.get("refined") or "{}")
+        d["refined"] = rf if isinstance(rf, dict) else {}
+    except Exception:
+        d["refined"] = {}
     return d
 
 
@@ -685,7 +695,7 @@ def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Di
             else:
                 data = dict(row)
                 data.update(vals)
-                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None)
+                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None, refined="{}")
                 conn.execute(f"INSERT INTO candidate_clips ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
                 out.append(idx)
@@ -757,6 +767,7 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
                 data["id"] = f"{project_id}_clip_{idx}"
                 data["clip_index"] = idx
                 data["found_start_sec"] = None
+                data["refined"] = "{}"
                 cols = ", ".join(data)
                 conn.execute(f"INSERT INTO candidate_clips ({cols}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
