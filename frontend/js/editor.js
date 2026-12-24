@@ -122,6 +122,7 @@ const Editor = (() => {
   function closeMergePick() { const m = $("edMergePick"); if (m) { m.hidden = true; st.mergeFrom = null; } }
   /** Split or glue a clip, then reload the video's clips and open the first piece. */
   async function reshape(url, body, msg, pick = null) {
+    DropReason.cancel();
     closeStatusMenu();
     try {
       const opened = clip()?.clip_index;
@@ -471,6 +472,7 @@ const Editor = (() => {
       b.querySelector(".ed-sdot").dataset.s = c.review_status || "";
       b.querySelector(".ed-sbtn-l").textContent = STATUS[c.review_status || ""];
     });
+    if (c.review_status === "drop" && c.drop_reason) $("edStatusT").querySelector(".ed-sbtn-l").textContent += ` · ${DropReason.label(c.drop_reason)}`;
     const kept = c.review_status === "keep"; // «✓ В роботі» is the most frequent pick: its own button next to the status menu
     $("edKeep").disabled = kept;
     $("edKeep").querySelector(".ed-keep-l").textContent = kept ? "Уже в роботі" : "В роботі";
@@ -718,6 +720,7 @@ const Editor = (() => {
 
   /** «✂ Монтажний стіл» or «📱 Вертикальні кліпи»: two screens over the same clip list and player. */
   function setMode(m) {
+    DropReason.leave();
     st.mode = m === "vx" ? "vx" : "table";
     try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ }
     document.querySelectorAll("#edMode button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.m === st.mode)));
@@ -1135,7 +1138,9 @@ const Editor = (() => {
   // ─── Selection & playback ──────────────────────────────────────────────────
   async function select(i, autoplay = false) {
     if (i < 0 || i >= st.clips.length) return;
+    if (i === st.cur) DropReason.cancel();
     st.cur = i;
+    DropReason.leave(); // went on without an answer: that clip is «Не беру» without a reason
     writeHash();
     st.zoomManual = false;
     st.restored = [];
@@ -1241,7 +1246,7 @@ const Editor = (() => {
     if (remember) { try { localStorage.setItem("studio-speed", String(r)); } catch (_) { /* private window */ } }
   }
 
-  function togglePlay() { if (!video().paused) video().pause(); else playClip(); }
+  function togglePlay() { DropReason.cancel(); if (!video().paused) video().pause(); else playClip(); }
 
   /** Click on a word of «Текст кліпу»: the same menu as on the timeline (start here / end here / listen from here). */
   function wordClick(j, ev) {
@@ -1387,7 +1392,7 @@ const Editor = (() => {
     if (e.shape) { await shapeGo(e, back); return true; }
     if (e.names) { await namesGo(e, back); return true; }
     const to = back ? e.prev : e.next;
-    await mark(to, e.c, { undo: false, log: false });
+    await mark(to, e.c, { undo: false, log: false, reason: back ? e.prevWhy : e.why });
     toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
     const i = st.clips.indexOf(e.c);
     if (i >= 0 && st.mode !== "vx") select(i);
@@ -1400,6 +1405,7 @@ const Editor = (() => {
   };
 
   async function historyGo(back) {
+    if (DropReason.asking()) { DropReason.cancel(); return; } // nothing is marked yet: undoing means «залишити кліп»
     const c = clip();
     if (!c) return;
     if (back ? statusIsNewest(sLog) : sRedo.length && statusIsNewest(sRedo)) { statusGo(back); return; }
@@ -1996,42 +2002,77 @@ const Editor = (() => {
   }
 
   /**
+   * The author picked a status by a key or in the menu. «Не беру» for the clip on the screen of step 1 first asks why, over the
+   * video (drop_reason.js); the clip is marked after the answer. Going on to another clip counts as «без причини».
+   */
+  function pick(status, c = clip()) {
+    if (!c) return;
+    if (c !== clip() || st.mode === "vx") { mark(status, c); return; }
+    if (status === "drop" && DropReason.asking()) { DropReason.answer(""); return; } // N once more: no reason
+    DropReason.cancel();
+    if (status !== "drop" || c.review_status === "drop") { mark(status, c); return; }
+    closeStatusMenu();
+    closePop();
+    video().pause();
+    DropReason.ask(c.num, (reason, leaving) => mark("drop", c, { reason, move: !leaving }));
+  }
+  /** The reason of a clip that is already «Не беру», from the state menu. The chosen one again takes it away. */
+  async function setReason(c, reason) {
+    closeStatusMenu();
+    const was = c.drop_reason || "";
+    c.drop_reason = reason === was ? "" : reason;
+    renderDetails();
+    try {
+      await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ drop_reason: c.drop_reason }),
+      });
+      toast(`№${c.num}: ${c.drop_reason ? DropReason.label(c.drop_reason) : "без причини"}`);
+    } catch (e) {
+      c.drop_reason = was;
+      renderDetails();
+      toast("Не вдалося зберегти причину: " + e.message, true);
+    }
+  }
+
+  /**
    * Sets the clip status. A clip that leaves the open shelf makes way: the next clip of that shelf opens. «Виконано» and «Не беру» delete the clip's
    * rendered files on the server; its bounds, text and style stay, so «Скачати» makes them again.
    */
-  async function mark(status, c = clip(), { undo = true, log = undo } = {}) {
+  async function mark(status, c = clip(), { undo = true, log = undo, reason = "", move = true } = {}) {
     closeStatusMenu();
     if (!c) return;
     const prev = c.review_status || "";
     if (prev === status) return;
     const vis = stripClips();
     if (c === clip() && vis.includes(st.cur)) st.anchor = vis.indexOf(st.cur);
-    const prevReserve = c.reserve;
+    const prevReserve = c.reserve, prevWhy = c.drop_reason || "";
     c.review_status = status;
+    c.drop_reason = status === "drop" ? reason : "";
     if (status) c.reserve = 0; // a reviewed clip leaves «Запас» (the server does the same)
     renderList(); renderOverview(); renderDetails();
     // step 1: the clip left the open shelf; step 2: it is no longer «В роботі». Either way the next clip of the strip opens
-    const left = c === clip() && (st.mode === "vx" ? shelfOf(c) !== st.vxFilter : !matches(c));
+    const left = move && c === clip() && (st.mode === "vx" ? shelfOf(c) !== st.vxFilter : !matches(c));
     if (left) {
       const rest = stripClips().filter((i) => st.mode !== "vx" || st.vxFilter !== "keep" || st.clips[i].review_status === "keep");
       if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
     }
     try {
       const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status }),
+        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status, drop_reason: status === "drop" ? reason : "" }),
       });
       const freed = data.freed_bytes || 0;
-      const entry = { c, prev, next: status, tick: ++tick };
+      const entry = { c, prev, prevWhy, next: status, why: reason, tick: ++tick };
       if (log) { sLog.push(entry); sRedo.length = 0; }
-      const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" }[status]
+      const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" + (reason ? `: ${DropReason.label(reason)}` : "") }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
-      const back = () => { const k = sLog.indexOf(entry); if (k >= 0) sLog.splice(k, 1); const i = st.clips.indexOf(c); mark(prev, c, { undo: false }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
+      const back = () => { const k = sLog.indexOf(entry); if (k >= 0) sLog.splice(k, 1); const i = st.clips.indexOf(c); mark(prev, c, { undo: false, reason: prevWhy }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
       const shelf = shelfName(shelfOf(c));
       const where = msg.includes(shelf) ? "" : ` → «${shelf}»`;  // «✓ В роботі · №6», not «… → «В роботі»» twice
       if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
       else toast(msg);
     } catch (e) {
       c.review_status = prev;
+      c.drop_reason = prevWhy;
       c.reserve = prevReserve;
       renderList(); renderOverview(); renderDetails();
       toast("Не вдалося змінити статус: " + e.message, true);
@@ -2063,6 +2104,7 @@ const Editor = (() => {
     st.menuClip = c;
     m.querySelectorAll("[data-s]").forEach((b) => { if (b.tagName === "BUTTON") b.setAttribute("aria-checked", String(b.dataset.s === (c.review_status || ""))); });
     const s = c.review_status || "";
+    DropReason.chips($("edMenuWhy"), s === "drop" ? c.drop_reason || "" : null);
     $("edPromote").hidden = !(c.reserve && !s);
     $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
@@ -2666,7 +2708,7 @@ const Editor = (() => {
   }
   function onKey(e) {
     if ($("editor").hidden) return;
-    if (e.key === "Escape") { closePop(); closeStatusMenu(); return; }
+    if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); closePop(); closeStatusMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
@@ -2680,15 +2722,19 @@ const Editor = (() => {
     // A control reached with the keyboard keeps its own keys: Space presses it, arrows move inside a group.
     // After a mouse click the same keys still drive the player (keyboardFocus in app.js).
     if (ownsKey(e.target, k)) return;
+    if (DropReason.asking()) { // «Чому не береш?» is open: only its keys, the player, the statuses and the way to another clip
+      if (DropReason.key(k)) { e.preventDefault(); return; }
+      if (!/^( |ArrowUp|ArrowDown|[jokлyYнНuUгГnNтТ0])$/.test(k)) return;
+    }
     if (k === " ") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowDown" || k === "j" || k === "о") { e.preventDefault(); step(1); }
     else if (k === "ArrowUp" || k === "k" || k === "л") { e.preventDefault(); step(-1); }
     else if (k === "ArrowLeft") { e.preventDefault(); seek(video().currentTime - 2); }
     else if (k === "ArrowRight") { e.preventDefault(); seek(video().currentTime + 2); }
-    else if (/^[yYнН]$/.test(k)) mark("keep");
-    else if (/^[uUгГ]$/.test(k)) mark("done");
-    else if (/^[nNтТ]$/.test(k)) mark("drop");
-    else if (k === "0") mark("");
+    else if (/^[yYнН]$/.test(k)) pick("keep");
+    else if (/^[uUгГ]$/.test(k)) pick("done");
+    else if (/^[nNтТ]$/.test(k)) pick("drop");
+    else if (k === "0") pick("");
     else if (k === "Delete" && partOf(clip())) { // glue at the seam nearest to the player
       const pt = partOf(clip()), t = video().currentTime;
       const k2 = pt.m.slice(1).map((o, n) => ({ n, d: Math.abs(o.start_sec - t) })).sort((x, y) => x.d - y.d)[0];
@@ -2715,6 +2761,7 @@ const Editor = (() => {
   });
 
   function open(project, clips, route = null) {
+    DropReason.leave();
     st.project = project;
     st.clips = clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
     assignNumbers();
@@ -2808,6 +2855,7 @@ const Editor = (() => {
   }
 
   function close() {
+    DropReason.leave();
     clearInterval(copyTimer);
     st.building = false; updateChip();
     const v = video();
@@ -2907,7 +2955,7 @@ const Editor = (() => {
     $("edScrollNext").addEventListener("click", () => { $("edList").scrollLeft += $("edList").clientWidth * 0.8; });
     $("edFold").addEventListener("click", () => setRail(!$("editor").classList.contains("rail-mini"), true));
     $("edGoNext").addEventListener("click", () => step(1));
-    $("edKeep").addEventListener("click", () => mark("keep"));
+    $("edKeep").addEventListener("click", () => pick("keep"));
     $("edEarlier").addEventListener("click", () => {
       const c = clip(), to = c && c.unclear ? c.unclear.start : null;
       if (to != null && setBounds(to, c.end_sec)) seek(to);
@@ -2968,8 +3016,10 @@ const Editor = (() => {
         return;
       }
       if (e.target.closest("#edMenuOpen")) { const i = st.clips.indexOf(target); closeStatusMenu(); if (i >= 0) select(i); return; }
+      const why = e.target.closest("button[data-why]");
+      if (why) { setReason(target, why.dataset.why); return; }
       const b = e.target.closest("button[data-s]");
-      if (b) mark(b.dataset.s, target);
+      if (b) pick(b.dataset.s, target);
     });
     // right mouse button: a card of the strip, the video, the title row, the phone of step 2
     $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
@@ -2981,7 +3031,7 @@ const Editor = (() => {
       const act = document.activeElement;
       const inSub = act && act.closest(".ed-submenu");
       const scope = inSub ? inSub : $("edStatusMenu");
-      const items = [...scope.querySelectorAll("button")].filter((b) => !b.hidden && (inSub || !b.closest(".ed-submenu")));
+      const items = [...scope.querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (inSub || !b.closest(".ed-submenu")));
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }

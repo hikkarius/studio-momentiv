@@ -24,6 +24,7 @@ NEAR_SEC = 0.5  # an edge this close was not really moved
 MAX_BYTES = 50 * 1024 * 1024  # a report is somebody else's file: never unpack more than this
 LENGTHS = (0, 15, 20, 30, 45, 60, 90, 10_000)
 SCORES = (0, 75, 80, 85, 90, 101)
+REASONS = {"boring": "нудно", "unclear": "незрозуміло", "start": "поганий початок", "cutoff": "обірвано", "repeat": "повтор", "": "без причини"}
 
 
 def from_db(path: Path) -> list[dict]:
@@ -82,7 +83,9 @@ def collect(videos: list[dict]) -> dict:
     taken = [c for v in videos for c in v["clips"] if c["status"] in TAKEN]
     known = [c for c in taken if c.get("found_start") is not None and c.get("found_end") is not None]
     found = [c for c in marked if c.get("found_start") is not None and c.get("found_end") is not None]
+    dropped = [c.get("why") if c.get("why") in REASONS else "" for v in videos for c in v["clips"] if c["status"] == "drop"]
     return {
+        "why": {k: dropped.count(k) for k in REASONS if k in dropped},
         "videos": len(videos), "fair": len(fair), "marked": len(marked), "taken": sum(c["status"] in TAKEN for c in marked),
         "length": share(marked, lambda c: c["end"] - c["start"], LENGTHS),
         "found_length": share(found, lambda c: c["found_end"] - c["found_start"], LENGTHS),
@@ -107,6 +110,10 @@ def main() -> None:
             print(f"\n{title}")
             for label, a, n in r[key]:
                 print(f"  {label:>7}  взято {a}/{n} ({100 * a / n:.0f}%)")
+    if any(r["why"]):
+        print("\nЧому не беру")
+        for k, n in sorted(r["why"].items(), key=lambda x: -x[1]):
+            print(f"  {REASONS[k]:>15}  {n} ({100 * n / sum(r['why'].values()):.0f}%)")
     e = r["edges"]
     print(f"\nВзяті кліпи з відомими межами ШІ: {e['clips']}. Початок раніше {e['earlier']}, пізніше {e['later']}; "
           f"кінець далі {e['longer_end']}, ближче {e['shorter_end']}")

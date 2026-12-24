@@ -2,6 +2,7 @@
 import importlib.util
 import json
 import os
+import re
 import zipfile
 from pathlib import Path
 
@@ -72,3 +73,29 @@ def test_reports_add_up_and_the_newest_wins(monkeypatch, tmp_path):
     assert r["found_length"] == [("15–20", 0, 1), ("30–45", 1, 1)]
     assert r["edges"] == {"clips": 1, "earlier": 1, "later": 0, "longer_end": 0, "shorter_end": 0}
     assert choice_stats.gather([Path(db.DB_PATH)])[0] == videos
+
+
+def test_reason_goes_with_the_clip_into_the_report(monkeypatch, tmp_path):
+    _video("why")
+    url = "/api/projects/why/clips/"
+    assert client.patch(url + "1", json={"review_status": "drop", "drop_reason": "start"}).json()["clip"]["drop_reason"] == "start"
+    assert client.patch(url + "2", json={"drop_reason": "boring"}).json()["clip"]["drop_reason"] == ""  # not a rejected clip
+    assert client.patch(url + "1", json={"drop_reason": "lazy"}).status_code == 422
+    client.patch(url + "2", json={"review_status": "drop"})
+    videos, _ = choice_stats.gather([_report(monkeypatch, tmp_path / "a.zip")])
+    assert choice_stats.collect(videos)["why"] == {"start": 1, "": 1}
+    db.delete_project("why", None)
+    with db.get_db() as conn:
+        assert [c["why"] for c in choice_stats.choice_archive.numbers(conn)[0]["clips"]] == ["start", ""]
+
+
+def test_reason_ends_with_the_status(tmp_path):
+    _video("back")
+    db.update_clip_fields("back", 1, review_status="drop", drop_reason="repeat")
+    assert db.update_clip_fields("back", 1, review_status="keep")["drop_reason"] == ""
+
+
+def test_reasons_are_the_same_in_js():
+    js = (Path(__file__).resolve().parent.parent / "frontend/js/drop_reason.js").read_text(encoding="utf-8")
+    assert tuple(re.findall(r'{ id: "(\w+)"', js)) == db.DROP_REASONS
+    assert set(choice_stats.REASONS) == {*db.DROP_REASONS, ""}

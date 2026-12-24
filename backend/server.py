@@ -995,6 +995,7 @@ def get_clip_thumbnail(project_id: str, clip_index: int, at: Optional[float] = N
 
 class ClipUpdateRequest(BaseModel):
     review_status: Optional[str] = Field(default=None, pattern=r"^(|keep|done|drop)$")
+    drop_reason: Optional[str] = Field(default=None, pattern=rf"^(|{'|'.join(db.DROP_REASONS)})$")  # why «Не беру»
     title: Optional[str] = Field(default=None, max_length=200)
     caption: Optional[str] = Field(default=None, max_length=2000)
     hashtags: Optional[List[str]] = Field(default=None, max_length=30)
@@ -1019,6 +1020,8 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
         fields["vertical_opts"] = vertical_render.normalize_opts(fields["vertical_opts"])
     if fields.get("review_status"):
         fields["reserve"] = False  # a reviewed clip leaves «Запас» for good
+    if "review_status" not in fields and current.get("review_status") != "drop":
+        fields.pop("drop_reason", None)  # only a rejected clip has a reason
     if "title" in fields and not fields["title"].strip():
         raise HTTPException(status_code=400, detail="Заголовок не може бути порожнім.")
     clip = db.update_clip_fields(project_id, clip_index, **fields)
