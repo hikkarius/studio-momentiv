@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Annotated, Any, Callable, Dict, List, Optional
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,6 +30,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 import ban_risk
 import music
+import name_fixer
 import active_speaker
 import pauses
 import profanity
@@ -46,7 +47,7 @@ from backend import activity, backup, db, downloads, job_runner, media_routes, p
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
 from state import app_state
-from transcription import load_transcript_cache
+from transcription import load_transcript_cache, save_name_fixes
 from languages import is_supported
 from utils import (
     download_from_url_with_title,
@@ -885,11 +886,16 @@ def _ensure_clip_slice(project_id: str, proj: Dict[str, Any], clip: Dict[str, An
     return output_slice_path, _download_name(project_id, clip)
 
 
-def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, Any], Dict[str, Any]]:
+def _get_project_or_404(project_id: str) -> Dict[str, Any]:
     _validate_project_id(project_id)
     proj = db.get_project(project_id)
     if not proj:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    return proj
+
+
+def _get_project_and_clip(project_id: str, clip_index: int) -> tuple[Dict[str, Any], Dict[str, Any]]:
+    proj = _get_project_or_404(project_id)
     clip = next((c for c in db.get_candidate_clips(project_id) if c["clip_index"] == clip_index), None)
     if not clip:
         raise HTTPException(status_code=404, detail="Кліп не знайдено.")
@@ -1390,6 +1396,61 @@ def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0, lo: float
         if lo <= float(w.get("start", -1)) <= hi
     ]
     return {"words": out, "available": True, "lo": lo, "hi": hi}
+
+
+# ─── «Виправити імʼя в усьому відео» (word menu, step 1) ─────────────────────
+
+Spelling = Annotated[str, Field(min_length=1, max_length=60)]
+
+
+class NameLookalikesRequest(BaseModel):
+    was: Spelling  # the clicked word
+    now: Spelling  # how the author spells it
+
+
+class NameFixesRequest(BaseModel):
+    names: Dict[Spelling, Spelling] = Field(max_length=500)
+
+
+def _one_name(text: str) -> str:
+    """The typed name without punctuation around it; one word only, because one word is replaced by one word."""
+    name = name_fixer.letters(text)
+    if not name or re.search(r"\s", name):
+        raise HTTPException(status_code=400, detail="Напиши одне слово: імʼя або прізвище.")
+    return name
+
+
+@app.post("/api/projects/{project_id}/names/lookalikes")
+def name_lookalikes(project_id: str, payload: NameLookalikesRequest):
+    """Every word of the video that may be the same name spelled wrong; the author ticks the right ones."""
+    was, now = _one_name(payload.was), _one_name(payload.now)
+    cached = load_transcript_cache(_get_project_or_404(project_id)["source_path"], any_model=True)
+    if not cached or not cached[1]:
+        raise HTTPException(status_code=409, detail="Немає транскрипції зі словами, тож схожих слів не знайти.")
+    return {"found": name_fixer.find_lookalikes(cached[1], was, now)}
+
+
+def _change_names(project_id: str, change) -> Dict[str, Any]:
+    try:
+        before, after = save_name_fixes(_get_project_or_404(project_id)["source_path"], change)
+    except (OSError, ValueError) as e:
+        log.warning(f"Name corrections not saved: {e}")
+        raise HTTPException(status_code=409, detail="Не вдалося зберегти: транскрипції цього відео немає або файл зайнятий.")
+    return {"before": before, "after": after}
+
+
+@app.post("/api/projects/{project_id}/names")
+def add_name_fixes(project_id: str, payload: NameFixesRequest):
+    """Corrects the ticked spellings in the whole video. `before` / `after` are all its corrections, for Ctrl+Z."""
+    new = {_one_name(was): _one_name(now) for was, now in payload.names.items()}
+    return _change_names(project_id, lambda saved: name_fixer.merge(saved, new))
+
+
+@app.put("/api/projects/{project_id}/names")
+def set_name_fixes(project_id: str, payload: NameFixesRequest):
+    """Ctrl+Z / Ctrl+Y: puts back the whole set of corrections the video had."""
+    names = {_one_name(was): _one_name(now) for was, now in payload.names.items()}
+    return _change_names(project_id, lambda _saved: names)
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/export-srt")

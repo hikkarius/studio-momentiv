@@ -15,8 +15,9 @@ import time
 import threading
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Callable, Optional
+from typing import Callable, Dict, Optional
 
+import name_fixer
 import timings
 from config_loader import CONFIG
 from languages import AUTO, INITIAL_PROMPTS, MIXED_UK_RU, language_label, vad_parameters
@@ -73,6 +74,58 @@ def _cache_path(video_path: str) -> Path:
     return cache_dir / f"{h.hexdigest()}{suffix}.json"
 
 
+def _find_cache(video_path: str, any_model: bool) -> Optional[Path]:
+    """The video's cache file; any_model=True also accepts one made by another Whisper model (newest first)."""
+    p = _cache_path(video_path)
+    if p.exists():
+        return p
+    others = _cache_siblings(p) if any_model else []
+    return others[0] if others else None
+
+
+def _cache_siblings(p: Path) -> list[Path]:
+    """Transcripts of the same video made by any Whisper model, newest first."""
+    digest = p.stem.split("_")[0]
+    return sorted(p.parent.glob(f"{digest}*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
+
+
+def _with_names(data: dict) -> tuple[list, list, str]:
+    """(segments, words, lang) of a cache file with the author's name corrections put in."""
+    segments, words = data["segments"], data["words"]
+    if data.get("names"):
+        segments, words = name_fixer.apply(segments, words, data["names"])
+    return segments, words, data["lang"]
+
+
+_names_lock = threading.Lock()
+
+
+def load_name_fixes(video_path: str) -> Dict[str, str]:
+    """Corrections of the video («Виправити імʼя в усьому відео»): {spelling Whisper heard: right spelling}."""
+    try:
+        p = _find_cache(video_path, any_model=True)
+        return dict(json.loads(p.read_text(encoding="utf-8")).get("names") or {}) if p else {}
+    except (OSError, ValueError) as e:
+        log.warning(f"Name corrections not read: {e}")
+        return {}
+
+
+def save_name_fixes(video_path: str, change: Callable[[Dict[str, str]], Dict[str, str]]) -> tuple[dict, dict]:
+    """Replaces the corrections with change(saved ones); returns (before, after). The heard words stay in the file."""
+    with _names_lock:
+        p = _find_cache(video_path, any_model=True)
+        if p is None:
+            raise FileNotFoundError("no transcript")
+        data = json.loads(p.read_text(encoding="utf-8"))
+        before = dict(data.get("names") or {})
+        after = change(before)
+        data["names"] = after
+        tmp = p.with_suffix(".tmp")  # a transcript costs minutes of Whisper: never leave half a file
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+        return before, after
+
+
 def load_transcript_cache(video_path: str, any_model: bool = False) -> tuple[list, list, str] | None:
     """
     Returns (segments, words, lang) from cache, or None on miss / disabled.
@@ -82,16 +135,11 @@ def load_transcript_cache(video_path: str, any_model: bool = False) -> tuple[lis
     if not CONFIG["cache"]["enabled"]:
         return None
     try:
-        p = _cache_path(video_path)
-        if not p.exists() and any_model:
-            digest = p.stem.split("_")[0]
-            others = sorted(p.parent.glob(f"{digest}*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-            if others:
-                p = others[0]
-        if p.exists():
+        p = _find_cache(video_path, any_model)
+        if p:
             data = json.loads(p.read_text(encoding="utf-8"))
             log.info(f"Cache HIT → {p.name}")
-            return data["segments"], data["words"], data["lang"]
+            return _with_names(data)
     except Exception as e:
         log.warning(f"Cache read error: {e}")
     return None
@@ -120,7 +168,7 @@ def load_transcript_cache_for(video_path: str, language: str) -> tuple[list, lis
             log.info(f"Cache {p.name} is for language {requested!r}, need {language!r}: transcribing again")
             return None
         log.info(f"Cache HIT → {p.name}")
-        return data["segments"], data["words"], data["lang"]
+        return _with_names(data)
     except Exception as e:
         log.warning(f"Cache read error: {e}")
     return None
@@ -134,13 +182,10 @@ def save_transcript_cache(
         return
     try:
         p = _cache_path(video_path)
-        p.write_text(
-            json.dumps(
-                {"segments": segments, "words": words, "lang": lang, "requested": requested or lang},
-                ensure_ascii=False,
-            ),
-            encoding="utf-8",
-        )
+        data = {"segments": segments, "words": words, "lang": lang, "requested": requested or lang}
+        if names := load_name_fixes(video_path):  # transcribed again: the author's corrections stay
+            data["names"] = names
+        p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         log.info(f"Transcript cached → {p.name}")
     except Exception as e:
         log.warning(f"Cache write error: {e}")
@@ -600,6 +645,8 @@ def transcribe_video(
     segments, words, detected_lang = transcribe_media(video_path, cfg_lang, status_cb)
     segments, words = fix_with_gemini(segments, words, detected_lang, status_cb)
     save_transcript_cache(video_path, segments, words, detected_lang, requested=cfg_lang)
+    if names := load_name_fixes(video_path):
+        segments, words = name_fixer.apply(segments, words, names)
     return segments, words, detected_lang, False
 
 
@@ -677,7 +724,7 @@ def cached_for_auto(video_path: str, status_cb=None) -> tuple[list, list, str] |
         data["auto_lang"] = lang
         p.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         log.info(f"Auto check: video is {lang!r} (p={prob:.2f}) like cache {p.name} → reused")
-        return data["segments"], data["words"], data["lang"]
+        return _with_names(data)
     except Exception as e:
         log.warning(f"Auto language check failed ({e}); transcribing again")
     return None
