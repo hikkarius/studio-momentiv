@@ -39,7 +39,8 @@ def picking(page, studio, project, monkeypatch):
     if db.get_project(PID):
         db.delete_project(PID)
     db.create_project(PID, "відео для вибору.mp4", studio["video"], 120.0)
-    db.save_candidate_clips(PID, [{"start": s, "end": e, "score": sc, "title": t} for s, e, sc, t in CLIPS])
+    # own titles: the tests share one download folder, and a second file of one name becomes «… (2).mp4» there
+    db.save_candidate_clips(PID, [{"start": s, "end": e, "score": sc, "title": f"Вибір: {t}"} for s, e, sc, t in CLIPS])
     db.update_project_status(PID, "ready")
     for c in db.get_candidate_clips(PID):
         db.update_clip_fields(PID, c["clip_index"], review_status="keep")
