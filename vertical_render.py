@@ -860,7 +860,7 @@ class Layout:
 
     def to_dict(self) -> Dict[str, Any]:
         box = lambda sp: [[round(a, 4), round(b, 4), round(c, 4)] for a, b, c in sp]
-        return {"kind": self.kind, "keyframes": [[round(t, 2), round(x, 4)] for t, x in self.keyframes],
+        return {"kind": self.kind, "keyframes": [[round(t, 3), round(x, 4)] for t, x in self.keyframes],
                 "split": box(self.split), "faces_found": round(self.faces_found, 2), "note": self.note,
                 "stream": self.stream, "two": self.two, "one": list(self.one),
                 "bg": {k: v for k, v in self.bg.items() if k != "path"}, "fit": list(self.fit),
@@ -1719,6 +1719,51 @@ def faces_on_cut_timeline(faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float,
         out["seg_frames"] = [{**f, "t0": round(pauses.map_time_clamped(float(f["t0"]), cuts_rel), 3),
                               "t1": round(pauses.map_time_clamped(float(f["t1"]), cuts_rel), 3)} for f in faces["seg_frames"]]
     return out
+
+
+def on_source_timeline(layout: Layout, faces: Dict[str, Any], cuts_rel: Sequence[Tuple[float, float]]) -> Layout:
+    """
+    The way back from faces_on_cut_timeline: a plan made without the pauses, with its times moved onto the clip as it
+    lies in the source. The phone preview plays the source and jumps over the pauses, so it needs these times; planning
+    it on the untouched clip gave another plan than the render's. What happens at a join happens where the next piece starts.
+    faces: the samples of the untouched clip.
+    """
+    import pauses
+    if not cuts_rel:
+        return layout
+    joins = [(pauses.map_time_clamped(a, cuts_rel), b) for a, b in cuts_rel]  # (time in the cut clip, start of the next piece)
+
+    def back(t: float) -> float:
+        if t <= 0:
+            return 0.0
+        for j, b in reversed(joins):
+            if t >= j - 0.01:  # a switch at a join ends 5 ms before it (_track_keyframes)
+                return b + (t - j)
+        return t
+
+    keys: List[Tuple[float, float]] = []
+    for i, (t, x) in enumerate(layout.keyframes):
+        after = layout.keyframes[i + 1][0] if i + 1 < len(layout.keyframes) else None
+        # the two ends of one switch stay together, also when a join falls between them
+        keys.append((back(after) - (after - t) if t > 0 and after is not None and after - t <= JUMP_SPAN else back(t), x))
+    layout.keyframes = keys
+    for p in layout.parts:
+        p["t0"], p["t1"] = back(p["t0"]), back(p["t1"])
+
+    times = [(float(t), pauses.map_time(float(t), cuts_rel)) for t, _ in faces.get("samples") or []]
+    kept = [(t, m) for t, m in times if m is not None]
+    edges = []
+    for t, mark in layout.edges:  # the mark again in tenths of a second between the same two samples (edge() in _plan_auto)
+        prev = max((s for s, m in kept if m < mark - 1e-3), default=0.0)
+        first = min((s for s, m in kept if m >= mark - 1e-3), default=None)
+        if first is None:
+            continue
+        at = back(t)
+        tenths = [k / 10 for k in range(int(prev * 10), int(first * 10) + 2) if prev + 1e-6 < k / 10 <= first + 1e-6]
+        if tenths:
+            edges.append((at, min(tenths, key=lambda m: abs(m - at))))
+    layout.edges = edges
+    return layout
 
 
 HOLD_BEFORE_JUMP = 1.0  # s the person must stay away from the crop's centre before it jumps to them

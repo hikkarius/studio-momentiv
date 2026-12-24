@@ -1829,6 +1829,18 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
     return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4", filename
 
 
+def _face_layout(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], faces: Dict[str, Any],
+                 cuts_rel: List[tuple]) -> "vertical_render.Layout":
+    """
+    The crop plan of every frame but «Стрім», for the render and the phone preview alike. With pauses taken out, the camera
+    is planned on the cut timeline itself: each join is a shot boundary (moving a finished plan's keyframes made them pile
+    up on the joins and the crop drift).
+    """
+    duration = float(clip["end_sec"]) - float(clip["start_sec"]) - sum(b - a for a, b in cuts_rel)
+    layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"], duration)
+    return vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
+
+
 def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool = False) -> tuple[str, str]:
     """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename)."""
     opts = _clip_vertical_opts(project_id, clip)
@@ -1848,11 +1860,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
     else:
         faces = _auto_frame_faces(project_id, proj, clip, opts)
-        # with pauses taken out, the camera is planned on the cut timeline itself: each join is a shot
-        # boundary (moving a finished plan's keyframes made them pile up on the joins and the crop drift)
-        layout = vertical_render.plan_layout(vertical_render.faces_on_cut_timeline(faces, cuts_rel), opts["frame"],
-                                             duration - pauses.removed(cuts) if cuts_rel else duration)
-        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
+        layout = _face_layout(project_id, clip, opts, faces, cuts_rel)
     if cuts_rel:
         # the scenes and the captions move to the timeline without the pauses
         if layout.kind == "stream" and layout.stream.get("scenes"):
@@ -2221,8 +2229,9 @@ def get_vertical_plan(project_id: str, clip_index: int, frame: Optional[str] = N
             except ValueError:
                 pass
         faces = _auto_frame_faces(project_id, proj, clip, opts)
-        layout = vertical_render.plan_layout(faces, opts["frame"], clip["end_sec"] - clip["start_sec"])
-        vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
+        cuts_rel = pauses.relative(_clip_cuts(clip), float(clip["start_sec"]))
+        layout = _face_layout(project_id, clip, opts, faces, cuts_rel)
+        vertical_render.on_source_timeline(layout, faces, cuts_rel)
         src = {"w": faces["w"], "h": faces["h"]}
         people = _people_samples(faces)
     words = _clip_caption_words(proj, clip, opts)

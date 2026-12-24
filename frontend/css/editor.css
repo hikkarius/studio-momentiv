@@ -1493,7 +1493,7 @@
   #vxTabs button { flex: 1 1 0; min-width: 0; padding: 10px 0 9px; font-size: 11.5px; }
   .vx-tabs button[aria-selected="true"] { box-shadow: inset 0 -3px 0 var(--ed-accent); }
   .vx-tabs button.dot::after { right: 8px; top: 6px; }
-  @container (max-width: 492px) { #vxTabs .vx-tl { display: none; } #vxTabs button { padding: 14px 0 13px; } }
+  @container (max-width: 492px) { #vxTabs .vx-tab-l { display: none; } #vxTabs button { padding: 14px 0 13px; } }
   .vx-tp { grid-column: 2; grid-row: 2; min-height: 0; }
 }
 @media (min-width: 1101px) and (max-width: 1439px) { .vx-studio { --vx-side: 500px; } }
