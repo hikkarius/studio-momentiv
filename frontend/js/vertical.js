@@ -1796,14 +1796,14 @@ const Vertical = (() => {
   // «Скачати … ▾», the menu and the progress of every download: frontend/js/vx/dl.js
   let paintDl, wireDl;
   // «Вибрати кілька»: pick clips on the strip or in the list and download them together: frontend/js/vx/pick.js
-  let paintPick = () => {};
+  let paintPick = () => {}, pickState = () => false, pickMenu = () => false;
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
   let renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
   // ─── Emoji in the title: the same pictures as the render, and the picker: frontend/js/vx/emoji.js ───
   let emojiHtml = escapeText;
   // ─── «Шаблони»: named looks, offered per framing: frontend/js/vx/tpl.js ───
-  let clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd;
+  let clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd;
   // ─── «Усі разом»: every clip «В роботі» as a row ───────────────────────────
   const kept = () => ctx.clips().filter((c) => c.review_status === "keep").sort((a, b) => (b.rank_score ?? 0) - (a.rank_score ?? 0));
   const isList = () => !$("vxList").hidden;
@@ -1881,8 +1881,8 @@ const Vertical = (() => {
   }
   /** Clips nobody touched yet get, before they are rendered all together, the look the phone would show for them (style, height,
    *  title): else the archive would hold the studio's plain look and one clip downloaded by itself another one. */
-  async function saveUntouched() {
-    const bare = kept().filter((c) => !Object.keys(c.vertical_opts || {}).length);
+  async function saveUntouched(list = kept()) {
+    const bare = list.filter((c) => !Object.keys(c.vertical_opts || {}).length);
     if (!bare.length) return;
     const s = await ctx.api(`/api/projects/${ctx.pid()}/stream?detect=false`).catch(() => ({}));
     const net = window.VxSafe && window.VxSafe.get();
@@ -2064,8 +2064,8 @@ const Vertical = (() => {
     Object.assign(K, { emojiHtml });
     ({ renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
     Object.assign(K, { renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen });
-    ({ clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
-    Object.assign(K, { clipMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
+    ({ clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
+    Object.assign(K, { clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
@@ -2075,7 +2075,7 @@ const Vertical = (() => {
     ({ paintDl, wireDl } = VxParts.dl(K));
     wireDl();
     Object.assign(K, { failedNote, isList, refreshList });
-    ({ paintPick } = VxParts.pick(K));
+    ({ paintPick, pickState, pickMenu } = VxParts.pick(K));
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
@@ -2480,5 +2480,5 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), paintSaved: () => { if (ctx && isList() && st.status) renderList(); }, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
+  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), paintSaved: () => { if (ctx && isList() && st.status) renderList(); }, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
 })();

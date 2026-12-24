@@ -1,4 +1,4 @@
-"""«Вибрати кілька» on step 2: mark clips like messages in Telegram, download them file after file or as one archive."""
+"""«Вибрати кілька»: mark clips like messages in Telegram, download them or change their state together."""
 import io
 import threading
 import zipfile
@@ -65,6 +65,13 @@ def index_of(page, i):
     return next(c["clip_index"] for c in db.get_candidate_clips(PID) if c["title"] == title)
 
 
+def saved_names(page):
+    """Fills up with the names of the files the studio saves."""
+    names = []
+    page.on("response", lambda r: names.append(r.json()["name"]) if r.url.endswith("/api/downloads/save") else None)
+    return names
+
+
 def test_mark_and_download_one_after_another(picking):
     page, made, _ = picking
     opened = page.evaluate("Editor.state().clipIndex")
@@ -81,10 +88,10 @@ def test_mark_and_download_one_after_another(picking):
     assert card(page, 1).get_attribute("aria-checked") == "true" and card(page, 2).get_attribute("aria-checked") == "false"
     assert page.evaluate("Editor.state().clipIndex") == opened  # a mark does not open the clip
     wanted = {index_of(page, 1), index_of(page, 3)}
-    names = []
-    page.on("response", lambda r: names.append(r.json()["name"]) if r.url.endswith("/api/downloads/save") else None)
+    names = saved_names(page)
     page.click("#vxPickGo")
     expect(page.locator("#dlToast")).to_contain_text("Скачано 2 кліпи", timeout=15000)
+    page.wait_for_timeout(300)  # the last answer reaches this list a moment after the page
     assert set(made) == wanted and len(names) == 2 and all(n.endswith("9x16.mp4") for n in names), names
     assert page.locator("#vxPickBar").is_hidden() and page.locator(".vx-pickc").count() == 0
     expect(page.locator("#edList .ed-saved")).to_have_count(2)  # «скачано» on the two
@@ -152,4 +159,174 @@ def test_a_failed_clip_does_not_stop_the_others(picking):
     expect(page.locator("#edToast")).to_contain_text("ffmpeg впав")
     assert len(set(made)) == 3 and bad not in made
     expect(page.locator("#vxPickN")).to_have_text("Вибрано 1")  # the failed one stays marked for another try
+    assert not page.errors
+
+
+def status(page):
+    """{clip_index: (state, reason, reserve)} in the database."""
+    return {c["clip_index"]: (c["review_status"], c["drop_reason"], c["reserve"]) for c in db.get_candidate_clips(PID)}
+
+
+def settle(page, want):
+    for _ in range(60):
+        if status(page) == want:
+            return
+        page.wait_for_timeout(50)
+    assert status(page) == want
+
+
+@pytest.fixture
+def table(picking):
+    """Step 1, the shelf «Вірусні» with four clips; one of them has been in «Не беру» with a reason (its own shelf)."""
+    page, _, _ = picking
+    for c in db.get_candidate_clips(PID):
+        db.update_clip_fields(PID, c["clip_index"], review_status="")
+    page.evaluate("localStorage.setItem('studio-mode', 'table')")
+    page.reload()
+    page.click("#edMode button[data-m='table']")
+    expect(page.locator("#edList .ed-row")).to_have_count(4)
+    return page
+
+
+def test_state_of_many_on_step_1_and_undo(table):
+    page = table
+    ids = [index_of(page, i) for i in range(4)]
+    base = {i: ("", "", 0) for i in ids}
+    card(page, 0).click(modifiers=["Control"])  # starts picking without the button
+    card(page, 2).click(modifiers=["Shift"])
+    expect(page.locator("#vxPickN")).to_have_text("Вибрано 3")
+    assert page.locator("#vxPickTo button[data-s='']").is_hidden()  # the shelf they stand in
+    page.click("#vxPickTo [data-s='keep']")
+    settle(page, {**base, **{i: ("keep", "", 0) for i in ids[:3]}})
+    expect(page.locator("#edList .ed-row")).to_have_count(1)
+    expect(page.locator("#edToast")).to_contain_text("3 кліпи → «В роботі»")
+    assert page.evaluate("Editor.state().clipIndex") == ids[3]  # the open clip left the shelf: the next one opens
+    page.keyboard.press("Control+KeyZ")
+    settle(page, base)
+    expect(page.locator("#edList .ed-row")).to_have_count(4)
+    page.keyboard.press("Control+KeyY")
+    settle(page, {**base, **{i: ("keep", "", 0) for i in ids[:3]}})
+    assert not page.errors
+
+
+def test_one_reason_for_all_and_each_gets_its_own_state_back(table):
+    page = table
+    ids = [index_of(page, i) for i in range(4)]
+    db.update_clip_fields(PID, ids[0], review_status="drop", drop_reason="boring")
+    db.update_clip_fields(PID, ids[1], review_status="drop", drop_reason="repeat")
+    page.reload()
+    page.click("#edShelves [data-f='drop']")
+    page.click("#vxPickBtn")
+    page.keyboard.press("Control+KeyA")
+    page.keyboard.press("y")
+    settle(page, {ids[0]: ("keep", "", 0), ids[1]: ("keep", "", 0), ids[2]: ("", "", 0), ids[3]: ("", "", 0)})
+    page.click("#edToast .ed-toast-undo")
+    old = {ids[0]: ("drop", "boring", 0), ids[1]: ("drop", "repeat", 0), ids[2]: ("", "", 0), ids[3]: ("", "", 0)}
+    settle(page, old)
+    expect(page.locator("#edToast")).to_contain_text("Скасовано")
+
+    page.keyboard.press("Escape")
+    page.click("#edShelves [data-f='new']")
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.keyboard.press("n")
+    expect(page.locator("#edWhyNotT")).to_have_text("Чому не береш 2 кліпи?")
+    expect(page.locator("#edWhyNot [data-stay]")).to_have_text("Esc залишити кліпи")
+    settle(page, old)  # nothing is marked before the answer
+    page.keyboard.press("Escape")  # the clips stay, and so do the marks
+    expect(page.locator("#edWhyNot")).to_be_hidden()
+    expect(page.locator("#vxPickN")).to_have_text("Вибрано 2")
+    page.click("#vxPickTo [data-s='drop']")
+    page.keyboard.press("3")
+    settle(page, {**old, ids[2]: ("drop", "start", 0), ids[3]: ("drop", "start", 0)})
+    expect(page.locator("#vxPickBar")).to_be_hidden()  # the shelf is empty now
+    assert not page.errors
+
+
+def test_reserve_comes_back_to_reserve(table):
+    page = table
+    ids = [index_of(page, i) for i in range(4)]
+    for i in ids[:2]:
+        db.update_clip_fields(PID, i, reserve=True)
+    page.reload()
+    page.click("#edShelves [data-f='reserve']")
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.click("#vxPickTo button[data-s='']")  # «Вірусні»: out of «Запас»
+    settle(page, {i: ("", "", 0) for i in ids})
+    page.click("#edToast .ed-toast-undo")
+    settle(page, {i: ("", "", int(i in ids[:2])) for i in ids})
+    assert not page.errors
+
+
+def test_right_click_menu_template_and_state_on_step_2(picking, studio):
+    page, _, _ = picking
+    name = "Для вибраних"
+    page.request.put(studio["url"] + "/api/vertical-templates", data={"name": name, "opts": {"frame": "auto", "style": "karaoke"}})
+    page.reload()
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    ids = [index_of(page, i) for i in range(4)]
+    page.click("#vxPickBtn")
+    card(page, 1).click()
+    card(page, 2).click()
+    card(page, 0).click(button="right")  # not marked: the menu of this one clip
+    expect(page.locator("#edStatusMenu")).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(page.locator("#vxPickN")).to_have_text("Вибрано 2")
+    card(page, 1).click(button="right")
+    expect(page.locator("#vxPickMenuN")).to_have_text("Вибрано 2 кліпи")
+    page.hover("#vxPickTpl")
+    page.click(f"#vxPickTpl [data-tpl='{name}']")
+    page.locator(".modal-backdrop:visible button", has_text="Застосувати").last.click()
+    expect(page.locator("#edToast")).to_contain_text(f"«{name}» на 2 кліпах")
+    assert [bool(c["vertical_opts"]) for c in sorted(db.get_candidate_clips(PID), key=lambda c: ids.index(c["clip_index"]))][1:3] == [True, True]
+    card(page, 2).click(button="right")
+    page.click("#vxPickMenu [data-s='drop']")  # step 2 does not ask why, as for one clip
+    settle(page, {ids[0]: ("keep", "", 0), ids[1]: ("drop", "", 0), ids[2]: ("drop", "", 0), ids[3]: ("keep", "", 0)})
+    page.keyboard.press("Control+KeyZ")
+    settle(page, {i: ("keep", "", 0) for i in ids})
+    assert not page.errors
+
+
+def test_pauses_and_clean_files_on_step_1(table):
+    page = table
+    ids = [index_of(page, i) for i in range(4)]
+    clips = {c["clip_index"]: c for c in db.get_candidate_clips(PID)}
+    kept_cut = [[clips[ids[0]]["start_sec"] + 1, clips[ids[0]]["start_sec"] + 2]]
+    db.update_clip_fields(PID, ids[0], cuts=kept_cut)  # cut by the author already: stays as it is
+    page.reload()
+    asked = []
+
+    def pauses(route):
+        i = int(route.request.url.split("/clips/")[1].split("/")[0])
+        asked.append(i)
+        cut = [[clips[i]["start_sec"] + 3, clips[i]["start_sec"] + 4]]
+        db.update_clip_fields(PID, i, cuts=cut)
+        route.fulfill(json={"cuts": cut, "count": 1, "removed_sec": 1.0})
+
+    page.route("**/clips/*/pauses", pauses)
+    page.click("#vxPickBtn")
+    card(page, 0).click()
+    card(page, 1).click()
+    page.click("#vxPickMore")
+    assert page.locator("#vxPickTpl").is_hidden() and page.locator("#vxPickMZip").is_hidden()
+    page.click("#vxPickPauses")
+    expect(page.locator("#edToast")).to_contain_text("Паузи прибрано: 1 кліп · −1,0 с")
+    assert asked == [ids[1]]
+    page.click("#edToast .ed-toast-undo")
+    expect(page.locator("#edToast")).to_contain_text("Паузи повернуто")
+    cuts = {c["clip_index"]: c["cuts"] for c in db.get_candidate_clips(PID)}
+    assert cuts[ids[1]] == [] and cuts[ids[0]] == kept_cut
+
+    names = saved_names(page)
+    page.click("#vxPickGo")
+    expect(page.locator("#dlToast")).to_contain_text("Скачано 2 кліпи", timeout=30000)
+    page.wait_for_timeout(300)
+    assert len(names) == 2 and not any("9x16" in n for n in names), names
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    with expect_saved(page) as dl:
+        page.click("#vxPickZip")
+    inside = zipfile.ZipFile(dl.value.path()).namelist()
+    assert len([n for n in inside if n.endswith(".mp4")]) == 4 and "posts.txt" in inside
     assert not page.errors

@@ -1391,6 +1391,7 @@ const Editor = (() => {
     e.tick = ++tick;
     if (e.shape) { await shapeGo(e, back); return true; }
     if (e.names) { await namesGo(e, back); return true; }
+    if (e.many) { await manyGo(e, back); return true; }
     const to = back ? e.prev : e.next;
     await mark(to, e.c, { undo: false, log: false, reason: back ? e.prevWhy : e.why });
     toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
@@ -2080,6 +2081,108 @@ const Editor = (() => {
     renderList();
   }
 
+  const manyWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "кліп" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "кліпи" : "кліпів");
+  const stateRow = (c) => ({ clip_index: c.clip_index, review_status: c.review_status || "", drop_reason: c.drop_reason || "", reserve: !!c.reserve });
+  function putStates(rows) {
+    const by = new Map(rows.map((r) => [r.clip_index, r]));
+    st.clips.forEach((c) => { const r = by.get(c.clip_index); if (r) { c.review_status = r.review_status; c.drop_reason = r.drop_reason; c.reserve = r.reserve ? 1 : 0; } });
+    renderList(); renderOverview(); renderDetails();
+  }
+  const sendStates = (rows) => api(`/api/projects/${pid()}/clip-states`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clips: rows }) });
+  /** «Вибрати кілька»: one state for all these clips, undone together (each clip gets its own old state back). */
+  async function markMany(status, clips, reason = "") {
+    const moved = clips.filter((c) => (c.review_status || "") !== status || (!status && c.reserve)), n = moved.length;
+    if (!n) return;
+    const here = pid(), vis = stripClips();
+    if (moved.includes(clip()) && vis.includes(st.cur)) st.anchor = vis.indexOf(st.cur);
+    const before = moved.map(stateRow), after = before.map((r) => ({ ...r, review_status: status, drop_reason: status === "drop" ? reason : "", reserve: false }));
+    const opened = clip()?.clip_index, name = shelfName(status || "new");
+    putStates(after);
+    if (moved.includes(clip()) && !stripClips().includes(st.cur)) { // the open clip left the shelf: the next one of it opens
+      const rest = vxEmpty() ? [] : stripClips();
+      if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
+    }
+    try {
+      const freed = (await sendStates(after)).freed_bytes || 0;
+      const label = `${n} ${manyWord(n)} → «${name}»${reason ? `: ${DropReason.label(reason)}` : ""}`;
+      const entry = { many: true, pid: here, before, after, opened, label, tick: ++tick };
+      sLog.push(entry);
+      sRedo.length = 0;
+      if (here === pid()) toastUndo(label + (freed ? `. Звільнено ${kb(freed)}` : ""), () => { const k = sLog.indexOf(entry); if (k >= 0) { sLog.splice(k, 1); sRedo.push(entry); entry.tick = ++tick; } manyGo(entry, true); });
+    } catch (e) {
+      if (here === pid()) putStates(before);
+      toast("Не вдалося змінити стан: " + e.message, true);
+    }
+  }
+  /** «↶ Повернути» / Ctrl+Z / Ctrl+Y for markMany. */
+  async function manyGo(e, back) {
+    if (e.pid !== pid()) return;
+    const rows = back ? e.before : e.after;
+    try {
+      await sendStates(rows);
+      if (e.pid !== pid()) return;
+      putStates(rows);
+      const vis = vxEmpty() ? [] : stripClips(), was = st.clips.findIndex((c) => c.clip_index === e.opened);
+      if (back && vis.includes(was)) select(was);
+      else if (vis.length && !vis.includes(st.cur)) select(vis[0]);
+      toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${e.label}`);
+    } catch (err) {
+      toast("Не вдалося: " + err.message, true);
+    }
+  }
+  /** A state picked for the marked clips, by a button or a key. Step 1 asks once why «Не беру», as it does for one clip. */
+  function pickMany(status, clips) {
+    if (status === "drop" && DropReason.asking()) { DropReason.answer(""); return; } // N once more: no reason
+    DropReason.cancel();
+    if (!clips.length) return;
+    if (status !== "drop" || st.mode === "vx") { markMany(status, clips); return; }
+    closePop();
+    video().pause();
+    DropReason.ask(0, (reason) => markMany("drop", clips, reason), `${clips.length} ${manyWord(clips.length)}`);
+  }
+  /** «Прибрати паузи» in many clips, one after another. Clips whose pauses are cut out already stay as the author left them. */
+  async function pausesMany(clips, onStep) {
+    const here = pid(), { gap, keep } = PAUSE_MODES[pauseMode()], undo = [];
+    let sec = 0, error = "";
+    for (const [i, c] of clips.entries()) {
+      onStep(i);
+      if (!c.cuts_off && savedCuts(c).some((x) => !isSeam(x))) continue;
+      histOf(c); // the starting point for Ctrl+Z
+      const was = { cuts: c.cuts || [], cuts_off: !!c.cuts_off };
+      try {
+        const d = await api(`/api/projects/${here}/clips/${c.clip_index}/pauses`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
+        });
+        if (here !== pid()) return;
+        c.cuts = d.cuts;
+        c.cuts_off = 0;
+        commit(c, "автопаузи");
+        if (d.count) { undo.push([c, was]); sec += d.removed_sec; }
+      } catch (e) { error = e.message; break; }
+    }
+    if (here !== pid()) return;
+    redrawCuts();
+    if (error) { toast("Не вдалося знайти паузи: " + error, true); return; }
+    if (!undo.length) { toast(`Нових пауз, довших за ${fmt1(gap)} с, немає`); return; }
+    toastUndo(`✂ Паузи прибрано: ${undo.length} ${manyWord(undo.length)} · −${fmt1(sec)} с`, async () => {
+      if (here !== pid()) return;
+      try {
+        for (const [c, was] of undo) {
+          await api(`/api/projects/${here}/clips/${c.clip_index}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(was) });
+          c.cuts = was.cuts;
+          c.cuts_off = was.cuts_off ? 1 : 0;
+          commit(c, "повернуто паузи");
+        }
+        toast("↶ Паузи повернуто");
+      } catch (e) { toast("Не вдалося: " + e.message, true); }
+      redrawCuts();
+    });
+  }
+  function redrawCuts() {
+    renderList(); renderTrack(); renderPauses();
+    if (typeof Vertical !== "undefined") Vertical.onClip();
+  }
+
   function toastUndo(msg, onUndo) {
     const t = $("edToast");
     t.innerHTML = `<span></span><button type="button" class="ed-toast-undo">↶ Повернути</button>`;
@@ -2726,15 +2829,14 @@ const Editor = (() => {
       if (DropReason.key(k)) { e.preventDefault(); return; }
       if (!/^( |ArrowUp|ArrowDown|[jokлyYнНuUгГnNтТ0])$/.test(k)) return;
     }
+    const s = /^[yYнН]$/.test(k) ? "keep" : /^[uUгГ]$/.test(k) ? "done" : /^[nNтТ]$/.test(k) ? "drop" : k === "0" ? "" : null;
+    if (s !== null && typeof Vertical !== "undefined" && Vertical.pickState(s)) return; // «Вибрати кілька»: the marked clips, not the open one
     if (k === " ") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowDown" || k === "j" || k === "о") { e.preventDefault(); step(1); }
     else if (k === "ArrowUp" || k === "k" || k === "л") { e.preventDefault(); step(-1); }
     else if (k === "ArrowLeft") { e.preventDefault(); seek(video().currentTime - 2); }
     else if (k === "ArrowRight") { e.preventDefault(); seek(video().currentTime + 2); }
-    else if (/^[yYнН]$/.test(k)) pick("keep");
-    else if (/^[uUгГ]$/.test(k)) pick("done");
-    else if (/^[nNтТ]$/.test(k)) pick("drop");
-    else if (k === "0") pick("");
+    else if (s !== null) pick(s);
     else if (k === "Delete" && partOf(clip())) { // glue at the seam nearest to the player
       const pt = partOf(clip()), t = video().currentTime;
       const k2 = pt.m.slice(1).map((o, n) => ({ n, d: Math.abs(o.start_sec - t) })).sort((x, y) => x.d - y.d)[0];
@@ -2914,7 +3016,8 @@ const Editor = (() => {
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts, savedAt });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts, savedAt,
+        strip: () => (st.project && !vxEmpty() ? stripClips().map((i) => st.clips[i]) : []), shelf: shelfNow, inParts, pickMany, pausesMany });
     }
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
@@ -3022,7 +3125,7 @@ const Editor = (() => {
       if (b) pick(b.dataset.s, target);
     });
     // right mouse button: a card of the strip, the video, the title row, the phone of step 2
-    $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
+    $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (!li) return; const c = st.clips[Number(li.dataset.i)]; if (typeof Vertical === "undefined" || !Vertical.pickMenu(e, c)) ctxMenu(e, c); });
     $("edScreen").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
     $("edTrack").addEventListener("contextmenu", openTrackMenu);
@@ -3244,8 +3347,8 @@ const Editor = (() => {
     return { cur: st.cur, clipIndex: c?.clip_index, num: c?.num, start: c?.start_sec, end: c?.end_sec, words: st.words.length, lastWord: st.words.length ? st.words[st.words.length - 1].end : 0, time: video().currentTime, paused: video().paused };
   }
 
-  /** Step 2 asks: is the newest action a glue / split (then Ctrl+Z / Ctrl+Y is ours)? */
-  const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !top.shape) return false; statusGo(back); return true; };
+  /** Step 2 asks: is the newest action a glue / split or a state of many clips (then Ctrl+Z / Ctrl+Y is ours)? */
+  const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !(top.shape || top.many)) return false; statusGo(back); return true; };
   return { init, open, close, state, shapeKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 

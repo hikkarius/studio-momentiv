@@ -2045,6 +2045,11 @@
 .vx-pickbar > b { font-size: var(--fs-lg); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vx-pickbar.run > small { text-align: left; font-variant-numeric: tabular-nums; }
+.vx-pickto { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
+.vx-pickto[hidden], .vx-pickto > [hidden], #vxPickMenu [hidden] { display: none; }
+.vx-pickto small { color: var(--ed-muted); font-size: var(--fs-sm); }
+.vx-pickmn { padding: 8px 12px; font-weight: 700; border-bottom: 1px solid var(--ed-line); margin-bottom: 6px; }
+@media (max-width: 1500px) { .vx-pickbar { gap: 7px; } .vx-pickto { padding-left: 8px; gap: 5px; } .vx-pickbar:not(.run, .busy) > small { visibility: hidden; } }
 .vx-pickprog { flex: 0 1 260px; height: 6px; border-radius: var(--r-pill); background: var(--ed-line); overflow: hidden; }
 .vx-pickprog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .4s; }
 .vx-pickc { position: absolute; top: 5px; right: 5px; z-index: 2; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--white); background: rgb(var(--scrim-rgb) / .45); color: var(--ed-accent-ink); display: grid; place-items: center; font: 800 var(--fs-sm)/1 var(--ed-sans); pointer-events: none; }
@@ -2056,7 +2061,7 @@
 .picking #vxLRows .vx-lrow { cursor: pointer; }
 .picking #vxLRows .vx-lrow.picked { background: var(--ed-accent-soft); }
 .picking #vxLRows .vx-lrow > :first-child { position: relative; }
-@media (max-width: 760px) { .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run) > small { display: none; } }
+@media (max-width: 760px) { .vx-pickbar, .vx-pickto { flex-wrap: wrap; } .vx-pickto { padding-left: 0; border-left: 0; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }
 
 /* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
