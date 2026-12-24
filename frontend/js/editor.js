@@ -1035,7 +1035,6 @@ const Editor = (() => {
     h += `<div class="zph" id="edZph"></div>`;
     hidePhraseCard(true);
     T.innerHTML = h;
-    $("edDelPiece").hidden = !pickedPiece(c);
     renderStoryRibbon(c);
     // a phrase whose text does not fit gets the full text in a card above the track on hover
     T.querySelectorAll(".phr .tx").forEach((el) => {
@@ -1047,33 +1046,36 @@ const Editor = (() => {
     placePlayhead(video().currentTime || 0);
   }
 
-  /** The pieces on the track: a gold frame and the length of each, ✂ on every cut, «✂ −7,9 с» where a piece was deleted. */
+  /**
+   * The pieces on the track: a thin slit at every cut (✂ shows under the mouse), a light frame around the picked piece
+   * with «Видалити» right above it, and a small ✂ on the join where a piece was deleted.
+   */
   function piecesHtml(c, p, lo, hi, W) {
     const all = piecesOf(c), on = pickedPiece(c), rem = removedPieces(c);
     let h = "";
-    const plain = !(c.splits || []).length && !rem.length; // a glued clip that was never cut has its own labels already
-    if (all.length > 1) {
-      all.forEach((x) => {
-        if (x.b < lo || x.a > hi || (plain && x !== on && !(on && on.a === x.a))) return;
-        const sel = !!on && on.a === x.a, l = p(x.a), w = p(x.b) - l;
-        h += `<div class="pc${sel ? " on" : ""}" style="left:${l}%;width:${w}%"></div>`;
-        const play = x.b - x.a - (c.cuts_off ? 0 : savedCuts(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, x.b) - Math.max(a, x.a)), 0));
-        if (!plain && !partOf(c) && (w / 100) * W > 74) h += `<div class="pcl${sel ? " on" : ""}" style="left:${(p(Math.max(lo, x.a)) + p(Math.min(hi, x.b))) / 2}%">${fmt1(play)} с</div>`;
-      });
-    }
+    if (all.length > 1) all.forEach((x) => {
+      if (x.b < lo || x.a > hi) return;
+      h += `<div class="pc${on && on.a === x.a ? " on" : ""}" data-a="${x.a}" data-b="${x.b}" style="left:${p(x.a)}%;width:${p(x.b) - p(x.a)}%"></div>`;
+    });
     marksOf(c).forEach((t) => {
       if (t < lo || t > hi) return;
-      h += `<div class="sp" data-t="${t}" style="left:${p(t)}%" title="Розріз на ${fmt(t)}. Тягни: посунути. Клік: меню"><b>✂</b></div>`;
+      h += `<div class="sp" data-t="${t}" style="left:${p(t)}%" title="Розріз. Тягни: посунути. Клік: прибрати або зробити частини"><b>✂</b></div>`;
     });
-    let last = -1e9;
     rem.forEach(([a, b], k) => {
       if (b < lo || a > hi) return;
-      const x = p(b), tight = ((x - last) / 100) * W < 96 || rem[k + 1] && ((p(rem[k + 1][1]) - x) / 100) * W < 96;
-      last = x;
-      h += `<div class="rm${tight ? " tight" : ""}" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
-        + `<b title="Тут видалено ${fmt1(b - a)} с (${fmt(a)} – ${fmt(b)}). Клік: повернути">✂${tight ? "" : ` −${fmt1(b - a)} с`}</b><i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i></div>`;
+      h += `<div class="rm" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
+        + `<i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i><b title="Тут видалено ${fmt1(b - a)} с. Клік: повернути">✂<span>Повернути ${fmt1(b - a)} с</span></b></div>`;
     });
+    if (on && on.b > lo && on.a < hi) {
+      const play = on.b - on.a - (c.cuts_off ? 0 : savedCuts(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, on.b) - Math.max(a, on.a)), 0));
+      h += `<button type="button" class="ed-delpiece" id="edDelPiece" style="left:clamp(72px, ${(p(Math.max(lo, on.a)) + p(Math.min(hi, on.b))) / 2}%, calc(100% - 72px))" title="Видалити цей шматок (Del). Сусідні зʼїдуться, Ctrl+Z поверне">${icon("trash")}Видалити <small>${fmt1(play)} с</small></button>`;
+    }
     return h;
+  }
+  /** The piece under the mouse lights up a little: it can be clicked. */
+  function hoverPiece(e) {
+    const T = $("edTrack"), t = e.type === "pointermove" && !st.drag && !st.scrub && !st.pdrag && !e.target.closest(".sp, .rm, .hd, .cut, .ch, .w, .ed-delpiece") ? trackTime(e) : null;
+    T.querySelectorAll(".pc").forEach((el) => el.classList.toggle("hov", t != null && t >= Number(el.dataset.a) && t < Number(el.dataset.b)));
   }
 
   // ─── Moving around the track: wheel scrolls, Ctrl+wheel and − + zoom, the map above shows where you are ───
@@ -1679,6 +1681,7 @@ const Editor = (() => {
   function onTrackDown(e) {
     if (e.button > 0) return;
     e.preventDefault();
+    if (e.target.closest("#edDelPiece")) { deletePiece(); return; }
     const xEl = e.target.closest(".seam .x");
     if (xEl) { mergeSeam(Number(xEl.dataset.a), Number(xEl.dataset.b)); return; }
     const foldEl = e.target.closest(".fold");
@@ -1821,6 +1824,7 @@ const Editor = (() => {
   function onTrackMove(e) {
     if (st.sdrag) { moveSeam(e.clientX); return; }
     if (st.pdrag) { movePiece(e.clientX); return; }
+    hoverPiece(e);
     if (!st.drag && !st.scrub) showCutTip(e);
     if (st.cdrag) { moveCutEdge(e.clientX); return; }
     if (st.mdrag) { moveMuteEdge(e.clientX); return; }
@@ -3434,7 +3438,6 @@ const Editor = (() => {
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
     $("edCutHere").addEventListener("click", (e) => cutHere(e.altKey));
-    $("edDelPiece").addEventListener("click", deletePiece);
     $("edStoryRibbon").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !b.classList.contains("on")) select(Number(b.dataset.go)); });
     document.addEventListener("keyup", (e) => { if (e.key === "Shift") { $("edTrack").classList.remove("cutting"); $("edCutTip").hidden = true; } });
     POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));

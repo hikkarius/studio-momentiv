@@ -47,7 +47,7 @@ def test_cut_pick_delete_and_undo(page, studio, project):
     assert wait_for(page, lambda: clip(2)["removed"] == [[a, b]])
     assert (clip(2)["start_sec"], clip(2)["end_sec"], clip(2)["cuts"]) == (30.0, 50.0, [])
     mark = page.locator("#edTrack .rm b")
-    assert mark.inner_text().startswith("✂") and page.locator("#edTrack .sp").count() == 0
+    assert mark.text_content().startswith("✂") and page.locator("#edTrack .sp").count() == 0
     assert page.locator("#edLen").inner_text().startswith(f"{20 - (b - a):.1f}".replace(".", ","))
     assert page.locator("#edWords .ed-wgone").count() == 1
     page.keyboard.press("Control+KeyZ")
@@ -74,9 +74,9 @@ def test_first_piece_moves_the_start_and_edges_can_be_dragged(page, studio, proj
     page.click("#edDelPiece")
     assert wait_for(page, lambda: clip(2)["removed"] == [[a, b]])
     h = page.locator("#edTrack .rh[data-s='1']").bounding_box()
-    page.mouse.move(h["x"] + 6, h["y"] + 40)
+    page.mouse.move(h["x"] + 11, h["y"] + 4)
     page.mouse.down()
-    page.mouse.move(h["x"] + 90, h["y"] + 40, steps=6)
+    page.mouse.move(h["x"] + 95, h["y"] + 4, steps=6)
     page.mouse.up()
     assert wait_for(page, lambda: clip(2)["removed"][0][1] > b + 0.4)
     assert clip(2)["removed"][0][0] == a
