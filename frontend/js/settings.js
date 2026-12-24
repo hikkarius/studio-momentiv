@@ -731,7 +731,7 @@ const Settings = (() => {
       cleanup({ clips: true, project_ids: [b.dataset.clean] }, "Файли кліпів видалено");
     } else if (b.dataset.del) {
       const p = disk.projects.find((x) => x.id === b.dataset.del);
-      if (!(await askConfirm(`Видалити «${p ? p.title : "відео"}» повністю? Зникнуть відео, кліпи й позначки. Це не скасувати.`, { ok: "Видалити", danger: true }))) return;
+      if (!(await askConfirm(`Видалити «${p ? p.title : "відео"}» повністю? Зникнуть відео й кліпи, це не скасувати. Твій вибір кліпів збережеться для статистики на цьому компʼютері.`, { ok: "Видалити", danger: true }))) return;
       const res = await Api.fetch(`/api/projects/${encodeURIComponent(b.dataset.del)}`, { method: "DELETE" });
       if (!res.ok) {
         showToast(await Api.errorText(res), "error");

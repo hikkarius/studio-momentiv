@@ -5,6 +5,7 @@ Stores projects, candidate clips, and background analyze jobs.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import os
 import re
@@ -12,6 +13,10 @@ import sqlite3
 import time
 from contextlib import contextmanager
 from typing import Any, Dict, List, Optional
+
+from backend import choice_archive
+
+log = logging.getLogger("shorts_core")
 
 DB_PATH = "studio_data.db"
 SKIP_MISSING_SOURCE_FILES = True
@@ -237,6 +242,13 @@ def init_db():
             # where the clip began when the AI found it; start_sec against it shows whether the author moved the start
             # (examples for start_check.py). NULL = found before this was saved, or a piece cut off another clip
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN found_start_sec REAL;")
+        if "found_end_sec" not in columns:
+            # the same for the end
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN found_end_sec REAL;")
+        if "downloads" not in columns:
+            # JSON: the last download of each format and the bounds it had, {"16x9": {"at", "start", "end"}, "9x16": …}
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN downloads TEXT NOT NULL DEFAULT '{}';")
+        conn.executescript(choice_archive.SCHEMA)
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,
             # story_view = 'whole' (one clip) or 'parts' (two clips)
@@ -491,11 +503,11 @@ def save_candidate_clips(project_id: str, clips: List[Dict[str, Any]], keep_revi
             split = c.get("split") if kind else None
             conn.execute(
                 "INSERT INTO candidate_clips (id, project_id, clip_index, start_sec, end_sec, duration, "
-                "virality_score, title, hook_text, reason, caption, hashtags, signals, unclear, is_selected, kind, split_sec, found_start_sec) "
-                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?)",
+                "virality_score, title, hook_text, reason, caption, hashtags, signals, unclear, is_selected, kind, split_sec, found_start_sec, found_end_sec) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)",
                 (clip_id, project_id, idx, start, end, dur, score, title, hook, reason, caption, tags_json, sig_json,
                  json.dumps(c["unclear"] if isinstance(c.get("unclear"), dict) else {}, ensure_ascii=False),
-                 kind, float(split) if isinstance(split, (int, float)) else None, start),
+                 kind, float(split) if isinstance(split, (int, float)) else None, start, end),
             )
         _mark_reserve(conn, project_id, only_new=keep_reviewed)
 
@@ -547,6 +559,11 @@ def _clip_row(row: Any) -> Dict[str, Any]:
         d["unclear"] = un if isinstance(un, dict) else {}
     except Exception:
         d["unclear"] = {}
+    try:
+        dl = json.loads(d.get("downloads") or "{}")
+        d["downloads"] = dl if isinstance(dl, dict) else {}
+    except Exception:
+        d["downloads"] = {}
     return d
 
 
@@ -685,7 +702,7 @@ def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Di
             else:
                 data = dict(row)
                 data.update(vals)
-                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None)
+                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None, found_end_sec=None, downloads="{}")
                 conn.execute(f"INSERT INTO candidate_clips ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
                 out.append(idx)
@@ -756,7 +773,8 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
                 data.update(vals)
                 data["id"] = f"{project_id}_clip_{idx}"
                 data["clip_index"] = idx
-                data["found_start_sec"] = None
+                data["found_start_sec"] = data["found_end_sec"] = None
+                data["downloads"] = "{}"
                 cols = ", ".join(data)
                 conn.execute(f"INSERT INTO candidate_clips ({cols}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
@@ -1216,9 +1234,21 @@ def list_recent_projects(limit: int = 25, include_test: Optional[bool] = None) -
         return result
 
 
-def delete_project(project_id: str) -> bool:
-    """Deletes a project and its clips and jobs from database."""
+def mark_downloaded(project_id: str, clip_indexes: List[int], fmt: str) -> None:
+    """Remembers that these clips were downloaded; fmt = "16x9" or "9x16"."""
     with get_db() as conn:
+        for idx in clip_indexes:
+            conn.execute("UPDATE candidate_clips SET downloads = json_set(downloads, ?, json_object('at', ?, 'start', start_sec, 'end', end_sec)) "
+                         "WHERE project_id = ? AND clip_index = ?", (f'$."{fmt}"', round(time.time()), project_id, idx))
+
+
+def delete_project(project_id: str, transcript: Optional[choice_archive.Transcript] = None) -> bool:
+    """Deletes a project and its clips and jobs from database. The author's choices stay in the archive."""
+    with get_db() as conn:
+        try:
+            choice_archive.save(conn, project_id, transcript)
+        except Exception as e:  # noqa: BLE001 - a video must always be deletable
+            log.warning(f"Не вдалося зберегти вибір кліпів перед видаленням {project_id}: {e}")
         conn.execute("DELETE FROM candidate_clips WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM jobs WHERE project_id = ?", (project_id,))
         conn.execute("DELETE FROM queue_items WHERE project_id = ? AND status NOT IN ('downloading', 'analyzing')", (project_id,))

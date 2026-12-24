@@ -77,7 +77,7 @@ async function openProject(projectId) {
 async function deleteProject(projectId, event) {
   if (event) event.stopPropagation();
   const p = (typeof Home !== "undefined" && Home.find) ? Home.find(projectId) : null;
-  if (!(await askConfirm(`Видалити «${p ? p.title : "це відео"}» зі студії? Зникнуть відео, кліпи й позначки.`, { ok: "Видалити", danger: true }))) return;
+  if (!(await askConfirm(`Видалити «${p ? p.title : "це відео"}» зі студії? Зникнуть відео й кліпи. Твій вибір кліпів збережеться для статистики на цьому компʼютері.`, { ok: "Видалити", danger: true }))) return;
 
   try {
     const res = await Api.fetch(`/api/projects/${projectId}`, { method: "DELETE" });

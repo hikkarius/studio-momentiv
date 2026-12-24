@@ -751,6 +751,8 @@ def _purge_project(project_id: str) -> None:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
 
     source_path = proj.get("source_path")
+    # read first: the transcript is found by the source file, which goes away below
+    transcript = load_transcript_cache(source_path, any_model=True) if source_path and os.path.exists(source_path) else None
 
     # 1. Purge output directory (OUTPUT_DIR/{project_id} containing metadata, thumbnails, and slices)
     if output_dir.exists():
@@ -777,7 +779,7 @@ def _purge_project(project_id: str) -> None:
                 log.warning(f"Could not remove source video {source_path}: {e}")
 
     # 4. Remove all records from database
-    success = db.delete_project(project_id)
+    success = db.delete_project(project_id, transcript)
     if not success:
         raise HTTPException(status_code=404, detail="Помилка видалення з бази даних.")
 
@@ -955,6 +957,7 @@ def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, par
     proj, target_clip = _get_project_and_clip(project_id, clip_index)
     target_clip = _part_clip(proj, target_clip, part)
     output_slice_path, slice_filename = _ensure_clip_file(project_id, proj, target_clip, raw=raw)
+    db.mark_downloaded(project_id, [clip_index], "16x9")
     return FileResponse(
         output_slice_path,
         media_type="video/mp4",
@@ -2224,6 +2227,7 @@ def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, 
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    db.mark_downloaded(project_id, [clip_index], "9x16")
     # same URL, new settings = new file: never let the browser reuse an earlier download of this URL
     return FileResponse(path, media_type="video/mp4", filename=filename, headers={"Cache-Control": "no-store"})
 
@@ -2359,6 +2363,8 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
             return
         os.replace(tmp_zip, zip_path)
         job["file"] = str(zip_path)
+        job["made"] = [c["clip_index"] for c in written]
+        job["format"] = "9x16" if kind == "vertical" else "16x9"
         job["status"] = "completed"
     except Exception as e:
         detail = e.detail if isinstance(e, HTTPException) else str(e)
@@ -2515,6 +2521,8 @@ def download_vertical_job(job_id: str):
     job = _vjobs.get(job_id)
     if not job or job.get("status") != "completed" or not os.path.exists(job.get("file", "")):
         raise HTTPException(status_code=404, detail="Архів ще не готовий.")
+    if job.get("made"):
+        db.mark_downloaded(job["project_id"], job["made"], job["format"])
     return FileResponse(job["file"], media_type=job.get("media_type") or "application/zip", filename=job["filename"])
 
 
