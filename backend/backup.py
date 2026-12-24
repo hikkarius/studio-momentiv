@@ -22,7 +22,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from backend import activity, db
+from backend import activity, choice_archive, db
 
 log = logging.getLogger("shorts_core")
 
@@ -183,12 +183,15 @@ def restore_backup(name: str) -> Dict[str, Any]:
                 raise BackupError("Копія пошкоджена: базу не вдалося прочитати.")
             dst = sqlite3.connect(db.DB_PATH, timeout=30.0)
             try:
+                archived = choice_archive.raw_rows(dst)
                 src.backup(dst)
             finally:
                 dst.close()
         finally:
             src.close()
     db.init_db()  # a copy from an older studio version gets the new columns
+    with db.get_db() as conn:  # choices saved after the copy was made are not lost
+        choice_archive.add_rows(conn, archived)
     log.warning(f"Базу відновлено з копії {name}; поточний стан збережено як {safety['name']}.")
     return {"restored": name, "safety": safety["name"], "transcripts": restored_transcripts}
 
