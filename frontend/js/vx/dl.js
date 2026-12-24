@@ -10,7 +10,7 @@ VxParts.dl = (K) => {
     clean: { item: "vxDlClean", name: "Скачати чисте 9:16", tall: true, run: (j) => render(j, "subs=false") },
     mp4: { item: "vxMp4", name: "Скачати чисте 16:9", run: (j) => ctx.downloadParts("download", j.clip) },
     srt: { item: "vxSrt", name: "Скачати субтитри SRT", run: (j) => ctx.downloadParts("export-srt", j.clip) },
-    zip: { item: "vxZip", name: "Скачати ZIP · 9:16", all: true, run: (j) => zip(j, "export-vertical-zip", { subs: true }) },
+    zip: { item: "vxZip", name: "Скачати ZIP · 9:16", all: true, looks: true, run: (j) => zip(j, "export-vertical-zip", { subs: true }) },
     zipclean: { item: "vxZipClean", name: "Скачати ZIP · 16:9", all: true, run: (j) => zip(j, "export-zip", {}) },
   };
   const DL_KEY = "studio-vx-dl", SAID_MS = 5000; // how long the big button says «Скачано»
@@ -70,6 +70,7 @@ VxParts.dl = (K) => {
       // a clip nobody touched yet: render what the phone shows
       if (DL[kind].tall && !Object.keys(j.clip.vertical_opts || {}).length) save();
       await flush();
+      if (DL[kind].looks) await saveUntouched(); // before the signature: it gives settings to the clips nobody opened
       j.sig = sigOf(kind);
       Activity.kick();
       const tick = setInterval(() => { if (!DL[kind].all) { follow(j); paintDl(); } }, 500);
@@ -107,7 +108,6 @@ VxParts.dl = (K) => {
   }
 
   async function zip(j, path, body) {
-    if (path === "export-vertical-zip") await saveUntouched();
     let job = await ctx.api(`/api/projects/${j.pid}/${path}`, {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
     });
