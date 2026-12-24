@@ -22,6 +22,8 @@ def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     btns = page.locator("#vxTabs button:not([hidden])")
     assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
     assert btns.evaluate_all("els => els.map(e => e.title)") == names
+    # a label is only text: it once took the box of the «Кадр по секундах» lane, whose class had the same name
+    assert set(page.locator("#vxTabs b").evaluate_all("els => els.map(e => getComputedStyle(e).borderTopWidth)")) == {"0px"}
     pane = page.locator("#edVx .vx-pane[data-t='style']")
     # Субтитри: Стиль / Текст / Позиція / Слова: every setting sits in exactly one of them
     for g, sels in (("look", ("#vxStyle", "#vxPreset")), ("text", ("#vxFont", "#vxSize", "#vxSubColors", "#vxDeco")), ("pos", ("#vxPos",))):

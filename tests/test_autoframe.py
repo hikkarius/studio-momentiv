@@ -520,3 +520,93 @@ def test_solo_never_splits_by_itself():
 def test_solo_is_stored_only_when_on():
     assert vr.normalize_opts({"solo": True})["solo"] is True
     assert "solo" not in vr.normalize_opts({"solo": False}) and "solo" not in vr.normalize_opts({})
+
+
+# ─── «Прибрати паузи»: the phone shows the frame the render makes ────────────
+
+def _crop_at(keys, t):
+    """cropX() of vertical.js."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, x0), (t1, x1) in zip(keys, keys[1:]):
+        if t < t1:
+            u = (t - t0) / max(0.001, t1 - t0)
+            return x0 if t1 - t0 <= vr.JUMP_SPAN else x0 + (x1 - x0) * u * u * (3 - 2 * u)
+    return keys[-1][1]
+
+
+def _shown(lay, t):
+    """What is on screen at t: the part's kind with its boxes, and the crop centre when one crop is shown."""
+    p = next((p for p in lay["parts"] if t < p["t1"]), lay["parts"][-1]) if lay["kind"] == "mix" else lay
+    one = p["kind"] in ("one", "track")
+    return ("one" if one else p["kind"], [] if one else p["split"], round(_crop_at(lay["keyframes"], t), 3) if one else None)
+
+
+def _clip_with_pauses(seed):
+    import random
+    rnd = random.Random(seed)
+    samples, cuts, t = [], [], 0.0
+    while t < 24:
+        end = t + rnd.uniform(2, 6)
+        kind, xs = rnd.choice(["one", "two", "none"]), (rnd.uniform(0.2, 0.4), rnd.uniform(0.6, 0.8))
+        turn = rnd.uniform(1, 3)
+        while len(samples) / 4 < min(end, 24):
+            at = len(samples) / 4
+            talk = int(at / turn) % 2
+            samples.append([at, [] if kind == "none" else [face(xs[talk], 0.8)] if kind == "one"
+                            else [face(x, 0.8 if i == talk else 0.1) for i, x in enumerate(xs)]])
+        t = end
+        cuts.append(round(end, 3))
+    pauses_cut, t = [], rnd.choice([0.0, 0.7])
+    while t < 21:
+        pauses_cut.append((round(t, 3), round(t + rnd.uniform(0.3, 1.4), 3)))
+        t += rnd.uniform(1.8, 4)
+    faces = {"w": 1920, "h": 1080, "samples": samples, "cuts": [c for c in cuts if c < 24],
+             "focus": [[round(rnd.uniform(2, 20), 1), rnd.choice(["left", "right", "both"])]],
+             "seg_frames": [{"t0": 9.0, "t1": 13.0, "halves": {"one": [0.05, 0, 1.2], "top": [0.05, 0, 1.0]}}] if seed % 2 else []}
+    return faces, pauses_cut
+
+
+@pytest.mark.parametrize("seed", range(40))
+def test_preview_plan_shows_the_frame_of_the_render_when_pauses_are_cut(seed):
+    import pauses
+    faces, cuts_rel = _clip_with_pauses(seed)
+    lay = vr.plan_layout(vr.faces_on_cut_timeline(faces, cuts_rel), "auto", 24 - sum(b - a for a, b in cuts_rel))
+    vr.finish_layout(lay, vr.normalize_opts({}))
+    render = lay.to_dict()
+    phone = vr.on_source_timeline(lay, faces, cuts_rel).to_dict()
+    wrong = []
+    for k in range(24 * 25):
+        t = k / 25
+        m = pauses.map_time(t, cuts_rel)
+        near = min((abs(t - e) for c in cuts_rel for e in c), default=1)
+        if m is not None and near > 0.03 and _shown(render, m) != _shown(phone, t):  # one frame around a join is a matter of rounding
+            wrong.append(t)
+    assert wrong == []
+
+
+def test_marks_of_the_plan_stay_between_the_same_two_samples():
+    """The lane under the phone writes edges' marks into «Кого показувати»: they are times of the clip with its pauses."""
+    faces = {"w": 1920, "h": 1080, "samples": two_shot(0, 10, lambda t: 0.8 if t < 6 else 0.1, lambda t: 0.1 if t < 6 else 0.8), "cuts": []}
+    cuts_rel = [(2.0, 3.5)]
+    lay = vr.plan_layout(vr.faces_on_cut_timeline(faces, cuts_rel), "auto", 8.5)
+    vr.on_source_timeline(lay, faces, cuts_rel)
+    assert lay.edges[0][0] == pytest.approx(3.5) and 1.75 < lay.edges[0][1] <= 3.5
+    talk = lay.edges[-1]
+    assert 5.4 < talk[0] < 6.4 and abs(talk[1] - talk[0]) <= 0.25
+
+
+def test_plan_endpoint_plans_the_camera_without_the_cut_pauses(tmp_path, monkeypatch):
+    from tests.test_vertical_render import _project_with_clip, client, server
+    pid, idx, _ = _project_with_clip(tmp_path)
+    # a person in the pause who is not in the clip any more: the phone followed them, the file did not
+    s = [[k / 4, [face(LEFT if k < 6 else RIGHT if k < 12 else LEFT, 0.8)]] for k in range(20)]
+    monkeypatch.setattr(vr, "detect_faces", lambda *a, **k: {"w": 1920, "h": 1080, "cuts": [], "samples": s})
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: None)
+    url = f"/api/projects/{pid}/clips/{idx}/vertical-plan"
+    xs = lambda: {round(x, 2) for _, x in client.get(url).json()["layout"]["keyframes"]}
+    assert xs() == {LEFT, RIGHT}
+    client.patch(f"/api/projects/{pid}/clips/{idx}", json={"cuts": [[11.5, 13.0]]})
+    assert xs() == {LEFT}
+    client.patch(f"/api/projects/{pid}/clips/{idx}", json={"cuts_off": True})
+    assert xs() == {LEFT, RIGHT}
