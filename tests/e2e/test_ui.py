@@ -181,6 +181,7 @@ def test_status_menu_shelves_and_keys(page, studio, project):
     assert "№2" in page.locator("#edToast").inner_text()
 
     page.keyboard.press("n")  # second best (#4) → Не беру
+    page.keyboard.press("n")  # «Чому не береш?» → no reason
     assert wait_for(page, lambda: clip(4)["review_status"] == "drop")
     assert page.locator("#edToast .ed-toast-undo").is_visible()
     page.click("#edToast .ed-toast-undo")  # ↶ Повернути

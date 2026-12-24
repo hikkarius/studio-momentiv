@@ -4,10 +4,12 @@ backend/choice_archive.py — «Архів вибору»: what the author chose
 Deleting a video removes its files, clips and marks. Before that one row goes to the table `choice_archive`
 of the same database: the video's facts, every clip as it was stored (what the AI offered, the marks, moved
 bounds, cuts, titles, downloads) and the transcript, packed. It is meant for statistics and for measuring the
-search on real choices, so a video nobody touched is not kept. Nothing here leaves the computer.
+search on real choices, so a video nobody touched is not kept. The archive never leaves the computer; only `numbers()`
+(no titles, no words of the talk) goes into the problem report a friend sends on purpose.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import sqlite3
@@ -89,3 +91,31 @@ def raw_rows(conn: sqlite3.Connection) -> List[tuple]:
 def add_rows(conn: sqlite3.Connection, rows: List[tuple]) -> None:
     conn.executemany("INSERT OR REPLACE INTO choice_archive (project_id, title, duration, deleted_at, project, clips, transcript) "
                      "VALUES (?, ?, ?, ?, ?, ?, ?)", rows)
+
+
+def _clip_numbers(c: Dict[str, Any]) -> Dict[str, Any]:
+    def js(key: str, empty: str) -> Any:
+        try:
+            return json.loads(c.get(key) or empty)
+        except (TypeError, ValueError):
+            return json.loads(empty)
+
+    cuts = [] if c.get("cuts_off") else js("cuts", "[]")
+    return {"start": c["start_sec"], "end": c["end_sec"], "found_start": c.get("found_start_sec"), "found_end": c.get("found_end_sec"),
+            "score": c["virality_score"], "status": c.get("review_status") or "",
+            "why": c.get("drop_reason") or "", "reserve": bool(c.get("reserve")),
+            "story": c.get("kind") == "story", "cuts": len(cuts), "cut_sec": round(sum(float(b) - float(a) for a, b in cuts), 1),
+            "downloads": sorted(js("downloads", "{}")), "refined": js("refined", "{}"), "unclear": bool(js("unclear", "{}"))}
+
+
+def numbers(conn: sqlite3.Connection) -> List[Dict[str, Any]]:
+    """The choices of every touched video, present or deleted, as bare numbers for statistics (scripts/choice_stats.py).
+    The id is a hash: it only tells that two reports speak of the same video."""
+    videos = [(dict(p), [dict(r) for r in conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? ORDER BY clip_index",
+                                                       (p["id"],)).fetchall()], False)
+              for p in conn.execute("SELECT * FROM projects").fetchall()]
+    videos += [(json.loads(r["project"]), json.loads(r["clips"]), True) for r in conn.execute(
+        "SELECT project, clips FROM choice_archive WHERE project_id NOT IN (SELECT id FROM projects)").fetchall()]
+    return [{"id": hashlib.sha256(str(p["id"]).encode("utf-8")).hexdigest()[:16], "duration": p.get("duration") or 0,
+             "search_mode": p.get("search_mode") or "", "ai_model": p.get("ai_model") or "", "deleted": deleted,
+             "clips": [_clip_numbers(c) for c in clips]} for p, clips, deleted in videos if touched(clips)]

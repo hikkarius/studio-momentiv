@@ -849,6 +849,30 @@
 #editor .ed-silence:disabled { opacity: .6; cursor: progress; }
 #editor .ed-silence.on { background: var(--ed-accent); color: var(--ed-accent-ink); }
 .ed-rawdl { width: 100%; justify-content: center; font-size: var(--fs-sm); }
+/* «Чому не береш №N?»: tiles over the video right after «Не беру» (js/drop_reason.js); always on black, so the same in both themes */
+.ed-whynot { position: absolute; inset: 0; z-index: 3; container-type: size; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px;
+  background: rgb(var(--scrim-rgb) / .8); color: var(--white); cursor: default; outline: none; animation: wn-in .14s ease-out; }
+.ed-whynot[hidden] { display: none; }
+@keyframes wn-in { from { opacity: 0; } }
+.ed-whynot h3 { margin: 0; font: 700 var(--fs-xl) var(--ed-sans); }
+.wn-tiles { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+#editor .ed-whynot button { font: 700 var(--fs-md) var(--ed-sans); color: var(--white); cursor: pointer; }
+#editor .wn-tiles button { display: flex; flex-direction: column; align-items: center; gap: 9px; width: 156px; padding: 18px 6px 14px; border-radius: var(--r-lg);
+  border: 1px solid rgb(255 255 255 / .16); background: rgb(255 255 255 / .1); white-space: nowrap; transition: background .12s, color .12s; }
+#editor .wn-tiles button:hover, #editor .wn-tiles button:focus-visible { background: var(--white); color: var(--black); }
+.wn-tiles svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.ed-whynot kbd { font: 600 var(--fs-xs) var(--ed-mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: var(--r-sm); background: none; color: inherit; opacity: .7; }
+.wn-foot { display: flex; gap: 6px; }
+#editor .wn-foot button { padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; font-weight: 500; font-size: var(--fs-sm); opacity: .8; }
+#editor .wn-foot button:hover, #editor .wn-foot button:focus-visible { opacity: 1; background: rgb(255 255 255 / .12); }
+@container (max-height: 235px) or (max-width: 850px) { .ed-whynot h3 { font-size: var(--fs-lg); } .wn-tiles { gap: 6px; } .wn-tiles svg { display: none; }
+  #editor .wn-tiles button { flex-direction: row; gap: 7px; width: auto; padding: 9px 12px; } }
+@media (prefers-reduced-motion: reduce) { .ed-whynot { animation: none; } }
+/* the same reasons in the state menu, under «Не беру» */
+.ed-whychips { display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 12px 10px 34px; }
+.ed-whychips[hidden] { display: none; }
+.ed-smenu .ed-whychips button { width: auto; padding: 5px 11px; border: 1px solid var(--ed-line); border-radius: var(--r-pill); font: 600 var(--fs-sm) var(--ed-sans); }
+.ed-smenu .ed-whychips button[aria-checked="true"] { background: var(--ed-drop-soft); border-color: var(--ed-drop); box-shadow: none; }
 /* toast with «↶ Повернути» */
 .ed-toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
 .ed-toast-undo { border: 0; background: none; color: inherit; font: 800 var(--fs-md) var(--ed-sans); text-decoration: underline; cursor: pointer; padding: 8px 10px; margin: -8px -10px -8px 0; min-height: 36px; border-radius: var(--r-sm); }

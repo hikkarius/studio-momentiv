@@ -248,6 +248,9 @@ def init_db():
         if "downloads" not in columns:
             # JSON: the last download of each format and the bounds it had, {"16x9": {"at", "start", "end"}, "9x16": …}
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN downloads TEXT NOT NULL DEFAULT '{}';")
+        if "drop_reason" not in columns:
+            # why the author rejected the clip, one of DROP_REASONS ('' = no reason given, or the clip is not «Не беру»)
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN drop_reason TEXT NOT NULL DEFAULT '';")
         conn.executescript(choice_archive.SCHEMA)
         if "refined" not in columns:
             # JSON from bounds_refine.py: {"was": [start, end], "now": [start, end]} or {"was": ..., "failed": true},
@@ -920,11 +923,13 @@ def restore_clip_rows(project_id: str, rows: List[Dict[str, Any]]) -> List[int]:
 REVIEW_STATUSES = ("", "keep", "done", "drop")
 # Statuses whose rendered files are deleted to free disk space (bounds and texts stay).
 FREED_STATUSES = ("done", "drop")
+DROP_REASONS = ("boring", "unclear", "start", "cutoff", "repeat")  # twin of REASONS in frontend/js/drop_reason.js
 
 
 def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optional[Dict[str, Any]]:
     """
     Updates editable clip fields: review_status ('', 'keep', 'done', 'drop'), title, caption, hashtags (list).
+    drop_reason lives only as long as the clip is «Не беру»: any status change sets it anew.
     Unknown fields are ignored. Returns the updated clip or None when it does not exist.
     """
     sets: List[str] = []
@@ -935,6 +940,13 @@ def update_clip_fields(project_id: str, clip_index: int, **fields: Any) -> Optio
             raise ValueError(f"Невідомий статус: {st!r}")
         sets.append("review_status = ?")
         values.append(st)
+        fields["drop_reason"] = (fields.get("drop_reason") or "") if st == "drop" else ""
+    if fields.get("drop_reason") is not None:
+        why = str(fields["drop_reason"])
+        if why and why not in DROP_REASONS:
+            raise ValueError(f"Невідома причина: {why!r}")
+        sets.append("drop_reason = ?")
+        values.append(why)
     for key in ("title", "caption"):
         if fields.get(key) is not None:
             sets.append(f"{key} = ?")
