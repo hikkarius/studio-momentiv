@@ -202,6 +202,87 @@ def _make_zoom_applier(window):
     return apply
 
 
+def _register_app_name() -> None:
+    """The notification is signed with this name and icon; without it Windows shows the raw app id."""
+    import winreg
+    icon = PROJECT_ROOT / "assets" / "icon.ico"
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, rf"Software\Classes\AppUserModelId\{APP_USER_MODEL_ID}") as key:
+        winreg.SetValueEx(key, "DisplayName", 0, winreg.REG_SZ, WINDOW_TITLE)
+        if icon.exists():
+            winreg.SetValueEx(key, "IconUri", 0, winreg.REG_SZ, str(icon))
+
+
+def _flash_taskbar(hwnd: int) -> None:
+    """Highlights the taskbar button until the window is opened: «Не турбувати» hides the notification itself."""
+    import ctypes
+    from ctypes import wintypes
+
+    class FLASHWINFO(ctypes.Structure):
+        _fields_ = [("cbSize", wintypes.UINT), ("hwnd", wintypes.HWND), ("dwFlags", wintypes.DWORD),
+                    ("uCount", wintypes.UINT), ("dwTimeout", wintypes.DWORD)]
+
+    tray, until_foreground = 0x2, 0xC  # FLASHW_TRAY, FLASHW_TIMERNOFG
+    info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hwnd, tray | until_foreground, 3, 0)
+    ctypes.windll.user32.FlashWindowEx(ctypes.byref(info))
+
+
+def _make_notifier(window):
+    """Function (title, text) that shows a Windows notification; a click on it opens the studio.
+    It is a tray icon with a balloon (Windows 10/11 draw it as a usual notification): no extra library.
+    The icon stays until the user is back in the studio, so the message is not lost overnight."""
+    tray = {"icon": None}
+
+    def remove(*_):
+        icon, tray["icon"] = tray["icon"], None
+        if icon is not None:
+            icon.Visible = False
+            icon.Dispose()
+
+    def open_studio(*_):
+        import ctypes
+        from System.Windows.Forms import FormWindowState
+        form = window.native
+        if form.WindowState == FormWindowState.Minimized:
+            ctypes.windll.user32.ShowWindow(form.Handle.ToInt32(), 9)  # SW_RESTORE: maximized stays maximized
+        form.Activate()
+        remove()
+
+    def show(title: str, text: str) -> None:
+        import ctypes
+        from System import Func, Type
+        from System.Drawing import Icon, SystemIcons
+        from System.Windows.Forms import NotifyIcon, ToolTipIcon
+        form = window.native
+
+        def _apply():
+            user32, hwnd = ctypes.windll.user32, form.Handle.ToInt32()
+            # a window that was just minimised can still be reported as the foreground one
+            if user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd):
+                return  # the user is looking at the studio: the page itself says it
+            remove()
+            _flash_taskbar(hwnd)
+            path = PROJECT_ROOT / "assets" / "icon.ico"
+            icon = NotifyIcon()
+            icon.Icon = Icon(str(path)) if path.exists() else SystemIcons.Application
+            icon.Text = WINDOW_TITLE
+            icon.BalloonTipClicked += open_studio
+            icon.Click += open_studio
+            icon.Visible = True
+            tray["icon"] = icon
+            icon.ShowBalloonTip(10000, title, text, getattr(ToolTipIcon, "None"))
+            log.info("Queue finished: Windows notification shown.")
+
+        form.Invoke(Func[Type](_apply))
+
+    def connect() -> None:
+        """Back in the studio (or closing it): the tray icon is not needed any more."""
+        window.native.Activated += remove
+        window.native.FormClosed += remove
+
+    show.connect = connect
+    return show
+
+
 def run_window(webview, url: str, own_server: bool) -> None:
     """Shows the studio window and returns when it is closed. Raises if the window cannot start."""
     if sys.platform == "win32":
@@ -246,6 +327,16 @@ def run_window(webview, url: str, own_server: bool) -> None:
         window.events.loaded += lambda: ui_zoom.apply(app_config.studio.ui_zoom)
     except Exception as e:
         log.warning(f"Zoom not connected: {e}")
+
+    try:
+        from backend import notifier
+        if sys.platform == "win32":
+            _register_app_name()
+        notify = _make_notifier(window)
+        window.events.shown += notify.connect
+        notifier.set_notifier(notify)
+    except Exception as e:
+        log.warning(f"Notifications not connected: {e}")
 
     store = storage_dir()
     store.mkdir(parents=True, exist_ok=True)

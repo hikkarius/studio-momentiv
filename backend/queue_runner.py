@@ -19,7 +19,7 @@ import uuid
 from typing import Any, Dict, Optional
 
 import timings
-from backend import db, job_runner, keep_awake, storage
+from backend import db, job_runner, keep_awake, notifier, storage
 
 log = logging.getLogger("shorts_core")
 
@@ -95,7 +95,15 @@ def _update_keep_awake() -> None:
         log.warning(f"Черга: не вдалося перевірити, чи не давати ноутбуку заснути: {e}")
 
 
+def _report_finished(batch: list) -> None:
+    """Once nothing runs, waits or is paused: one Windows notification for everything done since the last one."""
+    if batch and not db.queue_has_pending_work():
+        notifier.queue_finished(batch)
+        batch.clear()
+
+
 def _loop() -> None:
+    batch: list = []  # items finished since the queue was last empty
     while not _stop.is_set():
         _update_keep_awake()
         try:
@@ -103,6 +111,12 @@ def _loop() -> None:
         except Exception as e:  # never let the worker die
             log.exception(f"Черга: несподівана помилка: {e}")
             item = None
+        try:
+            if item is not None and item["status"] in ("done", "failed", "cancelled"):
+                batch.append(item)
+            _report_finished(batch)
+        except Exception as e:
+            log.warning(f"Черга: не вдалося сповістити про завершення: {e}")
         if item is None:
             _wake.wait(timeout=5)
             _wake.clear()

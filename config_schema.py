@@ -90,6 +90,7 @@ class StudioConfig(BaseModel):
     download_quality: str = Field(default="1080", pattern=r"^(best|1080|720)$")  # quality of the source video downloaded from a link
     daily_backup: bool = True       # copy the database and transcripts to backups/ once a day, keep 7
     keep_awake: bool = True         # Windows: do not let the laptop sleep while the queue has work
+    notify_done: bool = True        # Windows notification when the queue has finished (only from the studio's own window)
     wait_for_limit: bool = True     # Gemini limit exhausted: pause the queue and resume, instead of failing
     download_dir: str = ""          # where downloaded clips / ZIP / SRT are saved; "" = Downloads\Студія моментів
     download_ask_daily: bool = True   # on the first download of each day ask «Куди зберігати?» once
