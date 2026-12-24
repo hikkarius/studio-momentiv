@@ -163,6 +163,10 @@ def test_zip_leaves_out_a_failed_clip_and_lists_it(monkeypatch):
     assert [f["clip_index"] for f in job["failed"]] == [3]
     with zipfile.ZipFile(job["file"]) as zf:
         assert len(zf.namelist()) == 2
+    assert not any(c["downloads"] for c in db.get_candidate_clips(pid))  # made, not taken yet
+    assert client.get(f"/api/vertical-jobs/{job['id']}/file").status_code == 200
+    marks = {c["clip_index"]: c["downloads"] for c in db.get_candidate_clips(pid)}
+    assert marks[1]["9x16"]["at"] and marks[2]["9x16"]["end"] and marks[3] == {}  # only the clips inside
     r = client.get(f"/api/vertical-jobs/{job['id']}")
     assert r.json()["failed"][0]["error"] == "ffmpeg впав"
 

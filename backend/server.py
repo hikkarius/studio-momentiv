@@ -955,6 +955,7 @@ def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, par
     proj, target_clip = _get_project_and_clip(project_id, clip_index)
     target_clip = _part_clip(proj, target_clip, part)
     output_slice_path, slice_filename = _ensure_clip_file(project_id, proj, target_clip, raw=raw)
+    db.mark_downloaded(project_id, [clip_index], "16x9")
     return FileResponse(
         output_slice_path,
         media_type="video/mp4",
@@ -2224,6 +2225,7 @@ def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, 
         raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+    db.mark_downloaded(project_id, [clip_index], "9x16")
     # same URL, new settings = new file: never let the browser reuse an earlier download of this URL
     return FileResponse(path, media_type="video/mp4", filename=filename, headers={"Cache-Control": "no-store"})
 
@@ -2363,6 +2365,8 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
             job["error"] = _batch_error(job["failed"]) or "Жоден кліп не вдалося зробити."
             return
         os.replace(tmp_zip, zip_path)
+        job["made"] = [c["clip_index"] for c in written]
+        job["format"] = "9x16" if kind == "vertical" else "16x9"
         job["file"] = str(zip_path)
         job["status"] = "completed"
     except Exception as e:
@@ -2530,6 +2534,8 @@ def download_vertical_job(job_id: str):
     job = _vjobs.get(job_id)
     if not job or job.get("status") != "completed" or not os.path.exists(job.get("file", "")):
         raise HTTPException(status_code=404, detail="Архів ще не готовий.")
+    if job.get("made"):
+        db.mark_downloaded(job["project_id"], job["made"], job["format"])
     return FileResponse(job["file"], media_type=job.get("media_type") or "application/zip", filename=job["filename"])
 
 

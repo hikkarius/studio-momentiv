@@ -86,6 +86,14 @@ def test_mark_and_download_one_after_another(picking):
     expect(page.locator("#dlToast")).to_contain_text("Скачано 2 кліпи", timeout=15000)
     assert set(made) == wanted and len(names) == 2 and all(n.endswith("9x16.mp4") for n in names), names
     assert page.locator("#vxPickBar").is_hidden() and page.locator(".vx-pickc").count() == 0
+    expect(page.locator("#edList .ed-saved")).to_have_count(2)  # «скачано» on the two
+    assert card(page, 1).locator(".ed-saved").count() == 1 and card(page, 2).locator(".ed-saved").count() == 0
+    with db.get_db() as conn:  # new bounds: the saved file is no longer this clip, the mark goes
+        conn.execute("UPDATE candidate_clips SET start_sec = start_sec + 1 WHERE project_id = ? AND clip_index = ?", (PID, index_of(page, 1)))
+    page.reload()  # the open video comes back by itself
+    page.click("#edMode button[data-m='vx']")
+    expect(page.locator("#edList .ed-saved")).to_have_count(1)
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
     card(page, 2).click()  # a click opens clips again
     assert page.evaluate("Editor.state().clipIndex") == index_of(page, 2)
     assert not page.errors
@@ -107,6 +115,7 @@ def test_zip_from_the_list_and_select_all(picking):
     assert len(zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()) == 3
     expect(page.locator("#vxPickBar")).to_be_hidden()
     expect(page.locator("#vxLRows .vx-lok")).to_have_count(3)
+    expect(page.locator("#vxLRows .ed-saved")).to_have_count(3)
     assert not page.errors
 
 

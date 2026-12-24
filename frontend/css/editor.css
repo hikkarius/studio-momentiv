@@ -2025,3 +2025,6 @@
 .picking #vxLRows .vx-lrow > :first-child { position: relative; }
 @media (max-width: 760px) { .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run) > small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }
+
+/* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
+.ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }

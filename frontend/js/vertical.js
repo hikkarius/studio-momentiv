@@ -1864,7 +1864,7 @@ const Vertical = (() => {
       else state = `<span class="vx-lmuted">Не зроблено</span>`;
       return `<div class="vx-lrow" role="row" data-i="${c.clip_index}">` +
         `<span role="cell"><img class="vx-lthumb" alt="" loading="lazy" src="/api/projects/${ctx.pid()}/clips/${c.clip_index}/thumbnail"></span>` +
-        `<span role="cell"><button type="button" class="vx-lname" data-open="${c.clip_index}">№${c.num} ${escapeText(c.title || "")}<small>з ${fmt(c.start_sec)}</small></button></span>` +
+        `<span role="cell"><button type="button" class="vx-lname" data-open="${c.clip_index}">№${c.num} ${escapeText(c.title || "")}<small>з ${fmt(c.start_sec)}${ctx.savedAt(c) ? ` · <span class="ed-saved" title="Вертикальне 9:16 скачано ${ctx.savedAt(c)}">⬇ скачано</span>` : ""}</small></button></span>` +
         `<span role="cell" class="vx-lmuted">${fmt(Editor.playLen(c))}</span>` +
         `<span role="cell" class="vx-lhook">${hook ? escapeText(hook) : `<button type="button" data-hook="${c.clip_index}">${ideas ? "обрати з 3" : "обрати заголовок"}</button>`}</span>` +
         `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —", clipMode(c))}</select></span>` +
@@ -2458,5 +2458,5 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
+  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), paintSaved: () => { if (ctx && isList() && st.status) renderList(); }, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
 })();

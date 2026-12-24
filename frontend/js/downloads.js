@@ -157,6 +157,7 @@ const Downloads = (() => {
       if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();
       setFresh(fresh + 1);
+      document.dispatchEvent(new CustomEvent("studio:downloaded", { detail: url })); // «скачано» on the clips
       if (!quiet) toast(`Збережено: ${saved.name}`, "success", saved.path);
       return saved;
     } catch (err) {

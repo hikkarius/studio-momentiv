@@ -299,6 +299,27 @@ const Editor = (() => {
     });
   }
 
+  /** «24.12 о 11:50»: when the 9:16 of the clip was last downloaded, "" = never, or its bounds moved since (the file is another clip). */
+  function savedAt(c) {
+    const f = ((c && c.downloads) || {})["9x16"];
+    if (!f || Math.abs(f.start - c.start_sec) > 0.05 || Math.abs(f.end - c.end_sec) > 0.05) return "";
+    const d = new Date(f.at * 1000), two = (n) => String(n).padStart(2, "0");
+    return `${two(d.getDate())}.${two(d.getMonth() + 1)} о ${two(d.getHours())}:${two(d.getMinutes())}`;
+  }
+  /** A file has just been saved (downloads.js): a 9:16 video or an archive of them marks its clips at once. */
+  async function onDownloaded(url) {
+    const one = /^\/api\/projects\/([^/]+)\/clips\/(\d+)\/vertical\b/.exec(url), zip = /^\/api\/vertical-jobs\/\w+(?=\/file)/.exec(url);
+    let of = one && one[1], made = one ? [Number(one[2])] : [];
+    if (zip) {
+      const job = await api(zip[0]).catch(() => null); // which clips got into the archive
+      if (job && job.format === "9x16") { of = encodeURIComponent(job.project_id); made = job.made || []; }
+    }
+    if (!made.length || !st.project || of !== pid()) return;
+    st.clips.forEach((c) => { if (made.includes(c.clip_index)) c.downloads = { ...c.downloads, "9x16": { at: Date.now() / 1000, start: c.start_sec, end: c.end_sec } }; });
+    renderList();
+    if (typeof Vertical !== "undefined") Vertical.paintSaved();
+  }
+
   function renderList() {
     const L = $("edList");
     const hadFocus = L.contains(document.activeElement); // the rebuild must not drop the keyboard to <body>
@@ -318,7 +339,7 @@ const Editor = (() => {
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedAt(c) && st.mode === "vx" && !(pc && pc.k > 1) ? `<span class="ed-saved" title="Вертикальне 9:16 скачано ${savedAt(c)}">${isStory(c) || storyOf(c) ? "⬇" : c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : ""}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
       if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
@@ -2750,8 +2771,9 @@ const Editor = (() => {
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts, savedAt });
     }
+    document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderOverview(); renderTrack(); updateScroll(); } });

@@ -237,6 +237,10 @@ def init_db():
             # where the clip began when the AI found it; start_sec against it shows whether the author moved the start
             # (examples for start_check.py). NULL = found before this was saved, or a piece cut off another clip
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN found_start_sec REAL;")
+        if "downloads" not in columns:
+            # JSON: the last download of each format and the bounds the clip had then,
+            # {"16x9": {"at": unix time, "start": 12.0, "end": 41.0}, "9x16": {…}}
+            conn.execute("ALTER TABLE candidate_clips ADD COLUMN downloads TEXT NOT NULL DEFAULT '{}';")
         if "kind" not in columns:
             # '' = a short clip, 'story' = «Довга історія» (1–3 min), split_sec = where «Частина 2» starts,
             # story_view = 'whole' (one clip) or 'parts' (two clips)
@@ -508,6 +512,11 @@ def _clip_row(row: Any) -> Dict[str, Any]:
     except Exception:
         d["hashtags"] = []
     try:
+        dl = json.loads(d.get("downloads") or "{}")
+        d["downloads"] = dl if isinstance(dl, dict) else {}
+    except Exception:
+        d["downloads"] = {}
+    try:
         vo = json.loads(d.get("vertical_opts") or "{}")
         d["vertical_opts"] = vo if isinstance(vo, dict) else {}
     except Exception:
@@ -685,7 +694,7 @@ def unglue_clip(project_id: str, clip_index: int, at: float) -> Optional[List[Di
             else:
                 data = dict(row)
                 data.update(vals)
-                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None)
+                data.update(id=f"{project_id}_clip_{idx}", clip_index=idx, story_group=None, found_start_sec=None, downloads="{}")
                 conn.execute(f"INSERT INTO candidate_clips ({', '.join(data)}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
                 out.append(idx)
@@ -757,6 +766,7 @@ def split_clip(project_id: str, clip_index: int, cuts: List[float]) -> Optional[
                 data["id"] = f"{project_id}_clip_{idx}"
                 data["clip_index"] = idx
                 data["found_start_sec"] = None
+                data["downloads"] = "{}"
                 cols = ", ".join(data)
                 conn.execute(f"INSERT INTO candidate_clips ({cols}) VALUES ({', '.join('?' * len(data))})",
                              tuple(data.values()))
@@ -1214,6 +1224,15 @@ def list_recent_projects(limit: int = 25, include_test: Optional[bool] = None) -
                 break
 
         return result
+
+
+def mark_downloaded(project_id: str, clip_indexes: List[int], fmt: str) -> None:
+    """Remembers that these clips were downloaded, with their bounds now; fmt = "16x9" or "9x16"."""
+    with get_db() as conn:
+        for idx in clip_indexes:
+            conn.execute("UPDATE candidate_clips SET downloads = json_set(downloads, ?, "
+                         "json_object('at', ?, 'start', start_sec, 'end', end_sec)) WHERE project_id = ? AND clip_index = ?",
+                         (f'$."{fmt}"', round(time.time()), project_id, idx))
 
 
 def delete_project(project_id: str) -> bool:
