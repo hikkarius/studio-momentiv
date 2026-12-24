@@ -451,10 +451,10 @@ HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrowe
 # «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
 # real iPhone screenshots). Text that sits lower than `col` is kept narrower than the right-hand column of buttons.
 SAFE_ZONES: Dict[str, Dict[str, float]] = {
-    "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50},
-    "reels": {"right": 0.13, "left": 0.04, "col": 0.49},
-    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47},
-    "fb": {"right": 0.13, "left": 0.03, "col": 0.54},
+    "tiktok": {"right": 0.163, "left": 0.03, "col": 0.50, "bottom": 0.12},
+    "reels": {"right": 0.13, "left": 0.04, "col": 0.49, "bottom": 0.15},
+    "shorts": {"right": 0.165, "left": 0.045, "col": 0.47, "bottom": 0.145},
+    "fb": {"right": 0.13, "left": 0.03, "col": 0.54, "bottom": 0.115},
 }
 
 
@@ -953,6 +953,31 @@ def _apply_seg_frames(layout: Layout, halves: Dict[str, Any]) -> bool:
             p["one"] = list(h.get("one", (0.0, 0.0, 1.0)))
     layout.parts, layout.kind, layout.split = pieces, "mix", []
     return True
+
+
+SAFE_DEFAULT_GAP = 7.0  # % of the frame between the middle of the subtitles and the app's bottom panel: fits two big lines
+
+
+def whole_split(layout: Layout) -> bool:
+    """The screen is split for the whole clip (also when a half of one stretch was moved by hand: then the plan is parts)."""
+    return layout.kind == "split" or (layout.kind == "mix" and bool(layout.parts) and all(p["kind"] == "split" for p in layout.parts))
+
+
+def caption_pos(opts: Dict[str, Any], layout: Layout) -> float:
+    """
+    How low the subtitles stand, in % of the frame: the clip's own height, else a place off the faces — the seam
+    between two people, the place the stream layout leaves, or the style's default — kept above the app's bottom
+    panel when a safe zone is picked. The one rule for every render; vertical.js autoPos() is its twin for the phone.
+    """
+    if opts.get("pos") is not None:
+        return float(opts["pos"])
+    if whole_split(layout):
+        return 50.0
+    pos = layout.stream.get("pos")
+    if pos is None:
+        pos = (CAPTION_STYLES.get(opts.get("style") or "") or CAPTION_STYLES[DEFAULT_STYLE]).default_pos
+    zone = SAFE_ZONES.get(opts.get("safe") or "")
+    return float(min(pos, math.floor((1 - zone["bottom"]) * 100 - SAFE_DEFAULT_GAP + 1e-6)) if zone else pos)
 
 
 def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] = None) -> Layout:

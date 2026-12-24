@@ -1028,3 +1028,33 @@ def test_hook_sec_only_stored_for_five_seconds():
     assert "0:00:00.00,0:00:05.00,Hook" in ass
     assert vr.template_of({"hook": True, "hook_sec": 5})["hook_sec"] == 5
     assert "hook_sec" not in vr.apply_template({"hook_sec": 5}, {"hook": True})
+
+
+# ── how low the subtitles stand when nobody picked a height: one rule (caption_pos), autoPos() in vertical.js is its twin ──
+
+def test_caption_pos_is_off_the_faces():
+    o = vr.normalize_opts({})
+    split = [(0.3, 0.4, 0.5), (0.7, 0.4, 0.5)]
+    part = lambda kind, a, b: {"t0": a, "t1": b, "kind": kind, "split": split}  # noqa: E731
+    assert vr.caption_pos(o, vr.Layout("track")) == 80
+    assert vr.caption_pos(o, vr.Layout("blur")) == 80
+    assert vr.caption_pos(o, vr.Layout("split", split=split)) == 50
+    assert vr.caption_pos(o, vr.Layout("mix", parts=[part("split", 0, 3), part("one", 3, 6)])) == 80
+    # a half of one stretch moved by hand turns the plan into parts: the screen is still split, the text must not jump
+    assert vr.caption_pos(o, vr.Layout("mix", parts=[part("split", 0, 3), part("split", 3, 6)])) == 50
+    assert vr.caption_pos(o, vr.Layout("stream", stream={"pos": 34.0})) == 34
+    assert vr.caption_pos(vr.normalize_opts({"pos": 61}), vr.Layout("split", split=split)) == 61
+
+
+def test_caption_pos_keeps_the_default_above_the_apps_panel():
+    pos = {n: vr.caption_pos(vr.normalize_opts({"safe": n}), vr.Layout("track")) for n in vr.SAFE_ZONES}
+    assert pos == {"tiktok": 80, "reels": 78, "shorts": 78, "fb": 80}
+    assert vr.caption_pos(vr.normalize_opts({"safe": "reels", "pos": 84}), vr.Layout("track")) == 84  # picked by hand: kept
+
+
+def test_safe_zones_are_the_same_in_the_preview():
+    js = (Path(vr.__file__).parent / "frontend" / "js" / "safe_zone.js").read_text(encoding="utf-8")
+    for name, z in vr.SAFE_ZONES.items():
+        row = re.search(rf"\b{name}: \{{ (top: [^}}]*)\}}", js)[1]
+        shown = {k: float(v) for k, v in re.findall(r"(\w+): ([\d.]+)", row)}
+        assert {k: shown[k] for k in z} == z, name

@@ -1825,7 +1825,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         words = [] if title_only else _clip_caption_words(proj, clip, opts)
         if cuts_rel and words:
             words = pauses.remap_words(words, cuts_rel)
-        pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))
+        pos = vertical_render.caption_pos(opts, layout)
         ass = vertical_render.build_ass(
             words, duration, opts["style"], pos,
             hook=(opts["hook_text"] or clip.get("title")) if opts["hook"] else None,
