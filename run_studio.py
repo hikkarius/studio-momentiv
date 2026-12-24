@@ -255,10 +255,12 @@ def _make_notifier(window):
         form = window.native
 
         def _apply():
-            if ctypes.windll.user32.GetForegroundWindow() == form.Handle.ToInt32():
+            user32, hwnd = ctypes.windll.user32, form.Handle.ToInt32()
+            # a window that was just minimised can still be reported as the foreground one
+            if user32.GetForegroundWindow() == hwnd and not user32.IsIconic(hwnd):
                 return  # the user is looking at the studio: the page itself says it
             remove()
-            _flash_taskbar(form.Handle.ToInt32())
+            _flash_taskbar(hwnd)
             path = PROJECT_ROOT / "assets" / "icon.ico"
             icon = NotifyIcon()
             icon.Icon = Icon(str(path)) if path.exists() else SystemIcons.Application
