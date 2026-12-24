@@ -44,7 +44,7 @@
 ## Конвеєр аналізу
 
 `backend/job_runner.py` (одне відео): `utils.py` (ffmpeg, YouTube, дедуплікація) → `transcription.py` (Whisper, кеш `.transcript_cache/`)
-→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим; вибір і причина — колонки `search_mode`, `search_note`) → `clip_refiner.py` → `start_check.py` (лише інтерв'ю й подкасти: ще один прохід Gemini позначає кліпи, «незрозумілі без початку», і радить, звідки почати; колонка `unclear`, показ і кнопка «Почати раніше» — `renderUnclear` в `js/editor.js`; вимикач `gemini.check_start`) → клипи 16:9.
+→ `ai_selector.py` (Gemini, `gemini.candidate_models`) + `reactions.py` (підказки зі стрімів) + `format_detect.py` («Авто»: Gemini визначає формат за трьома уривками, запасний варіант — статистика тексту; підказка, який режим пошуку підходить шоу; текст у фінальному повідомленні; режим «Авто» сам обирає за ним режим; вибір і причина — колонки `search_mode`, `search_note`) → `clip_refiner.py` → `start_check.py` (лише інтерв'ю й подкасти: ще один прохід Gemini позначає кліпи, «незрозумілі без початку», і радить, звідки почати; колонка `unclear`, показ і кнопка «Почати раніше» — `renderUnclear` в `js/editor.js`; вимикач `gemini.check_start`) → `bounds_refine.py` (лише інтерв'ю й подкасти, перемикач `gemini.refine_bounds`, спершу вимкнений: сильніша модель ще раз обирає першу й останню фразу 15 найкращих кліпів; межі до й після — колонка `refined`, статистика — `scripts/bounds_stats.py`) → клипи 16:9.
 Допоміжне: `state.py` (Whisper/Gemini клієнти), `hwdec.py` (декодування на GPU), `core.py` (фасад), `constants.py`, `languages.py`,
 `mixed_language.py` (мова «Українська + російська»: Whisper обирає мову для кожної фрази, а не одну на все відео; викликається з `transcription.py`),
 `subtitles_generator.py` (SRT), `backend/preview_proxy.py` («легка копія» 720p для перегляду).
@@ -59,6 +59,7 @@
 | «Очистити непотрібне» (Налаштування → Диск): перегляд і прибирання сміття та старих 9:16 | `storage.plan_safe_cleanup` / `safe_cleanup`, `GET`/`POST /api/storage/safe-cleanup` у `queue_routes.py`, `Settings.safeClean` |
 | Налаштування: типові / користувача / ключ | `config.yaml` / `user_settings.json` / `.env` (`GEMINI_API_KEY`); читає `config_loader.py`, схема `config_schema.py` |
 | База (проєкти, кліпи, папки, налаштування кліпів) | `studio_data.db` (SQLite, WAL), код `backend/db.py` |
+| Архів вибору: що обрано, змінено й скачано у видалених відео + текст розмови (для статистики, лише локально) | таблиця `choice_archive` у `studio_data.db`, код `backend/choice_archive.py` |
 | Завантажені відео, музика користувача | `web_uploads/`, `web_uploads/music/` |
 | Результати: 16:9 кліпи, `vertical/` (чиститься при прибиранні диска), рамка вебки `stream.json` | `web_output/<id>/` |
 | Кеш транскрипції | `.transcript_cache/` |

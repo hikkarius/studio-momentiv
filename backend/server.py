@@ -751,6 +751,8 @@ def _purge_project(project_id: str) -> None:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
 
     source_path = proj.get("source_path")
+    # read first: the transcript is found by the source file, which goes away below
+    transcript = load_transcript_cache(source_path, any_model=True) if source_path and os.path.exists(source_path) else None
 
     # 1. Purge output directory (OUTPUT_DIR/{project_id} containing metadata, thumbnails, and slices)
     if output_dir.exists():
@@ -777,7 +779,7 @@ def _purge_project(project_id: str) -> None:
                 log.warning(f"Could not remove source video {source_path}: {e}")
 
     # 4. Remove all records from database
-    success = db.delete_project(project_id)
+    success = db.delete_project(project_id, transcript)
     if not success:
         raise HTTPException(status_code=404, detail="Помилка видалення з бази даних.")
 
@@ -1823,7 +1825,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         words = [] if title_only else _clip_caption_words(proj, clip, opts)
         if cuts_rel and words:
             words = pauses.remap_words(words, cuts_rel)
-        pos = opts["pos"] if opts["pos"] is not None else (50 if layout.kind == "split" else layout.stream.get("pos"))
+        pos = vertical_render.caption_pos(opts, layout)
         ass = vertical_render.build_ass(
             words, duration, opts["style"], pos,
             hook=(opts["hook_text"] or clip.get("title")) if opts["hook"] else None,
@@ -2365,9 +2367,9 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
             job["error"] = _batch_error(job["failed"]) or "Жоден кліп не вдалося зробити."
             return
         os.replace(tmp_zip, zip_path)
+        job["file"] = str(zip_path)
         job["made"] = [c["clip_index"] for c in written]
         job["format"] = "9x16" if kind == "vertical" else "16x9"
-        job["file"] = str(zip_path)
         job["status"] = "completed"
     except Exception as e:
         detail = e.detail if isinstance(e, HTTPException) else str(e)
