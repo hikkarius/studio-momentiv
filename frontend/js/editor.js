@@ -1340,6 +1340,22 @@ const Editor = (() => {
       toast("Не вдалося: " + err.message, true);
     }
   }
+  /** Ctrl+Z / Ctrl+Y for «Виправити імʼя в усьому відео»: the video gets back the corrections it had before (or after) it. */
+  async function namesGo(e, back) {
+    if (e.pid !== pid()) return;
+    try {
+      await api(`/api/projects/${pid()}/names`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: back ? e.before : e.after }) });
+      reloadText();
+      toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${e.label}`);
+    } catch (err) {
+      toast("Не вдалося: " + err.message, true);
+    }
+  }
+  /** The words of the video changed: step 1 and the captions of step 2 load them again. */
+  function reloadText() {
+    loadWords();
+    if (typeof Vertical !== "undefined") Vertical.onClip();
+  }
   /** Ctrl+Z / Ctrl+Y for a status change or a glue / split: the clip gets its old state back and opens again. */
   async function statusGo(back) {
     const e = (back ? sLog : sRedo).pop();
@@ -1347,6 +1363,7 @@ const Editor = (() => {
     (back ? sRedo : sLog).push(e);
     e.tick = ++tick;
     if (e.shape) { await shapeGo(e, back); return true; }
+    if (e.names) { await namesGo(e, back); return true; }
     const to = back ? e.prev : e.next;
     await mark(to, e.c, { undo: false, log: false });
     toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
@@ -1756,12 +1773,12 @@ const Editor = (() => {
     pop.innerHTML = `<div class="cap">«${esc(w.word)}» · ${fmt(w.start)}</div>
       <button class="ed-btn" type="button" role="menuitem" data-p="start">⇤ Почати з цього слова</button>
       <button class="ed-btn" type="button" role="menuitem" data-p="end">Закінчити цим словом ⇥</button>
-      ${inClip ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Слухати звідси</button>` : `<div class="cap">Поза кліпом. Щоб почути, спершу посунь дужку.</div>`}`;
-    pop.style.left = `${Math.max(8, Math.min(x, window.innerWidth - 240))}px`;
-    pop.style.top = `${Math.min(y + 12, window.innerHeight - 170)}px`;
+      ${inClip ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Слухати звідси</button>` : `<div class="cap">Поза кліпом. Щоб почути, спершу посунь дужку.</div>`}
+      ${/\p{L}/u.test(w.word) ? `<button class="ed-btn" type="button" role="menuitem" data-p="name">✎ Виправити імʼя в усьому відео</button>` : ""}`;
     pop.addEventListener("click", (ev) => {
       const a = ev.target.closest("[data-p]")?.dataset.p;
       if (!a) return;
+      if (a === "name") { openNameFix(w.word, x, y); return; }
       const c = clip();
       if (a === "start") {
         if (startAt(j) >= c.end_sec - MIN_LEN) toast("Це слово після кінця кліпу. Спершу посунь кінець.", true); else setBounds(startAt(j), c.end_sec);
@@ -1774,7 +1791,85 @@ const Editor = (() => {
     });
     $("editor").appendChild(pop);
     st.pop = pop;
+    placePop(pop, x, y);
     pop.querySelector("button").focus();
+  }
+  /** Under the click, but always whole on the screen. */
+  function placePop(pop, x, y) {
+    pop.style.left = `${Math.max(8, Math.min(x, window.innerWidth - pop.offsetWidth - 8))}px`;
+    pop.style.top = `${Math.max(8, Math.min(y + 12, window.innerHeight - pop.offsetHeight - 8))}px`;
+  }
+
+  /** «Виправити імʼя в усьому відео»: the right spelling, then every similar word of the video with a tick.
+   *  Only the author knows which of them are the same name, so nothing changes before the gold button. */
+  function openNameFix(word, x, y) {
+    closePop();
+    const was = word.replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, "");
+    const pop = document.createElement("form");
+    pop.className = "ed-wpop ed-names";
+    pop.id = "edPop";
+    pop.setAttribute("aria-label", "Виправити імʼя в усьому відео");
+    pop.innerHTML = `<label class="cap" for="edNameIn">Як правильно писати «${esc(was)}»?</label>
+      <input id="edNameIn" type="text" maxlength="60" autocomplete="off" spellcheck="false" value="${esc(was)}">
+      <div class="cap" id="edNameNote" role="status" hidden></div>
+      <div class="nm-list" id="edNameList" hidden></div>
+      <button class="ed-btn primary" type="submit" disabled>Виправити всюди</button>`;
+    const inp = pop.querySelector("input"), note = pop.querySelector("#edNameNote"), list = pop.querySelector(".nm-list"), go = pop.querySelector("[type=submit]");
+    let found = [], foundFor = "", timer = 0;
+    const ticked = () => found.filter((_, i) => list.querySelector(`input[data-i="${i}"]`)?.checked);
+    const say = (text) => { note.textContent = text; note.hidden = !text; };
+    const count = () => {
+      const n = ticked().reduce((s, f) => s + f.count, 0);
+      go.textContent = n ? `Виправити всюди (${n})` : "Виправити всюди";
+      go.disabled = !n;
+    };
+    const search = async () => {
+      const now = inp.value.trim();
+      if (now === foundFor) return;
+      foundFor = now;
+      found = []; list.hidden = true; list.innerHTML = ""; count(); say("");
+      if (!now || now === was) return;
+      try {
+        const d = await api(`/api/projects/${pid()}/names/lookalikes`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ was, now }) });
+        if (foundFor !== now || st.pop !== pop) return; // typed on, or closed
+        found = d.found;
+      } catch (e) {
+        if (foundFor === now && st.pop === pop) { foundFor = ""; say(e.message); placePop(pop, x, y); }
+        return;
+      }
+      list.innerHTML = found.map((f, i) => `<label><input type="checkbox" data-i="${i}" ${f.sure ? "checked" : ""}><span>${esc(f.was)} → <b>${esc(f.now)}</b></span>${f.count > 1 ? `<small>×${f.count}</small>` : ""}</label>`).join("");
+      list.hidden = false;
+      say(found.length > 1 ? "Зніми галочки там, де це інше слово" : "Схожих слів більше немає");
+      count();
+      placePop(pop, x, y);
+    };
+    inp.addEventListener("input", () => { go.disabled = true; clearTimeout(timer); timer = setTimeout(search, 300); });
+    list.addEventListener("change", count);
+    pop.addEventListener("submit", async (ev) => {
+      ev.preventDefault();
+      if (inp.value.trim() !== foundFor) { clearTimeout(timer); search(); return; } // Enter right after typing: show the list first
+      const picked = ticked();
+      if (!picked.length || go.disabled) return;
+      go.disabled = true;
+      const n = picked.reduce((s, f) => s + f.count, 0), label = `«${foundFor}» виправлено, слів: ${n}`;
+      try {
+        const d = await api(`/api/projects/${pid()}/names`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ names: Object.fromEntries(picked.map((f) => [f.was, f.now])) }) });
+        const entry = { names: true, pid: pid(), before: d.before, after: d.after, label, tick: ++tick };
+        sLog.push(entry);
+        sRedo.length = 0;
+        closePop();
+        reloadText();
+        toastUndo(label, () => { const k = sLog.indexOf(entry); if (k >= 0) { sLog.splice(k, 1); sRedo.push(entry); entry.tick = ++tick; } namesGo(entry, true); });
+      } catch (e) {
+        go.disabled = false;
+        say(e.message);
+      }
+    });
+    $("editor").appendChild(pop);
+    st.pop = pop;
+    placePop(pop, x, y);
+    inp.focus();
+    inp.select();
   }
   function closePop() { if (st.pop) { st.pop.remove(); st.pop = null; } }
 
