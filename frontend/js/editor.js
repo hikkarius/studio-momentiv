@@ -183,7 +183,7 @@ const Editor = (() => {
     return out;
   }
   const marksOf = (c) => { const p = piecesOf(c); return p.slice(1).filter((x, k) => Math.abs(p[k].b - x.a) < 0.01).map((x) => x.a); };
-  /** The piece with the white frame, or null. */
+  /** The picked piece, or null. */
   function pickedPiece(c = clip()) {
     if (!c || !st.piece || st.piece.c !== c) return null;
     const p = piecesOf(c);
@@ -933,6 +933,8 @@ const Editor = (() => {
     const W = T.clientWidth || 600;
     const p = (t) => ((tv(t) - vlo) / (vhi - vlo)) * 100;
     let h = `<canvas class="wave" aria-hidden="true"></canvas>`;
+    const pick = pickedPiece(c);
+    $("edDelPiece").disabled = !pick;
     const gp = partOf(c), gA = gp ? gp.m[0].start_sec : 0, gB = gp ? gp.m[gp.n - 1].end_sec : 0;
     // phrase cards (split at pauses), each laid out on time: the text, then its start time; every word is clickable
     phrasesOf(st.words).forEach(([j0, j1]) => {
@@ -950,7 +952,7 @@ const Editor = (() => {
       } else if (px >= 26) {
         inner = `<div class="tx dots">…</div>`;
       }
-      h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}" data-a="${a}" data-b="${b}"
+      h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}${pick ? (Math.min(b, pick.b) - Math.max(a, pick.a) >= Math.min(b - a, pick.b - pick.a) / 2 ? " lit" : " away") : ""}" data-a="${a}" data-b="${b}"
         style="left:${left}%;width:calc(${width}% - 3px)" title="${fmt(a)} – ${fmt(b)}">${inner}</div>`;
     });
     // a cut pause: a small square with ✂ between the phrases, and a hatched band on the wave
@@ -1035,7 +1037,6 @@ const Editor = (() => {
     h += `<div class="zph" id="edZph"></div>`;
     hidePhraseCard(true);
     T.innerHTML = h;
-    $("edDelPiece").hidden = !pickedPiece(c);
     renderStoryRibbon(c);
     // a phrase whose text does not fit gets the full text in a card above the track on hover
     T.querySelectorAll(".phr .tx").forEach((el) => {
@@ -1047,33 +1048,35 @@ const Editor = (() => {
     placePlayhead(video().currentTime || 0);
   }
 
-  /** The pieces on the track: a gold frame and the length of each, ✂ on every cut, «✂ −7,9 с» where a piece was deleted. */
+  /**
+   * The pieces on the track: separate bars with a gap at every cut (✂ shows under the mouse), a frame with handles on
+   * the picked one (the rest of the clip and its phrases fade), and a small ✂ on the join where a piece was deleted.
+   */
   function piecesHtml(c, p, lo, hi, W) {
-    const all = piecesOf(c), on = pickedPiece(c), rem = removedPieces(c);
+    const all = piecesOf(c), pick = pickedPiece(c), on = pick && all.find((x) => x.a === pick.a), rem = removedPieces(c);
     let h = "";
-    const plain = !(c.splits || []).length && !rem.length; // a glued clip that was never cut has its own labels already
-    if (all.length > 1) {
-      all.forEach((x) => {
-        if (x.b < lo || x.a > hi || (plain && x !== on && !(on && on.a === x.a))) return;
-        const sel = !!on && on.a === x.a, l = p(x.a), w = p(x.b) - l;
-        h += `<div class="pc${sel ? " on" : ""}" style="left:${l}%;width:${w}%"></div>`;
-        const play = x.b - x.a - (c.cuts_off ? 0 : savedCuts(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, x.b) - Math.max(a, x.a)), 0));
-        if (!plain && !partOf(c) && (w / 100) * W > 74) h += `<div class="pcl${sel ? " on" : ""}" style="left:${(p(Math.max(lo, x.a)) + p(Math.min(hi, x.b))) / 2}%">${fmt1(play)} с</div>`;
-      });
-    }
+    // half of the gap between two bars; none at the clip's own edges, where the yellow brackets stand
+    const box = (x) => `left:${p(x.a)}%;width:${p(x.b) - p(x.a)}%;--gl:${x === all[0] ? 0 : 5}px;--gr:${x === all[all.length - 1] ? 0 : 5}px`;
+    if (all.length > 1) all.forEach((x) => {
+      if (x.b < lo || x.a > hi) return;
+      h += `<div class="pc${on === x ? " on" : ""}" data-a="${x.a}" data-b="${x.b}" style="${box(x)}"></div>`;
+    });
     marksOf(c).forEach((t) => {
       if (t < lo || t > hi) return;
-      h += `<div class="sp" data-t="${t}" style="left:${p(t)}%" title="Розріз на ${fmt(t)}. Тягни: посунути. Клік: меню"><b>✂</b></div>`;
+      h += `<div class="sp" data-t="${t}" style="left:${p(t)}%" title="Розріз. Тягни: посунути. Клік: прибрати або зробити частини"><b>✂</b></div>`;
     });
-    let last = -1e9;
     rem.forEach(([a, b], k) => {
       if (b < lo || a > hi) return;
-      const x = p(b), tight = ((x - last) / 100) * W < 96 || rem[k + 1] && ((p(rem[k + 1][1]) - x) / 100) * W < 96;
-      last = x;
-      h += `<div class="rm${tight ? " tight" : ""}" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
-        + `<b title="Тут видалено ${fmt1(b - a)} с (${fmt(a)} – ${fmt(b)}). Клік: повернути">✂${tight ? "" : ` −${fmt1(b - a)} с`}</b><i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i></div>`;
+      h += `<div class="rm" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
+        + `<i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i><b title="Тут видалено ${fmt1(b - a)} с. Клік: повернути">✂<span>Повернути ${fmt1(b - a)} с</span></b></div>`;
     });
+    if (on && on.b > lo && on.a < hi) h += `<div class="pcf" style="${box(on)}"></div>`;
     return h;
+  }
+  /** The piece under the mouse lights up a little: it can be clicked. */
+  function hoverPiece(e) {
+    const T = $("edTrack"), t = e.type === "pointermove" && !st.drag && !st.scrub && !st.pdrag && !e.target.closest(".sp, .rm, .hd, .cut, .ch, .w") ? trackTime(e) : null;
+    T.querySelectorAll(".pc").forEach((el) => el.classList.toggle("hov", t != null && t >= Number(el.dataset.a) && t < Number(el.dataset.b)));
   }
 
   // ─── Moving around the track: wheel scrolls, Ctrl+wheel and − + zoom, the map above shows where you are ───
@@ -1227,6 +1230,7 @@ const Editor = (() => {
     const colIn = css.getPropertyValue("--ed-accent").trim() || "#d4a944";
     const colOut = css.getPropertyValue("--ed-faint").trim() || "#6b665e";
     const floor = L.floor, top = L.top;
+    const pick = cv.classList.contains("wave") ? pickedPiece(c) : null; // the wave outside the picked piece fades
     const step = 3;
     for (let x = 0; x < W; x += step) {
       const t0 = vt(lo + (x / W) * (hi - lo)), t1 = vt(lo + ((x + step) / W) * (hi - lo));
@@ -1239,7 +1243,7 @@ const Editor = (() => {
       const bh = Math.max(1.5, a * (H - 2));
       const tm = (t0 + t1) / 2;
       const inClip = tm >= c.start_sec && tm <= c.end_sec;
-      g.globalAlpha = inClip ? 0.7 : 0.45;
+      g.globalAlpha = !inClip ? 0.45 : !pick ? 0.8 : tm >= pick.a && tm < pick.b ? 1 : 0.35;
       g.fillStyle = inClip ? colIn : colOut;
       g.fillRect(x, (H - bh) / 2, step - 1, bh);
     }
@@ -1821,6 +1825,7 @@ const Editor = (() => {
   function onTrackMove(e) {
     if (st.sdrag) { moveSeam(e.clientX); return; }
     if (st.pdrag) { movePiece(e.clientX); return; }
+    hoverPiece(e);
     if (!st.drag && !st.scrub) showCutTip(e);
     if (st.cdrag) { moveCutEdge(e.clientX); return; }
     if (st.mdrag) { moveMuteEdge(e.clientX); return; }
@@ -2891,7 +2896,7 @@ const Editor = (() => {
   }
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
-  const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}`;
+  const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}:${JSON.stringify(removedPieces(c))}`; // a deleted piece takes its pauses along
   async function loadPausePreview(c) {
     const key = previewKey(c);
     if (st.pausePreviewLoading === key) return;
@@ -2899,6 +2904,7 @@ const Editor = (() => {
     clearTimeout(st.pausePreviewTimer);
     st.pausePreviewTimer = setTimeout(async () => {
       try {
+        await st.histSave; // the server counts with the pieces just deleted
         const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/pauses/preview`);
         st.pausePreview = { key, tempos: d.tempos };
         if (clip() === c && previewKey(c) === key) renderPauses();

@@ -36,18 +36,19 @@ def test_cut_pick_delete_and_undo(page, studio, project):
     assert abs(a - 36) < 0.7 and abs(b - 42) < 0.7
     assert len(db.get_candidate_clips(PROJECT_ID)) == n  # still one clip
     assert page.locator("#edTrack .pc").count() == 3 and page.locator("#edTrack .sp").count() == 2
-    assert page.locator("#edDelPiece").is_hidden()
+    assert page.locator("#edDelPiece").is_disabled()
     page.keyboard.press("Delete")  # nothing is picked: nothing happens
     _click_track(page, 39)
-    assert page.locator("#edTrack .pc.on").count() == 1 and page.locator("#edDelPiece").is_visible()
+    assert page.locator("#edTrack .pc.on").count() == 1 and page.locator("#edDelPiece").is_enabled()
+    assert page.locator("#edTrack .phr.lit").count() >= 1
     page.keyboard.press("Escape")
-    assert page.locator("#edDelPiece").is_hidden()
+    assert page.locator("#edDelPiece").is_disabled()
     _click_track(page, 39)
     page.keyboard.press("Delete")
     assert wait_for(page, lambda: clip(2)["removed"] == [[a, b]])
     assert (clip(2)["start_sec"], clip(2)["end_sec"], clip(2)["cuts"]) == (30.0, 50.0, [])
     mark = page.locator("#edTrack .rm b")
-    assert mark.inner_text().startswith("✂") and page.locator("#edTrack .sp").count() == 0
+    assert mark.text_content().startswith("✂") and page.locator("#edTrack .sp").count() == 0
     assert page.locator("#edLen").inner_text().startswith(f"{20 - (b - a):.1f}".replace(".", ","))
     assert page.locator("#edWords .ed-wgone").count() == 1
     page.keyboard.press("Control+KeyZ")
@@ -74,9 +75,9 @@ def test_first_piece_moves_the_start_and_edges_can_be_dragged(page, studio, proj
     page.click("#edDelPiece")
     assert wait_for(page, lambda: clip(2)["removed"] == [[a, b]])
     h = page.locator("#edTrack .rh[data-s='1']").bounding_box()
-    page.mouse.move(h["x"] + 6, h["y"] + 40)
+    page.mouse.move(h["x"] + 11, h["y"] + 4)
     page.mouse.down()
-    page.mouse.move(h["x"] + 90, h["y"] + 40, steps=6)
+    page.mouse.move(h["x"] + 95, h["y"] + 4, steps=6)
     page.mouse.up()
     assert wait_for(page, lambda: clip(2)["removed"][0][1] > b + 0.4)
     assert clip(2)["removed"][0][0] == a
@@ -106,4 +107,15 @@ def test_preview_jumps_over_the_deleted_piece(page, studio, project):
     page.keyboard.press("Space")
     page.wait_for_function("document.getElementById('edVideo').currentTime > 42.3", timeout=8000)
     assert not [t for t in page.evaluate("__seen") if 36.4 < t < 41.9]
+    assert not page.errors
+
+
+def test_pause_numbers_are_counted_again_after_a_delete(page, studio, project):
+    open_editor(page, studio)
+    asked = []
+    page.on("request", lambda r: asked.append(bool(clip(2)["removed"])) if r.url.endswith("/clips/2/pauses/preview") else None)
+    _three_pieces(page)
+    _click_track(page, 39)
+    page.keyboard.press("Delete")
+    assert wait_for(page, lambda: any(asked))  # asked when the piece is already deleted in the base
     assert not page.errors

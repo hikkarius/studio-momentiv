@@ -2037,28 +2037,42 @@
 .ed-wseam { display: inline-block; margin: 2px 4px 2px 0; padding: 0 8px; border-radius: var(--r-pill); font: 800 var(--fs-xs) var(--ed-sans);
   background: var(--ed-accent); color: var(--ed-accent-ink); vertical-align: middle; }
 
-/* Pieces of a clip (S cuts, a click picks, Del deletes): frames and ✂ on the wave, «✂ −7,9 с» where a piece is gone */
-.ed-track .pc { position: absolute; top: var(--wt); height: 30px; box-sizing: border-box; z-index: 3; pointer-events: none; border: 2px solid var(--ed-accent); border-radius: var(--r-md); }
-.ed-track .pc.on { top: 0; height: calc(var(--wt) + 32px); z-index: 7; border: 3px solid var(--ed-fg); background: color-mix(in srgb, var(--ed-fg) 10%, transparent); }
-.ed-track .pcl { position: absolute; top: calc(var(--wt) + 5px); transform: translateX(-50%); z-index: 5; pointer-events: none; padding: 1px 9px; border-radius: var(--r-pill); white-space: nowrap;
-  font: 600 var(--fs-xs)/18px var(--ed-sans); background: var(--ed-panel); color: var(--ed-fg); border: 1px solid var(--ed-line2); }
-.ed-track .pcl.on { z-index: 8; background: var(--ed-fg); color: var(--ed-panel); }
-.ed-track .sp { position: absolute; top: 0; height: 100%; width: 20px; margin-left: -10px; z-index: 8; cursor: ew-resize; }
-.ed-track .sp::before { content: ""; position: absolute; left: 7px; top: 0; bottom: 0; width: 6px; background: var(--ed-panel); }
-.ed-track .sp b { position: absolute; left: 0; top: calc(var(--wt) - 12px); width: 20px; height: 18px; display: grid; place-items: center; border-radius: var(--r-sm); font-size: var(--fs-xs); background: var(--ed-accent); color: var(--ed-accent-ink); }
-.ed-track .rm { position: absolute; top: 0; height: 100%; width: 4px; margin-left: -2px; z-index: 8; border-radius: 2px; background: var(--ed-accent); cursor: pointer; }
-.ed-track .rm b { position: absolute; left: 50%; top: calc(var(--wt) + 4px); transform: translateX(-50%); padding: 0 9px; border-radius: var(--r-pill); white-space: nowrap; font: 600 var(--fs-xs)/20px var(--ed-sans);
-  background: var(--ed-panel); color: var(--ed-accent-text); border: 1px solid var(--ed-accent); }
-.ed-track .rm.tight b { padding: 0 4px; }
-.ed-track .rm b:hover { background: var(--ed-accent); color: var(--ed-accent-ink); }
-.ed-track .rm .rh { position: absolute; top: 0; height: calc(var(--wt) - 2px); width: 9px; cursor: ew-resize; }
-.ed-track .rm .rh[data-s="0"] { right: 2px; } .ed-track .rm .rh[data-s="1"] { left: 2px; }
-.ed-track .rm .rh:hover { background: color-mix(in srgb, var(--ed-accent) 45%, transparent); }
-#editor .ed-delpiece { display: inline-flex; align-items: center; gap: 8px; height: 36px; padding: 0 18px; border: 0; border-radius: var(--r-pill); background: var(--danger-solid); color: var(--white);
-  font: 700 var(--fs-md) var(--ed-sans); white-space: nowrap; cursor: pointer; }
-#editor .ed-delpiece[hidden] { display: none; }
-#editor .ed-delpiece:hover { filter: brightness(1.12); }
-#editor .ed-delpiece kbd { color: inherit; background: none; border-color: currentColor; }
+/* Pieces of a clip (S cuts, a click picks, Del deletes): separate bars like on a CapCut track. The picked one has a frame
+   with handles and lights up with its phrases, the rest fades. The bars lie under the wave, the frame over it */
+.ed-track .pc, .ed-track .pcf { position: absolute; top: var(--wt); height: 30px; pointer-events: none; }
+.ed-track .pc { z-index: 1; }
+.ed-track:has(.pc) canvas.wave { z-index: 2; }
+.ed-track .pc::before, .ed-track .pcf::before { content: ""; position: absolute; inset: 0 var(--gr) 0 var(--gl); box-sizing: border-box; border-radius: var(--r-sm); }
+.ed-track .pc::before { background: color-mix(in srgb, var(--ed-accent) 32%, var(--ed-panel)); transition: background .12s; }
+.ed-track .pc.hov::before { background: color-mix(in srgb, var(--ed-accent) 46%, var(--ed-panel)); }
+.ed-track:has(.pcf) .pc:not(.on, .hov)::before { background: color-mix(in srgb, var(--ed-accent) 14%, var(--ed-panel)); }
+.ed-track .pc.on::before { background: color-mix(in srgb, var(--ed-accent) 36%, var(--ed-panel)); }
+.ed-track .pcf { z-index: 6; }
+.ed-track .pcf::before { border: solid var(--ed-accent-text); border-width: 2px 7px; }
+.ed-track .phr.away { opacity: .38; }
+.ed-track .phr.lit:not(.now) { border-color: var(--ed-accent); background: color-mix(in srgb, var(--ed-accent) 34%, var(--ed-panel)); }
+.ed-track .sp { position: absolute; top: calc(var(--wt) - 2px); height: 34px; width: 14px; margin-left: -7px; z-index: 7; cursor: ew-resize; }
+.ed-track .sp::before { content: ""; position: absolute; left: 2px; top: 0; bottom: 0; width: 10px; box-sizing: border-box; background: var(--ed-panel); }
+.ed-track .sp b, .ed-track .rm b { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; align-items: center; justify-content: center; box-sizing: border-box; min-width: 18px; height: 18px;
+  border-radius: var(--r-pill); font: 600 var(--fs-xs)/1 var(--ed-sans); white-space: nowrap; background: var(--ed-panel2); color: var(--ed-fg); border: 1px solid var(--ed-line2); }
+.ed-track .sp b { opacity: 0; transition: opacity .12s; }
+.ed-track .sp:hover b { opacity: 1; }
+.ed-track .rm { position: absolute; top: calc(var(--wt) - 2px); height: 34px; width: 10px; margin-left: -5px; z-index: 7; background: var(--ed-panel); cursor: pointer; }
+.ed-track .rm b { background: var(--ed-accent); border-color: var(--ed-accent); color: var(--ed-accent-ink); }
+.ed-track .rm b span { display: none; }
+.ed-track .rm:hover { z-index: 9; }
+.ed-track .rm b:hover { padding: 0 9px; gap: 5px; height: 22px; }
+.ed-track .rm b:hover span { display: inline; }
+.ed-track .rm .rh { position: absolute; top: 0; bottom: 0; width: 14px; cursor: ew-resize; }
+.ed-track .rm .rh[data-s="0"] { right: 1px; } .ed-track .rm .rh[data-s="1"] { left: 1px; }
+.ed-tools { grid-column: 2; display: inline-flex; gap: 6px; }
+#editor .ed-tool { display: inline-flex; align-items: center; gap: 7px; height: 30px; padding: 0 12px; box-sizing: border-box; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); color: var(--ed-fg);
+  font: 600 var(--fs-md)/1 var(--ed-sans); white-space: nowrap; cursor: pointer; }
+#editor .ed-tool svg { width: 15px; height: 15px; margin: 0; }
+#editor .ed-tool:hover:not(:disabled) { border-color: var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); }
+#editor .ed-tool:disabled { opacity: .4; cursor: default; }
+#editor #edDelPiece:enabled { border-color: var(--ed-accent); background: var(--ed-accent); color: var(--ed-accent-ink); }
+#editor #edDelPiece:hover:enabled { border-color: var(--danger-solid); background: var(--danger-solid); color: var(--white); }
 .ed-wgone { margin: 0 4px 0 0; padding: 0 8px; border-radius: var(--r-pill); border: 1px solid var(--ed-accent); background: none; color: var(--ed-accent-text); font: 600 var(--fs-xs)/18px var(--ed-sans); cursor: pointer; vertical-align: middle; }
 .ed-wgone:hover { background: var(--ed-accent); color: var(--ed-accent-ink); }
 .ed-markpop .ed-btn { text-align: left; } .ed-markpop .ed-btn span { display: grid; gap: 2px; }
