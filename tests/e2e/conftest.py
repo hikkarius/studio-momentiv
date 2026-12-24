@@ -83,7 +83,9 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
-@pytest.fixture(scope="session")
+# package, not session: the fakes below (transcript, Gemini, folders) must be undone right after the browser tests,
+# otherwise the unit tests that run later in the same pytest process get them too
+@pytest.fixture(scope="package")
 def studio(tmp_path_factory):
     """Runs the real app on a free port with test data; yields its base URL."""
     if not shutil.which("ffmpeg"):

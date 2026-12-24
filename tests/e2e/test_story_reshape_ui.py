@@ -154,6 +154,12 @@ def test_glue_list_shows_the_same_shelf_first(page, studio, story_project):
     assert not page.errors
 
 
+def _settled(page, n):
+    """The base has n clips and the strip shows it (2 = the glued frame is there): only then can Ctrl+Z undo it."""
+    assert wait_for(page, lambda: len(_clips()) == n)
+    assert wait_for(page, lambda: page.locator("#edList .ed-grp-lab", has_text="Склеєно").count() == 3 - n)
+
+
 def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, story_project):
     db.save_candidate_clips(PROJECT_ID, [
         {"start": 5.0, "end": 20.0, "score": 80, "title": "Перший"},
@@ -165,22 +171,22 @@ def test_ctrl_z_and_toast_undo_a_glue_and_ctrl_y_does_it_again(page, studio, sto
     page.hover("#edSubGlue")
     page.click("#edMergeAny")
     page.locator("#edMergePick button", has_text="Другий").click()
-    assert wait_for(page, lambda: len(_clips()) == 2)
+    _settled(page, 2)
     page.keyboard.press("Control+KeyZ")
-    assert wait_for(page, lambda: len(_clips()) == 3)
+    _settled(page, 3)
     assert next(c for c in _clips() if c["title"] == "Перший")["end_sec"] == 20.0
     page.keyboard.press("Control+KeyY")
-    assert wait_for(page, lambda: len(_clips()) == 2)
+    _settled(page, 2)
     page.keyboard.press("Control+KeyZ")
-    assert wait_for(page, lambda: len(_clips()) == 3)
+    _settled(page, 3)
     # the toast button right after a glue does the same
     page.locator("#edList .ed-row", has_text="Перший").click(button="right")
     page.hover("#edSubGlue")
     page.click("#edMergeAny")
     page.locator("#edMergePick button", has_text="Другий").click()
-    assert wait_for(page, lambda: len(_clips()) == 2)
+    _settled(page, 2)
     page.locator("#edToast .ed-toast-undo").click()
-    assert wait_for(page, lambda: len(_clips()) == 3)
+    _settled(page, 3)
     assert not page.errors
 
 
