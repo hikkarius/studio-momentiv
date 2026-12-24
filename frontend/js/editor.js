@@ -455,6 +455,7 @@ const Editor = (() => {
     const sig = (c.signals || []).filter((k) => SIGNALS[k])
       .map((k) => `<span class="ed-sig" title="${esc(SIGNALS[k][1])}">${esc(SIGNALS[k][0])}</span>`).join("");
     $("edWhy").innerHTML = (sig ? `<span class="ed-sigs">${sig}</span>` : "") + (c.reason ? `<b>Чому:</b> ${esc(c.reason)}` : "");
+    renderUnclear(c);
     renderStory(c);
     renderTranslation();
     renderRisk();
@@ -467,6 +468,17 @@ const Editor = (() => {
     if (!document.querySelector('#edVx .vx-pane[data-t="post"]').hidden) renderPostHook();
 
     renderTc();
+  }
+
+  /** «Без початку незрозуміло»: what the viewer misses and «Почати раніше». Shown while the start is where the AI judged it. */
+  function renderUnclear(c) {
+    const u = c.unclear || {}, on = u.at != null && Math.abs(c.start_sec - u.at) < 0.3;
+    $("edUnclear").hidden = !on;
+    if (!on) return;
+    $("edUnclearWhy").textContent = u.missing || "";
+    const b = $("edEarlier"), can = u.start != null && u.start < c.start_sec;
+    b.hidden = !can;
+    if (can) b.textContent = `Почати раніше · ${Math.max(1, Math.round(c.start_sec - u.start))} с`;
   }
 
   /** «📖 Довга історія»: the «Ціла | 2 частини» switch above the video. */
@@ -2778,6 +2790,10 @@ const Editor = (() => {
     $("edFold").addEventListener("click", () => setRail(!$("editor").classList.contains("rail-mini"), true));
     $("edGoNext").addEventListener("click", () => step(1));
     $("edKeep").addEventListener("click", () => mark("keep"));
+    $("edEarlier").addEventListener("click", () => {
+      const c = clip(), to = c && c.unclear ? c.unclear.start : null;
+      if (to != null && setBounds(to, c.end_sec)) seek(to);
+    });
     const T0 = $("edClipTitle");
     T0.addEventListener("keydown", (e) => {
       if (e.key === "Enter") { e.preventDefault(); T0.blur(); }

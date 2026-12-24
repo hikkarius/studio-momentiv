@@ -61,6 +61,8 @@ class GeminiConfig(BaseModel):
     rerank_full_text: bool = False
     # with rerank_full_text the re-ranking call goes to these stronger models first (busy → next → usual ones)
     rerank_models: List[str] = Field(default_factory=lambda: ["gemini-4-hydrogen", "gemini-3.6-flash"])
+    # interviews and podcasts: mark the clips that make no sense without the talk before them (start_check.py)
+    check_start: bool = True
     parallel_windows: int = Field(default=3, ge=1, le=8)
     thinking_level: str = Field(default="minimal", pattern=r"^(|minimal|low|medium|high)$")
     max_rpm_per_model: int = Field(default=12, ge=0, le=1000)
