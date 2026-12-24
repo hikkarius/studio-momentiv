@@ -2,6 +2,7 @@
 tests/e2e/test_home.py — the home page: first-run hero vs. the compact «Додай відео» block, the «Шукаю: …»
 line, video cards with a state badge and a «⋯» menu, search and sort once there are many videos.
 """
+import shutil
 import pytest
 
 from backend import db
@@ -165,3 +166,31 @@ def test_video_count_includes_the_queue(page, studio, project):
         assert page.locator("#historyCount").text_content() == "1 відео"
     finally:
         db.delete_queue_item("e2e_q1")
+
+
+def test_deleting_a_video_keeps_the_choices(page, studio, tmp_path):
+    """Deleted from the card's menu: the question says the choice stays, the file goes, the archive has the marks."""
+    from backend import choice_archive
+    src = tmp_path / "gone.mp4"
+    shutil.copy(studio["video"], src)
+    db.create_project("e2e_gone", "Відео на видалення", str(src), 40)
+    db.save_candidate_clips("e2e_gone", [{"start": 2, "end": 12, "title": "Беру"}, {"start": 15, "end": 25, "title": "Ні"}])
+    db.update_project_status("e2e_gone", "ready")
+    db.update_clip_fields("e2e_gone", 2, review_status="drop")
+    assert page.request.get(studio["url"] + "/api/projects/e2e_gone/clips/1/download").ok
+    page.goto(studio["url"] + "/")
+    card = page.locator(".video-card", has_text="Відео на видалення")
+    card.wait_for()
+    card.hover()
+    card.locator(".vc-dots").click()
+    card.locator(".vc-menu button", has_text="Видалити").click()
+    ask = page.get_by_text("Твій вибір кліпів збережеться")
+    ask.wait_for()
+    page.screenshot(path=str(tmp_path / "ask.png"))
+    page.get_by_role("button", name="Видалити", exact=True).last.click()
+    card.wait_for(state="detached")
+    assert not src.exists()
+    with db.get_db() as conn:
+        [v] = [v for v in choice_archive.load(conn) if v["project_id"] == "e2e_gone"]
+    assert '"16x9"' in v["clips"][0]["downloads"] and v["clips"][1]["review_status"] == "drop"
+    assert not page.errors

@@ -45,7 +45,7 @@ FILTER_CHOICES = [
 _EDITABLE_SETTINGS = {
     "whisper": {"model", "language"},
     "clips": {"default_min_len", "default_max_len", "max_overlap_sec", "longer_auto", "merge_adjacent"},
-    "gemini": {"rerank", "rerank_full_text"},
+    "gemini": {"rerank", "rerank_full_text", "refine_bounds"},
     "studio": {"default_clips", "default_filter", "cleanup_days", "daily_backup", "keep_awake",
                "wait_for_limit", "find_stories", "auto_pauses", "download_dir", "download_ask_daily", "download_asked_on", "download_quality", "ui_zoom"},
 }

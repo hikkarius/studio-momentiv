@@ -338,3 +338,15 @@ def test_file_that_does_not_fit_is_not_sent(page, studio, project, monkeypatch, 
     assert row.locator("[data-free-space]").count() == 1
     assert sent == []
     assert not page.errors
+
+
+def test_interview_bounds_switch_is_off_at_first_and_saves(page, studio):
+    page.goto(studio["url"] + "/")
+    page.click("#homeMenuBtn")
+    page.click("#btnOpenSettings")
+    page.click(".settings-tabs [data-tab=ai]")
+    page.wait_for_selector("[data-key='gemini.refine_bounds']", state="attached")
+    assert not page.is_checked("[data-key='gemini.refine_bounds']")
+    with page.expect_response(lambda r: "/api/settings" in r.url and r.request.method != "GET" and r.ok):
+        page.click("[data-key='gemini.refine_bounds']")
+    assert config_loader.app_config.gemini.refine_bounds is True

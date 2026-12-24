@@ -390,6 +390,17 @@ def _fit(aspect: float, box: Box, focus: Tuple[float, float], zoom: float = 1.0,
     return (x, y, w, h)
 
 
+PIP_POS = 80.0  # where the subtitles stand by default (vertical_render.CaptionStyle.default_pos)
+
+
+def _off_window(pos: float, y: int, h: int) -> float:
+    """Subtitles never stand on the streamer's face by default: over the webcam window they go right above it."""
+    above = 100 * y / OUT_H - 6
+    if 100 * y / OUT_H < pos + 5 and 100 * (y + h) / OUT_H > pos - 5 and above >= 20:
+        return _jsround(10 * above) / 10
+    return pos
+
+
 def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w: int, src_h: int,
          look: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """
@@ -470,6 +481,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         pos = _jsround(10 * min(85.0, 100 * (max(py + ph, gd[1] + gd[3]) + 150) / OUT_H)) / 10  # under both
         if lk["divider"]:
             divider = [px, py + ph - 3, pw, 6]
+        pos = _off_window(pos, py, ph)
         nick_at = (px + NICK_TOP[0], py + NICK_TOP[1])
     else:  # pip
         b = PIP_BORDER if color else 0
@@ -482,6 +494,8 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         parts.append({**part("game", game["src"], game["dst"]), "win": game["win"]})
         parts.append(part("cam", _fit(cb[2] / cb[3], cb, f, lk["cam_zoom"]), (px, py, ow, oh), b,
                           PIP_RADIUS if lk["round"] else 0))
+        if _off_window(PIP_POS, py, oh) != PIP_POS:
+            pos = _off_window(PIP_POS, py, oh)  # the window was moved down, where the subtitles stand
         if py < OUT_H * 0.3:
             hook_pos = _jsround(10 * min(80.0, 100 * (py + oh + 40) / OUT_H)) / 10  # the title goes under the window
         # under the window, or above it when the window is at the bottom

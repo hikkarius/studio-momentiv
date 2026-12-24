@@ -663,3 +663,12 @@ def test_whole_frame_chosen_for_the_video_beats_an_old_webcam_search(tmp_path):
     assert server._clip_vertical_opts(pid, {"vertical_opts": {}})["frame"] == "blur"
     server._stream_path(pid).write_text(json.dumps({**info, "v": streamer.DETECT_VERSION}), encoding="utf-8")
     assert server._clip_vertical_opts(pid, {"vertical_opts": {}})["frame"] == "stream"  # picked by the user since
+
+
+def test_default_subtitles_leave_a_webcam_window_moved_down():
+    """«Гра на весь екран»: the window dragged to the bottom would lie under the subtitles: they go above it."""
+    cam = [0.02, 0.66, 0.26, 0.3]
+    assert streamer.plan(cam, None, 1920, 1080, {"layout": "pip"})["pos"] is None  # window on top: the usual height
+    sp = streamer.plan(cam, None, 1920, 1080, {"layout": "pip", "pip_y": 0.75})
+    win = next(p for p in sp["parts"] if p["role"] == "cam")["dst"]
+    assert sp["pos"] == pytest.approx(100 * win[1] / 1920 - 6, abs=0.1)
