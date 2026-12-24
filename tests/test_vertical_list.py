@@ -163,8 +163,33 @@ def test_zip_leaves_out_a_failed_clip_and_lists_it(monkeypatch):
     assert [f["clip_index"] for f in job["failed"]] == [3]
     with zipfile.ZipFile(job["file"]) as zf:
         assert len(zf.namelist()) == 2
+    assert not any(c["downloads"] for c in db.get_candidate_clips(pid))  # made, not taken yet
+    assert client.get(f"/api/vertical-jobs/{job['id']}/file").status_code == 200
+    marks = {c["clip_index"]: c["downloads"] for c in db.get_candidate_clips(pid)}
+    assert marks[1]["9x16"]["at"] and marks[2]["9x16"]["end"] and marks[3] == {}  # only the clips inside
     r = client.get(f"/api/vertical-jobs/{job['id']}")
     assert r.json()["failed"][0]["error"] == "ffmpeg впав"
+
+
+def test_zip_of_chosen_clips_can_be_stopped(monkeypatch):
+    pid = _project()
+    made = []
+
+    def stop_after_first(project_id, proj, clip, subs, title_only=False):
+        made.append(clip["clip_index"])
+        job_id = next(k for k, j in server._vjobs.items() if j["project_id"] == pid and j["status"] == "running")
+        assert client.post(f"/api/vertical-jobs/{job_id}/cancel").status_code == 200
+        path, name = server._vertical_target(project_id, clip, subs)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"mp4")
+        return str(path), name
+
+    monkeypatch.setattr(server, "_ensure_vertical", stop_after_first)
+    job = _wait(client.post(f"/api/projects/{pid}/export-vertical-zip", json={"subs": True, "clips": [1, 3]}).json()["id"])
+    assert job["status"] == "cancelled" and len(made) == 1 and not job["file"]
+    assert not list(server._safe_project_output_dir(pid).glob("*.zip"))
+    assert client.get(f"/api/vertical-jobs/{job['id']}/file").status_code == 404
+    assert client.post("/api/vertical-jobs/nope/cancel").status_code == 404
 
 
 def test_zip_with_no_clip_made_fails_honestly(monkeypatch):
