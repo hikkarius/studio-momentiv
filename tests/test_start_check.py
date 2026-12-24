@@ -106,7 +106,7 @@ def test_only_ordinary_talks_are_checked(monkeypatch, mode, picked, on, checked)
     from format_detect import Pick
     monkeypatch.setattr(job_runner, "pick_mode", lambda *a, **k: Pick(picked))
     monkeypatch.setattr(job_runner.app_config.gemini, "check_start", on)
-    assert job_runner.wants_start_check(mode, job_runner.resolve_filter_mode(mode) if mode != "Auto" else picked,
+    assert job_runner.is_ordinary_talk(mode, job_runner.resolve_filter_mode(mode) if mode != "Auto" else picked,
                                         [], 600.0) is checked
 
 

@@ -11,6 +11,12 @@ window.VerticalGeometry = (function () {
     nick: "", nick_style: "twitch", nick_x: null, nick_y: null };
   const SIZE_KEYS = ["share", "cam_zoom", "game_zoom", "cam_fx", "cam_fy", "game_x", "game_y", "pip_x", "pip_y", "pip_w", "game_w", "game_cx", "game_cy", "game_box", "full_win"];
   const FRAME_COLORS = { none: null, white: "FFFFFF", cam: "9146FF", gold: "E6C068" };
+  const PIP_POS = 80;  // where the subtitles stand by default (streamer.PIP_POS)
+  /** Subtitles never stand on the streamer's face by default: over the webcam window they go right above it (streamer._off_window). */
+  function offWindow(pos, y, h) {
+    const above = (100 * y) / OH - 6;
+    return (100 * y) / OH < pos + 5 && (100 * (y + h)) / OH > pos - 5 && above >= 20 ? Math.round(10 * above) / 10 : pos;
+  }
   const PIP_BORDER = 6, PIP_RADIUS = 28, NICK_TOP = [36, 48];
   // streamer.NICK_STYLES: canvas font, size, uppercase, padding x, padding y, icon width
   const NICK_STYLES = { twitch: ["900", "VX Rubik Black", 42, false, 18, 8, 44], neon: ["900", "VX Unbounded", 38, true, 12, 10, 0],
@@ -152,6 +158,7 @@ window.VerticalGeometry = (function () {
       const gd = gw.dst;
       pos = Math.round(10 * Math.min(85, 100 * (Math.max(py + ph, gd[1] + gd[3]) + 150) / OH)) / 10;
       if (lk.divider) divider = [px, py + ph - 3, pw, 6];
+      pos = offWindow(pos, py, ph);
       at = [px + NICK_TOP[0], py + NICK_TOP[1]];
     } else {
       const b = color ? PIP_BORDER : 0;
@@ -162,6 +169,7 @@ window.VerticalGeometry = (function () {
       bg = gw.bg;
       parts.push({ ...part("game", gw.src, gw.dst), win: gw.win });
       parts.push(part("cam", fit(cb[2] / cb[3], cb, f, lk.cam_zoom), [px, py, ow, oh], b, lk.round ? PIP_RADIUS : 0));
+      if (offWindow(PIP_POS, py, oh) !== PIP_POS) pos = offWindow(PIP_POS, py, oh);  // the window was moved down, where the subtitles stand
       if (py < OH * 0.3) hookPos = Math.round(10 * Math.min(80, 100 * (py + oh + 40) / OH)) / 10;
       const nh = nickSize(lk.nick || "x", lk.nick_style)[1];
       at = py + oh + 14 + nh < OH - 40 ? [px + 8, py + oh + 14] : [px + 8, Math.max(0, py - 14 - nh)];
