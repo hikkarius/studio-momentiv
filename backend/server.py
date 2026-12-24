@@ -1035,6 +1035,33 @@ def update_clip(project_id: str, clip_index: int, payload: ClipUpdateRequest):
     return {"status": "updated", "clip": clip, "freed_bytes": freed}
 
 
+class ClipStateRow(BaseModel):
+    clip_index: int
+    review_status: str = Field(pattern=r"^(|keep|done|drop)$")
+    drop_reason: str = Field(default="", pattern=rf"^(|{'|'.join(db.DROP_REASONS)})$")
+    reserve: bool = False  # True only when «Повернути» puts a clip back to «Запас»
+
+
+class ClipStatesRequest(BaseModel):
+    clips: List[ClipStateRow] = Field(min_length=1, max_length=500)
+
+
+@app.post("/api/projects/{project_id}/clip-states")
+def update_clip_states(project_id: str, payload: ClipStatesRequest):
+    """«Вибрати кілька»: the state of many clips at once; each row has its own state, so «Повернути» is the same call."""
+    _validate_project_id(project_id)
+    known = {c["clip_index"] for c in db.get_candidate_clips(project_id)}
+    if any(r.clip_index not in known for r in payload.clips):
+        raise HTTPException(status_code=404, detail="Кліп не знайдено. Онови сторінку.")
+    freed = 0
+    for r in payload.clips:
+        db.update_clip_fields(project_id, r.clip_index, review_status=r.review_status, drop_reason=r.drop_reason,
+                              reserve=r.reserve and not r.review_status)
+        if r.review_status in db.FREED_STATUSES:
+            freed += _drop_clip_files(project_id, r.clip_index, vertical=True)
+    return {"status": "updated", "freed_bytes": freed}
+
+
 def _drop_clip_files(project_id: str, clip_index: int, vertical: bool = False) -> int:
     """Deletes cached 16:9 slices and SRTs of a clip (and its 9:16 renders when vertical=True). Returns freed bytes."""
     out_dir = _safe_project_output_dir(project_id)

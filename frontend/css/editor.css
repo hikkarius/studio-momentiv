@@ -514,6 +514,7 @@
 .ed-list.dragging { cursor: grabbing; scroll-behavior: auto; }
 .ed-list.dragging .ed-row { pointer-events: none; }
 .ed-row { flex: none; width: 240px; display: grid; grid-template-columns: 100px minmax(0, 1fr); border-radius: var(--r-md); border: 1px solid var(--ed-line); background: var(--ed-panel); overflow: hidden; cursor: pointer; }
+.ed-row.saved { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
 .ed-row:hover, .ed-row.ctx { border-color: var(--ed-muted); }
 .ed-row.ctx { box-shadow: 0 0 0 1.5px var(--ed-muted); }
 .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
@@ -821,6 +822,7 @@
 .ed-sbtn[data-s="done"] { border-color: var(--ed-done); background: var(--ed-done-soft); }
 .ed-sbtn[data-s="drop"] { border-color: var(--ed-drop); background: var(--ed-drop-soft); }
 .ed-sbtn.sm { padding: 6px 12px; font-size: var(--fs-md); }
+.ed-actsbtn { justify-content: center; min-width: 44px; font-weight: 800; }
 .ed-stage-head .ed-sbtn { flex: none; padding: 4px 11px; font-size: var(--fs-sm); }
 .ed-smenu { position: fixed; z-index: 90; width: 300px; padding: 6px; border-radius: var(--r-lg); background: var(--ed-panel); border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
 .ed-smenu[hidden] { display: none; }
@@ -829,7 +831,7 @@
 .ed-smenu button[aria-checked="true"] { background: var(--ed-panel2); box-shadow: inset 3px 0 0 var(--ed-accent); }
 .ed-smenu span { display: flex; flex-direction: column; } .ed-smenu b { font-size: var(--fs-md); } .ed-smenu small { color: var(--ed-muted); font-size: var(--fs-sm); }
 .ed-smenu span span { display: inline; } .ed-smenu hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--ed-line); }
-#edStatusMenu [role="menuitem"] .ed-sdot[data-s=""]:not(#edMenuDot) { display: none; } /* a dot means a state, actions have none */
+#edStatusMenu [role="menuitem"] .ed-sdot[data-s=""] { display: none; } /* a dot means a state, actions have none */
 .ed-mpick { width: 340px; max-height: min(70vh, 460px); overflow-y: auto; }
 .ed-mpick h4 { margin: 4px 12px 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); }
 .ed-mpick button:disabled { opacity: .45; cursor: not-allowed; }
@@ -2045,6 +2047,11 @@
 .vx-pickbar > b { font-size: var(--fs-lg); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vx-pickbar.run > small { text-align: left; font-variant-numeric: tabular-nums; }
+.vx-pickto { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
+.vx-pickto[hidden], .vx-pickto > [hidden], #vxPickMenu [hidden] { display: none; }
+.vx-pickto small { color: var(--ed-muted); font-size: var(--fs-sm); }
+.vx-pickmn { padding: 8px 12px; font-weight: 700; border-bottom: 1px solid var(--ed-line); margin-bottom: 6px; }
+@media (max-width: 1500px) { .vx-pickbar { gap: 7px; } .vx-pickto { padding-left: 8px; gap: 5px; } .vx-pickbar:not(.run, .busy) > small { visibility: hidden; } }
 .vx-pickprog { flex: 0 1 260px; height: 6px; border-radius: var(--r-pill); background: var(--ed-line); overflow: hidden; }
 .vx-pickprog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .4s; }
 .vx-pickc { position: absolute; top: 5px; right: 5px; z-index: 2; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--white); background: rgb(var(--scrim-rgb) / .45); color: var(--ed-accent-ink); display: grid; place-items: center; font: 800 var(--fs-sm)/1 var(--ed-sans); pointer-events: none; }
@@ -2056,8 +2063,10 @@
 .picking #vxLRows .vx-lrow { cursor: pointer; }
 .picking #vxLRows .vx-lrow.picked { background: var(--ed-accent-soft); }
 .picking #vxLRows .vx-lrow > :first-child { position: relative; }
-@media (max-width: 760px) { .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run) > small { display: none; } }
+@media (max-width: 760px) { .vx-pickbar, .vx-pickto { flex-wrap: wrap; } .vx-pickto { padding-left: 0; border-left: 0; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }
 
 /* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
+.ed-saved.under { grid-column: 1; grid-row: 2; place-self: center; padding: 3px 9px; border-radius: var(--r-pill); background: var(--ok-soft); font-size: var(--fs-xs); }
+.ed-row:has(> .under) { grid-template-rows: auto 1fr; } .ed-row:has(> .under) > .ed-rb { grid-column: 2; grid-row: 1 / span 2; }

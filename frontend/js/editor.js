@@ -327,20 +327,23 @@ const Editor = (() => {
     L.innerHTML = "";
     const vis = stripClips();
     const lis = new Map();
+    const roomy = vis.some((i) => trTitle(st.clips[i])); // titles with a translation make the cards tall: there is an empty place under the picture
     vis.forEach((i) => {
       const c = st.clips[i];
       const r = c.review_status || "";
       const li = document.createElement("li");
-      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "");
+      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "") + (st.mode === "vx" && savedAt(c) ? " saved" : "");
       li.tabIndex = 0;
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
+      const savedTag = (pc, under) => (st.mode === "vx" && savedAt(c) && under === roomy && !(pc && pc.k > 1)
+        ? `<span class="ed-saved${under ? " under" : ""}" title="Вертикальне 9:16 скачано ${savedAt(c)}">${!under && (isStory(c) || storyOf(c)) ? "⬇" : !under && c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : "");
       const html = (pc) => `<div class="ed-th"><img data-thumb="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false">
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedAt(c) && st.mode === "vx" && !(pc && pc.k > 1) ? `<span class="ed-saved" title="Вертикальне 9:16 скачано ${savedAt(c)}">${isStory(c) || storyOf(c) ? "⬇" : c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : ""}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedTag(pc, false)}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>${savedTag(pc, true)}`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
       if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
@@ -1391,6 +1394,7 @@ const Editor = (() => {
     e.tick = ++tick;
     if (e.shape) { await shapeGo(e, back); return true; }
     if (e.names) { await namesGo(e, back); return true; }
+    if (e.many) { await manyGo(e, back); return true; }
     const to = back ? e.prev : e.next;
     await mark(to, e.c, { undo: false, log: false, reason: back ? e.prevWhy : e.why });
     toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: №${e.c.num} — «${STATUS[to]}»`);
@@ -2080,6 +2084,112 @@ const Editor = (() => {
     renderList();
   }
 
+  const manyWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "кліп" : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "кліпи" : "кліпів");
+  const stateRow = (c) => ({ clip_index: c.clip_index, review_status: c.review_status || "", drop_reason: c.drop_reason || "", reserve: !!c.reserve });
+  function putStates(rows) {
+    const by = new Map(rows.map((r) => [r.clip_index, r]));
+    st.clips.forEach((c) => { const r = by.get(c.clip_index); if (r) { c.review_status = r.review_status; c.drop_reason = r.drop_reason; c.reserve = r.reserve ? 1 : 0; } });
+    renderList(); renderOverview(); renderDetails();
+  }
+  const sendStates = (rows) => api(`/api/projects/${pid()}/clip-states`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clips: rows }) });
+  /** «Вибрати кілька»: one state for all these clips, undone together (each clip gets its own old state back). */
+  async function markMany(status, clips, reason = "") {
+    const moved = clips.filter((c) => (c.review_status || "") !== status || (!status && c.reserve)), n = moved.length;
+    if (!n) return;
+    const here = pid(), vis = stripClips();
+    if (moved.includes(clip()) && vis.includes(st.cur)) st.anchor = vis.indexOf(st.cur);
+    const before = moved.map(stateRow), after = before.map((r) => ({ ...r, review_status: status, drop_reason: status === "drop" ? reason : "", reserve: false }));
+    const opened = clip()?.clip_index, name = shelfName(status || "new");
+    putStates(after);
+    if (moved.includes(clip()) && !stripClips().includes(st.cur)) { // the open clip left the shelf: the next one of it opens
+      const rest = vxEmpty() ? [] : stripClips();
+      if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
+    }
+    const label = `${n} ${manyWord(n)} → «${name}»${reason ? `: ${DropReason.label(reason)}` : ""}`;
+    const sent = sendStates(after); // Ctrl+Z works at once and waits for this answer
+    const entry = { many: true, pid: here, before, after, opened, label, tick: ++tick, saved: sent.then(() => true, () => false) };
+    sLog.push(entry);
+    sRedo.length = 0;
+    try {
+      const freed = (await sent).freed_bytes || 0;
+      if (!sLog.includes(entry)) return; // undone while it was being saved
+      if (here === pid()) toastUndo(label + (freed ? `. Звільнено ${kb(freed)}` : ""), () => { const k = sLog.indexOf(entry); if (k >= 0) { sLog.splice(k, 1); sRedo.push(entry); entry.tick = ++tick; } manyGo(entry, true); });
+    } catch (e) {
+      [sLog, sRedo].forEach((l) => { if (l.includes(entry)) l.splice(l.indexOf(entry), 1); });
+      if (here === pid()) putStates(before);
+      toast("Не вдалося змінити стан: " + e.message, true);
+    }
+  }
+  /** «↶ Повернути» / Ctrl+Z / Ctrl+Y for markMany. */
+  async function manyGo(e, back) {
+    if (e.pid !== pid()) return;
+    const rows = back ? e.before : e.after;
+    if (!(await e.saved) || e.pid !== pid()) return;
+    try {
+      await sendStates(rows);
+      if (e.pid !== pid()) return;
+      putStates(rows);
+      const vis = vxEmpty() ? [] : stripClips(), was = st.clips.findIndex((c) => c.clip_index === e.opened);
+      if (back && vis.includes(was)) select(was);
+      else if (vis.length && !vis.includes(st.cur)) select(vis[0]);
+      toast(`${back ? "↶ Скасовано" : "↷ Повернуто"}: ${e.label}`);
+    } catch (err) {
+      toast("Не вдалося: " + err.message, true);
+    }
+  }
+  /** A state picked for the marked clips, by a button or a key. Step 1 asks once why «Не беру», as it does for one clip. */
+  function pickMany(status, clips) {
+    if (status === "drop" && DropReason.asking()) { DropReason.answer(""); return; } // N once more: no reason
+    DropReason.cancel();
+    if (!clips.length) return;
+    if (status !== "drop" || st.mode === "vx") { markMany(status, clips); return; }
+    closePop();
+    video().pause();
+    DropReason.ask(0, (reason) => markMany("drop", clips, reason), `${clips.length} ${manyWord(clips.length)}`);
+  }
+  /** «Прибрати паузи» in many clips, one after another. Clips whose pauses are cut out already stay as the author left them. */
+  async function pausesMany(clips, onStep) {
+    const here = pid(), { gap, keep } = PAUSE_MODES[pauseMode()], undo = [];
+    let sec = 0, error = "";
+    for (const [i, c] of clips.entries()) {
+      onStep(i);
+      if (!c.cuts_off && savedCuts(c).some((x) => !isSeam(x))) continue;
+      histOf(c); // the starting point for Ctrl+Z
+      const was = { cuts: c.cuts || [], cuts_off: !!c.cuts_off };
+      try {
+        const d = await api(`/api/projects/${here}/clips/${c.clip_index}/pauses`, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ min_gap: gap, keep }),
+        });
+        if (here !== pid()) return;
+        c.cuts = d.cuts;
+        c.cuts_off = 0;
+        commit(c, "автопаузи");
+        if (d.count) { undo.push([c, was]); sec += d.removed_sec; }
+      } catch (e) { error = e.message; break; }
+    }
+    if (here !== pid()) return;
+    redrawCuts();
+    if (error) { toast("Не вдалося знайти паузи: " + error, true); return; }
+    if (!undo.length) { toast(`Нових пауз, довших за ${fmt1(gap)} с, немає`); return; }
+    toastUndo(`✂ Паузи прибрано: ${undo.length} ${manyWord(undo.length)} · −${fmt1(sec)} с`, async () => {
+      if (here !== pid()) return;
+      try {
+        for (const [c, was] of undo) {
+          await api(`/api/projects/${here}/clips/${c.clip_index}`, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(was) });
+          c.cuts = was.cuts;
+          c.cuts_off = was.cuts_off ? 1 : 0;
+          commit(c, "повернуто паузи");
+        }
+        toast("↶ Паузи повернуто");
+      } catch (e) { toast("Не вдалося: " + e.message, true); }
+      redrawCuts();
+    });
+  }
+  function redrawCuts() {
+    renderList(); renderTrack(); renderPauses();
+    if (typeof Vertical !== "undefined") Vertical.onClip();
+  }
+
   function toastUndo(msg, onUndo) {
     const t = $("edToast");
     t.innerHTML = `<span></span><button type="button" class="ed-toast-undo">↶ Повернути</button>`;
@@ -2093,23 +2203,23 @@ const Editor = (() => {
 
   // ─── Status menu (one drop-down shared by step 1 and step 2) ──────────────
   /**
-   * The state menu of a clip. From a button (anchor = the button) it belongs to the open clip; from the right mouse button
+   * The menu of a clip. From a button (anchor = the button) it belongs to the open clip; from the right mouse button
    * (`at` = the pointer) it belongs to the clip under the pointer, which need not be open.
+   * It never shows everything at once: «Нове ▾» opens the states, «⋯» the actions (`acts`), the right button the states and «Дії з кліпом…».
    */
-  function openStatusMenu(btn, target = clip(), at = null) {
+  function openStatusMenu(btn, target = clip(), at = null, acts = false) {
     const m = $("edStatusMenu");
     const c = target;
     if (!c) return;
     closeStatusMenu();
     st.menuClip = c;
+    st.menuAt = at;
+    st.menuSwap = false;
     m.querySelectorAll("[data-s]").forEach((b) => { if (b.tagName === "BUTTON") b.setAttribute("aria-checked", String(b.dataset.s === (c.review_status || ""))); });
     const s = c.review_status || "";
     DropReason.chips($("edMenuWhy"), s === "drop" ? c.drop_reason || "" : null);
     $("edPromote").hidden = !(c.reserve && !s);
-    $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
-    $("edMenuDot").dataset.s = s;
-    $("edMenuState").textContent = m.querySelector(`button[data-s="${s}"] b`).textContent;
     [2, 3].forEach((n) => { $("edSplit" + n).hidden = len(c) < n * STORY_PART_MIN; });
     $("edSplitHere").hidden = c !== clip() || st.mode !== "table" || len(c) < 2 * MIN_PIECE; // the player stands in the open clip only
     const pcs = gluePieces(c);
@@ -2125,7 +2235,20 @@ const Editor = (() => {
     closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
+    const some = [...$("edMenuActs").children].some((el) => !el.hidden);
+    if (acts && !some) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
+    $("edMenuStates").hidden = acts;
+    $("edMenuActs").hidden = !acts;
+    $("edMenuMore").hidden = $("edMenuHr").hidden = !at || !some;
     m.hidden = false;
+    placeStatusMenu(btn);
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    st.menuBtn = btn;
+    if (at) renderList(); // marks the card under the pointer
+    menuItems()[acts ? 0 : Math.max(0, menuItems().findIndex((x) => x.getAttribute("aria-checked") === "true"))].focus({ preventScroll: true });
+  }
+  function placeStatusMenu(btn = st.menuBtn) {
+    const m = $("edStatusMenu"), at = st.menuAt;
     const h = m.offsetHeight, w = m.offsetWidth;
     let top, left;
     if (at) {
@@ -2134,15 +2257,22 @@ const Editor = (() => {
     } else {
       const b = btn.getBoundingClientRect();
       top = b.top - h - 8 > 8 ? b.top - h - 8 : Math.min(window.innerHeight - h - 8, b.bottom + 8);
-      left = b.right - w;
+      left = Math.min(b.left, window.innerWidth - w - 8);
     }
     m.style.top = `${Math.max(8, top)}px`;
     m.style.left = `${Math.max(8, left)}px`;
-    if (btn) btn.setAttribute("aria-expanded", "true");
-    st.menuBtn = btn;
-    if (at) renderList(); // marks the card under the pointer
-    if (at) $("edSubState").focus({ preventScroll: true });
-    else { openSubmenu($("edSubStateW")); m.querySelector('[aria-checked="true"]').focus({ preventScroll: true }); } // the state chip: the states at once
+  }
+  /** «Дії з кліпом…»: the actions take the place of the states in the same menu. */
+  function showActions() {
+    $("edMenuStates").hidden = $("edMenuMore").hidden = $("edMenuHr").hidden = true;
+    $("edMenuActs").hidden = false;
+    st.menuSwap = true;
+    placeStatusMenu();
+    menuItems()[0].focus({ preventScroll: true });
+  }
+  /** The buttons the arrows walk over: of the open submenu, else of the menu itself. */
+  function menuItems(sub = null) {
+    return [...(sub || $("edStatusMenu")).querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (sub || !b.closest(".ed-submenu")));
   }
   /** Right mouse button on a clip card, the video or the title row: the clip menu instead of the browser's own. */
   function ctxMenu(e, target) {
@@ -2151,7 +2281,7 @@ const Editor = (() => {
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
-  /** «Стан ▸», «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
+  /** «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
   function closeSubmenus(except = null) {
     document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
       if (w === except) return;
@@ -2726,15 +2856,14 @@ const Editor = (() => {
       if (DropReason.key(k)) { e.preventDefault(); return; }
       if (!/^( |ArrowUp|ArrowDown|[jokлyYнНuUгГnNтТ0])$/.test(k)) return;
     }
+    const s = /^[yYнН]$/.test(k) ? "keep" : /^[uUгГ]$/.test(k) ? "done" : /^[nNтТ]$/.test(k) ? "drop" : k === "0" ? "" : null;
+    if (s !== null && typeof Vertical !== "undefined" && Vertical.pickState(s)) return; // «Вибрати кілька»: the marked clips, not the open one
     if (k === " ") { e.preventDefault(); togglePlay(); }
     else if (k === "ArrowDown" || k === "j" || k === "о") { e.preventDefault(); step(1); }
     else if (k === "ArrowUp" || k === "k" || k === "л") { e.preventDefault(); step(-1); }
     else if (k === "ArrowLeft") { e.preventDefault(); seek(video().currentTime - 2); }
     else if (k === "ArrowRight") { e.preventDefault(); seek(video().currentTime + 2); }
-    else if (/^[yYнН]$/.test(k)) pick("keep");
-    else if (/^[uUгГ]$/.test(k)) pick("done");
-    else if (/^[nNтТ]$/.test(k)) pick("drop");
-    else if (k === "0") pick("");
+    else if (s !== null) pick(s);
     else if (k === "Delete" && partOf(clip())) { // glue at the seam nearest to the player
       const pt = partOf(clip()), t = video().currentTime;
       const k2 = pt.m.slice(1).map((o, n) => ({ n, d: Math.abs(o.start_sec - t) })).sort((x, y) => x.d - y.d)[0];
@@ -2914,7 +3043,8 @@ const Editor = (() => {
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
-      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts, savedAt });
+      Vertical.attach({ clip, pid, framing: () => (st.project && st.project.default_framing) || "", api, patch, toast, toastUndo, download, video, seek, togglePlay, clips, openClip, splitOf, downloadParts, savedAt,
+        strip: () => (st.project && !vxEmpty() ? stripClips().map((i) => st.clips[i]) : []), shelf: shelfNow, inParts, pickMany, pausesMany });
     }
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
@@ -2989,21 +3119,22 @@ const Editor = (() => {
     let savedSpeed = 1;
     try { savedSpeed = Number(localStorage.getItem("studio-speed")) || 1; } catch (_) { /* no storage */ }
     setSpeed(savedSpeed, false);
-    ["edStatus", "vxStatus", "edStatusT"].forEach((id) => $(id).addEventListener("click", (e) => {
+    ["edStatus", "vxStatus", "edStatusT", "edActs", "vxActs"].forEach((id) => $(id).addEventListener("click", (e) => {
       e.stopPropagation();
-      if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget); }
+      if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget, clip(), null, id.endsWith("Acts")); }
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
       const target = st.menuClip || clip();
+      if (e.detail > 1 && st.menuSwap) return; // a double click on «Дії з кліпом…» must not hit the action that came under the pointer
       if (e.target.closest("#edPromote")) { promote(target); return; }
       if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutHere(); return; }
       if (e.target.closest("#edMenuUnglue")) { const [a, b] = seamsOf(target).pop(); unglue(target, a, b); return; }
       if (e.target.closest("#edMenuPauses")) { closeStatusMenu(); if (target.cuts_off) setCutsOff(target, false); else findPauses(pauseMode(), target); return; }
-      if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
+      if (e.target.closest("#edMenuMore")) { showActions(); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
       const par = e.target.closest(".ed-subwrap > button");
-      if (par) { const w = par.parentElement; if (w.classList.contains("open")) closeSubmenus(); else openSubmenu(w); return; }
+      if (par) { openSubmenu(par.parentElement); return; } // the pointer has opened it already: a click must not close it
       if (e.target.closest("#edMergeAny")) {
         const r = $("edStatusMenu").getBoundingClientRect();
         closeStatusMenu();
@@ -3022,7 +3153,7 @@ const Editor = (() => {
       if (b) pick(b.dataset.s, target);
     });
     // right mouse button: a card of the strip, the video, the title row, the phone of step 2
-    $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (li) ctxMenu(e, st.clips[Number(li.dataset.i)]); });
+    $("edList").addEventListener("contextmenu", (e) => { const li = e.target.closest(".ed-row"); if (!li) return; const c = st.clips[Number(li.dataset.i)]; if (typeof Vertical === "undefined" || !Vertical.pickMenu(e, c)) ctxMenu(e, c); });
     $("edScreen").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     document.querySelector(".ed-stage-head").addEventListener("contextmenu", (e) => { if (!e.target.closest("#edClipTitle")) ctxMenu(e, clip()); });
     $("edTrack").addEventListener("contextmenu", openTrackMenu);
@@ -3030,8 +3161,7 @@ const Editor = (() => {
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const act = document.activeElement;
       const inSub = act && act.closest(".ed-submenu");
-      const scope = inSub ? inSub : $("edStatusMenu");
-      const items = [...scope.querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (inSub || !b.closest(".ed-submenu")));
+      const items = menuItems(inSub);
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }
@@ -3244,8 +3374,8 @@ const Editor = (() => {
     return { cur: st.cur, clipIndex: c?.clip_index, num: c?.num, start: c?.start_sec, end: c?.end_sec, words: st.words.length, lastWord: st.words.length ? st.words[st.words.length - 1].end : 0, time: video().currentTime, paused: video().paused };
   }
 
-  /** Step 2 asks: is the newest action a glue / split (then Ctrl+Z / Ctrl+Y is ours)? */
-  const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !top.shape) return false; statusGo(back); return true; };
+  /** Step 2 asks: is the newest action a glue / split or a state of many clips (then Ctrl+Z / Ctrl+Y is ours)? */
+  const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !(top.shape || top.many)) return false; statusGo(back); return true; };
   return { init, open, close, state, shapeKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 

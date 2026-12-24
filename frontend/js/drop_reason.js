@@ -25,12 +25,13 @@ const DropReason = (() => {
     box.hidden = true;
     return cb;
   }
-  /** Opens the tiles; `cb(reason, leaving)` gets "" for no reason and is not called when the clip stays. */
-  function ask(num, cb) {
+  /** Opens the tiles; `cb(reason, leaving)` gets "" for no reason and is not called when the clip stays.
+   *  many = «3 кліпи»: one question for all the marked clips. */
+  function ask(num, cb, many = "") {
     const box = $("edWhyNot");
-    box.innerHTML = `<h3 id="edWhyNotT">Чому не береш №${Number(num)}?</h3><div class="wn-tiles">`
+    box.innerHTML = `<h3 id="edWhyNotT">Чому не береш ${many || `№${Number(num)}`}?</h3><div class="wn-tiles">`
       + REASONS.map((r, i) => `<button type="button" data-why="${r.id}"><svg viewBox="0 0 24 24" aria-hidden="true">${r.icon}</svg><span>${r.label}</span><kbd>${i + 1}</kbd></button>`).join("")
-      + '</div><div class="wn-foot"><button type="button" data-why=""><kbd>N</kbd> без причини</button><button type="button" data-stay><kbd>Esc</kbd> залишити кліп</button></div>';
+      + '</div><div class="wn-foot"><button type="button" data-why=""><kbd>N</kbd> без причини</button><button type="button" data-stay><kbd>Esc</kbd> залишити ' + (many ? "кліпи" : "кліп") + '</button></div>';
     done = cb;
     box.hidden = false;
     box.focus({ preventScroll: true });

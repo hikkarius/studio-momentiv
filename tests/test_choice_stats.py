@@ -99,3 +99,21 @@ def test_reasons_are_the_same_in_js():
     js = (Path(__file__).resolve().parent.parent / "frontend/js/drop_reason.js").read_text(encoding="utf-8")
     assert tuple(re.findall(r'{ id: "(\w+)"', js)) == db.DROP_REASONS
     assert set(choice_stats.REASONS) == {*db.DROP_REASONS, ""}
+
+
+def test_states_of_many_clips_in_one_call(monkeypatch):
+    _video("many")
+    freed = []
+    monkeypatch.setattr(server, "_drop_clip_files", lambda pid, i, vertical=False: freed.append((i, vertical)) or 5)
+    url = "/api/projects/many/clip-states"
+    rows = [{"clip_index": 1, "review_status": "drop", "drop_reason": "boring"}, {"clip_index": 2, "review_status": "", "drop_reason": "boring", "reserve": True}]
+    assert client.post(url, json={"clips": rows}).json()["freed_bytes"] == 5 and freed == [(1, True)]
+    got = {c["clip_index"]: (c["review_status"], c["drop_reason"], c["reserve"]) for c in db.get_candidate_clips("many")}
+    assert (got[1], got[2]) == (("drop", "boring", 0), ("", "", 1))  # only a rejected clip has a reason
+    client.post(url, json={"clips": [{"clip_index": 2, "review_status": "keep", "reserve": True}]})
+    assert all(c["reserve"] == 0 for c in db.get_candidate_clips("many"))
+    before = db.get_candidate_clips("many")
+    assert client.post(url, json={"clips": [{"clip_index": 1, "review_status": ""}, {"clip_index": 99, "review_status": ""}]}).status_code == 404
+    assert db.get_candidate_clips("many") == before  # an unknown clip: nothing changes
+    assert client.post(url, json={"clips": []}).status_code == 422
+    assert client.post(url, json={"clips": [{"clip_index": 1, "review_status": "later"}]}).status_code == 422
