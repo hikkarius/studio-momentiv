@@ -1,5 +1,5 @@
 /**
- * activity.js — the line «Зараз: …» at the top of the home page and of the editor: everything the studio does right now
+ * activity.js — the text «Легка копія 4K 83%» with a gold line under it at the top of the home page and of the editor: everything the studio does right now
  * (a video in the queue, a 9:16 render, the light copy of a 4K video, a backup, a cleanup). Hidden when it does nothing.
  * The data comes with the queue answer queue.js polls anyway (backend/activity.py); nothing is asked twice.
  */
@@ -22,11 +22,15 @@ const Activity = (() => {
     running = [...(activity || []), ...(queueItems || []).filter((i) => i.status === "downloading" || i.status === "analyzing").map(ofQueue)];
     document.querySelectorAll(".now-line").forEach((el) => {
       el.hidden = !running.length;
+      const top = el.closest("header"), done = running[0]?.percent; // the gold line along the bottom of the header
+      top.classList.toggle("now-busy", done != null);
+      top.style.setProperty("--now", `${done ?? 0}%`);
       if (!running.length) return;
-      el.querySelector("span").textContent = `Зараз: ${running[0].text}`;
-      el.querySelector("b").textContent = running[0].percent != null ? ` ${running[0].percent}%` : "";
+      const { kind, text, percent } = running[0];
+      el.querySelector("span").textContent = ABOUT[kind]?.[0] || text; // the full text is in the tooltip
+      el.querySelector("b").textContent = percent != null ? `${percent}%` : "";
       const more = el.querySelector("small");
-      more.textContent = running.length > 1 ? `ще ${running.length - 1}` : "";
+      more.textContent = running.length > 1 ? `+${running.length - 1}` : "";
       el.title = running.map((i) => line(i) + (i.hint ? ` · ${i.hint}` : "")).join("\n");
     });
     if (pop && pop.matches(":popover-open")) fill();

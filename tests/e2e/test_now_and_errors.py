@@ -1,4 +1,5 @@
 """«Зараз: …» while the studio works, and one calm bar when it does not answer."""
+import re
 import threading
 import time
 
@@ -44,7 +45,9 @@ def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch, g
     btn = page.locator("#vxDlSubs")
     btn.click()
     line = page.locator("#editor .now-line")
-    expect(line).to_contain_text("Збираю 9:16 «Перший момент» 42%", timeout=45000)
+    expect(line).to_contain_text("Збирання 9:1642%", timeout=45000)
+    expect(line).to_have_attribute("title", re.compile("Збираю 9:16 «Перший момент» 42%"))
+    assert page.locator("#editor .ed-top").evaluate("e => e.style.getPropertyValue('--now')") == "42%"
     expect(btn).to_contain_text("42%")
     assert "busy" in btn.get_attribute("class")
     go_on.set()
@@ -56,7 +59,8 @@ def test_line_shows_a_render_and_goes_away(page, studio, project, monkeypatch, g
 def test_backup_is_seen_on_the_home_page(page, studio, project):
     with activity.running("backup", "Роблю резервну копію бази"):
         page.goto(studio["url"])
-        expect(page.locator(".app-header .now-line")).to_contain_text("Зараз: Роблю резервну копію бази")
+        expect(page.locator(".app-header .now-line")).to_contain_text("Резервна копія")
+        expect(page.locator(".app-header.now-busy")).to_have_count(0)  # no percent, no line
     expect(page.locator(".app-header .now-line")).to_be_hidden(timeout=10000)
 
 
