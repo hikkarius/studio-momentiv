@@ -821,6 +821,7 @@
 .ed-sbtn[data-s="done"] { border-color: var(--ed-done); background: var(--ed-done-soft); }
 .ed-sbtn[data-s="drop"] { border-color: var(--ed-drop); background: var(--ed-drop-soft); }
 .ed-sbtn.sm { padding: 6px 12px; font-size: var(--fs-md); }
+.ed-actsbtn { justify-content: center; min-width: 44px; font-weight: 800; }
 .ed-stage-head .ed-sbtn { flex: none; padding: 4px 11px; font-size: var(--fs-sm); }
 .ed-smenu { position: fixed; z-index: 90; width: 300px; padding: 6px; border-radius: var(--r-lg); background: var(--ed-panel); border: 1px solid var(--ed-line); box-shadow: var(--ed-pop-shadow); }
 .ed-smenu[hidden] { display: none; }
@@ -829,7 +830,7 @@
 .ed-smenu button[aria-checked="true"] { background: var(--ed-panel2); box-shadow: inset 3px 0 0 var(--ed-accent); }
 .ed-smenu span { display: flex; flex-direction: column; } .ed-smenu b { font-size: var(--fs-md); } .ed-smenu small { color: var(--ed-muted); font-size: var(--fs-sm); }
 .ed-smenu span span { display: inline; } .ed-smenu hr { margin: 6px 12px; border: 0; border-top: 1px solid var(--ed-line); }
-#edStatusMenu [role="menuitem"] .ed-sdot[data-s=""]:not(#edMenuDot) { display: none; } /* a dot means a state, actions have none */
+#edStatusMenu [role="menuitem"] .ed-sdot[data-s=""] { display: none; } /* a dot means a state, actions have none */
 .ed-mpick { width: 340px; max-height: min(70vh, 460px); overflow-y: auto; }
 .ed-mpick h4 { margin: 4px 12px 6px; font-size: var(--fs-sm); font-weight: 600; color: var(--ed-muted); }
 .ed-mpick button:disabled { opacity: .45; cursor: not-allowed; }

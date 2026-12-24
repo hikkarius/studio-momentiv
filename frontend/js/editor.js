@@ -2102,14 +2102,17 @@ const Editor = (() => {
       const rest = vxEmpty() ? [] : stripClips();
       if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
     }
+    const label = `${n} ${manyWord(n)} → «${name}»${reason ? `: ${DropReason.label(reason)}` : ""}`;
+    const sent = sendStates(after); // Ctrl+Z works at once and waits for this answer
+    const entry = { many: true, pid: here, before, after, opened, label, tick: ++tick, saved: sent.then(() => true, () => false) };
+    sLog.push(entry);
+    sRedo.length = 0;
     try {
-      const freed = (await sendStates(after)).freed_bytes || 0;
-      const label = `${n} ${manyWord(n)} → «${name}»${reason ? `: ${DropReason.label(reason)}` : ""}`;
-      const entry = { many: true, pid: here, before, after, opened, label, tick: ++tick };
-      sLog.push(entry);
-      sRedo.length = 0;
+      const freed = (await sent).freed_bytes || 0;
+      if (!sLog.includes(entry)) return; // undone while it was being saved
       if (here === pid()) toastUndo(label + (freed ? `. Звільнено ${kb(freed)}` : ""), () => { const k = sLog.indexOf(entry); if (k >= 0) { sLog.splice(k, 1); sRedo.push(entry); entry.tick = ++tick; } manyGo(entry, true); });
     } catch (e) {
+      [sLog, sRedo].forEach((l) => { if (l.includes(entry)) l.splice(l.indexOf(entry), 1); });
       if (here === pid()) putStates(before);
       toast("Не вдалося змінити стан: " + e.message, true);
     }
@@ -2118,6 +2121,7 @@ const Editor = (() => {
   async function manyGo(e, back) {
     if (e.pid !== pid()) return;
     const rows = back ? e.before : e.after;
+    if (!(await e.saved) || e.pid !== pid()) return;
     try {
       await sendStates(rows);
       if (e.pid !== pid()) return;
@@ -2196,23 +2200,23 @@ const Editor = (() => {
 
   // ─── Status menu (one drop-down shared by step 1 and step 2) ──────────────
   /**
-   * The state menu of a clip. From a button (anchor = the button) it belongs to the open clip; from the right mouse button
+   * The menu of a clip. From a button (anchor = the button) it belongs to the open clip; from the right mouse button
    * (`at` = the pointer) it belongs to the clip under the pointer, which need not be open.
+   * It never shows everything at once: «Нове ▾» opens the states, «⋯» the actions (`acts`), the right button the states and «Дії з кліпом…».
    */
-  function openStatusMenu(btn, target = clip(), at = null) {
+  function openStatusMenu(btn, target = clip(), at = null, acts = false) {
     const m = $("edStatusMenu");
     const c = target;
     if (!c) return;
     closeStatusMenu();
     st.menuClip = c;
+    st.menuAt = at;
+    st.menuSwap = false;
     m.querySelectorAll("[data-s]").forEach((b) => { if (b.tagName === "BUTTON") b.setAttribute("aria-checked", String(b.dataset.s === (c.review_status || ""))); });
     const s = c.review_status || "";
     DropReason.chips($("edMenuWhy"), s === "drop" ? c.drop_reason || "" : null);
     $("edPromote").hidden = !(c.reserve && !s);
-    $("edMenuBack").hidden = !(s === "done" || s === "drop"); // «Виконано» / «Не беру» → back to work in one click
     $("edMenuOpen").hidden = c === clip();
-    $("edMenuDot").dataset.s = s;
-    $("edMenuState").textContent = m.querySelector(`button[data-s="${s}"] b`).textContent;
     [2, 3].forEach((n) => { $("edSplit" + n).hidden = len(c) < n * STORY_PART_MIN; });
     $("edSplitHere").hidden = c !== clip() || st.mode !== "table" || len(c) < 2 * MIN_PIECE; // the player stands in the open clip only
     const pcs = gluePieces(c);
@@ -2228,7 +2232,20 @@ const Editor = (() => {
     closeSubmenus();
     if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
     if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
+    const some = [...$("edMenuActs").children].some((el) => !el.hidden);
+    if (acts && !some) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
+    $("edMenuStates").hidden = acts;
+    $("edMenuActs").hidden = !acts;
+    $("edMenuMore").hidden = $("edMenuHr").hidden = !at || !some;
     m.hidden = false;
+    placeStatusMenu(btn);
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    st.menuBtn = btn;
+    if (at) renderList(); // marks the card under the pointer
+    menuItems()[acts ? 0 : Math.max(0, menuItems().findIndex((x) => x.getAttribute("aria-checked") === "true"))].focus({ preventScroll: true });
+  }
+  function placeStatusMenu(btn = st.menuBtn) {
+    const m = $("edStatusMenu"), at = st.menuAt;
     const h = m.offsetHeight, w = m.offsetWidth;
     let top, left;
     if (at) {
@@ -2237,15 +2254,22 @@ const Editor = (() => {
     } else {
       const b = btn.getBoundingClientRect();
       top = b.top - h - 8 > 8 ? b.top - h - 8 : Math.min(window.innerHeight - h - 8, b.bottom + 8);
-      left = b.right - w;
+      left = Math.min(b.left, window.innerWidth - w - 8);
     }
     m.style.top = `${Math.max(8, top)}px`;
     m.style.left = `${Math.max(8, left)}px`;
-    if (btn) btn.setAttribute("aria-expanded", "true");
-    st.menuBtn = btn;
-    if (at) renderList(); // marks the card under the pointer
-    if (at) $("edSubState").focus({ preventScroll: true });
-    else { openSubmenu($("edSubStateW")); m.querySelector('[aria-checked="true"]').focus({ preventScroll: true }); } // the state chip: the states at once
+  }
+  /** «Дії з кліпом…»: the actions take the place of the states in the same menu. */
+  function showActions() {
+    $("edMenuStates").hidden = $("edMenuMore").hidden = $("edMenuHr").hidden = true;
+    $("edMenuActs").hidden = false;
+    st.menuSwap = true;
+    placeStatusMenu();
+    menuItems()[0].focus({ preventScroll: true });
+  }
+  /** The buttons the arrows walk over: of the open submenu, else of the menu itself. */
+  function menuItems(sub = null) {
+    return [...(sub || $("edStatusMenu")).querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (sub || !b.closest(".ed-submenu")));
   }
   /** Right mouse button on a clip card, the video or the title row: the clip menu instead of the browser's own. */
   function ctxMenu(e, target) {
@@ -2254,7 +2278,7 @@ const Editor = (() => {
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
-  /** «Стан ▸», «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
+  /** «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
   function closeSubmenus(except = null) {
     document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
       if (w === except) return;
@@ -3092,21 +3116,22 @@ const Editor = (() => {
     let savedSpeed = 1;
     try { savedSpeed = Number(localStorage.getItem("studio-speed")) || 1; } catch (_) { /* no storage */ }
     setSpeed(savedSpeed, false);
-    ["edStatus", "vxStatus", "edStatusT"].forEach((id) => $(id).addEventListener("click", (e) => {
+    ["edStatus", "vxStatus", "edStatusT", "edActs", "vxActs"].forEach((id) => $(id).addEventListener("click", (e) => {
       e.stopPropagation();
-      if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget); }
+      if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget, clip(), null, id.endsWith("Acts")); }
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
       const target = st.menuClip || clip();
+      if (e.detail > 1 && st.menuSwap) return; // a double click on «Дії з кліпом…» must not hit the action that came under the pointer
       if (e.target.closest("#edPromote")) { promote(target); return; }
       if (e.target.closest("#edSplitHere")) { closeStatusMenu(); cutHere(); return; }
       if (e.target.closest("#edMenuUnglue")) { const [a, b] = seamsOf(target).pop(); unglue(target, a, b); return; }
       if (e.target.closest("#edMenuPauses")) { closeStatusMenu(); if (target.cuts_off) setCutsOff(target, false); else findPauses(pauseMode(), target); return; }
-      if (e.target.closest("#edMenuBack")) { mark("keep", target); return; }
+      if (e.target.closest("#edMenuMore")) { showActions(); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
       const par = e.target.closest(".ed-subwrap > button");
-      if (par) { const w = par.parentElement; if (w.classList.contains("open")) closeSubmenus(); else openSubmenu(w); return; }
+      if (par) { openSubmenu(par.parentElement); return; } // the pointer has opened it already: a click must not close it
       if (e.target.closest("#edMergeAny")) {
         const r = $("edStatusMenu").getBoundingClientRect();
         closeStatusMenu();
@@ -3133,8 +3158,7 @@ const Editor = (() => {
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const act = document.activeElement;
       const inSub = act && act.closest(".ed-submenu");
-      const scope = inSub ? inSub : $("edStatusMenu");
-      const items = [...scope.querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (inSub || !b.closest(".ed-submenu")));
+      const items = menuItems(inSub);
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
       else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }

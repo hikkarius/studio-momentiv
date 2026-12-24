@@ -330,3 +330,25 @@ def test_pauses_and_clean_files_on_step_1(table):
     inside = zipfile.ZipFile(dl.value.path()).namelist()
     assert len([n for n in inside if n.endswith(".mp4")]) == 4 and "posts.txt" in inside
     assert not page.errors
+
+
+def test_undo_while_the_states_are_still_being_saved(picking):
+    page, _, _ = picking
+    ids = [index_of(page, i) for i in range(4)]
+    sent = []
+
+    def slow(route):
+        sent.append(1)
+        if len(sent) == 1:
+            page.wait_for_timeout(600)
+        route.continue_()
+
+    page.route("**/clip-states", slow)
+    page.click("#vxPickBtn")
+    card(page, 0).click()
+    card(page, 1).click()
+    page.click("#vxPickTo button[data-s='done']")
+    page.keyboard.press("Control+KeyZ")  # before the server answered
+    expect(page.locator("#edToast")).to_contain_text("Скасовано")
+    settle(page, {i: ("keep", "", 0) for i in ids})
+    assert len(sent) == 2 and not page.errors
