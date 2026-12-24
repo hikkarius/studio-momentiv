@@ -183,7 +183,7 @@ const Editor = (() => {
     return out;
   }
   const marksOf = (c) => { const p = piecesOf(c); return p.slice(1).filter((x, k) => Math.abs(p[k].b - x.a) < 0.01).map((x) => x.a); };
-  /** The piece with the white frame, or null. */
+  /** The picked piece, or null. */
   function pickedPiece(c = clip()) {
     if (!c || !st.piece || st.piece.c !== c) return null;
     const p = piecesOf(c);
@@ -933,6 +933,8 @@ const Editor = (() => {
     const W = T.clientWidth || 600;
     const p = (t) => ((tv(t) - vlo) / (vhi - vlo)) * 100;
     let h = `<canvas class="wave" aria-hidden="true"></canvas>`;
+    const pick = pickedPiece(c);
+    $("edDelPiece").disabled = !pick;
     const gp = partOf(c), gA = gp ? gp.m[0].start_sec : 0, gB = gp ? gp.m[gp.n - 1].end_sec : 0;
     // phrase cards (split at pauses), each laid out on time: the text, then its start time; every word is clickable
     phrasesOf(st.words).forEach(([j0, j1]) => {
@@ -950,7 +952,7 @@ const Editor = (() => {
       } else if (px >= 26) {
         inner = `<div class="tx dots">…</div>`;
       }
-      h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}" data-a="${a}" data-b="${b}"
+      h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}${pick ? (Math.min(b, pick.b) - Math.max(a, pick.a) >= Math.min(b - a, pick.b - pick.a) / 2 ? " lit" : " away") : ""}" data-a="${a}" data-b="${b}"
         style="left:${left}%;width:calc(${width}% - 3px)" title="${fmt(a)} – ${fmt(b)}">${inner}</div>`;
     });
     // a cut pause: a small square with ✂ between the phrases, and a hatched band on the wave
@@ -1047,15 +1049,17 @@ const Editor = (() => {
   }
 
   /**
-   * The pieces on the track: a thin slit at every cut (✂ shows under the mouse), a light frame around the picked piece
-   * with «Видалити» right above it, and a small ✂ on the join where a piece was deleted.
+   * The pieces on the track: separate bars with a gap at every cut (✂ shows under the mouse), a frame with handles on
+   * the picked one (the rest of the clip and its phrases fade), and a small ✂ on the join where a piece was deleted.
    */
   function piecesHtml(c, p, lo, hi, W) {
-    const all = piecesOf(c), on = pickedPiece(c), rem = removedPieces(c);
+    const all = piecesOf(c), pick = pickedPiece(c), on = pick && all.find((x) => x.a === pick.a), rem = removedPieces(c);
     let h = "";
+    // half of the gap between two bars; none at the clip's own edges, where the yellow brackets stand
+    const box = (x) => `left:${p(x.a)}%;width:${p(x.b) - p(x.a)}%;--gl:${x === all[0] ? 0 : 5}px;--gr:${x === all[all.length - 1] ? 0 : 5}px`;
     if (all.length > 1) all.forEach((x) => {
       if (x.b < lo || x.a > hi) return;
-      h += `<div class="pc${on && on.a === x.a ? " on" : ""}" data-a="${x.a}" data-b="${x.b}" style="left:${p(x.a)}%;width:${p(x.b) - p(x.a)}%"></div>`;
+      h += `<div class="pc${on === x ? " on" : ""}" data-a="${x.a}" data-b="${x.b}" style="${box(x)}"></div>`;
     });
     marksOf(c).forEach((t) => {
       if (t < lo || t > hi) return;
@@ -1066,15 +1070,12 @@ const Editor = (() => {
       h += `<div class="rm" data-k="${k}" style="left:${(p(a) + p(b)) / 2}%"><i class="rh" data-k="${k}" data-s="0" title="Тягни: де закінчується лівий шматок"></i>`
         + `<i class="rh" data-k="${k}" data-s="1" title="Тягни: де починається правий шматок"></i><b title="Тут видалено ${fmt1(b - a)} с. Клік: повернути">✂<span>Повернути ${fmt1(b - a)} с</span></b></div>`;
     });
-    if (on && on.b > lo && on.a < hi) {
-      const play = on.b - on.a - (c.cuts_off ? 0 : savedCuts(c).reduce((t, [a, b]) => t + Math.max(0, Math.min(b, on.b) - Math.max(a, on.a)), 0));
-      h += `<button type="button" class="ed-delpiece" id="edDelPiece" style="left:clamp(72px, ${(p(Math.max(lo, on.a)) + p(Math.min(hi, on.b))) / 2}%, calc(100% - 72px))" title="Видалити цей шматок (Del). Сусідні зʼїдуться, Ctrl+Z поверне">${icon("trash")}Видалити <small>${fmt1(play)} с</small></button>`;
-    }
+    if (on && on.b > lo && on.a < hi) h += `<div class="pcf" style="${box(on)}"></div>`;
     return h;
   }
   /** The piece under the mouse lights up a little: it can be clicked. */
   function hoverPiece(e) {
-    const T = $("edTrack"), t = e.type === "pointermove" && !st.drag && !st.scrub && !st.pdrag && !e.target.closest(".sp, .rm, .hd, .cut, .ch, .w, .ed-delpiece") ? trackTime(e) : null;
+    const T = $("edTrack"), t = e.type === "pointermove" && !st.drag && !st.scrub && !st.pdrag && !e.target.closest(".sp, .rm, .hd, .cut, .ch, .w") ? trackTime(e) : null;
     T.querySelectorAll(".pc").forEach((el) => el.classList.toggle("hov", t != null && t >= Number(el.dataset.a) && t < Number(el.dataset.b)));
   }
 
@@ -1229,6 +1230,7 @@ const Editor = (() => {
     const colIn = css.getPropertyValue("--ed-accent").trim() || "#d4a944";
     const colOut = css.getPropertyValue("--ed-faint").trim() || "#6b665e";
     const floor = L.floor, top = L.top;
+    const pick = cv.classList.contains("wave") ? pickedPiece(c) : null; // the wave outside the picked piece fades
     const step = 3;
     for (let x = 0; x < W; x += step) {
       const t0 = vt(lo + (x / W) * (hi - lo)), t1 = vt(lo + ((x + step) / W) * (hi - lo));
@@ -1241,7 +1243,7 @@ const Editor = (() => {
       const bh = Math.max(1.5, a * (H - 2));
       const tm = (t0 + t1) / 2;
       const inClip = tm >= c.start_sec && tm <= c.end_sec;
-      g.globalAlpha = inClip ? 0.7 : 0.45;
+      g.globalAlpha = !inClip ? 0.45 : !pick ? 0.8 : tm >= pick.a && tm < pick.b ? 1 : 0.35;
       g.fillStyle = inClip ? colIn : colOut;
       g.fillRect(x, (H - bh) / 2, step - 1, bh);
     }
@@ -1681,7 +1683,6 @@ const Editor = (() => {
   function onTrackDown(e) {
     if (e.button > 0) return;
     e.preventDefault();
-    if (e.target.closest("#edDelPiece")) { deletePiece(); return; }
     const xEl = e.target.closest(".seam .x");
     if (xEl) { mergeSeam(Number(xEl.dataset.a), Number(xEl.dataset.b)); return; }
     const foldEl = e.target.closest(".fold");
@@ -3438,6 +3439,7 @@ const Editor = (() => {
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
     $("edPauses").addEventListener("click", () => findPauses());
     $("edCutHere").addEventListener("click", (e) => cutHere(e.altKey));
+    $("edDelPiece").addEventListener("click", deletePiece);
     $("edStoryRibbon").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !b.classList.contains("on")) select(Number(b.dataset.go)); });
     document.addEventListener("keyup", (e) => { if (e.key === "Shift") { $("edTrack").classList.remove("cutting"); $("edCutTip").hidden = true; } });
     POPS.forEach(([b, p]) => $(b).addEventListener("click", () => togglePop(b, p)));

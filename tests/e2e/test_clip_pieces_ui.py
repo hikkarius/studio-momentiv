@@ -36,12 +36,13 @@ def test_cut_pick_delete_and_undo(page, studio, project):
     assert abs(a - 36) < 0.7 and abs(b - 42) < 0.7
     assert len(db.get_candidate_clips(PROJECT_ID)) == n  # still one clip
     assert page.locator("#edTrack .pc").count() == 3 and page.locator("#edTrack .sp").count() == 2
-    assert page.locator("#edDelPiece").is_hidden()
+    assert page.locator("#edDelPiece").is_disabled()
     page.keyboard.press("Delete")  # nothing is picked: nothing happens
     _click_track(page, 39)
-    assert page.locator("#edTrack .pc.on").count() == 1 and page.locator("#edDelPiece").is_visible()
+    assert page.locator("#edTrack .pc.on").count() == 1 and page.locator("#edDelPiece").is_enabled()
+    assert page.locator("#edTrack .phr.lit").count() >= 1
     page.keyboard.press("Escape")
-    assert page.locator("#edDelPiece").is_hidden()
+    assert page.locator("#edDelPiece").is_disabled()
     _click_track(page, 39)
     page.keyboard.press("Delete")
     assert wait_for(page, lambda: clip(2)["removed"] == [[a, b]])

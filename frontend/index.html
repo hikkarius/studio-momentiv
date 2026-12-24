@@ -887,6 +887,10 @@
           <div class="ed-trim" id="edTrim" aria-label="Межі кліпу">
             <div class="ed-trim-info">
               <div class="ed-lenrow"><span class="ed-len" id="edLen"></span><span class="ed-chg" id="edChg" hidden aria-live="polite"></span></div>
+              <div class="ed-tools" role="group" aria-label="Шматки кліпу">
+                <button type="button" class="ed-tool" id="edCutHere" title="Розрізати кліп на шматки там, де стоїть програвач (клавіша S). Кліп лишається одним. Розріз не ламає слово, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розрізати <kbd>S</kbd></button>
+                <button type="button" class="ed-tool" id="edDelPiece" title="Видалити вибраний шматок (Del). Сусідні зʼїдуться, Ctrl+Z поверне. Спершу клацни шматок на доріжці" disabled><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg>Видалити</button>
+              </div>
               <div class="ed-zoom" role="group" aria-label="Масштаб доріжки">
                 <button type="button" id="edZoomOut" title="Віддалити (Ctrl + колесо вниз)" aria-label="Віддалити">−</button><button type="button" id="edZoomIn" title="Наблизити (Ctrl + колесо вгору)" aria-label="Наблизити">+</button><button type="button" id="edZoomAll" title="Повернути вигляд кліпу (подвійний клік по смузі)" aria-label="Вигляд кліпу" disabled>⤢</button>
                 <input type="range" id="edZoomRange" min="0" max="100" step="1" value="0" aria-label="Масштаб" hidden>
@@ -901,7 +905,6 @@
             </div>
             <div class="ed-opts" id="edOpts">
               <button type="button" class="ed-silence" id="edPauses" title="Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Прибрати паузи</button>
-              <button type="button" class="ed-silence" id="edCutHere" title="Розрізати кліп на шматки там, де стоїть програвач (клавіша S). Кліп лишається одним. Розріз не ламає слово, з Alt — точно. Мишкою: Shift + клік по доріжці"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg>Розрізати <kbd>S</kbd></button>
               <div class="ed-dock">
                 <button type="button" class="ed-chip" id="edChipTempo" aria-haspopup="true" aria-expanded="false" aria-controls="edPopTempo" title="Темп паузи, вирізки й звуки-паразити"><span>Темп</span><b id="edChipTempoV">Звичайний</b><small aria-hidden="true">▾</small></button>
                 <div class="ed-pop" id="edPopTempo" hidden><div class="ed-pausebar" id="edPauseBar" hidden></div></div>
