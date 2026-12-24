@@ -533,10 +533,13 @@ def _thinking_level_for(model_name: str) -> Optional[str]:
 
 
 def _generate(client, model_name: str, prompt: str, schema: dict, temperature: float,
-              timeout_ms: Optional[int] = None):
+              timeout_ms: Optional[int] = None, thinking_level: Optional[str] = None):
     """generate_content with schema JSON and the configured thinking level (dropped for a model
-    that does not accept it, remembered across restarts). timeout_ms: this request's own limit."""
+    that does not accept it, remembered across restarts). timeout_ms: this request's own limit;
+    thinking_level: used instead of the configured one."""
     level = _thinking_level_for(model_name)
+    if level and thinking_level:  # None = this model rejected the parameter
+        level = thinking_level
     _rate_limiter.acquire(model_name, _max_rpm())
     try:
         return client.models.generate_content(
