@@ -514,6 +514,7 @@
 .ed-list.dragging { cursor: grabbing; scroll-behavior: auto; }
 .ed-list.dragging .ed-row { pointer-events: none; }
 .ed-row { flex: none; width: 240px; display: grid; grid-template-columns: 100px minmax(0, 1fr); border-radius: var(--r-md); border: 1px solid var(--ed-line); background: var(--ed-panel); overflow: hidden; cursor: pointer; }
+.ed-row.saved { border-color: color-mix(in srgb, var(--ok) 60%, transparent); }
 .ed-row:hover, .ed-row.ctx { border-color: var(--ed-muted); }
 .ed-row.ctx { box-shadow: 0 0 0 1.5px var(--ed-muted); }
 .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
@@ -2067,3 +2068,5 @@
 
 /* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
+.ed-saved.under { grid-column: 1; grid-row: 2; place-self: center; padding: 3px 9px; border-radius: var(--r-pill); background: var(--ok-soft); font-size: var(--fs-xs); }
+.ed-row:has(> .under) { grid-template-rows: auto 1fr; } .ed-row:has(> .under) > .ed-rb { grid-column: 2; grid-row: 1 / span 2; }

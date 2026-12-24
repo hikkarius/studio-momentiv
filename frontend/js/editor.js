@@ -327,20 +327,23 @@ const Editor = (() => {
     L.innerHTML = "";
     const vis = stripClips();
     const lis = new Map();
+    const roomy = vis.some((i) => trTitle(st.clips[i])); // titles with a translation make the cards tall: there is an empty place under the picture
     vis.forEach((i) => {
       const c = st.clips[i];
       const r = c.review_status || "";
       const li = document.createElement("li");
-      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "");
+      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "") + (st.mode === "vx" && savedAt(c) ? " saved" : "");
       li.tabIndex = 0;
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = c.title || "";
+      const savedTag = (pc, under) => (st.mode === "vx" && savedAt(c) && under === roomy && !(pc && pc.k > 1)
+        ? `<span class="ed-saved${under ? " under" : ""}" title="Вертикальне 9:16 скачано ${savedAt(c)}">${!under && (isStory(c) || storyOf(c)) ? "⬇" : !under && c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : "");
       const html = (pc) => `<div class="ed-th"><img data-thumb="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false">
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedAt(c) && st.mode === "vx" && !(pc && pc.k > 1) ? `<span class="ed-saved" title="Вертикальне 9:16 скачано ${savedAt(c)}">${isStory(c) || storyOf(c) ? "⬇" : c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : ""}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedTag(pc, false)}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>${savedTag(pc, true)}`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
       if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });

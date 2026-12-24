@@ -96,6 +96,7 @@ def test_mark_and_download_one_after_another(picking):
     assert page.locator("#vxPickBar").is_hidden() and page.locator(".vx-pickc").count() == 0
     expect(page.locator("#edList .ed-saved")).to_have_count(2)  # «скачано» on the two
     assert card(page, 1).locator(".ed-saved").count() == 1 and card(page, 2).locator(".ed-saved").count() == 0
+    expect(page.locator("#edList .ed-row.saved")).to_have_count(2)  # and a green frame around them
     with db.get_db() as conn:  # new bounds: the saved file is no longer this clip, the mark goes
         conn.execute("UPDATE candidate_clips SET start_sec = start_sec + 1 WHERE project_id = ? AND clip_index = ?", (PID, index_of(page, 1)))
     page.reload()  # the open video comes back by itself
@@ -352,3 +353,19 @@ def test_undo_while_the_states_are_still_being_saved(picking):
     expect(page.locator("#edToast")).to_contain_text("Скасовано")
     settle(page, {i: ("keep", "", 0) for i in ids})
     assert len(sent) == 2 and not page.errors
+
+
+def test_downloaded_mark_sits_under_the_picture_when_titles_are_translated(picking):
+    page, _, _ = picking
+    ids = [index_of(page, i) for i in range(4)]
+    db.mark_downloaded(PID, ids[:2], "9x16")
+    page.route("**/translation", lambda r: r.fulfill(json={"foreign": True, "titles": {str(i): "Довгий переклад заголовка на кілька рядків картки" for i in ids}, "clips": {}}))
+    page.reload()
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    expect(page.locator("#edList .ed-row.saved")).to_have_count(2)
+    expect(page.locator("#edList .ed-saved")).to_have_count(2)  # once on a card, not in both places
+    mark, pic = card(page, 1).locator(".ed-saved").bounding_box(), card(page, 1).locator(".ed-th").bounding_box()
+    assert mark["y"] >= pic["y"] + pic["height"] and mark["x"] + mark["width"] <= pic["x"] + pic["width"]
+    page.click("#edMode button[data-m='table']")
+    expect(page.locator("#edList .ed-row.saved")).to_have_count(0)  # only step 2 speaks about 9:16
+    assert not page.errors
