@@ -228,3 +228,10 @@ def test_core_span_keeps_the_edges_audible():
     assert (a, b) == (10.13, 10.87)
     a, b = profanity.core_span(10.0, 10.1)  # short word: still a minimum of silence, centred
     assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.05) < 1e-9
+
+
+def test_spanish_words_are_only_for_the_check_tab():
+    for w, kind in (("¡Mierda!", "swear"), ("asesinó", "risky"), ("Matarlo,", "risky"), ("violación", "risky"), ("materia", None), ("violín", None), ("computadora", None)):
+        assert profanity.classify_for_check(w, "es") == kind, w
+        assert profanity.classify(w) is None  # «Заглушити мат» and the subtitles are as before
+    assert profanity.classify_for_check("matar", "en") is None and profanity.classify_for_check("fuck", "es") == "swear"

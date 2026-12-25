@@ -422,7 +422,6 @@ const Editor = (() => {
     if (!made.length || !st.project || of !== pid()) return;
     st.clips.forEach((c) => { if (made.includes(c.clip_index)) c.downloads = { ...c.downloads, "9x16": { at: Date.now() / 1000, start: c.start_sec, end: c.end_sec } }; });
     renderList();
-    if (typeof Vertical !== "undefined") Vertical.paintSaved();
   }
 
   function renderList() {

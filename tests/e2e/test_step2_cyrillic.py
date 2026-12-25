@@ -45,32 +45,21 @@ def test_step2_walkthrough_with_cyrillic_video_id(page, studio, project):
         page.locator("#vxIdeaList .vx-idea").first.wait_for(timeout=8000)
         page.locator("#vxIdeaList .vx-idea").nth(2).click()
         page.wait_for_function("document.getElementById('vxHook').textContent.includes('приховують')")
-        # a template, then the list
+        # a template, then both clips as one archive
         page.click("#vxTabs button[data-t='style']")
         page.click("#vxTplBtn")
         page.click("#vxTplNew")
         page.fill("#vxTplName", "Подкаст")
         page.click("#vxTplOk")
-        page.wait_for_function("document.getElementById('vxLTpl').value === 'Подкаст'")
+        page.wait_for_function("document.getElementById('vxTplCur').textContent === 'Подкаст'")
         page.click("#vxTmClose")
-        page.click("#vxToList")
-        rows = page.locator("#vxLRows .vx-lrow")
-        rows.first.wait_for()
-        assert rows.count() == 2
-        page.wait_for_function("[...document.querySelectorAll('#vxLRows img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=20000)
-        page.click("#vxLApply")
-        page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
-        page.click("#vxLMake")
-        page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
-        with expect_saved(page, timeout=60000) as dl:
-            page.locator("#vxLRows button[data-dl]").first.click()
-        assert dl.value.suggested_filename.endswith("9x16.mp4")
+        page.click("#vxPickBtn")
+        page.click("#vxPickAll")
         with expect_saved(page, timeout=120000) as dl:
-            page.click("#vxLZip")
+            page.click("#vxPickZip")
         assert len(zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()) == 2
-        # back to one clip; its title opens from the list
-        page.locator("#vxLRows .vx-lname").nth(1).click()
-        assert page.locator("#vxPhone").is_visible()
+        # the file made in advance is asked for with the Cyrillic id too
+        assert page.evaluate("Api.fetch(`/api/projects/${encodeURIComponent('" + PID + "')}/prepare`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then((r) => r.status)") == 200
         assert not bad, bad
         assert not page.errors
     finally:

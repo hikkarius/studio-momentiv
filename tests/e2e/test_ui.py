@@ -852,7 +852,7 @@ def test_vertical_title_wishes(page, studio, project, monkeypatch):
     assert not page.errors
 
 
-def test_vertical_list_templates_and_make_all(page, studio, project):
+def test_template_is_saved_and_put_on_several_clips(page, studio, project):
     for c in sorted(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])[:2]:
         db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep")
     for t in db.list_vertical_templates():
@@ -870,23 +870,14 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     assert wait_for(page, lambda: [t["name"] for t in db.list_vertical_templates()] == ["Подкаст"])
     page.click("#vxTmClose")
     assert page.locator("#vxTplCur").inner_text() == "Подкаст"
-    # «Усі разом»: one row per clip «В роботі»
-    page.click("#vxToList")
-    rows = page.locator("#vxLRows .vx-lrow")
-    rows.first.wait_for()
-    assert rows.count() == 2
-    assert "Не зроблено" in rows.nth(0).inner_text()
-    page.wait_for_function("[...document.querySelectorAll('#vxLRows img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=20000)
-    page.click("#vxLApply")
+    # «Вибрати кілька» puts it on both clips «В роботі»
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.click("#vxPickMore")
+    page.hover("#vxPickTpl")
+    page.click("#vxPickTpl button[data-tpl='Подкаст']")
+    page.click(".ask-dialog button[data-a=yes]")
     assert wait_for(page, lambda: all(c["vertical_opts"].get("style") == "one" for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep"))
-    page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
-    assert page.locator("#vxLMake").inner_text() == "Зробити 2 кліпи"
-    page.click("#vxLMake")
-    page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
-    assert page.locator("#vxLMake").inner_text() == "Усі зроблені"
-    # The list is remembered; «По одному» goes back to the phone
-    page.click("#vxToOne")
-    assert page.locator("#vxList").is_hidden() and page.locator("#vxPhone").is_visible()
     assert not page.errors
 
 

@@ -57,10 +57,3 @@ def test_editor_step2_templates_window(vpage, studio, project, snap):
     # only the window: masks are painted over everything, so the editor's masked filmstrip under the
     # backdrop used to show through the window as a purple bar (a test artefact, not in the studio)
     snap("step2-templates", scope="#vxTplModal")
-
-
-def test_editor_step2_all_together(vpage, studio, project, snap):
-    open_step2(vpage, studio)
-    vpage.click("#vxToList")
-    vpage.locator("#vxList").wait_for(state="visible")
-    snap("step2-all-together", scope="#editor")

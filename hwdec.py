@@ -19,7 +19,7 @@ import os
 import subprocess
 import threading
 import time
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 log = logging.getLogger("shorts_core")
 
@@ -218,14 +218,15 @@ def decode_tries(source: Optional[str], gpu_scale: bool = False) -> List[List[st
 
 
 def run_decoding(build: Callable[[List[str]], List[str]], timeout: int, source: Optional[str] = None,
-                 gpu_scale: bool = False, **kw) -> subprocess.CompletedProcess:
+                 gpu_scale: bool = False, job: Any = None, **kw) -> subprocess.CompletedProcess:
     """Runs the ffmpeg command build(dec_args) (dec_args go right before the source's -i), with the best way to
-    decode source first, then the next one if that run fails. Output is captured; kw goes to subprocess.run."""
+    decode source first, then the next one if that run fails. Output is captured; kw goes to subprocess.run.
+    job (backend.prepare.Job): a render made in advance, runs with a low priority and can be stopped."""
     proc = None
     gpu_failed_here = False
     cuda_failed_here = False
     for dec in decode_tries(source, gpu_scale):
-        proc = subprocess.run(build(dec), capture_output=True, timeout=timeout, **kw)
+        proc = job.run(build(dec), timeout=timeout, **kw) if job else subprocess.run(build(dec), capture_output=True, timeout=timeout, **kw)
         if proc.returncode == 0:
             if cuda_failed_here:  # a later way worked: it was keeping frames on the GPU
                 cuda_scale_failed(source)

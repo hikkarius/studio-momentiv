@@ -108,23 +108,19 @@ def test_mark_and_download_one_after_another(picking):
     assert not page.errors
 
 
-def test_zip_from_the_list_and_select_all(picking):
+def test_zip_and_select_all(picking):
     page, _, _ = picking
-    page.click("#vxToList")
-    page.locator("#vxLRows .vx-lrow").first.wait_for()
     page.click("#vxPickBtn")
     page.click("#vxPickAll")
     expect(page.locator("#vxPickN")).to_have_text("Вибрано 4")
     expect(page.locator("#vxPickAll")).to_have_text("Зняти всі")
-    page.locator("#vxLRows .vx-lname").nth(0).click()  # a press anywhere on the row marks it, the clip is not opened
-    assert page.locator("#vxList").is_visible()
+    card(page, 0).click()  # a press on the card takes the mark off, the clip is not opened
     expect(page.locator("#vxPickN")).to_have_text("Вибрано 3")
     with expect_saved(page) as dl:
         page.click("#vxPickZip")
     assert len(zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()) == 3
     expect(page.locator("#vxPickBar")).to_be_hidden()
-    expect(page.locator("#vxLRows .vx-lok")).to_have_count(3)
-    expect(page.locator("#vxLRows .ed-saved")).to_have_count(3)
+    expect(page.locator("#edList .ed-saved")).to_have_count(3)
     assert not page.errors
 
 

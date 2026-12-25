@@ -1,10 +1,10 @@
 /* vx/pick.js — «Вибрати кілька» on both steps, in every shelf: mark clips like messages in Telegram, then change their state,
  * cut their pauses, put a template on them (step 2) or download them, file after file or as one archive
  * (step 1: clean 16:9; step 2: 9:16 with subtitles; a clip not made yet is made first).
- * The same marks stand on the strip of clips and in the list «Усі разом». The states themselves: pickMany() in editor.js. */
+ * The marks stand on the strip of clips. The states themselves: pickMany() in editor.js. */
 window.VxParts = window.VxParts || {};
 VxParts.pick = (K) => {
-  const { ctx, $, st, save, flush, saveUntouched, undoneWord, failedNote, isList, refreshList, clipMode, tplMode, applyTemplate } = K;
+  const { ctx, $, st, save, flush, saveUntouched, undoneWord, failedNote, clipMode, tplMode, applyTemplate } = K;
   let on = false, pid = "", place = "", last = null, busy = ""; // last: the clip marked last, Shift goes on from it; busy: what is being done to the marked clips
   let run = null; // run: the download going on, it lives on when another video is opened
   const set = new Set(); // clip_index of the marked clips
@@ -57,7 +57,7 @@ VxParts.pick = (K) => {
     $("vxPickGo").querySelector("span").textContent = n ? `Скачати ${files} ${fileWord(files)}` : "Скачати";
   }
 
-  /** The circles on the cards of the strip and on the rows of the list. */
+  /** The circles on the cards of the strip. */
   function marks(show) {
     const mark = (el, box, idx) => {
       const yes = show && set.has(idx), got = yes && runHere() && run.got.has(idx);
@@ -75,12 +75,6 @@ VxParts.pick = (K) => {
       mark(li, li.querySelector(".ed-th"), c.clip_index);
       if (show) { li.setAttribute("role", "checkbox"); li.setAttribute("aria-checked", String(set.has(c.clip_index))); }
       else { li.removeAttribute("role"); li.removeAttribute("aria-checked"); }
-    });
-    $("vxLRows").querySelectorAll(".vx-lrow").forEach((r) => {
-      const idx = Number(r.dataset.i), name = r.querySelector(".vx-lname");
-      mark(r, r.firstElementChild, idx);
-      if (show) { name.setAttribute("role", "checkbox"); name.setAttribute("aria-checked", String(set.has(idx))); }
-      else { name.removeAttribute("role"); name.removeAttribute("aria-checked"); }
     });
   }
 
@@ -139,7 +133,6 @@ VxParts.pick = (K) => {
     try {
       const done = await applyTemplate(name, clips.map((c) => c.clip_index));
       ctx.toast(`«${name}» на ${done} ${undoneWord(done) === "кліп" ? "кліпі" : "кліпах"}${done < n ? ". Решта в іншому режимі кадру" : ""}`);
-      if (isList()) refreshList();
     } catch (e) { ctx.toast(e.message, true); }
   }
 
@@ -291,7 +284,6 @@ VxParts.pick = (K) => {
     else if (r.stopped) ctx.toast(r.zip ? "Зупинено, архів не збережено" : `Зупинено. Скачано ${n} з ${r.clips.length}`);
     else if (r.failed.length) ctx.toast(r.zip ? `Архів готовий, але без частини кліпів. ${failedNote(r.failed)}` : failedNote(r.failed), true);
     else if (!r.zip) Downloads.toast(`Скачано ${n} ${undoneWord(n)}`, "success", r.path);
-    if (here && isList()) refreshList(); // new clips are «Готово» now
   }
 
   $("vxPickBtn").addEventListener("click", () => { setOn(true); $("vxPickX").focus({ preventScroll: true }); });
@@ -347,12 +339,6 @@ VxParts.pick = (K) => {
   };
   $("edList").addEventListener("click", onCard, true);
   $("edList").addEventListener("keydown", onCard, true);
-  $("vxLRows").addEventListener("click", (e) => {
-    const r = e.target.closest(".vx-lrow");
-    if (!r || e.target.closest("select, [data-dl], [data-hook]") || !begins(e)) return;
-    e.stopPropagation();
-    press(Number(r.dataset.i), e.shiftKey, [...$("vxLRows").querySelectorAll(".vx-lrow")].map((x) => Number(x.dataset.i)));
-  }, true);
   document.addEventListener("keydown", (e) => {
     const all = (e.ctrlKey || e.metaKey) && e.code === "KeyA";
     if ((e.key !== "Escape" && !all) || e.defaultPrevented || !active() || runHere() || busy) return;

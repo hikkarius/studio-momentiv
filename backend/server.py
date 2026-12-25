@@ -20,7 +20,7 @@ import time
 import uuid
 from datetime import datetime
 from pathlib import Path
-from typing import Annotated, Any, Callable, Dict, List, Optional
+from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 from urllib.parse import quote
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
@@ -44,7 +44,7 @@ import title_ideas
 import translation
 import vertical_render
 import js_runtime
-from backend import activity, backup, db, downloads, job_runner, media_routes, preview_proxy, queue_routes, queue_runner, settings_routes, storage
+from backend import activity, backup, db, downloads, job_runner, media_routes, prepare, preview_proxy, queue_routes, queue_runner, settings_routes, storage
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
 from state import app_state
@@ -1898,8 +1898,10 @@ def _face_layout(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], fa
     return vertical_render.finish_layout(layout, opts, _bg_dir(project_id))
 
 
-def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool = False) -> tuple[str, str]:
-    """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename)."""
+def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool = False,
+                     job: Optional["prepare.Job"] = None) -> tuple[str, str]:
+    """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename).
+    job: this render is made in advance (backend/prepare.py), a download stops it."""
     opts = _clip_vertical_opts(project_id, clip)
     subs = subs and opts["style"] != "none"
     title_only = title_only and not subs
@@ -1912,6 +1914,8 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
     if path.exists():
         return str(path), filename
+    if job is None:
+        prepare.give_way(path)
     duration = clip["end_sec"] - clip["start_sec"]
     if stream_info:
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
@@ -1983,18 +1987,22 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
     t_wait = time.perf_counter()
+    if job is None:
+        prepare.give_way(path)  # one may have started while the faces were looked for
     with vertical_render.RENDER_LOCK:
+        if job:
+            job.check()
         if not path.exists():
             waited = time.perf_counter() - t_wait
             detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
                       f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
             with timings.step("render_9x16", detail), activity.running(
-                    "render", f"Збираю 9:16 «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
+                    "render", f"{'Готую наперед' if job else 'Збираю 9:16'} «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
                 vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                                 has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                                 mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
                                                 seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None,
-                                                task=task)
+                                                task=task, job=job)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
@@ -2393,39 +2401,6 @@ def _batch_error(failed: List[Dict[str, Any]]) -> str:
     return failed[0]["error"] if failed else ""
 
 
-def _run_vertical_batch(job_id: str, project_id: str, proj: Dict[str, Any], chosen: List[Dict[str, Any]], subs: bool) -> None:
-    """«Зробити всі»: renders the clips one by one (no archive); the list view polls which are ready.
-    A clip that fails is skipped and listed in job["failed"]; the others are still made."""
-    job = _vjobs[job_id]
-    job.setdefault("failed", [])
-    try:
-        for rank, c in enumerate(chosen, 1):
-            job["current"] = c.get("title", "")
-            job["current_index"] = c["clip_index"]
-            fresh = None
-            try:
-                fresh = next((x for x in db.get_candidate_clips(project_id) if x["clip_index"] == c["clip_index"]), None)
-                if fresh is not None:  # the author may change a clip while the others render
-                    for one in _story_parts(proj, fresh):
-                        _ensure_vertical(project_id, proj, one, subs)
-                    job["ready"].append(c["clip_index"])
-            except Exception as e:  # noqa: BLE001 - this clip is reported, the next one still renders
-                job["failed"].append(_clip_failure(fresh or c, e))
-            job["done"] = rank
-        if job["failed"] and not job["ready"]:
-            job["status"] = "failed"
-            job["error"] = _batch_error(job["failed"])
-        else:
-            job["status"] = "completed"
-    except Exception as e:
-        detail = e.detail if isinstance(e, HTTPException) else str(e)
-        log.error(f"Vertical batch failed: {detail}")
-        job["status"] = "failed"
-        job["error"] = str(detail)
-    finally:
-        job["current_index"] = None
-
-
 def _vertical_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any], subs: bool) -> List[tuple]:
     """What one clip puts into the 9:16 archive: (name, file path)."""
     return [(name, Path(path)) for path, name in (_ensure_vertical(project_id, proj, one, subs) for one in _story_parts(proj, c))]
@@ -2569,56 +2544,34 @@ def _kept_clips(project_id: str, wanted: Optional[List[int]] = None) -> tuple[Di
     return proj, clips
 
 
-@app.get("/api/projects/{project_id}/vertical-status")
-def vertical_status(project_id: str):
-    """For the «Усі разом» list: each clip «В роботі», is its 9:16 (with subtitles) ready, which template it matches."""
+class PrepareRequest(BaseModel):
+    kind: Literal["subs", "title", "clean"] = "subs"  # what the big button «Скачати» gives now
+    open: Optional[int] = None  # the clip on the phone
+
+
+@app.post("/api/projects/{project_id}/prepare")
+def prepare_clips(project_id: str, payload: PrepareRequest):
+    """9:16 made in advance: the page asks every few seconds. Clips «В роботі» that have their own look and are left alone
+    are rendered one by one, while the computer has nothing else to do. Returns the clips whose file is ready."""
+    from config_loader import app_config
     proj, clips = _kept_clips(project_id)
-    templates = db.list_vertical_templates()
-    shapes = [(t["name"], {**{k: v for k, v in vertical_render.template_of(t["opts"]).items() if k != "frame"}, "mode": vertical_render.template_mode(t["opts"])})
-              for t in templates]
-    out = []
-    for c in clips:
-        ready = all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, c))
-        look = {k: v for k, v in vertical_render.template_of(c.get("vertical_opts")).items() if k != "frame"}
-        out.append({"clip_index": c["clip_index"], "ready": ready,
-                    "template": next((n for n, shape in shapes if shape == {k: look.get(k) for k in shape}), None)})
-    job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
-                and j["status"] == "running"), None)
-    if job is None:
-        # a batch that just ended with clips it could not make: told once, so the list can say which and why
-        with _vjobs_lock:
-            job = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
-                        and j["status"] != "running" and (j.get("failed") or j["status"] == "failed")
-                        and not j.get("reported")), None)
-            if job is not None:
-                job["reported"] = True
-    return {"clips": out, "job": {k: v for k, v in job.items() if k != "file"} if job else None}
+    if not app_config.studio.prepare_clips:
+        return {"ready": [], "now": None}
+    subs, title = payload.kind == "subs", payload.kind == "title"
+    clips = [c for c in clips if c.get("vertical_opts")]  # nobody opened the others yet: their look is not chosen
+    clips.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
+    needs = [(c["clip_index"], [_vertical_target(project_id, one, subs, proj, title)[0] for one in _story_parts(proj, c)]) for c in clips]
 
+    def free() -> bool:
+        return (not activity.snapshot() and not db.analysis_running() and not prepare.on_battery()
+                and not any(j["status"] == "running" for j in list(_vjobs.values())))
 
-class VerticalBatchRequest(BaseModel):
-    clips: List[int] = Field(default_factory=list, max_length=200)  # empty = every clip «В роботі» not yet made
+    def make(idx: int, job: prepare.Job) -> None:
+        clip = next(c for c in db.get_candidate_clips(project_id) if c["clip_index"] == idx)
+        for one in _story_parts(proj, clip):
+            _ensure_vertical(project_id, proj, one, subs, title, job=job)
 
-
-@app.post("/api/projects/{project_id}/render-vertical")
-def start_vertical_batch(project_id: str, payload: VerticalBatchRequest):
-    """«Зробити незроблені»: renders 9:16 with subtitles in the background, one clip at a time."""
-    proj, clips = _kept_clips(project_id, payload.clips)
-    todo = [c for c in clips if not all(_vertical_target(project_id, one, True, proj)[0].exists()
-                                        for one in _story_parts(proj, c))]
-    running = next((j for j in _vjobs.values() if j.get("project_id") == project_id and j.get("kind") == "batch"
-                    and j["status"] == "running"), None)
-    if running:
-        return {k: v for k, v in running.items() if k != "file"}
-    if not todo:
-        raise HTTPException(status_code=400, detail="Усі кліпи «В роботі» вже зроблені.")
-    todo.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
-    job_id = uuid.uuid4().hex[:12]
-    with _vjobs_lock:
-        _vjobs[job_id] = {"id": job_id, "kind": "batch", "project_id": project_id, "status": "running", "done": 0,
-                          "total": len(todo), "current": "", "current_index": None, "ready": [], "failed": [],
-                          "error": "", "file": ""}
-    threading.Thread(target=_run_vertical_batch, args=(job_id, project_id, proj, todo, True), daemon=True).start()
-    return {k: v for k, v in _vjobs[job_id].items() if k != "file"}
+    return prepare.tick(project_id, needs, payload.open, free, make)
 
 
 class ApplyTemplateRequest(BaseModel):

@@ -25,9 +25,6 @@ VxParts.tpl = (K) => {
     .map((k) => (k === "fx" ? { ...fxOf(o), plate: null } : o && o[k] !== undefined ? o[k] : null)));
   const NORM = (o) => ({ preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, caps: null, ital: false, under: false, light: false, preset: null, hook_preset: null, hook_caps: null, hook_ital: false, hook_under: false, hook_light: false, pos: null, color: null, text: null, stroke: null, hook_stroke: null, hook_pos: null, ...o });
   const tplMatch = (o) => (tplFor(frameGroup(o && o.frame)).find((t) => tplLook(NORM(t.opts), t.opts) === tplLook(NORM(o), t.opts)) || {}).name || "";
-  const tplOptions = (sel, empty, mode) => (empty ? `<option value="">${empty}</option>` : "") +
-    (mode ? tplFor(mode) : st.templates).map((t) => `<option value="${escapeText(t.name)}"${t.name === sel ? " selected" : ""}>${escapeText(t.name)}</option>`).join("");
-
   async function loadTemplates() {
     try { st.templates = (await ctx.api("/api/vertical-templates")).templates || []; } catch (e) { st.templates = []; ctx.toast("Шаблони не завантажились: " + e.message, true); }
     renderTemplates();
@@ -36,10 +33,6 @@ VxParts.tpl = (K) => {
     if (!st.opts) return;
     const cur = tplMatch(st.opts);
     $("vxTplCur").textContent = cur;
-    const keepSel = $("vxLTpl").value;
-    const mine = tplFor(curMode());
-    $("vxLTpl").innerHTML = tplOptions(keepSel || (mine[0] || {}).name, mine.length ? "" : "— немає шаблонів для цього режиму —", curMode());
-    $("vxLApply").disabled = !mine.length;
   }
   /** Puts a template on clips (the server keeps each clip's word edits and title text) and refreshes them here. */
   async function applyTemplate(name, indexes) {
@@ -178,5 +171,5 @@ VxParts.tpl = (K) => {
     startLoop();
   }
 
-  return { clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd };
+  return { clipMode, tplMode, tplMatch, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd };
 };

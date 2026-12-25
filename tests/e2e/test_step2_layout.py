@@ -1,7 +1,7 @@
 """
 tests/e2e/test_step2_layout.py — step 2 as drawn in the 2026-11-25 mockups: five tabs (Кадр, Субтитри, Заголовок,
 Ефекти, Перевірка) with no «Тонко», the subtitles and the title dragged right on the phone (the sliders follow),
-«По одному / Усі разом» in the header, the «Шаблони» explainer, and the logo that leads home.
+the «Шаблони» explainer, and the logo that leads home.
 """
 from .test_ui import clip, keep_first_clip, open_editor, vx_group, wait_for
 
@@ -170,17 +170,6 @@ def test_drag_subtitles_and_title_on_the_phone(page, studio, project):
     assert not page.errors
 
 
-def test_view_switch_in_header_and_back(page, studio, project):
-    open_step2(page, studio)
-    assert page.locator(".vx-hview").is_visible()
-    page.click("#vxToList")
-    page.locator("#vxList").wait_for(state="visible")
-    assert page.locator(".vx-hview button[aria-pressed='true']").inner_text().strip() == "Усі разом"
-    page.click("#vxToOne")
-    page.locator("#vxPhone").wait_for(state="visible")
-    assert page.locator(".vx-hview button[aria-pressed='true']").inner_text() == "По одному"
-
-
 def test_templates_gallery(page, studio, project):
     open_step2(page, studio)
     # the window opens with the real phone inside; Esc closes it and the phone goes back
@@ -214,38 +203,6 @@ def test_logo_leads_home(page, studio, project):
     page.click("#edHome")
     page.locator("#editor").wait_for(state="hidden")
     assert page.locator(".history-item-left", has_text="Тестовий подкаст").is_visible()
-
-
-def test_make_all_tells_which_clip_failed(page, studio, project, monkeypatch):
-    """«Зробити …» in «Усі разом»: a clip that cannot be made does not stop the others, and the list says which and why."""
-    from fastapi import HTTPException
-
-    from backend import server
-
-    def fail_one(project_id, proj, clip, subs, title_only=False):
-        if clip.get("title") == "Найкращий момент":
-            raise HTTPException(status_code=500, detail="ffmpeg впав")
-        path, name = server._vertical_target(project_id, clip, subs, proj)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_bytes(b"mp4")
-        return str(path), name
-
-    monkeypatch.setattr(server, "_ensure_vertical", fail_one)
-    monkeypatch.setattr(server, "_vjobs", {})  # batch jobs of earlier tests in this server process do not count
-    open_step2(page, studio)
-    from backend import db
-    proj = db.get_project(project)
-    for c in db.get_candidate_clips(project):  # every clip «В роботі»: three are made, one fails
-        db.update_clip_fields(project, c["clip_index"], review_status="keep")
-        server._vertical_target(project, c, True, proj)[0].unlink(missing_ok=True)  # made by an earlier test
-    page.click("#vxToList")
-    page.locator("#vxList").wait_for(state="visible")
-    page.wait_for_function("!document.querySelector('#vxLMake').disabled")
-    page.click("#vxLMake")
-    page.wait_for_function("document.querySelector('#edToast').textContent.includes('Не вдалося зробити')", timeout=15000)
-    text = page.locator("#edToast").inner_text()
-    assert text == "Не вдалося зробити 1 кліп: «Найкращий момент» — ffmpeg впав", text
-    assert not page.errors
 
 
 def test_safe_zone_and_quick_stand_evenly_around_the_phone(page, studio, project):
