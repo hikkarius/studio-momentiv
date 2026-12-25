@@ -56,7 +56,7 @@ def test_typed_size_and_height_of_the_subtitles(page, studio, project):
     open_step2(page, studio)
     idx = page.evaluate("Editor.state().clipIndex")
     vx_group(page, "style", "text")
-    for num, slider, typed, shown, key, saved in (("#vxSizeV", "#vxSize", "125", "125%", "size", 1.25), ("#vxPosV", "#vxPos", "60 %", "60%", "pos", 60),
+    for num, slider, typed, shown, key, saved in (("#vxSizeV", "#vxSize", "123", "123%", "size", 1.23), ("#vxPosV", "#vxPos", "60 %", "60%", "pos", 60),
                                                   ("#vxPosV", "#vxPos", "5", "30%", "pos", 30)):  # below the slider's own limit
         page.fill(num, typed)
         page.press(num, "Enter")
@@ -64,8 +64,28 @@ def test_typed_size_and_height_of_the_subtitles(page, studio, project):
         assert wait_for(page, lambda: clip(idx).get("vertical_opts", {}).get(key) == saved), key
     page.fill("#vxSizeV", "abc")  # not a number: the old value comes back
     page.press("#vxSizeV", "Enter")
-    assert page.input_value("#vxSizeV") == "125%"
+    assert page.input_value("#vxSizeV") == "123%"
+    # the picked letter case is what the phone shows, also in a style that writes in capitals
+    page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")
+    page.click("#vxCaps button[data-v='low']")
+    assert page.evaluate("getComputedStyle(document.getElementById('vxCap')).textTransform") == "none"
+    assert page.evaluate("(t => t === t.toLowerCase())(document.getElementById('vxCap').innerText)")
     assert not page.errors
+
+
+def test_the_panel_keeps_its_width_and_the_colours_one_row(page, studio, project):
+    open_step2(page, studio)
+    width = "Math.round(document.querySelector('#edVx .vx-tp').getBoundingClientRect().width)"
+    for w in (420, 360):
+        page.evaluate("w => localStorage.setItem('studio-vx-side', w)", str(w))
+        page.reload()
+        open_editor(page, studio)
+        page.click("#edMode button[data-m='vx']")
+        page.wait_for_function("Vertical.state().layout", timeout=20000)
+        assert abs(page.evaluate(width) - w) <= 2, w
+        vx_group(page, "style", "text")
+        tops = page.locator("#vxSubColors .vx-cfh").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+        assert len(tops) == 3 and len(set(tops)) == 1, (w, tops)
 
 
 def test_drag_subtitles_and_title_on_the_phone(page, studio, project):

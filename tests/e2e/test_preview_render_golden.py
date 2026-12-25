@@ -35,6 +35,8 @@ LOOKS = [
     ("ylow-default", {"style": "ylow", "frame": "blur"}),                          # small yellow words, Montserrat Black
     ("ylow-big", {"style": "ylow", "frame": "blur", "size": 1.6}),
     ("hl-big-three-lines", {"style": "hl", "frame": "blur", "size": 1.5}),         # line step (the `font:` shorthand)
+    ("hl-sentence-case", {"style": "hl", "frame": "blur", "caps": "cap"}),           # the picked case, not the style's capitals
+    ("yellow-low", {"style": "yellow", "frame": "blur", "caps": "low"}),
     ("kar-big", {"style": "kar", "frame": "blur", "size": 1.5}),
     ("gold-big", {"style": "gold", "frame": "blur", "size": 1.5}),
     ("min-big", {"style": "min", "frame": "blur", "size": 1.6}),

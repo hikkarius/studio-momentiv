@@ -2038,7 +2038,8 @@ const Vertical = (() => {
     const h = $("vxResize"), studio = h && h.parentElement;
     if (!h || !studio) return;
     const KEY = "studio-vx-side", MIN = 360;
-    const maxW = () => Math.max(MIN, Math.min(820, Math.round(studio.clientWidth * 0.6)));
+    // step 2 may still be hidden when the saved width is read (no size yet): then the window without the left rail counts
+    const maxW = () => Math.max(MIN, Math.min(820, Math.round((studio.clientWidth || window.innerWidth - 230) * 0.6)));
     const apply = (w) => {
       if (w == null) studio.style.removeProperty("--vx-side");
       else studio.style.setProperty("--vx-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
