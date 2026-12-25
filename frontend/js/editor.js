@@ -2683,14 +2683,16 @@ const Editor = (() => {
     const pv = st.pausePreview && st.pausePreview.key === previewKey(c) ? st.pausePreview.tempos : null;
     if (!pv) loadPausePreview(c);
     const none = !cut && !saved.length && pv && Object.values(pv).every((r) => !r.count);
-    btn.disabled = !!none || cuts.length > 0 || off; // once cut, the button only shows the result; «↶ Повернути все» undoes it
+    btn.disabled = false;
+    btn.dataset.do = none || cuts.length || off ? "menu" : "cut"; // nothing left to cut: the left half opens the same menu as the right one
+    $("edPauseDuo").classList.toggle("on", cuts.length > 0);
     btn.classList.toggle("none", !!none);
-    btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
+    btn.title = none ? "Довгих пауз немає: кліп і так іде щільно" : cuts.length ? "Паузи прибрано. Клік: темп, своя вирізка, повернути" : off ? "Вирізки вимкнено. Клік: увімкнути" : "Вирізати довгі паузи всередині кліпу (jump cut). Чистий оригінал лишається для скачування";
     if (off) btn.innerHTML = `${icon("scissors")}Паузи вимкнено`;
     if (none) btn.innerHTML = `${icon("check")}Пауз немає`; // the button itself says it
     const pvm = pv && pv[mode];
     if (!cuts.length && !off && !none && pvm && pvm.count) btn.innerHTML += ` <small class="ed-silence-s">−${fmt1(pvm.removed_sec)} с</small>`;
-    $("edChipTempoV").textContent = off ? "вимкнено" : none ? "пауз немає" : PAUSE_MODES[mode].label;
+    $("edChipTempoV").textContent = PAUSE_MODES[mode].label; // the left half says the rest: cut, switched off or no pauses
     renderLive();
     const sw = !none || saved.length ? popRow({ a: saved.length ? "toggle" : "cut", ic: icon("clock"), title: "Вирізати паузи", sw: true, on: cuts.length > 0,
       tip: cuts.length ? "Вимкнути: кліп піде цілий, вирізки збережуться" : off ? "Увімкнути: вирізки знову діють" : "Вирізати довгі паузи всередині кліпу" }) : "";
@@ -3400,7 +3402,7 @@ const Editor = (() => {
     document.addEventListener("click", (e) => { if (!e.target.closest("#edMergePick") && !e.target.closest("#edStatusMenu")) closeMergePick(); });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });
     document.addEventListener("contextmenu", (e) => { if (!e.defaultPrevented) closeStatusMenu(); });
-    $("edPauses").addEventListener("click", () => findPauses());
+    $("edPauses").addEventListener("click", () => { if ($("edPauses").dataset.do === "menu") togglePop("edChipTempo", "edPopTempo"); else findPauses(); });
     $("edCutHere").addEventListener("click", (e) => cutHere(e.altKey));
     $("edDelPiece").addEventListener("click", deletePiece);
     $("edStoryRibbon").addEventListener("click", (e) => { const b = e.target.closest("[data-go]"); if (b && !b.classList.contains("on")) select(Number(b.dataset.go)); });

@@ -2162,3 +2162,13 @@
 .ed-wpop .cap { padding: 6px 10px 4px; }
 @media (prefers-reduced-motion: no-preference) { .ed-pop:not([hidden]), .ed-wpop, #edStatusMenu:not([hidden]) { animation: ed-menu-in .12s ease-out; } }
 @keyframes ed-menu-in { from { opacity: 0; } }
+/* «Паузи | темп ▾»: one button of two halves, like «Скачати 9:16 | ▾» on step 2 */
+.ed-duo { display: inline-flex; border-radius: var(--r-md); }
+#editor .ed-stage .ed-duo > :is(.ed-silence, .ed-chip) { border: 1px solid var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); }
+#editor .ed-stage .ed-duo > .ed-silence { border-right: 0; border-radius: var(--r-md) 0 0 var(--r-md); }
+#editor .ed-stage .ed-duo > .ed-chip { border-radius: 0 var(--r-md) var(--r-md) 0; border-left-color: color-mix(in srgb, var(--ed-accent) 45%, transparent); }
+#editor .ed-stage .ed-duo.on > :is(.ed-silence, .ed-chip) { background: var(--ed-accent); color: var(--ed-accent-ink); }
+#editor .ed-stage .ed-duo.on > .ed-chip { border-left-color: color-mix(in srgb, var(--ed-accent-ink) 35%, var(--ed-accent)); }
+#editor .ed-stage .ed-duo > .ed-chip :is(b, small) { color: inherit; font-weight: 600; }
+#editor .ed-stage .ed-duo > :is(.ed-silence, .ed-chip):is(:hover, .open) { filter: brightness(1.1); }
+#editor .ed-stage .ed-duo > .ed-silence:active { transform: none; }
