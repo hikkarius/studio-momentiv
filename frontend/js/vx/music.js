@@ -28,7 +28,11 @@ VxParts.music = (K) => {
     renderMusic();
   }
   const mzName = (id) => ((mz.lib.concat(mz.mine)).find((t) => t.id === id) || {}).name || "";
-  const mzTile = (t) => `<button type="button" class="mz-t" role="radio" data-id="${escapeText(t.id)}" aria-checked="false"><span class="mz-play" data-play="${escapeText(t.id)}" title="Послухати" aria-label="Послухати">▶</span><b>${escapeText(t.name)}</b><small>${escapeText(t.mood || (t.id.startsWith("up:") ? "мій трек" : ""))}${t.seconds ? ` · ${Math.floor(t.seconds / 60)}:${String(t.seconds % 60).padStart(2, "0")}` : ""}</small></button>`;
+  const mzTile = (t) => {
+    const id = escapeText(t.id), playing = mz.sample && mz.sample.dataset.id === t.id, mood = t.mood || (t.id.startsWith("up:") ? "мій трек" : "");
+    return `<button type="button" class="mz-t" role="radio" data-id="${id}" aria-checked="false" title="${escapeText(t.name)}${t.seconds ? ` · ${mzLabel("start", t.seconds)}` : ""}"><span class="mz-play" data-play="${id}" title="Послухати" aria-label="Послухати">${playing ? "❚❚" : "▶"}</span><b>${escapeText(t.name)}</b><small>${escapeText(mood)}</small></button>`;
+  };
+  const MZ_NONE = '<button type="button" class="mz-t none" role="radio" data-id="" aria-checked="false"><span class="mz-no" aria-hidden="true">⊘</span><b>Без музики</b></button>';
   const mzUrl = (id) => `/api/music/file?id=${encodeURIComponent(id)}`;
   function stopSample() {
     if (mz.sample) { mz.sample.pause(); mz.sample = null; }
@@ -71,21 +75,23 @@ VxParts.music = (K) => {
     if (a.paused) a.play().catch(() => { /* stopped before it began */ });
   }
   function buildMusic() {
-    const pane = document.querySelector('.vx-pane[data-t="music"]');
-    $("mzOn").addEventListener("change", (e) => setMusic((m) => {
-      m.on = e.target.checked;
-      if (m.on && !m.track && mz.lib.length) m.track = mz.lib[0].id;
-    }));
     $("mzTracks").addEventListener("click", (e) => {
       const play = e.target.closest(".mz-play");
       if (play) { e.stopPropagation(); playSample(play.dataset.play); return; }
       const t = e.target.closest(".mz-t");
-      if (t) { stopSample(); setMusic((m) => { m.track = t.dataset.id; m.on = true; }); }
+      if (t) { stopSample(); setMusic((m) => { m.on = !!t.dataset.id; if (m.on) m.track = t.dataset.id; }); }
     });
-    const sl = (id, key, conv = Number) => $(id).addEventListener("input", (e) => {
-      $(id).nextElementSibling.textContent = mzLabel(key, Number(e.target.value));
-      setMusic((m) => { m[key] = conv(e.target.value); });
-    });
+    const sl = (id, key) => {
+      const r = $(id), n = $(`${id}V`);
+      r.addEventListener("input", () => setMusic((m) => { m[key] = Number(r.value); }));
+      n.addEventListener("focus", () => n.select());
+      n.addEventListener("keydown", (e) => { if (e.key === "Enter") n.blur(); });
+      n.addEventListener("change", () => {  // typed: «40», «0,85» or «1:20», as the box shows it
+        const v = mzParse(key, n.value);
+        if (Number.isFinite(v)) { r.value = v; r.dispatchEvent(new Event("input")); }
+        n.value = mzLabel(key, Number(r.value));
+      });
+    };
     sl("mzVol", "vol"); sl("mzSpeed", "speed"); sl("mzStart", "start");
     $("mzDuck").addEventListener("change", (e) => setMusic((m) => { m.duck = e.target.checked; }));
     $("mzPick").addEventListener("click", () => $("mzFile").click());
@@ -118,19 +124,23 @@ VxParts.music = (K) => {
     loadMusic();
   }
   const mzLabel = (key, v) => (key === "vol" ? `${v}%` : key === "speed" ? `${(v / 100).toFixed(2).replace(".", ",")}×` : `${Math.floor(v / 60)}:${String(v % 60).padStart(2, "0")}`);
+  function mzParse(key, text) {
+    const [a, b] = text.replace(",", ".").split(":").map(parseFloat);
+    if (key === "start") return b === undefined ? a : a * 60 + b;
+    return key === "speed" && a <= 5 ? Math.round(a * 100) : a;
+  }
   function renderMusic() {
-    if (!st.opts || !$("mzOn")) return;
+    if (!st.opts || !$("mzTracks")) return;
     const m = mzOf(st.opts);
-    $("mzOn").checked = !!(m.on && m.track);
+    const on = !!(m.on && m.track);
     const all = mz.lib.concat(mz.mine);
-    $("mzTracks").innerHTML = all.length ? all.map(mzTile).join("") : `<div class="mz-empty">${mz.loaded ? "Немає треків. Додай свій кнопкою нижче." : "Завантажую треки…"}</div>`;
-    document.querySelectorAll(".mz-t").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === m.track)));
-    $("mzTracks").classList.toggle("off", !m.on);
-    $("mzSet").classList.toggle("off", !m.on);
-    const set = (id, key) => { const r = $(id); if (document.activeElement !== r) r.value = m[key]; r.nextElementSibling.textContent = mzLabel(key, Number(m[key])); };
+    $("mzTracks").innerHTML = all.length ? MZ_NONE + all.map(mzTile).join("") : `<div class="mz-empty">${mz.loaded ? "Немає треків. Додай свій кнопкою нижче." : "Завантажую треки…"}</div>`;
+    document.querySelectorAll(".mz-t").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === (on ? m.track : ""))));
+    $("mzSet").hidden = !on;
+    const set = (id, key) => { const r = $(id), n = $(`${id}V`); if (document.activeElement !== r) r.value = m[key]; if (document.activeElement !== n) n.value = mzLabel(key, Number(m[key])); };
     set("mzVol", "vol"); set("mzSpeed", "speed"); set("mzStart", "start");
     $("mzDuck").checked = m.duck !== false;
-    $("mzDel").hidden = !(m.track || "").startsWith("up:");
+    $("mzDel").hidden = !on || !(m.track || "").startsWith("up:");
     const badge = $("vxMusicBadge");
     badge.hidden = !(m.on && m.track);
     badge.textContent = `♪ ${mzName(m.track) || "музика"} · ${m.vol}%`;
