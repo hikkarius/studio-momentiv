@@ -718,6 +718,9 @@ def test_title_two_colours_style():
     line = next(l for l in duo.splitlines() if l.startswith("Dialogue: 5,"))
     assert "&H001C9FFF" in line and len([l for l in duo.splitlines() if l.startswith("Dialogue: 5,")]) >= 2  # first line orange (FF9F1C), more rows follow
     assert "&H004D4DFF" in vr.build_ass(words, 2.0, "hl", hook=hook, hook_style="duo", hook_sec=None, accent="FF4D4D")
+    one = vr.build_ass(words, 2.0, "hl", hook="Два кольори", hook_style="duo", hook_sec=None)
+    rows = [l for l in one.splitlines() if l.startswith("Dialogue: 5,")]
+    assert len(rows) == 1 and "&H001C9FFF" in rows[0]  # a one-line title is the first line too
     assert "\p1" not in "\n".join(l for l in duo.splitlines() if l.startswith("Dialogue: 3,"))  # no plate
     assert vr.normalize_opts({"hook_style": "duo"})["hook_style"] == "duo"
 
