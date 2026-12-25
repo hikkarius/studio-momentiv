@@ -303,7 +303,7 @@ def test_pauses_and_clean_files_on_step_1(table):
         asked.append(i)
         cut = [[clips[i]["start_sec"] + 3, clips[i]["start_sec"] + 4]]
         db.update_clip_fields(PID, i, cuts=cut)
-        route.fulfill(json={"cuts": cut, "count": 1, "removed_sec": 1.0})
+        route.fulfill(json={"cuts": cut, "count": 1, "removed_sec": 1.0, "clip": {"cuts": cut}})
 
     page.route("**/clips/*/pauses", pauses)
     page.click("#vxPickBtn")

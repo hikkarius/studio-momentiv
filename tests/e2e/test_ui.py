@@ -165,8 +165,8 @@ def test_editor_theme_menu(page, studio, project):
 
 def test_status_menu_shelves_and_keys(page, studio, project):
     open_editor(page, studio)
-    assert page.locator("#edStatus").inner_text().startswith("Нове")
-    page.click("#edStatus")  # the menu lists all four statuses
+    assert page.locator("#edStatusT").inner_text().startswith("Нове")
+    page.click("#edStatusT")  # the menu lists all four statuses
     assert page.locator("#edStatusMenu").is_visible()
     assert page.locator("#edStatusMenu button[data-s]").count() == 4
     assert page.locator("#edPromote").is_hidden()  # «⬆ Перенести у «Вірусні»» only for clips from «Запас»
@@ -175,7 +175,7 @@ def test_status_menu_shelves_and_keys(page, studio, project):
     assert page.locator("#edStatusMenu").is_hidden()
     # it left the «Вірусні» shelf, so the next new clip opens by itself; the counters moved
     assert head(page).startswith("№4")
-    assert page.locator("#edStatus").inner_text().startswith("Нове")
+    assert page.locator("#edStatusT").inner_text().startswith("Нове")
     assert page.locator("#edList .ed-row").count() == 3
     assert page.locator("#edCnt_new").inner_text() == "3" and page.locator("#edCnt_keep").inner_text() == "1"
     assert "№2" in page.locator("#edToast").inner_text()
@@ -210,15 +210,18 @@ def test_pauses_button_and_track(page, studio, project):
     assert page.locator("#edTrack canvas.wave").count() == 1
     page.click("#edPauses")
     page.wait_for_function("document.getElementById('edToast').textContent.includes('Пауз')")
-    # no long pauses: nothing is cut and the «Темп» chip says so (the 3-way tempo switch is only offered when there is something to cut)
-    page.wait_for_function("document.getElementById('edChipTempoV').textContent.includes('пауз немає')")
+    # no long pauses: nothing is cut and the button says so (the 3-way tempo switch is only offered when there is something to cut)
+    page.wait_for_function("document.getElementById('edPauses').textContent.includes('Пауз немає')")
     assert clip(2)["cuts"] == [] and page.locator("#edPauseBar button[data-m]").count() == 0
     # a saved cut shows as a band; clicking it restores the pause
     db.update_clip_fields(PROJECT_ID, 2, cuts=[[35.0, 36.0]])
     open_editor(page, studio)
     page.locator("#edTrack .cut").first.wait_for(state="visible")
     assert page.locator("#edChipTempo").is_visible() and page.locator("#edMp4Raw").is_visible()
-    assert page.locator("#edPauses").is_disabled()  # «✓ Паузи прибрано» only shows the result
+    page.click("#edPauses")  # already cut: this half of the button opens the menu too and cuts nothing
+    assert page.locator("#edPopTempo").is_visible() and clip(2)["cuts"] == [[35.0, 36.0]]
+    page.click("#edPauses")
+    assert page.locator("#edPopTempo").is_hidden()
     page.locator("#edTrack .cut").first.click()
     assert wait_for(page, lambda: clip(2)["cuts"] == [])
     assert page.locator("#edTrack .cut.ghost").count() == 1

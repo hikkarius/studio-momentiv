@@ -86,7 +86,6 @@
 .ed-speed button:hover { color: var(--ed-fg); background: var(--ed-accent-soft); }
 .ed-speed button[aria-pressed="true"] { background: var(--ed-accent-soft); color: var(--ed-fg); }
 .ed-spacer { flex: 1; }
-.ed-decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1 1 230px; max-width: 420px; }
 
 /* Clip track under the video (design B «Текст першим»): phrase cards on time, a thin wave with [ ] brackets, a scrollbar */
 .ed-trim { display: flex; flex-direction: column; gap: 6px; margin-top: -4px; }
@@ -103,8 +102,8 @@
 .ed-track .phr.notime .tx { -webkit-line-clamp: 3; }
 .ed-track .phr small { position: absolute; left: 8px; bottom: 3px; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-faint); }
 .ed-track .phr.now small { color: inherit; opacity: .8; }
-/* a card too narrow for even one word: «…», the words are in the card above on hover */
-.ed-track .phr .tx.dots { font-weight: 700; letter-spacing: .05em; }
+/* a word longer than its card fades out; a card too narrow for one word is empty, the words are in the card above on hover */
+.ed-track .phr .tx.fade { -webkit-mask-image: linear-gradient(90deg, var(--black) 65%, transparent); mask-image: linear-gradient(90deg, var(--black) 65%, transparent); }
 .ed-track .phr.in { color: var(--ed-fg); background: var(--ed-accent-soft); border-color: color-mix(in srgb, var(--ed-accent) 45%, transparent); }
 .ed-track .phr.now { background: var(--ed-accent); color: var(--ed-accent-ink); border-color: var(--ed-accent); font-weight: 700; }
 .ed-track .phr.tiny { padding: 0; }
@@ -128,6 +127,11 @@
   background: repeating-linear-gradient(135deg, rgb(var(--danger-rgb) / .5) 0 3px, rgb(var(--danger-rgb) / .12) 3px 7px); }
 .ed-track .cut:hover { background: repeating-linear-gradient(135deg, rgb(var(--danger-rgb) / .75) 0 3px, rgb(var(--danger-rgb) / .3) 3px 7px); }
 .ed-track .cut.ghost { background: var(--ed-sunk); border: 1px dashed rgb(var(--danger-rgb) / .7); color: var(--ed-faint); }
+/* inside a phrase: a short line under the words, so that they stay readable */
+.ed-track .cut.in, .ed-track .cut.in:is(:hover, .ghost) { top: 46px; height: 16px; border: 0; background: none; font-size: 0; }
+.ed-track .cut.in::before { content: ""; position: absolute; left: 50%; bottom: 0; translate: -50%; width: 14px; height: 3px; border-radius: 2px; background: var(--danger); }
+.ed-track .cut.in:hover::before { width: 18px; height: 5px; }
+.ed-track .cut.in.ghost::before { background: none; outline: 1px dashed var(--danger); outline-offset: -1px; }
 .ed-track .cutw { position: absolute; top: var(--wt); height: 30px; z-index: 2; pointer-events: none;
   background: repeating-linear-gradient(135deg, rgb(var(--danger-rgb) / .35) 0 3px, transparent 3px 7px); }
 /* Hand editing of pauses: drag handles on the cut edges, filler marks, the piece being selected, the master switch */
@@ -163,8 +167,6 @@
 /* What Ctrl+Z / Ctrl+Y changed: where the bounds were, and a line next to the length */
 .ed-track .trace { position: absolute; top: calc(var(--wt) - 2px); height: 34px; box-sizing: border-box; z-index: 4; pointer-events: none; border: 1.5px dashed var(--ed-faint); border-radius: var(--r-sm); }
 .ed-track .trace span { position: absolute; left: 4px; top: 36px; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-faint); white-space: nowrap; }
-.ed-lenrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ed-len s { margin-left: 8px; font-weight: 500; opacity: .6; }
 .ed-chg { font: 500 var(--fs-sm) var(--ed-sans); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 3px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ed-chg b { color: var(--ed-accent-text); font-weight: 600; }
 .ed-chg[hidden] { display: none; }
@@ -178,10 +180,6 @@
 .ed-map .win::before, .ed-map .win::after { content: ""; position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .ed-map .win::before { left: -2px; } .ed-map .win::after { right: -2px; }
 .ed-map .ph { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--ed-fg); pointer-events: none; opacity: .7; }
-/* Hint under the track */
-.ed-navrow { display: flex; align-items: center; gap: 12px; }
-.ed-navrow .ed-small { flex: 1; min-width: 0; }
-.ed-navrow kbd { font: 700 var(--fs-xs) var(--ed-mono); border: 1px solid var(--ed-line); border-bottom-width: 2px; border-radius: var(--r-sm); padding: 0 4px; color: var(--ed-muted); background: var(--ed-panel2); }
 /* Zoom: one segmented group [− | + | ⤢] at the right of the top row */
 .ed-zoom { display: inline-flex; border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; justify-self: end; }
 .ed-zoom button { min-width: 34px; height: 30px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-md) var(--ed-sans); cursor: pointer; display: grid; place-items: center; padding: 0 8px; }
@@ -460,12 +458,6 @@
 .ed-stage .ed-screen { flex: 1 1 auto; min-height: 140px; width: 100%; aspect-ratio: auto; display: grid; place-items: center; }
 .ed-stage .ed-screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ed-trim { margin-top: 0; gap: 5px; }
-.ed-trim-info { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ed-muted); }
-.ed-trim-info .ed-len { justify-self: start; }
-@media (max-width: 640px) { .ed-trim-info { display: flex; flex-wrap: wrap; } .ed-trim-info .ed-zoom { margin-left: auto; } }
-.ed-trim-info b { color: var(--ed-fg); font: 600 var(--fs-md) var(--ed-mono); margin-left: 4px; }
-.ed-len { color: var(--ed-accent-text); background: var(--ed-accent-soft); font: 800 var(--fs-sm) var(--ed-mono); padding: 5px 12px; border-radius: var(--r-pill); white-space: nowrap; }
-.ed-trim .ed-small { font-size: var(--fs-sm); color: var(--ed-faint); }
 .ed-play { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--ed-accent-grad); color: var(--ed-accent-ink); font-size: var(--fs-lg); cursor: pointer; flex: none; display: grid; place-items: center; }
 .ed-play:hover { filter: brightness(1.06); }
 .ed-controls { flex-wrap: nowrap; }
@@ -904,7 +896,6 @@
 #editor .ed-silence.none:disabled { cursor: default; opacity: 1; border-color: transparent; background: none; color: var(--ed-muted); font-weight: 500; }
 
 /* Touch screens have no mouse wheel: the wheel / Ctrl hint under the track is for a mouse only */
-@media (hover: none) { #edTrackHint { display: none; } }
 /* Bigger targets: a switch for «Показувати заголовок», 28 px tall sliders, at least 32 px theme button */
 #vxHookOn { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 24px; margin: 0; border-radius: var(--r-pill);
   background: var(--ed-line); position: relative; cursor: pointer; transition: background .15s; }
@@ -1535,7 +1526,7 @@
 .vx-tplbody .vx-tdr-foot { border-top: 1px solid var(--ed-line); padding-top: 12px; align-items: center; }
 @media (max-width: 760px) { .vx-tplbox { grid-template-columns: 1fr; } .vx-tplpv { display: none; } }
 
-/* ═══ Темп / Мат: рядок чипів під доріжкою, налаштування розкриваються вгору ═══ */
+/* ═══ Темп / Мат: чипи в рядку інструментів над доріжкою, налаштування розкриваються вгору ═══ */
 .ed-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
 .ed-dock { position: relative; }
 .ed-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 14px; border-radius: var(--r-pill); border: 1px solid var(--ed-line);
@@ -1545,69 +1536,49 @@
 .ed-chip svg.i { width: 14px; height: 14px; }
 .ed-chip:hover { border-color: var(--ed-muted); }
 .ed-chip.open, .ed-chip.on { border-color: var(--ed-accent); }
-.ed-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; box-sizing: border-box; width: 520px; min-width: 480px; max-width: 90vw;
-  padding: 18px 20px; overflow-y: auto; border-radius: var(--r-lg); border: 1px solid var(--ed-line); background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); }
+.ed-pop { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; box-sizing: border-box; width: 392px; max-width: calc(100vw - 48px);
+  padding: 12px; overflow-y: auto; border-radius: var(--r-lg); border: 1px solid var(--ed-line); background: var(--ed-panel); box-shadow: var(--ed-pop-shadow); }
 .ed-pop[hidden] { display: none; }
-.ed-pop .ed-pausebar { min-height: 0; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 14px; margin: 0; font-size: var(--fs-md); }
+.ed-pop .ed-pausebar { min-height: 0; flex-direction: column; align-items: stretch; flex-wrap: nowrap; gap: 8px; margin: 0; font-size: var(--fs-md); }
 .ed-pop .ed-pausebar[hidden] { display: none; }
-.edp-ph { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.edp-ph svg.i { width: 18px; height: 18px; align-self: center; color: var(--ed-accent-text); }
-.edp-ph b { font-size: var(--fs-lg); color: var(--ed-fg); font-weight: 800; }
-.edp-ph span { font-size: var(--fs-sm); color: var(--ed-muted); }
 .ed-pop p { margin: 0; }
-.edp-note { font-size: var(--fs-sm); color: var(--ed-muted); }
-.edp-cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
-#editor .edp-card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 12px 12px 10px; text-align: left; cursor: pointer;
-  border: 1.5px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); color: var(--ed-muted); font-family: var(--ed-sans); }
-#editor .edp-card b { font-size: var(--fs-md); color: var(--ed-fg); font-weight: 700; }
-#editor .edp-card .n { font: 700 var(--fs-xl) var(--ed-mono); color: var(--ed-fg); }
-#editor .edp-card small { font-size: var(--fs-sm); line-height: 1.35; color: var(--ed-muted); }
-#editor .edp-card:hover { border-color: var(--ed-muted); }
-#editor .edp-card[aria-pressed="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
-#editor .edp-card[aria-pressed="true"] .n { color: var(--ed-accent-text); }
-#editor .edp-cutbtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; border: 0; border-radius: var(--r-md); cursor: pointer;
-  background: var(--ed-accent-grad); color: var(--ed-accent-ink); font: 800 var(--fs-md) var(--ed-sans); }
-#editor .edp-cutbtn:hover:not(:disabled) { filter: brightness(1.08); }
-#editor .edp-cutbtn:disabled { background: var(--ed-accent-soft); color: var(--ed-accent-text); cursor: default; }
-#editor .edp-cutbtn svg.i { width: 16px; height: 16px; }
-.edp-sum { text-align: center; font-size: var(--fs-sm); color: var(--ed-muted); }
+.edp-note { padding: 0 2px; font-size: var(--fs-sm); line-height: 1.4; color: var(--ed-muted); }
+/* three tempos in one strip */
+.edp-seg { display: grid; grid-template-columns: repeat(3, 1fr); border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; background: var(--ed-panel2); }
+#editor .edp-seg button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 8px 4px; border: 0; background: none; color: var(--ed-fg); font: 600 var(--fs-md)/1.25 var(--ed-sans); cursor: pointer; }
+#editor .edp-seg button + button { border-left: 1px solid var(--ed-line); }
+#editor .edp-seg b { font-weight: 600; }
+#editor .edp-seg small { font: 600 var(--fs-sm) var(--ed-mono); color: var(--ed-muted); }
+#editor .edp-seg button:hover { background: var(--ed-sunk); }
+#editor .edp-seg button[aria-pressed="true"] { background: var(--ed-accent); color: var(--ed-accent-ink); }
+#editor .edp-seg button[aria-pressed="true"] small { color: var(--ed-accent-ink); }
+.edp-sum { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 28px; padding: 0 2px; font-size: var(--fs-md); color: var(--ed-muted); }
 .edp-sum b { color: var(--ed-fg); }
-.edp-rows { display: flex; flex-direction: column; border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; }
-.edp-rows:empty { display: none; }
-#editor .edp-row { display: flex; align-items: center; gap: 12px; width: 100%; padding: 10px 14px; border: 0; background: var(--ed-panel2); color: var(--ed-fg); text-align: left; cursor: pointer; font-family: var(--ed-sans); }
-#editor .edp-row + .edp-row { border-top: 1px solid var(--ed-line); }
-#editor .edp-row:hover { background: var(--ed-sunk); }
-#editor .edp-row:disabled { opacity: .6; cursor: progress; }
-.edp-ric { width: 32px; height: 32px; flex: none; display: grid; place-items: center; border-radius: var(--r-md); background: var(--ed-sunk); color: var(--ed-muted); font: 700 var(--fs-md) var(--ed-sans); }
-.edp-ric svg.i { width: 16px; height: 16px; }
-.edp-rt { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.3; }
-.edp-rt b { font-size: var(--fs-md); font-weight: 700; }
-.edp-rt small { font-size: var(--fs-sm); color: var(--ed-muted); }
-.edp-go { color: var(--ed-muted); display: grid; }
-.edp-go svg.i { width: 16px; height: 16px; }
-.edp-sw { flex: none; position: relative; width: 40px; height: 23px; border-radius: var(--r-pill); background: var(--ed-line); }
-.edp-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 17px; height: 17px; border-radius: 50%; background: var(--ed-muted); transition: left .15s; }
-.edp-sw.on { background: var(--ed-accent); }
-.edp-sw.on::after { left: 20px; background: var(--ed-accent-ink); }
-.edp-infocard { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-sunk); font-size: var(--fs-sm); line-height: 1.4; color: var(--ed-muted); }
-.edp-infocard svg.i { width: 16px; height: 16px; flex: none; margin-top: 1px; }
-.edp-infocard b { color: var(--ed-fg); }
-.edp-resrow { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: var(--fs-sm); color: var(--ed-muted); }
-.edp-resrow.end { justify-content: flex-end; }
-.edp-resrow b { color: var(--danger-text); font-weight: 700; }
-.edp-resrow em { font-style: normal; color: var(--ed-faint); }
-#editor .edp-undo { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 32px; padding: 4px 14px; border-radius: var(--r-pill); cursor: pointer;
-  border: 1px solid var(--danger); background: transparent; color: var(--danger-text); font: 700 var(--fs-sm) var(--ed-sans); }
-#editor .edp-undo:hover { background: var(--danger-soft); }
+#editor .edp-undo { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 28px; padding: 0 6px; margin-right: -6px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ed-fg); font: 600 var(--fs-md) var(--ed-sans); cursor: pointer; }
+#editor .edp-undo:hover { background: var(--danger-soft); color: var(--danger-text); }
 #editor .edp-undo svg.i { width: 14px; height: 14px; }
-#editor .edp-cards.compact .edp-card small { display: none; }
+.edp-rows { display: flex; flex-direction: column; margin: 0 -6px; }
+.edp-seg ~ .edp-rows, .edp-sum ~ .edp-rows { padding-top: 6px; border-top: 1px solid var(--ed-line2); }
+.edp-sw { flex: none; position: relative; width: 34px; height: 20px; margin-left: auto; border-radius: var(--r-pill); background: var(--ed-line); }
+.edp-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ed-muted); transition: left .15s; }
+.edp-sw.on { background: var(--ed-accent); }
+.edp-sw.on::after { left: 17px; background: var(--ed-accent-ink); }
+.edp-ric { width: 16px; flex: none; display: grid; place-items: center; font: 700 var(--fs-md) var(--ed-sans); }
+.edp-go { margin-left: auto; display: grid; }
 .ed-pop :is(button, [role="switch"]):focus-visible { outline: 2px solid var(--ed-accent); outline-offset: -2px; }
-.ed-pop .edp-undo:focus-visible, .ed-pop .edp-cutbtn:focus-visible { outline-offset: 2px; }
+/* one row of any small menu of step 1: «Темп», «Мат», «⋯», a click on a word, the right button on the track */
+#editor :is(.edp-row, .ed-wpop .ed-btn:not(.primary), #edMenuActs button) { display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; min-height: 36px; padding: 0 10px; border: 0; border-radius: var(--r-md); background: none; box-shadow: none; color: var(--ed-fg);
+  font: 600 var(--fs-md)/1.25 var(--ed-sans); text-align: left; white-space: nowrap; cursor: pointer; }
+#editor :is(.edp-row, .ed-wpop .ed-btn:not(.primary), #edMenuActs button):is(:hover, :focus-visible) { background: var(--ed-panel2); }
+#editor :is(.edp-row, .ed-wpop .ed-btn:not(.primary), #edMenuActs button):disabled { opacity: .5; cursor: not-allowed; }
+#editor :is(.edp-row, .ed-wpop .ed-btn, #edMenuActs button)[hidden] { display: none; }
+#editor :is(.edp-row, .ed-wpop .ed-btn, #edMenuActs button) b { font-weight: 600; }
+:is(.edp-ric, .edp-go), :is(.edp-row, .ed-wpop .ed-btn:not(.primary), #edMenuActs button) svg.i { color: var(--ed-muted); }
+:is(.edp-row, .ed-wpop .ed-btn, #edMenuActs button) svg.i { width: 16px; height: 16px; margin: 0; flex: none; }
 .ed-optslive { display: inline-flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ed-faint); }
 .ed-optslive .ed-act { display: inline-flex; align-items: center; min-height: 30px; padding: 3px 14px; border-radius: var(--r-pill); border: 1px solid var(--ed-accent);
   background: var(--ed-accent-soft); color: var(--ed-accent-text); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; }
 #editor .ed-silence .ed-silence-s { margin-left: 6px; font: 600 var(--fs-sm) var(--ed-mono); opacity: .8; }
-.ed-trim-info .ed-zoom { grid-column: 3; }
 
 /* full-screen preview of the vertical clip («на повну»): only the frame on black, controls fade out after 2 s of no movement */
 .vx-fsbtn { position: absolute; top: 8px; right: 8px; z-index: 5; width: 32px; height: 32px; border-radius: var(--r-md); border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .6); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; opacity: 0; transition: opacity .15s; }
@@ -2111,3 +2082,93 @@
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
 .ed-saved.under { grid-column: 1; grid-row: 2; place-self: center; padding: 3px 9px; border-radius: var(--r-pill); background: var(--ok-soft); font-size: var(--fs-xs); }
 .ed-row:has(> .under) { grid-template-rows: auto 1fr; } .ed-row:has(> .under) > .ed-rb { grid-column: 2; grid-row: 1 / span 2; }
+
+/* ═══ Крок 1 у порядку: відео → плеєр і рішення → один рядок інструментів → доріжка (макет B, 2026-12-25) ═══
+   One height, one corner; #editor is in the selectors because «#editor button» resets the font and the colour. */
+#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext, .ed-hbtn) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 36px; min-height: 0; padding: 0 13px;
+  border-radius: var(--r-md); font: 600 var(--fs-md)/1 var(--ed-sans); white-space: nowrap; }
+#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext) svg.i { width: 16px; height: 16px; margin: 0; }
+#editor .ed-stage :is(.ed-zoom, .ed-speed) { box-sizing: border-box; height: 36px; margin: 0; flex: none; }
+#editor .ed-stage :is(.ed-zoom, .ed-speed) button { height: 100%; min-width: 36px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+#editor .ed-speed button[aria-pressed="true"] { color: var(--ed-accent-text); }
+#editor .ed-stage .ed-hbtn { width: 36px; padding: 0; border: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); cursor: pointer; }
+#editor .ed-hbtn:hover, #editor .ed-hbtn.open { color: var(--ed-fg); border-color: var(--ed-accent); }
+#editor .ed-play { width: 40px; height: 40px; }
+#editor :is(.ed-play, .ed-bigdl, .ed-keep, .ed-gonext.pri) { color: var(--ed-accent-ink); }
+#editor :is(.ed-bigdl, .ed-keep, .ed-gonext.pri) { font-weight: 700; }
+#editor .ed-gonext.pri { background: var(--ed-accent-grad); border-color: transparent; }
+#editor .ed-gonext.pri:hover { filter: brightness(1.06); }
+#editor .ed-side .ed-btn { font-weight: 600; }
+#editor .ed-side .ed-btn svg.i { margin: 0; width: 16px; height: 16px; }
+/* the state by the title, the score and «⋯» at the right end, as on step 2 */
+#editor .ed-stage-head .ed-sbtn { height: 30px; padding: 0 12px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+#editor .ed-stage-head .ed-actsbtn { width: 36px; min-width: 0; padding: 0; border-width: 1px; border-radius: var(--r-md); font-size: var(--fs-lg); }
+/* the translation and «Чому» share a line; each is whole on hover */
+.ed-sub { display: flex; gap: 4px 18px; margin-top: -4px; min-width: 0; }
+.ed-sub:not(:has(> :not([hidden], :empty))) { display: none; }
+.ed-sub > .ed-tr, .ed-sub > .ed-why { margin: 0; min-width: 0; }
+.ed-sub > .ed-why { -webkit-line-clamp: 2; }
+.ed-sub > .ed-tr:not([hidden], :has(button)), .ed-sub > .ed-tr:not([hidden], :has(button)) + .ed-why:not(:empty) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-sub:has(> .ed-tr button) { flex-wrap: wrap; }
+.ed-controls { gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ed-line2); }
+.ed-tc { white-space: nowrap; }
+.ed-controls .ed-chg { flex: 0 1 auto; }
+/* the row of tools; what it lacks in width it saves on words, never on buttons */
+.ed-stage { container: edstage / inline-size; }
+.ed-tbar { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 1px; }
+.ed-tbar .ed-tools { display: inline-flex; gap: 8px; flex: none; }
+.ed-tbar .ed-opts { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+.ed-tbar .ed-dock { flex: none; }
+.ed-tdiv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--ed-line); }
+#editor .ed-tbar.live .ed-opts > :not(.ed-optslive) { display: none; }
+.ed-optslive { min-width: 0; }
+.ed-optslive:empty { display: none; }
+.ed-optslive .ed-act { flex: none; min-height: 36px; border-radius: var(--r-md); }
+.ed-optslive .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#editor .ed-pophelp { width: 340px; padding: 16px 18px; }
+.ed-pophelp dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 12px 0 0; font-size: var(--fs-sm); }
+.ed-pophelp dt { white-space: nowrap; } .ed-pophelp dd { margin: 0; color: var(--ed-muted); }
+@container edstage (max-width: 1080px) {
+  .ed-tbar kbd, .ed-tdiv, .ed-wide, .ed-tbar .ed-chip > span { display: none; }
+  .ed-pophelp kbd { display: inline; }
+}
+@container edstage (max-width: 860px) {
+  .ed-tbar { gap: 6px; } .ed-tbar .ed-tools, .ed-tbar .ed-opts { gap: 6px; }
+  #editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip) { padding: 0 10px; }
+  #editor .ed-stage #edDelPiece { width: 36px; padding: 0; gap: 0; font-size: 0; }
+}
+@container edstage (max-width: 720px) {
+  .ed-controls { flex-wrap: wrap; }
+  .ed-tbar, .ed-tbar .ed-opts { flex-wrap: wrap; }
+}
+@media (hover: none) { .ed-help { display: none; } }
+@media (max-width: 760px) {
+  .ed-decide { justify-content: flex-end; }
+  .ed-stage-head { flex-wrap: wrap; } .ed-stage-head .ed-htitle { flex: 1 1 55%; } /* the title keeps its own line */
+  .ed-sub { flex-direction: column; }
+  #editor .ed-sub > :is(.ed-tr, .ed-why) { white-space: normal; }
+}
+#editor .ed-optslive .ed-act { padding: 0 14px; border-color: var(--ed-accent); background: var(--ed-accent); color: var(--ed-accent-ink); font: 700 var(--fs-md)/1 var(--ed-sans); }
+/* «⋯» · «Дії з кліпом…»: one list with headings, no fly-outs */
+#edMenuActs .cap { padding: 6px 10px 4px; font-size: var(--fs-sm); color: var(--ed-muted); }
+#edMenuActs .gap { width: 16px; flex: none; }
+#edMenuActs small { margin-left: auto; padding-left: 14px; font-size: var(--fs-sm); font-weight: 500; }
+.ed-mgroup:not(:has(button:not([hidden]))) { display: none; }
+#edMenuActs > :is(.ed-mgroup, button):not([hidden]) ~ .ed-mgroup:not([hidden]) { margin-top: 5px; padding-top: 5px; border-top: 1px solid var(--ed-line2); }
+#edStatusMenu { max-height: calc(100vh - 16px); overflow-y: auto; }
+#edStatusMenu:has(> #edMenuActs:not([hidden])) { width: auto; min-width: 250px; }
+.ed-wpop[role="menu"] { gap: 0; }
+.ed-wpop hr { width: auto; margin: 5px 10px; border: 0; border-top: 1px solid var(--ed-line2); }
+.ed-wpop .cap { padding: 6px 10px 4px; }
+@media (prefers-reduced-motion: no-preference) { .ed-pop:not([hidden]), .ed-wpop, #edStatusMenu:not([hidden]) { animation: ed-menu-in .12s ease-out; } }
+@keyframes ed-menu-in { from { opacity: 0; } }
+/* «Паузи | темп ▾»: one button of two halves, like «Скачати 9:16 | ▾» on step 2 */
+.ed-duo { display: inline-flex; border-radius: var(--r-md); }
+#editor .ed-stage .ed-duo > :is(.ed-silence, .ed-chip) { border: 1px solid var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); }
+#editor .ed-stage .ed-duo > .ed-silence { border-right: 0; border-radius: var(--r-md) 0 0 var(--r-md); }
+#editor .ed-stage .ed-duo > .ed-chip { border-radius: 0 var(--r-md) var(--r-md) 0; border-left-color: color-mix(in srgb, var(--ed-accent) 45%, transparent); }
+#editor .ed-stage .ed-duo.on > :is(.ed-silence, .ed-chip) { background: var(--ed-accent); color: var(--ed-accent-ink); }
+#editor .ed-stage .ed-duo.on > .ed-chip { border-left-color: color-mix(in srgb, var(--ed-accent-ink) 35%, var(--ed-accent)); }
+#editor .ed-stage .ed-duo > .ed-chip :is(b, small) { color: inherit; font-weight: 600; }
+#editor .ed-stage .ed-duo > :is(.ed-silence, .ed-chip):is(:hover, .open) { filter: brightness(1.1); }
+#editor .ed-stage .ed-duo > .ed-silence:active { transform: none; }

@@ -49,7 +49,7 @@ def test_cut_pick_delete_and_undo(page, studio, project):
     assert (clip(2)["start_sec"], clip(2)["end_sec"], clip(2)["cuts"]) == (30.0, 50.0, [])
     mark = page.locator("#edTrack .rm b")
     assert mark.text_content().startswith("✂") and page.locator("#edTrack .sp").count() == 0
-    assert page.locator("#edLen").inner_text().startswith(f"{20 - (b - a):.1f}".replace(".", ","))
+    assert page.locator("#edTc").inner_text().endswith(f"{20 - (b - a):04.1f}".replace(".", ","))
     assert page.locator("#edWords .ed-wgone").count() == 1
     page.keyboard.press("Control+KeyZ")
     assert wait_for(page, lambda: clip(2)["removed"] == [])
