@@ -298,14 +298,14 @@ def test_muted_words_marks_and_switch(page, studio, project):
     assert not page.errors
 
 
-def test_ban_risk_card_in_the_post_tab(page, studio, project):
+def test_ban_risk_card_in_the_check_tab(page, studio, project):
     db.update_clip_fields(PROJECT_ID, 2, ban_risk={"score": 72, "level": "high", "label": "Високий", "summary": "Є небезпечні теми.",
                                                    "reasons": [{"topic": "Наркотики", "quote": "слово", "why": "обмежують", "fix": "заглушити"}],
                                                    "advice": "Заглуши слово.", "found": {"swear": 1, "risky": 1}})
     open_editor(page, studio)
-    text = page.locator("#vxRisk").inner_text()
-    assert "Високий" in text and "72/100" in text and "Наркотики" in text and "Заглуши слово." in text
-    assert page.locator("#vxRisk .vx-meter i.high").count() == 1
+    text = " ".join(page.locator("#vxRisk").text_content().split())
+    assert "Ризик бану високий" in text and "72" in text and "Наркотики" in text and "Заглуши слово." in text
+    assert page.locator("#vxRisk .vx-dial.high").count() == 1
     assert not page.errors
 
 
@@ -559,7 +559,7 @@ def test_word_menu_sets_end(page, studio, project):
 # ─── Post text & downloads ───────────────────────────────────────────────────
 
 def test_edit_post_texts(page, studio, project):
-    """«Допис» lives on step 2, next to the title on the video; step 1 keeps only the clip's text."""
+    """The post lives on step 2, folded in the tab «Перевірка»; step 1 keeps only the clip's text."""
     keep_first_clip()
     open_editor(page, studio)
     assert page.locator("#edTabText").is_visible() and page.locator("#edTitle").is_hidden()
@@ -567,6 +567,8 @@ def test_edit_post_texts(page, studio, project):
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='post']")
+    assert page.locator("#edTitle").is_hidden() and page.locator("#edCopyPost").is_visible()
+    page.click("#vxPostFold")
     assert any(w in page.locator("#vxPostHook").inner_text() for w in ("На відео", "вимкнено", "немає"))
     page.fill("#edTitle", "Новий заголовок")
     page.press("#edTitle", "Tab")
@@ -649,7 +651,7 @@ def test_editor_fits_phone_and_dark_theme(browser, studio, project):
 # ─── Vertical 9:16 export ────────────────────────────────────────────────────
 
 def vx_tab(page, t):
-    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Допис."""
+    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Перевірка."""
     top = {"text": "style", "music": "fx"}.get(t, t)
     page.click(f"#vxTabs button[data-t='{top}']")
     if top != t:

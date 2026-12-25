@@ -1074,7 +1074,7 @@
 .vx-wish-step { max-width: min(100%, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--fs-sm); color: var(--ed-muted); background: none; border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 4px 11px; cursor: pointer; }
 .vx-wish-step:hover { color: var(--ed-fg); border-color: var(--ed-muted); }
 #editor .vx-wish-step[aria-pressed="true"] { color: var(--ed-fg); border-color: var(--ed-accent); background: var(--ed-accent-soft); }
-.ed-copyrow { display: flex; flex-wrap: wrap; gap: 8px; }
+.ed-copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 /* Step 2 «Усі разом»: every clip «В роботі» as a row, named templates, background «Зробити» */
 #edVx.is-list .vx-studio { display: none; }
@@ -1348,21 +1348,6 @@
 .ed-mutebar { margin-top: 6px; }
 .ed-mutebar .ed-act .i { width: 14px; height: 14px; }
 .ed-mutebar .res b { color: var(--danger); font-weight: 700; }
-/* «Ризик бану» in the post tab */
-.vx-risk { display: grid; gap: 8px; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); font-size: var(--fs-md); color: var(--ed-muted); }
-.vx-risk p { margin: 0; }
-.vx-risk ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
-.vx-risk i { font-style: normal; color: var(--ed-accent-text); }
-.vx-risk .adv b { color: var(--ed-fg); }
-.vx-risk-h { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; color: var(--ed-fg); }
-.vx-risk .lv.low { color: var(--ok-text, var(--ok-solid)); }
-.vx-risk .lv.medium { color: var(--warn); }
-.vx-risk .lv.high { color: var(--danger); }
-.vx-meter { height: 8px; border-radius: 4px; background: var(--ed-line); overflow: hidden; }
-.vx-meter i { display: block; height: 100%; border-radius: 4px; background: var(--ok-solid); }
-.vx-meter i.medium { background: var(--warn); }
-.vx-meter i.high { background: var(--danger-solid); }
-
 /* «Музика» */
 .mz-empty { color: var(--muted); font-size: var(--fs-sm); }
 .vx-music-badge { position: absolute; top: 8px; right: 8px; z-index: 5; max-width: 80%; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .62); color: #e6c068; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
@@ -2257,3 +2242,44 @@
 .mz-play { background: var(--ed-accent); color: var(--ed-accent-ink); font-size: 10px; }
 .mz-no { background: var(--ed-sunk); color: var(--ed-muted); font-size: var(--fs-md); }
 @container vxpane (max-width: 420px) { .mz-t { padding: 0 8px; gap: 8px; } .mz-t small { display: none; } .vx-fxt button { padding: 4px 4px 7px; } .vx-fxt button[aria-pressed="true"]::after { top: 6px; right: 6px; width: 16px; height: 16px; line-height: 16px; } }
+
+/* «Перевірка»: the ban risk as a dial, the clip's own checks, the post behind a round arrow */
+.vx-post { gap: 12px; }
+.vx-post .vx-setcard { padding: 14px 16px; }
+.vx-risk-h { display: flex; align-items: center; gap: 14px; }
+.vx-risk-h > div:not(.vx-dial) { flex: 1; min-width: 0; }
+.vx-risk-h b { display: block; margin-bottom: 3px; font: 800 var(--fs-xl)/1.25 var(--ed-sans); color: var(--ed-fg); }
+.vx-risk p { margin: 0; font-size: var(--fs-md); line-height: 1.4; color: var(--ed-muted); }
+.vx-dial { --c: var(--ed-line); position: relative; flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--v, 0) * 1%), var(--ed-line) 0); }
+.vx-dial::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--ed-panel2); }
+.vx-dial > * { position: relative; font: 800 var(--fs-2xl)/1 var(--ed-sans); color: var(--ed-fg); }
+.vx-dial .i { width: 28px; height: 28px; color: var(--ed-muted); }
+.vx-dial.low { --c: var(--ok); } .vx-dial.medium { --c: var(--warn); } .vx-dial.high { --c: var(--danger); }
+.vx-fold-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }
+.vx-fold-b > span:last-child { min-width: 0; }
+.vx-fold-b b { display: block; font: 700 var(--fs-lg)/1.25 var(--ed-sans); color: var(--ed-fg); }
+.vx-fold-b small { display: block; margin-top: 2px; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-fold-b:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 4px; border-radius: var(--r-md); }
+.vx-chev { flex: none; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); transition: transform .2s ease, background .15s, color .15s; }
+.vx-chev .i { width: 18px; height: 18px; stroke-width: 2.6; }
+.vx-fold-b:hover .vx-chev, .vx-fold-b[aria-expanded="true"] .vx-chev { background: var(--ed-accent); color: var(--ed-accent-ink); }
+.vx-fold-b[aria-expanded="true"] .vx-chev { transform: rotate(180deg); }
+.vx-fold-h { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.vx-fold-h .vx-fold-b { flex: 1 1 190px; }
+.vx-fold-c { display: flex; flex-direction: column; gap: 14px; padding-top: 14px; border-top: 1px solid var(--ed-line2); }
+.vx-fold-c[hidden] { display: none; }
+.vx-risk > .vx-fold-b { flex: none; padding-top: 12px; border-top: 1px solid var(--ed-line2); }
+.vx-risk ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: var(--fs-md); line-height: 1.45; color: var(--ed-muted); }
+.vx-risk li b, .vx-risk .adv b { color: var(--ed-fg); }
+.vx-risk i { font-style: normal; color: var(--ed-accent-text); }
+.vx-setcard.vx-checks { gap: 0; padding: 4px 16px; }
+.vx-ck { display: flex; align-items: center; gap: 12px; min-height: 58px; padding: 10px 0; }
+.vx-ck + .vx-ck { border-top: 1px solid var(--ed-line2); }
+.vx-ck > div { flex: 1; min-width: 0; }
+.vx-ck b { display: block; font-size: var(--fs-md); font-weight: 600; line-height: 1.3; color: var(--ed-fg); }
+.vx-ck small { display: block; margin-top: 2px; font-size: var(--fs-sm); line-height: 1.35; color: var(--ed-muted); }
+.vx-ck > i { flex: none; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font: 800 var(--fs-sm)/1 var(--ed-sans); background: var(--ed-line2); color: var(--ed-muted); }
+.vx-ck.ok > i { background: var(--ok-soft); color: var(--ok); }
+.vx-ck.bad > i { background: var(--ed-accent-soft); color: var(--ed-accent-text); }
+.vx-risk-h > .ed-btn, .vx-ck > .ed-btn, .vx-fold-h > .ed-btn { flex: none; height: 34px; padding: 0 13px; }
+@media (prefers-reduced-motion: reduce) { .vx-chev { transition: none; } }

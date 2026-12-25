@@ -21,10 +21,11 @@ import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Annotated, Any, Callable, Dict, List, Optional
+from urllib.parse import quote
 
 from fastapi import FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field, field_validator, model_validator
 
@@ -1430,7 +1431,7 @@ def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0, lo: float
     cached = load_transcript_cache(proj["source_path"], any_model=True)
     if not cached:
         return {"words": [], "available": False}
-    _, words, _ = cached
+    _, words, lang = cached
     if lo is None or hi is None:  # the editor asks for an explicit window while a bound is dragged past the loaded text
         lo, hi = clip["start_sec"] - pad, clip["end_sec"] + pad
     else:
@@ -1440,7 +1441,12 @@ def get_clip_words(project_id: str, clip_index: int, pad: float = 6.0, lo: float
         for w in words
         if lo <= float(w.get("start", -1)) <= hi
     ]
-    return {"words": out, "available": True, "lo": lo, "hi": hi}
+    lang = (lang or "").lower()[:2]
+    for w in out:  # swear and risky words for the tab «Перевірка»
+        kind = profanity.classify_for_check(w["word"], lang)
+        if kind:
+            w["flag"] = kind
+    return {"words": out, "available": True, "lo": lo, "hi": hi, "lang": lang, "lang_known": lang in profanity.CHECK_LANGS}
 
 
 # ─── «Виправити імʼя в усьому відео» (word menu, step 1) ─────────────────────
@@ -1538,6 +1544,18 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
         media_type="text/plain; charset=utf-8",
         filename=_download_name(project_id, target_clip, ext="srt"),
     )
+
+
+@app.get("/api/projects/{project_id}/clips/{clip_index}/post.txt")
+def export_clip_post(project_id: str, clip_index: int):
+    """The post under the clip (title, caption, hashtags) as a text file."""
+    _, clip = _get_project_and_clip(project_id, clip_index)
+    parts = [clip.get("title"), clip.get("caption"), " ".join(clip.get("hashtags") or [])]
+    text = "\r\n\r\n".join(t for t in (str(p or "").strip().replace("\r\n", "\n").replace("\n", "\r\n") for p in parts) if t)
+    name = _download_name(project_id, clip, ext="txt")
+    # utf-8-sig: Notepad and Word open the emoji and the Cyrillic letters right
+    return Response(text.encode("utf-8-sig"), media_type="text/plain; charset=utf-8",
+                    headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(name)}"})
 
 
 @app.get("/api/projects/{project_id}/export-all-subtitles")

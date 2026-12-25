@@ -92,6 +92,25 @@
     raf = requestAnimationFrame(check);
   }
 
+  /** does a subtitle or the title on the phone right now lie under the buttons of `n`? null = there is no text to judge */
+  function covered(n) {
+    const z = NETS[n], pr = $("vxPhone").getBoundingClientRect();
+    if (!z || !pr.width) return null;
+    let seen = false, hit = false;
+    for (const id of ["vxCap", "vxHook"]) {
+      const el = $(id);
+      if (!el || el.hidden || !el.textContent.trim()) continue;
+      for (const k of el.children.length ? el.children : [el]) {
+        const r = k.getBoundingClientRect();
+        if (!r.width) continue;
+        seen = true;
+        if (r.top < pr.top + z.top * pr.height || r.bottom > pr.bottom - z.bottom * pr.height
+          || (r.right > pr.right - z.right * pr.width && r.bottom > pr.top + z.col * pr.height)) hit = true;
+      }
+    }
+    return seen ? hit : null;
+  }
+
   function apply() {
     const box = $("vxSafe");
     if (!box) return;
@@ -124,6 +143,6 @@
     });
     apply();
   }
-  window.VxSafe = { of: (n) => NETS[n] || null, zone: () => (net === "off" ? null : NETS[net]), get: () => (net === "off" ? null : net), set };
+  window.VxSafe = { of: (n) => NETS[n] || null, zone: () => (net === "off" ? null : NETS[net]), get: () => (net === "off" ? null : net), set, covered };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init); else init();
 })();

@@ -1,6 +1,6 @@
 """
 tests/e2e/test_step2_layout.py — step 2 as drawn in the 2026-11-25 mockups: five tabs (Кадр, Субтитри, Заголовок,
-Текст, Допис) with no «Тонко», the subtitles and the title dragged right on the phone (the sliders follow),
+Ефекти, Перевірка) with no «Тонко», the subtitles and the title dragged right on the phone (the sliders follow),
 «По одному / Усі разом» in the header, the «Шаблони» explainer, and the logo that leads home.
 """
 from .test_ui import clip, keep_first_clip, open_editor, vx_group, wait_for
@@ -17,7 +17,7 @@ def open_step2(page, studio):
 def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
     # «Слова» (Субтитри) and «Музика» (Ефекти) are sub-tabs: their old tab buttons stay hidden for the code that clicks them
-    names = ["Кадр", "Субтитри", "Заголовок", "Ефекти", "Допис"]
+    names = ["Кадр", "Субтитри", "Заголовок", "Ефекти", "Перевірка"]
     btns = page.locator("#vxTabs button:not([hidden])")
     assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
     assert btns.evaluate_all("els => els.map(e => e.title)") == names

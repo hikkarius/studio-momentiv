@@ -1148,7 +1148,7 @@
               <button type="button" role="tab" data-t="style" aria-selected="true" title="Субтитри"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-subs"/></svg></span><b class="vx-tab-l">Субтитри</b></button>
               <button type="button" role="tab" data-t="hook" aria-selected="false" title="Заголовок"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg></span><b class="vx-tab-l">Заголовок</b></button>
               <button type="button" role="tab" data-t="fx" aria-selected="false" title="Ефекти"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span><b class="vx-tab-l">Ефекти</b></button>
-              <button type="button" role="tab" data-t="post" aria-selected="false" title="Допис"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span><b class="vx-tab-l">Допис</b></button>
+              <button type="button" role="tab" data-t="post" aria-selected="false" title="Перевірка"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><b class="vx-tab-l">Перевірка</b></button>
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText" title="Слова" hidden><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span><b class="vx-tab-l">Текст</b></button>
               <button type="button" role="tab" data-t="music" aria-selected="false" title="Музика" hidden><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></span><b class="vx-tab-l">Музика</b></button>
             </nav>
@@ -1483,27 +1483,36 @@
                 <div class="ed-small">Обведене: ти вже виправив. Кольорове: ключове слово. Червоне: мат, у субтитрах зірочками. Закреслене: прибране з субтитрів. Виправлення йдуть і у відео, і в SRT.</div>
               </section>
               <section class="vx-pane vx-post" data-t="post" hidden>
-                <h3>Допис</h3>
-                <p class="vx-lead">Текст під відео для TikTok, Reels і Shorts.</p>
-                <p class="vx-posthook" id="vxPostHook"></p>
-                <div class="vx-risk" id="vxRisk"></div>
-                <div class="ed-field">
-                  <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
-                  <input id="edTitle" type="text" maxlength="200">
+                <h3>Перевірка</h3>
+                <p class="vx-lead">Чи готовий кліп до публікації.</p>
+                <div class="vx-setcard vx-risk" id="vxRisk"></div>
+                <div class="vx-setcard vx-checks" id="vxChecks" role="list" aria-label="Перевірки кліпу"></div>
+                <div class="vx-setcard vx-fold">
+                  <div class="vx-fold-h">
+                    <button type="button" class="vx-fold-b" id="vxPostFold" aria-expanded="false" aria-controls="vxPostBody"><span class="vx-chev" aria-hidden="true"><svg class="i"><use href="#i-chev"/></svg></span><span><b>Текст допису</b><small>Заголовок, опис і хештеги</small></span></button>
+                    <button class="ed-btn" id="edCopyPost" type="button" title="Увесь допис для TikTok і Reels"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Скопіювати</button>
+                    <button class="ed-btn" id="edPostTxt" type="button" title="Заголовок, опис і хештеги одним файлом"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати .txt</button>
+                  </div>
+                  <div class="vx-fold-c" id="vxPostBody" hidden>
+                    <p class="vx-posthook" id="vxPostHook"></p>
+                    <div class="ed-field">
+                      <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
+                      <input id="edTitle" type="text" maxlength="200">
+                    </div>
+                    <div class="ed-field">
+                      <label for="edCaption">Опис <button type="button" id="edCopyCaption">Копіювати</button></label>
+                      <textarea id="edCaption" rows="4"></textarea>
+                    </div>
+                    <div class="ed-field">
+                      <label for="edTags">Хештеги <button type="button" id="edCopyTags">Копіювати</button></label>
+                      <input id="edTags" type="text">
+                    </div>
+                    <div class="ed-copyrow">
+                      <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
+                      <span class="ed-small">Shorts показує лише назву до 100 знаків, тому туди йде заголовок із відео.</span>
+                    </div>
+                  </div>
                 </div>
-                <div class="ed-field">
-                  <label for="edCaption">Опис <button type="button" id="edCopyCaption">Копіювати</button></label>
-                  <textarea id="edCaption" rows="4"></textarea>
-                </div>
-                <div class="ed-field">
-                  <label for="edTags">Хештеги <button type="button" id="edCopyTags">Копіювати</button></label>
-                  <input id="edTags" type="text">
-                </div>
-                <div class="ed-copyrow">
-                  <button class="ed-btn" id="edCopyPost" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Для TikTok і Reels</button>
-                  <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
-                </div>
-                <div class="ed-small">TikTok і Reels: увесь допис. Shorts показує лише назву до 100 знаків, тому туди йде заголовок-гачок.</div>
               </section>
               <section class="vx-pane vx-fx" data-t="fx" hidden>
                 <h3>Ефекти</h3>
@@ -1714,6 +1723,7 @@
   <script src="/js/vertical.js"></script>
   <script src="/js/safe_zone.js"></script>
   <script src="/js/drop_reason.js"></script>
+  <script src="/js/clip_check.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/js/folders.js"></script>
   <script src="/js/home.js"></script>

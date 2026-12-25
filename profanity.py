@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import re
+import unicodedata
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 Mute = Tuple[float, float, str]
@@ -75,6 +76,29 @@ def classify(word: Any) -> Optional[str]:
     if any(_RISKY_RE.fullmatch(w) for w in forms):
         return "risky"
     return None
+
+
+# Spanish, only for the tab «Перевірка»: it points at the words, the author decides. Search, subtitles and «Заглушити мат» do not use it.
+_ES_SWEAR = re.compile("|".join(f"(?:{p})" for p in [
+    r"put[ao]s?", r"mierdas?", r"pendej\w*", r"vergas?", r"ching(?:a|ar|ad[ao]s?|as|o|on|ona|ue|uen|ues)", r"cabron(?:es|a|as)?",
+    r"culer[ao]s?", r"joder", r"jodid[ao]s?", r"mamadas?", r"follar\w*", r"cojones", r"marico?n(?:es)?", r"zorras?", r"perras?",
+]))
+_ES_RISKY = re.compile("|".join(f"(?:{p})" for p in [
+    r"mat(?:ar|arl[aeo]s?|arme|arte|arse|aron|ado|ados|ando|aste|are|aria)", r"asesin\w*", r"suicid\w*", r"homicid\w*",
+    r"drog(?:as?|ad[ao]s?|adict\w*|arse|arme)", r"narco\w*", r"cocaina", r"heroina", r"marihuana", r"mota", r"metanfetamina\w*", r"fentanilo",
+    r"viol(?:ar|arl[ao]s?|aron|acion|aciones|ador|adores|ad[ao]s?)", r"porno\w*", r"terroris\w*", r"bombas?",
+]))
+CHECK_LANGS = ("uk", "ru", "en", "es")  # the languages these lists know
+
+
+def classify_for_check(word: Any, lang: str = "") -> Optional[str]:
+    """Like classify(), and also Spanish when the video is in Spanish."""
+    kind = classify(word)
+    if kind or lang != "es":
+        return kind
+    s = unicodedata.normalize("NFD", str(word or "").lower())
+    s = re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)))
+    return "swear" if _ES_SWEAR.fullmatch(s) else "risky" if _ES_RISKY.fullmatch(s) else None
 
 
 def mask_word(word: Any) -> str:
