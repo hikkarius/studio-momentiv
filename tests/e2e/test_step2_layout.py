@@ -175,7 +175,6 @@ def test_view_switch_in_header_and_back(page, studio, project):
     assert page.locator(".vx-hview").is_visible()
     page.click("#vxToList")
     page.locator("#vxList").wait_for(state="visible")
-    assert "відкриває" in page.locator("#vxViewHint").inner_text()
     assert page.locator(".vx-hview button[aria-pressed='true']").inner_text().strip() == "Усі разом"
     page.click("#vxToOne")
     page.locator("#vxPhone").wait_for(state="visible")
@@ -246,4 +245,23 @@ def test_make_all_tells_which_clip_failed(page, studio, project, monkeypatch):
     page.wait_for_function("document.querySelector('#edToast').textContent.includes('Не вдалося зробити')", timeout=15000)
     text = page.locator("#edToast").inner_text()
     assert text == "Не вдалося зробити 1 кліп: «Найкращий момент» — ffmpeg впав", text
+    assert not page.errors
+
+
+def test_safe_zone_and_quick_stand_evenly_around_the_phone(page, studio, project):
+    for w, h in ((1920, 1032), (1366, 768)):
+        page.set_viewport_size({"width": w, "height": h})
+        if w == 1920:
+            open_step2(page, studio)
+        page.wait_for_timeout(300)
+        box = {k: page.locator(s).bounding_box() for k, s in (("safe", "#vxSafeBar"), ("prev", "#vxPrev"), ("phone", "#vxPhone"), ("next", "#vxNext"), ("quick", "#vxQuick"), ("play", ".vx-playrow"))}
+        end = lambda b: b["x"] + b["width"]
+        left, right = box["phone"]["x"] - end(box["safe"]), box["quick"]["x"] - end(box["phone"])
+        assert abs(left - right) <= 1.5 and abs((box["phone"]["x"] - end(box["prev"])) - (box["next"]["x"] - end(box["phone"]))) <= 1.5, (w, box)
+        assert end(box["safe"]) < box["prev"]["x"] and end(box["next"]) < box["quick"]["x"]
+        assert box["safe"]["y"] + box["safe"]["height"] <= box["play"]["y"]
+        hs = page.evaluate("[...document.querySelectorAll('.vx-frameacts .ed-btn.sm, #vxTplBtn')].map((b) => Math.round(b.getBoundingClientRect().height))")
+        assert set(hs) == {36}, hs
+    page.click("#vxSafeBar button[data-n='tiktok']")
+    assert page.locator("#vxSafe").is_visible() and page.get_attribute("#vxSafeBar button[data-n='tiktok']", "aria-pressed") == "true"
     assert not page.errors

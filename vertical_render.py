@@ -292,9 +292,11 @@ class _FontMetrics:
             tables[tag.decode("latin-1")] = off
         o = tables["hhea"]
         n_hm = struct.unpack(">H", d[o + 34:o + 36])[0]
+        h_asc, h_desc = struct.unpack(">hh", d[o + 4:o + 8])
         o = tables["OS/2"]
         asc, desc = struct.unpack(">HH", d[o + 74:o + 78])
         self.height = float(asc + desc)
+        self.sink = ((asc - desc) - (h_asc + h_desc)) / 2  # how much lower libass puts the letters in their line than a browser does
         self.upm = float(struct.unpack(">H", d[tables["head"] + 18:tables["head"] + 20])[0] or 1000)
         o = tables["hmtx"]
         self.adv = [struct.unpack(">H", d[o + 4 * i:o + 4 * i + 2])[0] for i in range(n_hm)]
@@ -357,6 +359,14 @@ def line_ratio(font: str, bold: bool = False) -> float:
     The phone preview sets the letters' own size, so the title and the changed fonts use this to keep the same letter size."""
     m = _metrics(font, bold)
     return m.height / m.upm if m else MONTSERRAT_RATIO
+
+
+def letter_sink(font: str) -> float:
+    """How far (in ems) a title of this font would stand lower in the clip than in the phone preview: libass centres a line by the font's
+    win metrics, the browser by its hhea ones. Fonts where both nearly agree (Montserrat and most others) give 0 and keep their files."""
+    m = _metrics(font, False)
+    s = m.sink / m.upm if m else 0.0
+    return s if abs(s) > 0.05 else 0.0
 
 
 MONTSERRAT_RATIO = 1.562  # the font the caption sizes (and the phone preview) were tuned on
@@ -791,13 +801,14 @@ def build_ass(
         if duo:  # the first line takes the accent colour (orange unless one is picked), also when it is the only one, as in the preview
             hrows[0] = "{\\c" + _ass_color(hacc or "FF9F1C") + "}" + hrows[0] + "{\\r}"
         emo_items: List[Dict[str, Any]] = []
+        hsink = letter_sink(hfont) * hlh / _ratio
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
             if hemoji:
                 x = 540 - (sum(hw[i] for i in hlines[li]) + hsp * (len(hlines[li]) - 1)) / 2
                 row, pics = emoji_gaps(row, [hwords[i] for i in hlines[li]], hst.font, hst.size, eside, x,
                                        htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - eside / 2, hemoji)
                 emo_items += pics
-            ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch + hoff)) + ")" + fade + "}" + row)
+            ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(round(htop + li * hpitch + hoff - hsink)) if hsink else int(htop + li * hpitch + hoff)) + ")" + fade + "}" + row)
         if emo_items:
             events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
 
@@ -2980,6 +2991,8 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           # «Два кольори» in one line is coloured now: only clips with this title get a new file
                           **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
+                          # titles in some fonts stood lower than in the preview: only clips with one of them get a new file
+                          **({"sink": True} if opts.get("hook") and letter_sink(FONT_CHOICES.get(opts.get("hook_font") or "", ("",))[0]) else {}),
                           # «Плашка» with text is as big as in the preview now and draws its emoji: only clips with one get a new file
                           **({"plate2": 2} if _text_plate(opts) else {}),
                           # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file

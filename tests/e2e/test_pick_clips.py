@@ -365,7 +365,9 @@ def test_downloaded_mark_sits_under_the_picture_when_titles_are_translated(picki
     expect(page.locator("#edList .ed-row.saved")).to_have_count(2)
     expect(page.locator("#edList .ed-saved")).to_have_count(2)  # once on a card, not in both places
     mark, pic = card(page, 1).locator(".ed-saved").bounding_box(), card(page, 1).locator(".ed-th").bounding_box()
-    assert mark["y"] >= pic["y"] + pic["height"] and mark["x"] + mark["width"] <= pic["x"] + pic["width"]
+    assert pic["x"] <= mark["x"] and mark["x"] + mark["width"] <= pic["x"] + pic["width"]  # on the picture, between its other badges
+    tier = card(page, 1).locator(".ed-num").bounding_box()
+    assert mark["y"] >= tier["y"] + tier["height"] and mark["y"] + mark["height"] <= pic["y"] + pic["height"]
     page.click("#edMode button[data-m='table']")
     expect(page.locator("#edList .ed-row.saved")).to_have_count(0)  # only step 2 speaks about 9:16
     assert not page.errors
