@@ -49,6 +49,27 @@ def test_trim_the_bottom_then_reset(page, studio, project):
     assert not page.errors
 
 
+def test_dialog_fits_the_window_for_any_video_shape(page, studio, project):
+    """A vertical video once made the dialog taller than the window: its bottom and the buttons were out of reach."""
+    open_step2(page, studio)
+    page.click("#vxTabs button[data-t='frame']")
+    for vw, vh in ((1920, 1080), (1080, 1524), (1080, 1920), (1000, 1000), (2560, 1080)):
+        page.evaluate("""([w, h]) => { const v = document.getElementById('edVideo');
+            Object.defineProperty(v, 'videoWidth', { get: () => w, configurable: true });
+            Object.defineProperty(v, 'videoHeight', { get: () => h, configurable: true }); }""", [vw, vh])
+        for win in ((1920, 1000), (1366, 650), (900, 800)):
+            page.set_viewport_size({"width": win[0], "height": win[1]})
+            page.evaluate("document.getElementById('vxCropOpen').click()")
+            st = page.locator("#vxCropStage").bounding_box()
+            assert abs(st["width"] / st["height"] - vw / vh) < 0.02 * vw / vh, (vw, vh, win, st)
+            for sel in ("#vxCropX", "#vxCropStage", "#vxCropT", "#vxCropRatio", "#vxCropOk"):
+                b = page.locator(sel).bounding_box()
+                assert b["y"] >= 0 and b["y"] + b["height"] <= win[1] and b["x"] >= 0 and b["x"] + b["width"] <= win[0], (vw, vh, win, sel, b)
+            assert max(st["width"], st["height"]) > 250, (vw, vh, win, st)  # still big enough to aim
+            page.click("#vxCropCancel")
+    assert not page.errors
+
+
 def test_fixed_shape_and_cancel(page, studio, project):
     open_step2(page, studio)
     page.click("#vxTabs button[data-t='frame']")

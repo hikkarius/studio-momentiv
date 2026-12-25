@@ -55,7 +55,9 @@ VxParts.crop = (K) => {
       cv.height = Math.round(960 * vh / vw);
       try { cv.getContext("2d").drawImage(v, 0, 0, cv.width, cv.height); } catch (_) { /* no picture yet */ }
     }
-    $("vxCropStage").style.aspectRatio = `${vdims()[0]} / ${vdims()[1]}`;
+    const [w, h] = vdims();
+    $("vxCropStage").style.aspectRatio = `${w} / ${h}`;
+    $("vxCropStage").parentElement.style.setProperty("--ar", (w / h).toFixed(4));
   }
   function placeBox() {
     const [x, y, w, h] = dlg.box;

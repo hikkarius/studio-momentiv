@@ -328,6 +328,12 @@ VxParts.stream = (K) => {
   function drawSource() {
     const cv = $("vxSrc"), v = ctx.video();
     if (!v.videoWidth || v.readyState < 2) return;
+    const h = Math.round((cv.width * v.videoHeight) / v.videoWidth);
+    if (cv.height !== h) {  // a video of another shape: the picture and the frames over it keep its proportions
+      cv.height = h;
+      $("vxFed").style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+      $("vxFed").style.setProperty("--ar", (v.videoWidth / v.videoHeight).toFixed(4));
+    }
     const g = cv.getContext("2d");
     g.drawImage(v, 0, 0, cv.width, cv.height);
   }
