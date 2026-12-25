@@ -79,6 +79,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.click("#vxView button[data-v='frame']")
     assert page.locator("#vxFed").is_visible() and page.locator("#vxPhone").is_hidden()
     assert page.locator("#vxCamB").is_visible() and page.locator("#vxGameB").is_visible()
+    assert page.locator("#vxSafeBar").is_hidden() and page.locator("#vxQuick").is_hidden()  # nothing lies over the frame
     h = page.locator("#vxCamB i[data-h='se']").bounding_box()
     page.mouse.move(h["x"] + 8, h["y"] + 8)
     page.mouse.down()
