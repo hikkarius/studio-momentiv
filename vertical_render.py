@@ -2081,8 +2081,9 @@ def _bg_file(bg: Dict[str, Any]) -> str:
     return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
 
 
-def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 8, h: int = 512) -> None:
-    """A vertical gradient c1 (top) to c2 (bottom) as a small PNG; ffmpeg scales it to the screen."""
+def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 288, h: int = 512) -> None:
+    """A vertical gradient c1 (top) to c2 (bottom) as a small 9:16 PNG; ffmpeg scales it to fill the screen and cuts what sticks out,
+    so a picture of another shape would lose its ends."""
     import struct
     import zlib
     a, b = [int(c1[i:i + 2], 16) for i in (0, 2, 4)], [int(c2[i:i + 2], 16) for i in (0, 2, 4)]
@@ -2131,7 +2132,11 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Seq
                 f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
                 f"[{tag}bgz][{tag}bgi]overlay=0:0")
     if dim:
-        back += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{dim / 100:.2f}:t=fill"
+        # black over the picture: every plane goes to black by the same share (a half-transparent drawbox takes the colour
+        # out of yuv420p several times per pixel, and the background came out grey, unlike the preview)
+        k = 1 - dim / 100
+        mid = "(minval+maxval)/2"
+        back += f",lutyuv=y='minval+(val-minval)*{k:.2f}':u='{mid}+(val-{mid})*{k:.2f}':v='{mid}+(val-{mid})*{k:.2f}'"
     dx, dy, z = fit if fit else (0.0, 0.0, 1.0)
     fw = _even(OUT_W * z) if fit else OUT_W
     return (f"split=2[{tag}bga][{tag}fga];"
@@ -2941,5 +2946,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           # «Два кольори» in one line is coloured now: only clips with this title get a new file
                           **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
+                          # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
+                          **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]
