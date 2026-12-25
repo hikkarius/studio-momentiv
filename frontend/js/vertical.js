@@ -178,9 +178,11 @@ const Vertical = (() => {
   const COLOR_FIELDS = {
     vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать", "Текст"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова", "Слово"], ["plate_bg", "Колір плашки", "Без власного: за кольорами стилю", "Плашка"]],
     vxHookColors: [["hook_fg", "Колір тексту", "Авто: за кольорами стилю", "Текст"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий", "Рядок 1"], ["hook_plate", "Колір плашки", "Без власного: за кольорами стилю", "Плашка"]],
+    vxBgColors: [["bg_c1", "Колір фону", "", "Свій колір"], ["bg_c2", "Нижній колір градієнта", "", "Низ"]], // «Весь кадр», kept in opts.bg
   };
   const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
-  const colorOf = (key) => (st.opts && st.opts[key]) || "";
+  const bgKey = (key) => (key.startsWith("bg_") ? key.slice(3) : ""); // «bg_c1» → «c1» of opts.bg
+  const colorOf = (key) => (bgKey(key) ? (bgOf()[bgKey(key)] || "") : (st.opts && st.opts[key]) || "");
   const autoOf = (key) => (key === "color" ? DEFAULT_ACCENT[st.opts.style] || "FFE14D" : key === "text" ? "FFFFFF"
     : key === "hook_color" ? "FF9F1C" : key === "hook_fg" ? (st.opts.hook_style === "duo" ? "FFFFFF" : hookColors(st.opts)[1])
     : key === "hook_plate" && st.opts.hook_style !== "duo" ? hookColors(st.opts)[0] : "");
@@ -192,7 +194,7 @@ const Vertical = (() => {
         <div class="vx-cfp" hidden>
           <div class="vx-sv"><i></i></div>
           <div class="vx-hue"><i></i></div>
-          <div class="vx-cfrow"><input class="vx-hex" maxlength="7" spellcheck="false" aria-label="${label}: HEX"><button type="button" class="vx-auto ed-btn sm" title="${auto}">Авто</button></div>
+          <div class="vx-cfrow"><input class="vx-hex" maxlength="7" spellcheck="false" aria-label="${label}: HEX">${auto ? `<button type="button" class="vx-auto ed-btn sm" title="${auto}">Авто</button>` : ""}</div>
           <div class="vx-sub">Мої кольори</div><div class="vx-grid vx-my"></div>
           <div class="vx-sub">Базові</div><div class="vx-grid vx-base">${PALETTE.map((c) => sqBtn(c)).join("")}</div>
         </div></div>`).join("");
@@ -224,7 +226,8 @@ const Vertical = (() => {
     if (my.dataset.h !== html) { my.innerHTML = html; my.dataset.h = html; } // not rebuilt when unchanged, so a click is never lost to a re-render
   }
   // A colour that the current look never draws is hidden instead of sitting there as a button that does nothing
-  const fieldShown = (key) => (key === "color" ? !["box", "min", "classic"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo" : true);
+  const fieldShown = (key) => (key === "color" ? !["box", "min", "classic"].includes(st.opts.style) : key === "hook_color" ? st.opts.hook_style === "duo"
+    : key === "bg_c1" ? ["color", "gradient"].includes(bgOf().mode) : key === "bg_c2" ? bgOf().mode === "gradient" : true);
   function syncColors() {
     document.querySelectorAll(".vx-cf").forEach((f) => { f.hidden = !fieldShown(f.dataset.key); });
     document.querySelectorAll(".vx-cf").forEach(paintField);
@@ -232,6 +235,11 @@ const Vertical = (() => {
   }
   /** commit = false while dragging (live preview only); true saves the colour like any other option. */
   function applyColor(key, hex, commit) {
+    if (bgKey(key)) {
+      if (commit) setBg({ [bgKey(key)]: hex });
+      else { st.opts.bg = { ...bgOf(), [bgKey(key)]: hex }; renderBg(); }
+      return;
+    }
     if (key === "hook_plate" && hex && st.opts.hook_style === "duo") st.opts.hook_style = "white"; // «Два кольори» has no plate
     if (commit) { setOpt(key, hex || null); return; }
     st.opts[key] = hex || null;
@@ -2091,7 +2099,7 @@ const Vertical = (() => {
   function attach(context) {
     ctx = context;
     // the tabs' own parts (frontend/js/vx/*.js): built once, with the kit of shared state and helpers
-    const K = { ctx };
+    const K = { ctx, syncColors };
     Object.assign(K, { $, FONTS, STYLES, TEMPLATE_FIELDS, TILE, escapeText, flush, kept, lookPos, onClip, paintPhoneLook, renderWordChips, save, setOpt, st, startLoop, streamVideos, styleOf, writeTemplate});
     ({ fxOf, buildFx, renderFx } = VxParts.fx(K));
     Object.assign(K, { fxOf, buildFx, renderFx });

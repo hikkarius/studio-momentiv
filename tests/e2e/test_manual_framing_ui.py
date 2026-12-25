@@ -278,6 +278,10 @@ def test_frame_tab_fits_one_screen_and_has_one_row_for_all(page, studio, project
         page.locator(button).wait_for(state="visible")
         assert page.locator("#vxFrameFoot > button.ed-btn:visible").count() == 1  # only this framing's «Так само на всіх»
         assert page.evaluate("(() => { const p = document.querySelector('.vx-tp'); return p.scrollHeight <= p.clientHeight; })()"), mode
+    for mode in ("color", "gradient"):
+        page.click(f"#vxBgMode button[data-v='{mode}']")
+        assert page.locator("#vxBgSw button").count() == 16
+        assert page.evaluate("(() => { const p = document.querySelector('.vx-tp'); return p.scrollHeight <= p.clientHeight; })()"), mode
     page.fill("#vxFitZoomV", "150")  # a typed size goes through the slider and is saved
     page.press("#vxFitZoomV", "Enter")
     page.wait_for_timeout(900)
@@ -286,4 +290,35 @@ def test_frame_tab_fits_one_screen_and_has_one_row_for_all(page, studio, project
     page.click("#vxFitReset")
     page.wait_for_timeout(900)
     assert "fit" not in _opts() and page.locator("#vxFitZoomV").input_value() == "100%"
+    assert not page.errors
+
+
+def test_background_own_colours(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    own, low = "#vxBgColors .vx-cf[data-key='bg_c1']", "#vxBgColors .vx-cf[data-key='bg_c2']"
+    assert not page.locator("#vxBgColors").is_visible()  # «Розмитий» has no colours
+    page.click("#vxBgMode button[data-v='color']")
+    assert page.locator(f"{low} .vx-cfh").count() == 1 and not page.locator(f"{low} .vx-cfh").is_visible()
+    page.click(f"{own} .vx-cfh")
+    page.fill(f"{own} .vx-hex", "#12AB34")
+    page.press(f"{own} .vx-hex", "Enter")
+    page.wait_for_timeout(1000)
+    assert _opts()["bg"] == {"mode": "color", "c1": "12AB34", "dim": 0}
+    assert page.locator("#vxBgSw button[aria-pressed='true']").count() == 0
+    page.click(f"{own} .vx-cfh")
+    page.click("#vxBgMode button[data-v='gradient']")
+    page.locator("#vxBgSw button").nth(4).click()
+    page.click(f"{low} .vx-cfh")
+    box = page.locator(f"{low} .vx-sv").bounding_box()
+    page.mouse.move(box["x"] + 5, box["y"] + 5)  # dragging over the field recolours the phone at once, letting go saves
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * 0.9, box["y"] + 20, steps=5)
+    page.mouse.up()
+    page.wait_for_timeout(1000)
+    bg = _opts()["bg"]
+    assert bg["mode"] == "gradient" and bg["c1"] == "3A2C10" and bg["c2"] not in ("000000", None)
+    page.click("#vxBgMode button[data-v='gradient']")  # a second click on the chosen kind keeps the own colours
+    page.wait_for_timeout(1000)
+    assert _opts()["bg"] == bg
     assert not page.errors

@@ -1196,18 +1196,17 @@
                 </div>
                 <div class="vx-bg" id="vxBg" hidden>
                   <div class="vx-setcard">
-                    <div class="vx-hd"><b>Відео</b><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
-                    <div class="vx-r"><label for="vxFitZoom">Розмір</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Або тягни відео на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"></div>
+                    <div class="vx-r"><label for="vxFitZoom">Відео</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Розмір відео. Або тягни його на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
                   </div>
                   <div class="vx-setcard">
-                    <div class="vx-hd"><b>Фон</b></div>
-                    <div class="vx-bgtiles" id="vxBgMode">
+                    <div class="vx-bgtiles" id="vxBgMode" role="group" aria-label="Фон">
                       <button type="button" data-v="blur"><i class="vx-bgp"></i>Розмитий</button>
                       <button type="button" data-v="color"><i class="vx-bgp"></i>Колір</button>
                       <button type="button" data-v="gradient"><i class="vx-bgp"></i>Градієнт</button>
                       <button type="button" data-v="image" title="Своя картинка: JPG, PNG або WEBP"><i class="vx-bgp"></i>Картинка</button>
                     </div>
-                    <div class="vx-swatches" id="vxBgSw" hidden></div>
+                    <div class="vx-bgsw" id="vxBgSw" role="group" aria-label="Готові кольори фону" hidden></div>
+                    <div class="vx-cfs vx-cfrow3" id="vxBgColors" hidden></div>
                     <div class="vx-bgimg" id="vxBgImg" hidden>
                       <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
                       <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>

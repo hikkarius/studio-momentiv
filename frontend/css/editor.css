@@ -916,7 +916,12 @@
 .vx-bgimg .vx-hint { margin: 0; }
 .vx-bgthumb { width: 36px; height: 64px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--ed-line); }
 .vx-bgthumb[hidden] { display: none; }
-.vx-swatches button.grad { width: 38px; border-radius: var(--r-md); }
+/* «Весь кадр»: ready colours, two even rows over the whole card */
+.vx-bgsw { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.vx-bgsw[hidden], .vx-cfs[hidden] { display: none; }
+.vx-bgsw button { height: 34px; padding: 0; border: 1px solid var(--ed-line2); border-radius: var(--r-md); cursor: pointer; }
+.vx-bgsw button:hover { border-color: var(--ed-fg); }
+.vx-bgsw button[aria-pressed="true"] { outline: 2px solid var(--ed-accent); outline-offset: 2px; }
 .vx-tlbox { position: relative; }
 .vx-tl { display: flex; height: 34px; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--ed-line); cursor: pointer; }
 .vx-tl i { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; font-style: normal;
