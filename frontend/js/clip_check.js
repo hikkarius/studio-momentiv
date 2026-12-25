@@ -111,6 +111,7 @@ function ClipCheck(E) {
     const c = clip(), bad = loud(c);
     if (!bad.length) return;
     const add = bad.map((w) => { const [a, b] = E.wordCore(w); return [Math.max(c.start_sec, a), Math.min(c.end_sec, b), w.flag]; });
+    st.mutedOn2 = `${pid()}:${c.clip_index}`; // Ctrl+Z here brings the sound back (Editor.muteKey)
     const kept = E.savedMutes(c).filter(([a, b]) => !add.some(([x, y]) => x < b && y > a)); // saved marks stay (saving switches them on)
     await E.saveMutes(c, [...kept, ...add].sort((x, y) => x[0] - y[0]), bad.length === 1 ? "Слово без звуку" : `Без звуку: ${bad.length}`);
     renderChecks();

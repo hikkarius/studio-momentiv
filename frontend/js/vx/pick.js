@@ -89,7 +89,7 @@ VxParts.pick = (K) => {
   /** What the studio does for the clip right now, from the same data as the line «Зараз: …» (ctx.pid() is encoded for links). */
   function follow(r) {
     const find = (kind) => Activity.find(kind, decodeURIComponent(r.pid), r.now && r.now.clip_index);
-    const work = r.now && (find("render") || find("cut")), part = work ? work.percent || 0 : 0;
+    const work = r.now && (find("render") || find("ahead") || find("cut")), part = work ? work.percent || 0 : 0;
     r.text = work ? `збираю відео${work.percent != null ? ` ${work.percent}%` : ""}` : r.now && find("faces") ? "шукаю обличчя"
       : Activity.find("render") ? "чекаю черги" : "готую";
     if (!r.zip) r.percent = Math.round((r.done * 100 + part) / r.clips.length);

@@ -2769,11 +2769,12 @@ const Editor = (() => {
       + `<div class="edp-rows">${rows}</div><p class="edp-note">${saved.length ? "Клік по мітці на доріжці повертає звук." : "У субтитрах слово буде зірочками."} Правила платформ змінюються, тож це порада, не гарантія.</p>`;
   }
 
+  const MUTE_LABEL = "заглушення слів";
   async function saveMutes(c, mutes, msg) {
     const prev = c.mutes, prevOff = c.mutes_off;
     c.mutes = mutes;
     c.mutes_off = 0; // editing the marks switches them back on
-    commit(c, "заглушення слів");
+    commit(c, MUTE_LABEL);
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -3423,6 +3424,7 @@ const Editor = (() => {
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
     Check.init();
+    document.addEventListener("studio:vxclip", () => { if (!document.querySelector('#edVx .vx-pane[data-t="post"]').hidden) renderPostHook(); });
     $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead
     const onWheel = (e) => {
@@ -3572,7 +3574,17 @@ const Editor = (() => {
 
   /** Step 2 asks: is the newest action a glue / split or a state of many clips (then Ctrl+Z / Ctrl+Y is ours)? */
   const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !(top.shape || top.many)) return false; statusGo(back); return true; };
-  return { init, open, close, state, shapeKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  /** Ctrl+Z on step 2 after «Заглушити» on the tab «Перевірка»: the words get their sound back. */
+  const muteKey = (back) => {
+    const c = clip();
+    if (!c || st.mutedOn2 !== `${pid()}:${c.clip_index}`) return false;
+    const h = histOf(c), top = (back ? h.undo : h.redo).slice(-1)[0];
+    if (!top || top[1] !== MUTE_LABEL) return false;
+    historyGo(back);
+    toast(back ? "Звук слів повернуто" : "Слова знову без звуку");
+    return true;
+  };
+  return { init, open, close, state, shapeKey, muteKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());

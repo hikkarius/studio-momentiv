@@ -64,6 +64,7 @@ def _norm(word: Any, yi: str = "и") -> str:
     """Flattened word; «ї» is read as «и» (хуї) or as «йи» (їбати), the caller tries both."""
     core = _LETTERS.match(str(word or "").strip())
     s = (core.group(2) if core else str(word or "")).lower().replace("ї", yi).translate(_TR)
+    s = re.sub(r"[\u00c0-\u024f]", lambda m: unicodedata.normalize("NFD", m.group())[0], s)  # «cuánto» is «cuanto», not «cunto»
     return re.sub(r"[^a-zа-я0-9]", "", s)
 
 
@@ -80,8 +81,8 @@ def classify(word: Any) -> Optional[str]:
 
 # Spanish, only for the tab «Перевірка»: it points at the words, the author decides. Search, subtitles and «Заглушити мат» do not use it.
 _ES_SWEAR = re.compile("|".join(f"(?:{p})" for p in [
-    r"put[ao]s?", r"mierdas?", r"pendej\w*", r"vergas?", r"ching(?:a|ar|ad[ao]s?|as|o|on|ona|ue|uen|ues)", r"cabron(?:es|a|as)?",
-    r"culer[ao]s?", r"joder", r"jodid[ao]s?", r"mamadas?", r"follar\w*", r"cojones", r"marico?n(?:es)?", r"zorras?", r"perras?",
+    r"put[ao]s?", r"mierdas?", r"pendej\w*", r"vergas?", r"ching(?:a|ar|ad[ao]s?|as|o|ue|uen|ues)", r"cabron(?:es|a|as)?",
+    r"culer[ao]s?", r"joder", r"jodid[ao]s?", r"follar\w*", r"cojones", r"marico?n(?:es)?",
 ]))
 _ES_RISKY = re.compile("|".join(f"(?:{p})" for p in [
     r"mat(?:ar|arl[aeo]s?|arme|arte|arse|aron|ado|ados|ando|aste|are|aria)", r"asesin\w*", r"suicid\w*", r"homicid\w*",
@@ -96,8 +97,7 @@ def classify_for_check(word: Any, lang: str = "") -> Optional[str]:
     kind = classify(word)
     if kind or lang != "es":
         return kind
-    s = unicodedata.normalize("NFD", str(word or "").lower())
-    s = re.sub(r"[^a-z]", "", "".join(ch for ch in s if not unicodedata.combining(ch)))
+    s = _norm(word)
     return "swear" if _ES_SWEAR.fullmatch(s) else "risky" if _ES_RISKY.fullmatch(s) else None
 
 

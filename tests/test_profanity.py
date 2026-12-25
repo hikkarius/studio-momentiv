@@ -231,7 +231,7 @@ def test_core_span_keeps_the_edges_audible():
 
 
 def test_spanish_words_are_only_for_the_check_tab():
-    for w, kind in (("¡Mierda!", "swear"), ("asesinó", "risky"), ("Matarlo,", "risky"), ("violación", "risky"), ("materia", None), ("violín", None), ("computadora", None)):
+    for w, kind in (("¡Mierda!", "swear"), ("asesinó", "risky"), ("Matarlo,", "risky"), ("violación", "risky"), ("materia", None), ("cuánto", None), ("Cuéntame,", None), ("chingón", None), ("violín", None), ("computadora", None)):
         assert profanity.classify_for_check(w, "es") == kind, w
         assert profanity.classify(w) is None  # «Заглушити мат» and the subtitles are as before
     assert profanity.classify_for_check("matar", "en") is None and profanity.classify_for_check("fuck", "es") == "swear"

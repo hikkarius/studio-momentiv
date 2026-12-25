@@ -46,6 +46,12 @@ def test_dangerous_words_are_found_and_silenced(page, studio, project, transcrip
     assert wait_for(page, lambda: len(clip(idx)["mutes"]) == 2 and {m[2] for m in clip(idx)["mutes"]} == {"risky"})
     page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('ok')")
     assert "Без звуку: 2" in row(page, 0).inner_text()
+    page.keyboard.press("Control+z")  # the tooltip promises it
+    assert wait_for(page, lambda: clip(idx)["mutes"] == [])
+    page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('bad')")
+    page.keyboard.press("Control+Shift+z")
+    assert wait_for(page, lambda: len(clip(idx)["mutes"]) == 2)
+    page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('ok')")
     assert "Починається одразу" in row(page, 2).inner_text() and "Довжина" in row(page, 3).inner_text()
     assert not page.errors
 
@@ -69,6 +75,19 @@ def test_text_under_the_app_buttons(page, studio, project):
     assert "Текст заходить під кнопки TikTok" in row(page, 1).inner_text()
     row(page, 1).locator("button").click()
     assert page.locator("#vxSafeBar button[data-n='tiktok']").get_attribute("aria-pressed") == "true"
+    assert not page.errors
+
+
+def test_the_title_on_the_video_is_of_the_open_clip(page, studio, project):
+    for c in db.get_candidate_clips(PROJECT_ID)[:3]:
+        db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep",
+                              vertical_opts={"frame": "auto", "hook": True, "hook_text": f"Гачок {c['clip_index']}"})
+    open_check(page, studio)
+    page.click("#vxPostFold")
+    for i in (1, 2, 0):
+        page.locator("#edList .ed-row").nth(i).click()
+        want = f"Гачок {page.evaluate('Editor.state().clipIndex')}"
+        page.wait_for_function("(t) => document.getElementById('vxPostHook').textContent.includes(t)", arg=want)
     assert not page.errors
 
 

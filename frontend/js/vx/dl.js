@@ -89,7 +89,7 @@ VxParts.dl = (K) => {
    *  (ctx.pid() is encoded for links, the server names the plain id). */
   function follow(j) {
     const find = (kind) => Activity.find(kind, decodeURIComponent(j.pid), j.clip.clip_index);
-    const work = find("render") || find("cut");
+    const work = find("render") || find("ahead") || find("cut");
     if (work) { j.text = `${j.part}Збираю відео`; j.percent = work.percent; return; }
     j.percent = null;
     j.text = j.part + (find("faces") ? "Шукаю обличчя" : Activity.find("render") ? "Чекаю черги" : "Готую");

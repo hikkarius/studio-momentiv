@@ -1997,7 +1997,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
             detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
                       f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
             with timings.step("render_9x16", detail), activity.running(
-                    "render", f"{'Готую наперед' if job else 'Збираю 9:16'} «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
+                    "ahead" if job else "render", f"{'Готую наперед' if job else 'Збираю 9:16'} «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
                 vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                                 has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                                 mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
@@ -2383,7 +2383,7 @@ def _job_view(job: Dict[str, Any]) -> Dict[str, Any]:
     """A background job as the page sees it; percent = finished clips plus the part of the clip being made right now."""
     part = 0
     if job["status"] == "running" and job.get("current_index") is not None:
-        part = next((t["percent"] or 0 for t in activity.snapshot() if t["kind"] in ("render", "cut")
+        part = next((t["percent"] or 0 for t in activity.snapshot() if t["kind"] in ("render", "ahead", "cut")
                      and t.get("project_id") == job["project_id"] and t.get("clip_index") == job["current_index"]), 0)
     percent = 100 if job["status"] == "completed" else min(99, int((job["done"] * 100 + part) / max(1, job["total"])))
     return {**{k: v for k, v in job.items() if k != "file"}, "percent": percent}

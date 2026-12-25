@@ -1909,6 +1909,7 @@ const Vertical = (() => {
     $("vxIdeaNote").textContent = "";
     if (!$("edVx").hidden) { loadPlan(); startLoop(); }
     if (hookPaneOpen()) onHookPane();
+    document.dispatchEvent(new Event("studio:vxclip")); // the settings of the open clip are known now
   }
 
   function onShow() {
@@ -2127,7 +2128,7 @@ const Vertical = (() => {
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       const redo = e.code === "KeyY" || e.shiftKey;
-      if (uhGo(!redo) || Editor.shapeKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (uhGo(!redo) || Editor.shapeKey(!redo) || Editor.muteKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {

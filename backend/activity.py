@@ -50,7 +50,7 @@ class Task:
 
 @contextmanager
 def running(kind: str, text: str, **extra: Any) -> Iterator[Task]:
-    """kind: render | faces | copy | backup | cleanup. extra goes to the page as it is (project_id, clip_index)."""
+    """kind: render | ahead (a 9:16 made in advance) | faces | copy | backup | cleanup. extra goes to the page as it is (project_id, clip_index)."""
     task = Task(kind, text, **extra)
     key = next(_ids)
     with _lock:
