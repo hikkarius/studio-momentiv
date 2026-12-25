@@ -28,7 +28,7 @@ VxParts.ideas = (K) => {
     $("vxWishSteps").hidden = chat.length < 2;
     $("vxWishSteps").innerHTML = chat.length < 2 ? "" : chat.map((s, i) =>
       `<button type="button" class="vx-wish-step" data-s="${i}" aria-pressed="${i === at}" title="${escapeText(s.wish || "Перші заголовки, без побажань")}">${escapeText(s.wish || "Перші")}</button>`).join("");
-    $("vxIdeaMore").textContent = list.length ? "↻ Ще 3 варіанти" : "Запропонувати 3 заголовки";
+    $("vxIdeaMore").textContent = list.length ? "↻ Ще 3" : "Запропонувати 3";
     $("vxIdeaMore").disabled = busy;
     $("vxWishQuick").hidden = !list.length;
     $("vxWishQuick").querySelectorAll("button").forEach((b) => { b.disabled = busy; });

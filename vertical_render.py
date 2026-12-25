@@ -764,7 +764,7 @@ def build_ass(
             if fade:
                 events[before:] = [e.replace("{\\an7\\pos(0,0)", "{\\an7\\pos(0,0)" + fade, 1) for e in events[before:]]
         hrows = [" ".join(hwords[i] for i in ln) for ln in hlines]
-        if duo and len(hrows) > 1:  # the first line takes the accent colour (orange unless one is picked)
+        if duo:  # the first line takes the accent colour (orange unless one is picked), also when it is the only one, as in the preview
             hrows[0] = "{\\c" + _ass_color(hacc or "FF9F1C") + "}" + hrows[0] + "{\\r}"
         emo_items: List[Dict[str, Any]] = []
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
@@ -2939,5 +2939,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           "t": (opts.get("hook_text") or title) if opts.get("hook") else "",
                           # a clip without a height of its own follows the style's: a new default makes a new file, the rest keep theirs
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
+                          # «Два кольори» in one line is coloured now: only clips with this title get a new file
+                          **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

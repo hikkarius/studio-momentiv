@@ -176,17 +176,19 @@ const Vertical = (() => {
     return [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
   }
   const COLOR_FIELDS = {
-    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
-    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
+    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать", "Текст"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова", "Слово"], ["plate_bg", "Колір плашки", "Без власного: за кольорами стилю", "Плашка"]],
+    vxHookColors: [["hook_fg", "Колір тексту", "Авто: за кольорами стилю", "Текст"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий", "Рядок 1"], ["hook_plate", "Колір плашки", "Без власного: за кольорами стилю", "Плашка"]],
   };
   const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
   const colorOf = (key) => (st.opts && st.opts[key]) || "";
-  const autoOf = (key) => (key === "color" ? DEFAULT_ACCENT[st.opts.style] || "FFE14D" : key === "text" ? "FFFFFF" : "");
+  const autoOf = (key) => (key === "color" ? DEFAULT_ACCENT[st.opts.style] || "FFE14D" : key === "text" ? "FFFFFF"
+    : key === "hook_color" ? "FF9F1C" : key === "hook_fg" ? (st.opts.hook_style === "duo" ? "FFFFFF" : hookColors(st.opts)[1])
+    : key === "hook_plate" && st.opts.hook_style !== "duo" ? hookColors(st.opts)[0] : "");
   const sqBtn = (c, cls = "") => `<button type="button" class="vx-q ${cls}" data-c="${c}" style="background:#${c}" title="#${c}" aria-label="#${c}"></button>`;
   function buildColorFields() {
     for (const [cid, list] of Object.entries(COLOR_FIELDS)) {
-      $(cid).innerHTML = list.map(([key, label, auto]) => `<div class="vx-cf" data-key="${key}">
-        <button type="button" class="vx-cfh" aria-expanded="false"><i class="vx-sq"></i><span>${label}</span><em></em></button>
+      $(cid).innerHTML = list.map(([key, label, auto, short]) => `<div class="vx-cf" data-key="${key}">
+        <button type="button" class="vx-cfh" aria-expanded="false" title="${label}"><i class="vx-sq"></i><span>${short || label}</span><em></em></button>
         <div class="vx-cfp" hidden>
           <div class="vx-sv"><i></i></div>
           <div class="vx-hue"><i></i></div>
@@ -508,6 +510,36 @@ const Vertical = (() => {
     half += 0.5;
     return Math.max(80, Math.min(90, Math.floor((1 - z.bottom) * 100 - half)));
   }
+  // ready-made titles: one click sets style, font, preset, slant and case together
+  const READY = {
+    yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
+    duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, hook_color: "FF9F1C" },
+    bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
+  };
+  /** The chosen ready-made title («» once anything of it but the size is changed). */
+  const readyOf = (o) => Object.keys(READY).find((k) => Object.entries(READY[k]).every(([f, v]) => f === "hook_size" || (o[f] || null) === (v || null))) || "";
+  /** The number next to a slider («Розмір 100%»): shows its value… */
+  function showNum(id) {
+    const box = $(`${id}V`);
+    if (document.activeElement !== box) box.value = `${$(id).value}%`;
+  }
+  /** …and takes a typed one: it goes through the slider, so the limits and the saving are the slider's own. */
+  function wireNum(id) {
+    const box = $(`${id}V`), inp = $(id);
+    inp.addEventListener("input", () => showNum(id));
+    box.addEventListener("focus", () => box.select());
+    box.addEventListener("change", () => {
+      const v = parseFloat(box.value.replace(",", "."));
+      if (Number.isFinite(v)) {
+        if (id === "vxPos") syncPosMax();
+        inp.value = v;
+        inp.dispatchEvent(new Event("input"));
+        inp.dispatchEvent(new Event("change"));
+      }
+      box.value = `${inp.value}%`;
+    });
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.blur(); });
+  }
   /** The height slider's limit follows the zone; never below the value it holds now (a clip already lower is left where it is). */
   function syncPosMax() {
     const inp = $("vxPos");
@@ -678,6 +710,7 @@ const Vertical = (() => {
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
+    $("vxFrameFoot").dataset.f = frame;  // the bottom row speaks about the chosen framing
     renderFont("vxFont");
     renderFont("vxHookFont");
     renderStream();
@@ -690,11 +723,13 @@ const Vertical = (() => {
     $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
     $("vxPos").min = Math.min(30, Math.floor(capPos));
     $("vxPos").value = capPos;
+    showNum("vxPos");
     $("vxSize").value = Math.round((o.size || 1) * 100);
-    $("vxSizeV").textContent = `${Math.round((o.size || 1) * 100)}%`;
+    showNum("vxSize");
     syncColors();
     $("vxHookOn").checked = !!o.hook;
     $("vxHookSet").hidden = !o.hook;
+    $("vxHookOff").hidden = !!o.hook;
     renderIdeas();
     renderTemplates();
     if (document.activeElement !== $("vxHookText")) $("vxHookText").value = o.hook_text || ctx.clip().title || "";
@@ -704,24 +739,26 @@ const Vertical = (() => {
     const streamHook = ssp ? ssp.hook_pos : null;
     const hookPos = o.hook_pos ?? streamHook ?? 9.9;
     $("vxHookPos").value = hookPos;
+    ["vxHookSize", "vxHookPos", "vxHookLh"].forEach(showNum);
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === v)));
     pressed("vxRound", o.round ? "1" : "0");
     pressed("vxHookRound", o.hook_round ? "1" : "0");
     pressed("vxCaps", o.caps || "");
     renderPresets("vxPreset", o.preset || "");
     renderPresets("vxHookPreset", o.hook_style === "duo" ? "duo" : o.hook_preset || "", true);
+    pressed("vxHookReady", readyOf(o));
     pressed("vxHookCaps", o.hook_caps || "");
     document.querySelectorAll("#vxHookDeco button").forEach((b) => {
       const bold = b.dataset.k === "bold", can = !bold || hasLight({ font: o.hook_font, style: "hl" });
       b.setAttribute("aria-pressed", String(bold ? !o.hook_light || !can : !!o[`hook_${b.dataset.k}`]));
       b.disabled = !can;
-      b.title = can ? "" : "У цього шрифту є лише одна товщина";
+      b.title = can ? b.getAttribute("aria-label") : "У цього шрифту є лише одна товщина";
     });
     document.querySelectorAll("#vxDeco button").forEach((b) => {
       const bold = b.dataset.k === "bold", can = !bold || hasLight(o);
       b.setAttribute("aria-pressed", String(bold ? !o.light || !can : !!o[b.dataset.k]));
       b.disabled = !can;
-      b.title = can ? "" : "У цього шрифту є лише одна товщина";
+      b.title = can ? b.getAttribute("aria-label") : "У цього шрифту є лише одна товщина";
     });
     paintPhoneLook(o, capPos, hookPos);
     paintDl();
@@ -2016,7 +2053,8 @@ const Vertical = (() => {
     const h = $("vxResize"), studio = h && h.parentElement;
     if (!h || !studio) return;
     const KEY = "studio-vx-side", MIN = 360;
-    const maxW = () => Math.max(MIN, Math.min(820, Math.round(studio.clientWidth * 0.6)));
+    // step 2 may still be hidden when the saved width is read (no size yet): then the window without the left rail counts
+    const maxW = () => Math.max(MIN, Math.min(820, Math.round((studio.clientWidth || window.innerWidth - 230) * 0.6)));
     const apply = (w) => {
       if (w == null) studio.style.removeProperty("--vx-side");
       else studio.style.setProperty("--vx-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
@@ -2154,7 +2192,7 @@ const Vertical = (() => {
     $("vxCamRound").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ round: b.dataset.v === "1" }); });
     $("vxCamFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ frame: b.dataset.v }); });
     $("vxCamDiv").addEventListener("change", (e) => commitLook({ divider: e.target.checked }));
-    $("vxNick").addEventListener("input", (e) => liveLook({ nick: e.target.value }));
+    $("vxNick").addEventListener("input", (e) => { $("vxNickStyle").hidden = !e.target.value.trim(); liveLook({ nick: e.target.value }); });
     $("vxNick").addEventListener("change", (e) => commitLook({ nick: e.target.value }));
     $("vxSmOk").addEventListener("click", closeModal);
     $("vxSmNo").addEventListener("click", modalNotStream);
@@ -2224,7 +2262,8 @@ const Vertical = (() => {
     $("vxPos").addEventListener("change", (e) => setOpt("pos", Number(e.target.value)));
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
     $("vxHookAll").addEventListener("click", hookForAll);
-    $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); $("vxSizeV").textContent = `${e.target.value}%`; st.capKey = ""; });
+    $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); st.capKey = ""; });
+    ["vxPos", "vxSize", "vxHookPos", "vxHookSize", "vxHookLh", "vxFitZoom"].forEach(wireNum);
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
     $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); if (st.opts) syncHookWrap({ ...st.opts, hook_size: e.target.value / 100 }, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); });
     $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));
@@ -2234,12 +2273,6 @@ const Vertical = (() => {
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));
     wireColorFields();
-    // ready-made titles: one click sets style, font, preset, slant and case together
-    const READY = {
-      yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
-      duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, hook_color: "FF9F1C" },
-      bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
-    };
     $("vxHookReady").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b || !READY[b.dataset.v]) return;
@@ -2268,6 +2301,11 @@ const Vertical = (() => {
       $(`${pre}Plate`).addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const p = rndPrefs(kind); p.plate = b.dataset.v; rndSave(p, kind); paint(); } });
       $(`${pre}What`).addEventListener("change", (e) => { const i = e.target.closest("input"); if (i) { const p = rndPrefs(kind); p.what[i.dataset.k] = i.checked; rndSave(p, kind); } });
       $(`${pre}Go`).addEventListener("click", () => randomLook(kind));
+      $(`${pre}Cfg`).addEventListener("click", () => {
+        const box = $(`${pre}Opts`);
+        box.hidden = !box.hidden;
+        $(`${pre}Cfg`).setAttribute("aria-expanded", String(!box.hidden));
+      });
     }
     $("vxHookPreset").addEventListener("click", (e) => {
       const b = e.target.closest("button");

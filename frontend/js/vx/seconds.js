@@ -313,9 +313,11 @@ VxParts.seconds = (K) => {
     const v = ctx.video(), cv = $("vxSecCv");
     if (!v.videoWidth || v.readyState < 2) return;
     const pv = K.pix(v);  // trimmed clip: the boxes below are in the kept part's fractions
-    const want = K.cropOf() ? [pv.videoWidth, pv.videoHeight] : [640, 360];
+    const want = K.cropOf() ? [pv.videoWidth, pv.videoHeight] : [640, Math.round((640 * v.videoHeight) / v.videoWidth)];
     if (cv.width !== want[0] || cv.height !== want[1]) { cv.width = want[0]; cv.height = want[1]; }
-    $("vxSecSrc").style.aspectRatio = K.cropOf() ? `${pv.videoWidth} / ${pv.videoHeight}` : "";
+    // the picture keeps the shape of the video, also of a vertical one, and never grows out of its place
+    $("vxSecSrc").style.aspectRatio = `${pv.videoWidth} / ${pv.videoHeight}`;
+    $("vxSecSrc").style.setProperty("--ar", (pv.videoWidth / pv.videoHeight).toFixed(4));
     const t = Math.max(0, v.currentTime - ctx.clip().start_sec);
     const key = `${v.currentTime}|${st.secKey}|${st.plan && st.plan.layout.kind}|${JSON.stringify(st.half)}|${JSON.stringify(st.opts.crop)}`;
     if (st.secDraw === key) return;

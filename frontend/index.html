@@ -1161,75 +1161,19 @@
                 <div class="vx-opts" id="vxFrame">
                   <button type="button" data-v="auto" title="Стежить за обличчям; двоє в одному кадрі: ділить екран; облич немає: весь кадр">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><circle cx="33" cy="36" r="10" fill="currentColor" opacity=".6"/><path d="M14 66c3-12 11-17 19-17s16 5 19 17" fill="currentColor" opacity=".4"/><rect x="18" y="20" width="30" height="32" rx="4" fill="none" stroke="#58c27d" stroke-width="2"/></svg>
-                    <span><b>Авто (за обличчям)</b><small>Кадр стежить за тим, хто говорить.</small></span></button>
+                    <span><b>Авто</b><small>за обличчям</small></span></button>
                   <button type="button" data-v="blur" title="Весь горизонтальний кадр на розмитому тлі">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="2" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="2" y="63" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="3" y="28" width="60" height="34" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.2"/><circle cx="24" cy="41" r="5" fill="currentColor" opacity=".7"/><circle cx="43" cy="41" r="5" fill="currentColor" opacity=".7"/></svg>
-                    <span><b>Весь кадр</b><small>Усе відео, зверху й знизу розмитий фон.</small></span></button>
+                    <span><b>Весь кадр</b><small>з фоном</small></span></button>
                   <button type="button" data-v="stream" title="Запис стріму: вебка окремо, гра окремо">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
-                    <span><b>Стрім: вебка + гра</b><small>Вебка окремо, гра окремо.</small></span></button>
+                    <span><b>Стрім</b><small>вебка + гра</small></span></button>
                 </div>
-                <div class="vx-card vx-crop" id="vxCrop">
-                  <h4 class="vx-ch">Обрізка джерела</h4>
-                  <p class="vx-hint" id="vxCropSt"></p>
-                  <p class="vx-hint vx-warn" id="vxCropWarn" hidden>Вебка потрапила під обрізку, тому її в кадрі немає. Зменш обрізку або познач вебку заново.</p>
-                  <div class="vx-cropbtns">
-                    <button type="button" class="ed-btn sm" id="vxCropOpen">Обрізати</button>
-                    <button type="button" class="ed-btn sm" id="vxCropReset" hidden>Скинути</button>
-                  </div>
+                <div class="vx-setcard" id="vxAutoNote" hidden>
+                  <label class="vx-check vx-swr"><span><b>Завжди одна людина</b><small>Не ділити екран, коли говорять двоє</small></span><input type="checkbox" id="vxSolo"></label>
+                  <p class="vx-hint" id="vxHand" hidden>Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
                 </div>
-                <div class="vx-row vx-bg" id="vxBg" hidden>
-                  <div class="vx-card">
-                    <h4 class="vx-ch">Відео в кадрі</h4>
-                    <div class="vx-zoom">
-                      <div class="vx-range"><span>менше</span><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" aria-label="Масштаб відео в кадрі"><span>більше</span></div>
-                      <output id="vxFitZoomVal">100%</output>
-                      <button type="button" class="ed-btn sm" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button>
-                    </div>
-                    <p class="vx-hint">Тягни відео на телефоні, щоб посунути; колесо миші — масштаб.</p>
-                  </div>
-                  <div class="vx-card">
-                    <h4 class="vx-ch">Фон зверху й знизу</h4>
-                    <div class="vx-seg vx-grid2" id="vxBgMode">
-                      <button type="button" data-v="blur">Розмитий</button>
-                      <button type="button" data-v="color">Колір</button>
-                      <button type="button" data-v="gradient">Градієнт</button>
-                      <button type="button" data-v="image">Своя картинка</button>
-                    </div>
-                    <div class="vx-swatches" id="vxBgSw" hidden></div>
-                    <div class="vx-bgimg" id="vxBgImg" hidden>
-                      <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
-                      <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
-                      <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
-                      <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
-                      <span class="vx-hint" id="vxBgName"></span>
-                    </div>
-                    <div class="vx-dimrow"><span class="vx-hint">Затемнення</span>
-                      <div class="vx-seg vx-grid4" id="vxBgDim">
-                        <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
-                        <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
-                      </div>
-                    </div>
-                    <p class="vx-hint">Фон запам'ятовується для цього кліпу.</p>
-                  </div>
-                  <div class="vx-card" id="vxAll">
-                    <h4 class="vx-ch">Однаково для всіх</h4>
-                    <p class="vx-hint" id="vxAllSt"></p>
-                    <div class="vx-cropbtns">
-                      <button type="button" class="ed-btn sm" id="vxAllBtn">Застосувати до всіх у роботі</button>
-                      <button type="button" class="ed-btn sm" id="vxAllForget" hidden title="Нові кліпи знову почнуть зі стандартного вигляду">Забути типовий</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="vx-card vx-autonote" id="vxAutoNote" hidden>
-                  <h4 class="vx-ch">Кадр сам стежить за тим, хто говорить</h4>
-                  <label class="vx-check vx-switch"><input type="checkbox" id="vxSolo"> Не ділити екран на двох</label>
-                  <p class="vx-hint">Увімкнено: завжди одна людина, та, що говорить. Вимкнено: говорять двоє, екран ділиться навпіл. Вручну можна кнопкою «Правити по секундах» під телефоном.</p>
-                  <button type="button" class="ed-btn sm" id="vxSoloAll" title="Так само на всіх кліпах «В роботі» в «Авто» і на нових">Для всіх кліпів</button>
-                </div>
-                <div class="vx-row vx-focus" id="vxFocus" hidden>
-                  <div class="vx-lbl">Кого показувати</div>
-                  <p class="vx-hint">Вибери, хто на екрані в кожну секунду: кнопка «Кадр по секундах» під телефоном.</p>
+                <div class="vx-focus" id="vxFocus" hidden>
                   <div class="vx-oldfocus" aria-hidden="true" hidden>
                     <div class="vx-lbl"><span id="vxFocusAt"></span></div>
                   <p class="vx-hint" id="vxFocusNone" hidden>У цьому кліпі я бачу одну людину, тому вибір нічого не змінить у кадрі. Позначка збережеться й діятиме там, де в кадрі з'являться двоє.</p>
@@ -1250,223 +1194,247 @@
                   <p class="vx-hint">Клікни на смужку, щоб перейти на потрібну секунду, і обери, кого показувати. Вибір діє до наступної позначки.</p>
                   </div>
                 </div>
-                <div class="vx-row" id="vxHand" hidden>
-                  <div class="vx-lbl">Положення кадру</div>
-                  <p class="vx-hint">Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
+                <div class="vx-bg" id="vxBg" hidden>
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Відео</b><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
+                    <div class="vx-r"><label for="vxFitZoom">Розмір</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Або тягни відео на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"></div>
+                  </div>
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Фон</b></div>
+                    <div class="vx-bgtiles" id="vxBgMode">
+                      <button type="button" data-v="blur"><i class="vx-bgp"></i>Розмитий</button>
+                      <button type="button" data-v="color"><i class="vx-bgp"></i>Колір</button>
+                      <button type="button" data-v="gradient"><i class="vx-bgp"></i>Градієнт</button>
+                      <button type="button" data-v="image" title="Своя картинка: JPG, PNG або WEBP"><i class="vx-bgp"></i>Картинка</button>
+                    </div>
+                    <div class="vx-swatches" id="vxBgSw" hidden></div>
+                    <div class="vx-bgimg" id="vxBgImg" hidden>
+                      <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
+                      <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
+                      <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
+                      <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
+                      <span class="vx-hint" id="vxBgName"></span>
+                    </div>
+                    <div class="vx-r"><span>Темніше</span>
+                      <div class="vx-seg eq" id="vxBgDim" role="group" aria-label="Затемнення фону">
+                        <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
+                        <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
-                  <p class="vx-camst" id="vxCamSt" role="status"></p>
-                  <div class="vx-cambtns">
-                    <button type="button" class="ed-btn sm" id="vxCamMark" title="Показати рамку вебки на кадрі, щоб посунути її">▭ Рамка вебки</button>
-                    <button type="button" class="ed-btn sm" id="vxCamFind" title="Знайти вебку ще раз автоматично"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Знайти</button>
-                    <button type="button" class="ed-btn sm" id="vxCamOff">Без вебки</button>
-                  </div>
-                  <div class="vx-lbl">Розкладка</div>
-                  <div class="vx-lay" id="vxLay">
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Розкладка <small id="vxLookHint" title="З'явиться рамка: тягни кут чи всередину. Alt: без прилипання.">розмір міняй на телефоні</small></b>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxLookReset" title="Розміри й наближення як спочатку" aria-label="Розміри як спочатку">↺</button></div>
+                    <div class="vx-lay" id="vxLay">
                     <button type="button" data-v="top"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Вебка зверху</button>
                     <button type="button" data-v="full"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="height:20%"></s><s class="b" style="flex:1"></s></i>Вебка + вся гра</button>
                     <button type="button" data-v="pip"><i class="m"><s class="g" style="flex:1"></s><s class="c pip"></s></i>Гра на весь екран</button>
-                  </div>
-                  <div class="vx-look" id="vxLook">
-                    <p class="vx-hint" id="vxLookHint"><b>Клікни по вебці або грі на телефоні</b>, щоб з'явилась рамка: тягни кут чи всередину. Alt — без прилипання, Ctrl+Z скасовує.</p>
-                    <div class="vx-row" id="vxRoundRow"><div class="vx-lbl">Кути вікна</div>
-                      <div class="vx-seg" id="vxCamRound">
-                        <button type="button" data-v="0">Прямі кути</button>
+                    </div>
+                    <div class="vx-r vx-camr"><span>Вебка</span><span class="vx-camst" id="vxCamSt" role="status"></span>
+                      <button type="button" class="ed-btn sm" id="vxCamMark" title="Показати рамку вебки на кадрі, щоб посунути її">Рамка</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxCamFind" title="Знайти вебку ще раз автоматично" aria-label="Знайти вебку ще раз"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                      <button type="button" class="ed-btn sm" id="vxCamOff" title="Показувати лише гру">Без неї</button></div>
+                    <p class="vx-hint" id="vxCamHint" hidden></p>
+                    <label class="vx-check vx-swr" id="vxDivRow"><span>Лінія між вебкою й грою</span><input type="checkbox" id="vxCamDiv"></label>
+                    <div class="vx-two">
+                    <div class="vx-r" id="vxRoundRow"><span>Кути</span>
+                      <div class="vx-seg eq" id="vxCamRound">
+                        <button type="button" data-v="0">Прямі</button>
                         <button type="button" data-v="1">Заокруглені</button>
                       </div></div>
-                    <div class="vx-row" id="vxFrameRow"><div class="vx-lbl" id="vxFrameLbl">Рамка вікна</div>
+                    <div class="vx-r" id="vxFrameRow"><span id="vxFrameLbl">Рамка</span>
                       <div class="vx-swatches" id="vxCamFrame">
                         <button type="button" data-v="none" class="auto" title="Без рамки">Без</button>
                         <button type="button" data-v="white" style="background:#FFFFFF" title="Біла"></button>
                         <button type="button" data-v="cam" style="background:#9146FF" title="Фіолетова"></button>
                         <button type="button" data-v="gold" style="background:#E6C068" title="Золота"></button>
-                      </div></div>
-                    <label class="vx-check vx-switch" id="vxDivRow"><input type="checkbox" id="vxCamDiv"> Лінія між вебкою й грою</label>
-                    <div class="vx-row"><label class="vx-lbl" for="vxNick">Нік стрімера на відео</label>
-                      <input type="text" id="vxNick" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
-                    <div class="vx-nicks" id="vxNickStyle" role="group" aria-label="Вигляд ніку">
-                      <button type="button" data-v="twitch"><span class="vx-nkp"><span class="nk-twitch">nick</span></span><b>Плашка Twitch</b></button>
-                      <button type="button" data-v="neon"><span class="vx-nkp"><span class="nk-neon">NICK</span></span><b>Неон</b></button>
-                      <button type="button" data-v="pill"><span class="vx-nkp"><span class="nk-pill">nick</span></span><b>Біла пігулка</b></button>
-                      <button type="button" data-v="bold"><span class="vx-nkp"><span class="nk-bold">NICK</span></span><b>Жирний з тінню</b></button>
-                      <button type="button" data-v="tape"><span class="vx-nkp"><span class="nk-tape">NICK</span></span><b>Стрічка</b></button>
-                    </div>
-                    <div class="vx-lookfoot">
-                      <span class="vx-lookwho" id="vxLookWho"></span>
-                      <button type="button" class="ed-btn sm" id="vxLookAll" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Застосувати до всіх кліпів</button>
-                      <button type="button" class="ed-btn sm" id="vxLookDrop" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
-                      <span class="vx-hist">
-                        <button type="button" class="ed-btn sm" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
-                        <button type="button" class="ed-btn sm" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
-                        <button type="button" class="ed-btn sm" id="vxLookReset" title="Розміри й наближення як спочатку">↺ Як було</button>
-                      </span>
+                      </div></div></div>
+                  </div>
+                  <div class="vx-setcard">
+                    <div class="vx-r"><label for="vxNick">Нік</label><input type="text" id="vxNick" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
+                    <div class="vx-nicks" id="vxNickStyle" role="group" aria-label="Вигляд ніку" hidden>
+                      <button type="button" data-v="twitch" title="Плашка Twitch" aria-label="Плашка Twitch"><span class="nk-twitch">nick</span></button><button type="button" data-v="neon" title="Неон" aria-label="Неон"><span class="nk-neon">NICK</span></button><button type="button" data-v="pill" title="Біла пігулка" aria-label="Біла пігулка"><span class="nk-pill">nick</span></button><button type="button" data-v="bold" title="Жирний з тінню" aria-label="Жирний з тінню"><span class="nk-bold">NICK</span></button><button type="button" data-v="tape" title="Стрічка" aria-label="Стрічка"><span class="nk-tape">NICK</span></button>
                     </div>
                   </div>
+                </div>
+                <div class="vx-setcard vx-crop" id="vxCrop">
+                  <div class="vx-swr"><span><b>Обрізати краї</b><small id="vxCropSt"></small></span>
+                    <button type="button" class="ed-btn sm vx-ico" id="vxCropReset" title="Прибрати обрізку" aria-label="Прибрати обрізку" hidden>↺</button>
+                    <button type="button" class="ed-btn sm" id="vxCropOpen">Обрізати</button></div>
+                  <p class="vx-hint vx-warn" id="vxCropWarn" hidden>Вебка потрапила під обрізку, тому її в кадрі немає. Зменш обрізку або познач вебку заново.</p>
+                </div>
+                <div class="vx-foot" id="vxFrameFoot">
+                  <span class="vx-hint" data-f="auto">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="vxSoloAll" data-f="auto" title="«Завжди одна людина» так само на всіх кліпах «В роботі» в «Авто» і на нових">Так само на всіх</button>
+                  <span class="vx-hint" id="vxAllSt" data-f="blur"></span>
+                  <button type="button" class="vx-link" id="vxAllForget" data-f="blur" hidden title="Нові кліпи знову почнуть зі стандартного вигляду">Забути</button>
+                  <button type="button" class="ed-btn sm" id="vxAllBtn" data-f="blur" title="Обрізка, розмір відео й фон так само на всіх кліпах «В роботі» і на нових">Так само на всіх</button>
+                  <span class="vx-hint" id="vxLookWho" data-f="stream"></span>
+                  <button type="button" class="vx-link" id="vxLookDrop" data-f="stream" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
+                  <button type="button" class="ed-btn sm" id="vxLookAll" data-f="stream" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Так само на всіх</button>
                 </div>
               </section>
               <section class="vx-pane" data-t="style">
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
+                <div data-g="look" class="vx-hd"><b>Готові стилі</b>
+                  <button type="button" class="ed-btn sm" id="vxRndGo" title="Випадковий вигляд субтитрів. Не сподобався: натисни ще раз">🎲 Випадковий</button>
+                  <button type="button" class="ed-btn sm vx-ico" id="vxRndCfg" aria-expanded="false" aria-controls="vxRndOpts" aria-label="Налаштувати випадковий вигляд" title="Що саме міняє «Випадковий»">⚙</button></div>
+                <div data-g="look" class="vx-setcard" id="vxRndOpts" hidden>
+                  <div class="vx-r"><span>Шрифти</span>
+                    <div class="vx-seg eq" id="vxRndScript">
+                      <button type="button" data-v="cyr">Кирилиця</button>
+                      <button type="button" data-v="lat">Латиниця</button>
+                    </div></div>
+                  <div class="vx-r"><span>Плашка</span>
+                    <div class="vx-seg eq" id="vxRndPlate">
+                      <button type="button" data-v="any">Як вийде</button>
+                      <button type="button" data-v="yes">З нею</button>
+                      <button type="button" data-v="no">Без неї</button>
+                    </div></div>
+                  <div class="vx-r"><span>Міняти</span>
+                    <div class="vx-chk" id="vxRndWhat">
+                      <label><input type="checkbox" data-k="style"> Стиль</label>
+                      <label><input type="checkbox" data-k="font"> Шрифт</label>
+                      <label><input type="checkbox" data-k="preset"> Кольори стилю</label>
+                      <label><input type="checkbox" data-k="color"> Колір слова</label>
+                    </div></div>
+                </div>
                 <div data-g="look" class="vx-tiles" id="vxStyle"></div>
-                <div data-g="look" class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxPreset" data-key="preset"></div></div>
-                <div data-g="text" class="vx-row"><div class="vx-lbl" id="vxFontLbl">Шрифт</div><div class="vx-font" id="vxFont" data-key="font"></div></div>
-                <div data-g="text" class="vx-row vx-textcard"><div class="vx-lbl">Текст</div>
-                  <div class="vx-sub">Накреслення</div>
-                  <div class="vx-tg" id="vxDeco">
-                    <button type="button" data-k="bold"><em style="font-weight:900">Ж</em>Жирний</button>
-                    <button type="button" data-k="ital"><em style="font-style:italic">К</em>Курсив</button>
-                    <button type="button" data-k="under"><em style="text-decoration:underline">П</em>Підкр.</button>
-                  </div>
-                  <div class="vx-sub">Регістр</div>
-                  <div class="vx-seg" id="vxCaps">
-                    <button type="button" data-v="">Як у стилі</button>
-                    <button type="button" data-v="up">ВЕЛИКІ</button>
-                    <button type="button" data-v="low">малі</button>
-                    <button type="button" data-v="cap">З великої</button>
-                  </div></div>
-                <p data-g="pos" class="vx-hint vx-draghint">Розмір і місце можна міняти й прямо на телефоні: тягни субтитри вгору-вниз, а за кутик рамки, щоб збільшити.</p>
-                <div class="vx-row" data-g="text">
-                  <label class="vx-lbl" for="vxSize">Розмір субтитрів <span id="vxSizeV"></span></label>
-                  <div class="vx-range"><span>менше</span><input type="range" id="vxSize" min="10" max="160" step="5"><span>більше</span></div>
+                <div data-g="look" class="vx-hd"><b>Кольори стилю</b>
+                  <button type="button" class="vx-link" id="vxSubReset" title="Шрифт, жирність, регістр, кольори, розмір і висота: як у вибраного стилю спочатку">↺ Скинути все</button></div>
+                <div data-g="look" class="vx-aa vx-aarow" id="vxPreset" data-key="preset"></div>
+                <div data-g="text" class="vx-setcard">
+                  <div class="vx-r"><span id="vxFontLbl">Шрифт</span><div class="vx-font" id="vxFont" data-key="font"></div></div>
+                  <div class="vx-r"><span>Літери</span>
+                    <div class="vx-seg eq" id="vxDeco">
+                      <button type="button" data-k="bold" title="Жирний" aria-label="Жирний"><b>Ж</b></button>
+                      <button type="button" data-k="ital" title="Курсив" aria-label="Курсив"><i>К</i></button>
+                      <button type="button" data-k="under" title="Підкреслення" aria-label="Підкреслення"><u>П</u></button>
+                    </div></div>
+                  <div class="vx-r"><span>Регістр</span>
+                    <div class="vx-seg eq" id="vxCaps">
+                      <button type="button" data-v="" title="Як у стилі">Авто</button>
+                      <button type="button" data-v="up" title="ВСІ ВЕЛИКІ" aria-label="Всі великі">АА</button>
+                      <button type="button" data-v="low" title="всі малі" aria-label="Всі малі">аа</button>
+                      <button type="button" data-v="cap" title="Як у реченні: перша літера велика" aria-label="Як у реченні">Аа</button>
+                    </div></div>
+                  <div class="vx-r"><label for="vxSize">Розмір</label><input type="range" id="vxSize" min="10" max="160" step="1"><input class="vx-num" id="vxSizeV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Розмір субтитрів у відсотках"></div>
+                  <div class="vx-r"><label for="vxPos">Висота</label><input type="range" id="vxPos" min="30" max="80" step="1"><input class="vx-num" id="vxPosV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Висота субтитрів у відсотках" title="0% це верх екрана, 100% це низ"></div>
                 </div>
-                <div class="vx-row" data-g="pos">
-                  <label class="vx-lbl" for="vxPos">Висота субтитрів</label>
-                  <div class="vx-range"><span>вище</span><input type="range" id="vxPos" min="30" max="80" step="1"><span>нижче</span></div>
+                <div data-g="text" class="vx-setcard">
+                  <div class="vx-r top"><span>Кольори</span><div class="vx-cfs vx-cfrow3" id="vxSubColors"></div></div>
+                  <p class="vx-hint vx-warn" id="vxSubRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни «🎲 Випадковий» на вкладці «Вигляд».</p>
+                  <div class="vx-r"><span>Кути</span>
+                    <div class="vx-seg eq" id="vxRound" role="group" aria-label="Кути плашки">
+                      <button type="button" data-v="0">▭ Прямі</button>
+                      <button type="button" data-v="1">▢ Круглі</button>
+                    </div></div>
                 </div>
-                <div data-g="text" class="vx-cfs" id="vxSubColors"></div>
-                <p data-g="text" class="vx-hint vx-warn" id="vxSubRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни 🎲 ще раз.</p>
-                <div data-g="text" class="vx-row"><div class="vx-lbl">Кути плашки</div>
-                  <div class="vx-seg" id="vxRound">
-                    <button type="button" data-v="0">▭ Прямі</button>
-                    <button type="button" data-v="1">▢ Закруглені</button>
-                  </div></div>
-                <div data-g="look" class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд субтитрів</div>
-                  <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
-                  <details class="vx-rndopts"><summary>⚙ Налаштувати генератор: шрифти, що міняти, плашка ▾</summary>
-                  <div class="vx-sub">Шрифти</div>
-                  <div class="vx-seg" id="vxRndScript">
-                    <button type="button" data-v="cyr">Кирилиця</button>
-                    <button type="button" data-v="lat">Латиниця</button>
-                  </div>
-                  <div class="vx-sub">Що міняти</div>
-                  <div class="vx-chk" id="vxRndWhat">
-                    <label><input type="checkbox" data-k="style"> Стиль</label>
-                    <label><input type="checkbox" data-k="font"> Шрифт</label>
-                    <label><input type="checkbox" data-k="preset"> Пресет</label>
-                    <label><input type="checkbox" data-k="color"> Колір акценту</label>
-                  </div>
-                  <div class="vx-sub">Плашка</div>
-                  <div class="vx-seg" id="vxRndPlate">
-                    <button type="button" data-v="any">Випадково</button>
-                    <button type="button" data-v="yes">З плашкою</button>
-                    <button type="button" data-v="no">Без плашки</button>
-                  </div>
-                  </details></div>
-                <button data-g="look" type="button" class="ed-btn sm vx-resetlook" id="vxSubReset" title="Шрифт, жирність, регістр, пресет, кольори, розмір і висота: як у вибраного стилю спочатку">↺ Скинути стиль до початкового</button>
+                <p data-g="text" class="vx-hint vx-draghint">Розмір і місце зручніше міняти прямо на телефоні: тягни текст або його кутик.</p>
               </section>
               <section class="vx-pane" data-t="hook" hidden>
                 <h3>Заголовок на відео</h3>
                 <p class="vx-lead">Плашка, яка утримує глядача перші секунди. Усе про неї тут.</p>
-                <label class="vx-check vx-switch"><input type="checkbox" id="vxHookOn"> Показувати заголовок</label>
-                <button type="button" class="ed-btn sm" id="vxHookAll" title="Увімкнути чи вимкнути заголовок так само на всіх кліпах «В роботі» і на нових">Для всіх кліпів</button>
-                <div data-g="text" class="vx-ideas" id="vxIdeas">
-                  <div class="vx-lbl">ШІ пропонує</div>
-                  <div class="vx-wish-steps" id="vxWishSteps" role="group" aria-label="Твої побажання" hidden></div>
-                  <div class="vx-idea-list" id="vxIdeaList" role="radiogroup" aria-label="Заголовки від ШІ"></div>
-                  <div class="vx-idea-row">
-                    <button type="button" class="ed-btn sm" id="vxIdeaMore"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Ще 3 варіанти</button>
-                    <span class="vx-wish-quick" id="vxWishQuick">
-                      <button type="button" class="ed-btn sm">Коротше</button>
-                      <button type="button" class="ed-btn sm">Більше байту</button>
-                    </span>
-                  </div>
-                  <form class="vx-wish" id="vxWish">
-                    <input type="text" id="vxWishText" maxlength="300" autocomplete="off" aria-label="Який заголовок ти хочеш" placeholder="Який заголовок ти хочеш?">
-                    <button type="submit" class="vx-wish-go" id="vxWishGo" title="Отримати 3 заголовки за побажанням (Enter)" aria-label="Отримати 3 заголовки за побажанням"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
-                  </form>
-                  <span class="vx-idea-note" id="vxIdeaNote" aria-live="polite"></span>
-                </div>
+                <div class="vx-hd vx-hookhd"><label class="vx-check vx-switch"><input type="checkbox" id="vxHookOn"> Показувати заголовок</label>
+                  <button type="button" class="ed-btn sm" id="vxHookAll" title="Увімкнути чи вимкнути заголовок так само на всіх кліпах «В роботі» і на нових">Для всіх кліпів</button></div>
+                <p class="vx-hint vx-draghint" id="vxHookOff" hidden>Заголовок вимкнено. Увімкни його тут або вибери ідею на вкладці «Текст».</p>
                 <div class="vx-hookset" id="vxHookSet">
-                  <textarea data-g="text" id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка"></textarea>
-                  <div data-g="text" class="vx-emo-row">
-                    <button type="button" class="ed-btn sm" id="vxEmoBtn" aria-expanded="false" aria-controls="vxEmoPanel"><img class="vx-emo-i" src="/emoji/1f633.png" alt="" aria-hidden="true">Емодзі</button>
+                  <div data-g="text" class="vx-hooktext vx-emo-row">
+                    <textarea id="vxHookText" rows="2" maxlength="120" aria-label="Текст заголовка" placeholder="Текст заголовка" title="Shift+Enter переносить рядок"></textarea>
+                    <button type="button" class="ed-btn sm vx-ico" id="vxEmoBtn" aria-expanded="false" aria-controls="vxEmoPanel" title="Вставити емодзі" aria-label="Вставити емодзі"><img class="vx-emo-i" src="/emoji/1f633.png" alt="" aria-hidden="true"></button>
                     <div class="vx-emo-panel" id="vxEmoPanel" hidden>
                       <input type="search" id="vxEmoQ" placeholder="Пошук: серце, телефон…" aria-label="Пошук емодзі" autocomplete="off">
                       <div class="vx-emo-grid" id="vxEmoGrid" role="listbox" aria-label="Емодзі"></div>
                     </div>
                   </div>
-                  <p data-g="text" class="vx-hint">Shift+Enter у тексті переносить рядок.</p>
-                  <div data-g="look" class="vx-row"><div class="vx-lbl">Готові заголовки</div>
-                    <div class="vx-ready" id="vxHookReady">
-                      <button type="button" data-v="yellow" style="color:#ffe14d;font-style:italic;-webkit-text-stroke:2px #000;paint-order:stroke fill">ЖОВТИЙ КУРСИВ</button>
-                      <button type="button" data-v="duo"><span style="color:#ff9f1c">ПОМАРАНЧЕВИЙ</span> БІЛИЙ</button>
-                      <button type="button" data-v="bold" style="color:#fff;-webkit-text-stroke:3px #000;paint-order:stroke fill">БІЛИЙ З ОБВЕДЕННЯМ</button>
-                    </div></div>
-                  <div data-g="look" class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxHookPreset" data-key="hook_preset"></div></div>
-                  <div data-g="look" class="vx-cfs" id="vxHookColors"></div>
-                  <p data-g="look" class="vx-hint vx-warn" id="vxHookRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни 🎲 ще раз.</p>
-                  <div data-g="text" class="vx-row"><div class="vx-lbl">Шрифт</div><div class="vx-font" id="vxHookFont" data-key="hook_font"></div></div>
-                  <div data-g="text" class="vx-row vx-textcard"><div class="vx-lbl">Текст заголовка</div>
-                    <div class="vx-sub">Накреслення</div>
-                    <div class="vx-tg" id="vxHookDeco">
-                      <button type="button" data-k="bold"><em style="font-weight:900">Ж</em>Жирний</button>
-                      <button type="button" data-k="ital"><em style="font-style:italic">К</em>Курсив</button>
-                      <button type="button" data-k="under"><em style="text-decoration:underline">П</em>Підкр.</button>
-                    </div>
-                    <div class="vx-sub">Регістр</div>
-                    <div class="vx-seg" id="vxHookCaps">
-                      <button type="button" data-v="">Як у стилі</button>
-                      <button type="button" data-v="low">малі</button>
-                      <button type="button" data-v="cap">З великої</button>
-                    </div></div>
-                  <p data-g="pos" class="vx-hint vx-draghint">Або прямо на телефоні: тягни заголовок вгору-вниз, а за кутик рамки, щоб змінити розмір.</p>
-                  <div class="vx-row" data-g="pos">
-                    <label class="vx-lbl" for="vxHookPos">Висота заголовка</label>
-                    <div class="vx-range"><span>вище</span><input type="range" id="vxHookPos" min="3" max="80" step="1"><span>нижче</span></div>
+                  <div data-g="look" class="vx-hd"><b>Готові заголовки</b>
+                    <button type="button" class="ed-btn sm" id="vxHRndGo" title="Випадковий вигляд заголовка. Не сподобався: натисни ще раз">🎲 Випадковий</button>
+                    <button type="button" class="ed-btn sm vx-ico" id="vxHRndCfg" aria-expanded="false" aria-controls="vxHRndOpts" aria-label="Налаштувати випадковий вигляд" title="Що саме міняє «Випадковий»">⚙</button></div>
+                  <div data-g="look" class="vx-setcard" id="vxHRndOpts" hidden>
+                    <div class="vx-r"><span>Шрифти</span>
+                      <div class="vx-seg eq" id="vxHRndScript">
+                        <button type="button" data-v="cyr">Кирилиця</button>
+                        <button type="button" data-v="lat">Латиниця</button>
+                      </div></div>
+                    <div class="vx-r"><span>Плашка</span>
+                      <div class="vx-seg eq" id="vxHRndPlate">
+                        <button type="button" data-v="any">Як вийде</button>
+                        <button type="button" data-v="yes">З нею</button>
+                        <button type="button" data-v="no">Без неї</button>
+                      </div></div>
+                    <div class="vx-r"><span>Міняти</span>
+                      <div class="vx-chk" id="vxHRndWhat">
+                        <label><input type="checkbox" data-k="font"> Шрифт</label>
+                        <label><input type="checkbox" data-k="preset"> Кольори стилю</label>
+                        <label><input type="checkbox" data-k="caps"> Регістр</label>
+                        <label><input type="checkbox" data-k="ital"> Курсив</label>
+                        <label><input type="checkbox" data-k="color"> Власні кольори</label>
+                      </div></div>
                   </div>
-                  <div class="vx-row" data-g="text">
-                    <label class="vx-lbl" for="vxHookSize">Розмір заголовка</label>
-                    <div class="vx-range"><span>менше</span><input type="range" id="vxHookSize" min="60" max="300" step="5"><span>більше</span></div>
+                  <div data-g="look" class="vx-tiles vx-tiles3" id="vxHookReady">
+                    <button type="button" data-v="yellow"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF fira',sans-serif;font-style:italic;color:#ffe14d">ЖОВТИЙ</span><b>Жовтий курсив</b></button>
+                    <button type="button" data-v="duo"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF oswald',sans-serif"><i style="color:#ff9f1c">ДВА</i>КОЛЬОРИ</span><b>Два кольори</b></button>
+                    <button type="button" data-v="bold"><span class="vx-tile" aria-hidden="true">БІЛИЙ</span><b>З обведенням</b></button>
                   </div>
-                  <div class="vx-row" data-g="text">
-                    <label class="vx-lbl" for="vxHookLh">Міжрядковий інтервал</label>
-                    <div class="vx-range"><span>тісніше</span><input type="range" id="vxHookLh" min="60" max="180" step="5"><span>ширше</span></div>
+                  <div data-g="look" class="vx-hd"><b>Кольори стилю</b>
+                    <button type="button" class="vx-link" id="vxHookReset" title="Шрифт, жирність, регістр, кольори, розмір і висота: як було спочатку">↺ Скинути все</button></div>
+                  <div data-g="look" class="vx-aa vx-aarow nine" id="vxHookPreset" data-key="hook_preset"></div>
+                  <div data-g="set" class="vx-setcard">
+                    <div class="vx-r"><span>Шрифт</span><div class="vx-font" id="vxHookFont" data-key="hook_font"></div></div>
+                    <div class="vx-r"><span>Літери</span>
+                      <div class="vx-seg eq" id="vxHookDeco">
+                        <button type="button" data-k="bold" title="Жирний" aria-label="Жирний"><b>Ж</b></button>
+                        <button type="button" data-k="ital" title="Курсив" aria-label="Курсив"><i>К</i></button>
+                        <button type="button" data-k="under" title="Підкреслення" aria-label="Підкреслення"><u>П</u></button>
+                      </div></div>
+                    <div class="vx-r"><span>Регістр</span>
+                      <div class="vx-seg eq" id="vxHookCaps">
+                        <button type="button" data-v="" title="Як у стилі">Авто</button>
+                        <button type="button" data-v="low" title="всі малі" aria-label="Всі малі">аа</button>
+                        <button type="button" data-v="cap" title="Як у реченні: перша літера велика" aria-label="Як у реченні">Аа</button>
+                      </div></div>
+                    <div class="vx-r"><label for="vxHookSize">Розмір</label><input type="range" id="vxHookSize" min="60" max="300" step="1"><input class="vx-num" id="vxHookSizeV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Розмір заголовка у відсотках"></div>
+                    <div class="vx-r"><label for="vxHookPos">Висота</label><input type="range" id="vxHookPos" min="3" max="80" step="1"><input class="vx-num" id="vxHookPosV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Висота заголовка у відсотках" title="0% це верх екрана, 100% це низ"></div>
+                    <div class="vx-r"><label for="vxHookLh" title="Відстань між рядками заголовка">Рядки</label><input type="range" id="vxHookLh" min="60" max="180" step="1"><input class="vx-num" id="vxHookLhV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Відстань між рядками у відсотках"></div>
                   </div>
-                  <div data-g="pos" class="vx-row"><div class="vx-lbl">Показувати</div>
-                    <div class="vx-seg" id="vxHookDur">
-                      <button type="button" data-v="3">Перші 3 с</button>
-                      <button type="button" data-v="5">Перші 5 с</button>
-                      <button type="button" data-v="all">Увесь кліп</button>
-                    </div></div>
-                  <div data-g="text" class="vx-row"><div class="vx-lbl">Кути плашки</div>
-                    <div class="vx-seg" id="vxHookRound">
-                      <button type="button" data-v="0">▭ Прямі</button>
-                      <button type="button" data-v="1">▢ Закруглені</button>
-                    </div></div>
-                  <div data-g="look" class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд заголовка</div>
-                  <button type="button" class="vx-rndgo" id="vxHRndGo">🎲 Згенерувати</button>
-                  <details class="vx-rndopts"><summary>⚙ Налаштувати генератор: шрифти, що міняти, плашка ▾</summary>
-                  <div class="vx-sub">Шрифти</div>
-                  <div class="vx-seg" id="vxHRndScript">
-                    <button type="button" data-v="cyr">Кирилиця</button>
-                    <button type="button" data-v="lat">Латиниця</button>
+                  <div data-g="set" class="vx-setcard">
+                    <div class="vx-r top"><span>Кольори</span><div class="vx-cfs vx-cfrow3" id="vxHookColors"></div></div>
+                    <p class="vx-hint vx-warn" id="vxHookRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни «🎲 Випадковий» на вкладці «Вигляд».</p>
+                    <div class="vx-r"><span>Кути</span>
+                      <div class="vx-seg eq" id="vxHookRound" role="group" aria-label="Кути плашки">
+                        <button type="button" data-v="0">▭ Прямі</button>
+                        <button type="button" data-v="1">▢ Круглі</button>
+                      </div></div>
                   </div>
-                  <div class="vx-sub">Що міняти</div>
-                  <div class="vx-chk" id="vxHRndWhat">
-                    <label><input type="checkbox" data-k="font"> Шрифт</label>
-                    <label><input type="checkbox" data-k="preset"> Пресет</label>
-                    <label><input type="checkbox" data-k="caps"> Регістр</label>
-                    <label><input type="checkbox" data-k="ital"> Курсив</label>
-                    <label><input type="checkbox" data-k="color"> Кольори</label>
+                  <div data-g="set" class="vx-setcard">
+                    <div class="vx-r"><span>Видно</span>
+                      <div class="vx-seg eq" id="vxHookDur" role="group" aria-label="Скільки видно заголовок">
+                        <button type="button" data-v="3" title="Перші 3 секунди кліпу">3 с</button>
+                        <button type="button" data-v="5" title="Перші 5 секунд кліпу">5 с</button>
+                        <button type="button" data-v="all">Увесь кліп</button>
+                      </div></div>
                   </div>
-                  <div class="vx-sub">Плашка</div>
-                  <div class="vx-seg" id="vxHRndPlate">
-                    <button type="button" data-v="any">Випадково</button>
-                    <button type="button" data-v="yes">З плашкою</button>
-                    <button type="button" data-v="no">Без плашки</button>
-                  </div>
-                  </details></div>
-                  <button data-g="look" type="button" class="ed-btn sm vx-resetlook" id="vxHookReset" title="Шрифт, жирність, регістр, пресет, кольори, розмір і висота: як було спочатку">↺ Скинути заголовок до початкового</button>
+                  <p data-g="set" class="vx-hint vx-draghint">Розмір і місце зручніше міняти прямо на телефоні: тягни заголовок або його кутик.</p>
+                </div>
+                <div data-g="text" class="vx-ideas" id="vxIdeas">
+                  <div class="vx-hd"><b>ШІ пропонує</b>
+                    <button type="button" class="ed-btn sm" id="vxIdeaMore">↻ Ще 3</button></div>
+                  <div class="vx-wish-steps" id="vxWishSteps" role="group" aria-label="Твої побажання" hidden></div>
+                  <div class="vx-idea-list" id="vxIdeaList" role="radiogroup" aria-label="Заголовки від ШІ"></div>
+                  <span class="vx-wish-quick" id="vxWishQuick">
+                    <button type="button" class="ed-btn sm">Коротше</button>
+                    <button type="button" class="ed-btn sm">Більше байту</button>
+                  </span>
+                  <form class="vx-wish" id="vxWish">
+                    <input type="text" id="vxWishText" maxlength="300" autocomplete="off" aria-label="Який заголовок ти хочеш" placeholder="Який заголовок ти хочеш?">
+                    <button type="submit" class="vx-wish-go" id="vxWishGo" title="Отримати 3 заголовки за побажанням (Enter)" aria-label="Отримати 3 заголовки за побажанням"><svg class="i" aria-hidden="true"><use href="#i-right"/></svg></button>
+                  </form>
+                  <span class="vx-idea-note" id="vxIdeaNote" aria-live="polite"></span>
                 </div>
               </section>
               <section class="vx-pane" data-t="text" hidden>

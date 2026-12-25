@@ -16,21 +16,26 @@ def open_step2(page, studio):
 
 def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     open_step2(page, studio)
-    # the labels may be hidden when the panel is narrow (icons only), so read textContent and the tooltip
     # «Слова» (Субтитри) and «Музика» (Ефекти) are sub-tabs: their old tab buttons stay hidden for the code that clicks them
     names = ["Кадр", "Субтитри", "Заголовок", "Ефекти", "Допис"]
     btns = page.locator("#vxTabs button:not([hidden])")
     assert [t.strip() for t in btns.evaluate_all("els => els.map(e => e.textContent)")] == names
     assert btns.evaluate_all("els => els.map(e => e.title)") == names
+    # every tab keeps its label, also when the panel is dragged to its narrowest
+    page.evaluate("document.querySelector('.vx-studio').style.setProperty('--vx-side', '360px')")
+    for b in btns.locator("b").all():
+        assert b.is_visible() and b.evaluate("e => e.scrollWidth <= e.parentElement.clientWidth"), b.text_content()
+    page.evaluate("document.querySelector('.vx-studio').style.removeProperty('--vx-side')")
     # a label is only text: it once took the box of the «Кадр по секундах» lane, whose class had the same name
     assert set(page.locator("#vxTabs b").evaluate_all("els => els.map(e => getComputedStyle(e).borderTopWidth)")) == {"0px"}
     pane = page.locator("#edVx .vx-pane[data-t='style']")
-    # Субтитри: Стиль / Текст / Позиція / Слова: every setting sits in exactly one of them
-    for g, sels in (("look", ("#vxStyle", "#vxPreset")), ("text", ("#vxFont", "#vxSize", "#vxSubColors", "#vxDeco")), ("pos", ("#vxPos",))):
+    # Субтитри: Вигляд / Налаштування / Слова: every setting sits in exactly one of them
+    assert page.locator("#vxSubs button").all_inner_texts() == ["Вигляд", "Налаштування", "Слова"]
+    for g, sels in (("look", ("#vxStyle", "#vxPreset", "#vxRndGo", "#vxSubReset")), ("text", ("#vxFont", "#vxSize", "#vxPos", "#vxSubColors", "#vxDeco", "#vxRound"))):
         vx_group(page, "style", g)
         for sel in sels:
             assert pane.locator(sel).is_visible(), sel
-        other = {"look": "#vxPos", "text": "#vxStyle", "pos": "#vxSize"}[g]
+        other = {"look": "#vxPos", "text": "#vxStyle"}[g]
         assert not pane.locator(other).is_visible(), other
     page.click("#vxTabs button[data-t='hook']")
     pane = page.locator("#edVx .vx-pane[data-t='hook']")
@@ -47,12 +52,84 @@ def test_five_tabs_and_every_subtitle_setting_on_one_tab(page, studio, project):
     assert not page.errors
 
 
+def test_typed_size_and_height_of_the_subtitles(page, studio, project):
+    open_step2(page, studio)
+    idx = page.evaluate("Editor.state().clipIndex")
+    vx_group(page, "style", "text")
+    for num, slider, typed, shown, key, saved in (("#vxSizeV", "#vxSize", "123", "123%", "size", 1.23), ("#vxPosV", "#vxPos", "60 %", "60%", "pos", 60),
+                                                  ("#vxPosV", "#vxPos", "5", "30%", "pos", 30)):  # below the slider's own limit
+        page.fill(num, typed)
+        page.press(num, "Enter")
+        assert page.input_value(num) == shown and page.input_value(slider) == shown[:-1]
+        assert wait_for(page, lambda: clip(idx).get("vertical_opts", {}).get(key) == saved), key
+    page.fill("#vxSizeV", "abc")  # not a number: the old value comes back
+    page.press("#vxSizeV", "Enter")
+    assert page.input_value("#vxSizeV") == "123%"
+    # the picked letter case is what the phone shows, also in a style that writes in capitals
+    page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")
+    page.click("#vxCaps button[data-v='low']")
+    assert page.evaluate("getComputedStyle(document.getElementById('vxCap')).textTransform") == "none"
+    page.wait_for_function("(t => t.trim() && t === t.toLowerCase())(document.getElementById('vxCap').innerText)")  # repainted on the next frame
+    assert not page.errors
+
+
+def test_title_tab_text_look_settings(page, studio, project):
+    open_step2(page, studio)
+    idx = page.evaluate("Editor.state().clipIndex")
+    page.click("#vxTabs button[data-t='hook']")
+    assert page.locator("#vxSubs button").all_inner_texts() == ["Текст", "Вигляд", "Налаштування"]
+    # switched off: every sub-tab says why it is empty instead of a blank panel
+    for g in ("look", "set", "text"):
+        vx_group(page, "hook", g)
+        assert page.locator("#vxHookOff").is_visible() and not page.locator("#vxHookSet").is_visible()
+    page.check("#vxHookOn")
+    assert not page.locator("#vxHookOff").is_visible()
+    pane = page.locator("#edVx .vx-pane[data-t='hook']")
+    groups = {"text": ("#vxHookText", "#vxEmoBtn", "#vxIdeas"), "look": ("#vxHookReady", "#vxHookPreset", "#vxHRndGo", "#vxHookReset"),
+              "set": ("#vxHookFont", "#vxHookDeco", "#vxHookCaps", "#vxHookSize", "#vxHookPos", "#vxHookLh", "#vxHookColors", "#vxHookRound", "#vxHookDur")}
+    for g, sels in groups.items():
+        vx_group(page, "hook", g)
+        for other, others in groups.items():
+            for sel in others:
+                assert pane.locator(sel).is_visible() == (other == g), (g, sel)
+    for num, typed, shown, key, saved in (("#vxHookSizeV", "143", "143%", "hook_size", 1.43), ("#vxHookPosV", "25", "25%", "hook_pos", 25),
+                                          ("#vxHookLhV", "20", "60%", "hook_lh", 0.6)):  # below the slider's own limit
+        page.fill(num, typed)
+        page.press(num, "Enter")
+        assert page.input_value(num) == shown
+        assert wait_for(page, lambda: clip(idx).get("vertical_opts", {}).get(key) == saved), key
+    # a ready-made title stays marked until something of it (not the size) is changed
+    mark = page.locator("#vxHookReady button[aria-pressed='true']")
+    vx_group(page, "hook", "look")
+    page.click("#vxHookReady button[data-v='yellow']")
+    assert mark.get_attribute("data-v") == "yellow"
+    vx_group(page, "hook", "set")
+    page.click("#vxHookDeco button[data-k='ital']")
+    assert mark.count() == 0
+    assert not page.errors
+
+
+def test_the_panel_keeps_its_width_and_the_colours_one_row(page, studio, project):
+    open_step2(page, studio)
+    width = "Math.round(document.querySelector('#edVx .vx-tp').getBoundingClientRect().width)"
+    for w in (420, 360):
+        page.evaluate("w => localStorage.setItem('studio-vx-side', w)", str(w))
+        page.reload()
+        open_editor(page, studio)
+        page.click("#edMode button[data-m='vx']")
+        page.wait_for_function("Vertical.state().layout", timeout=20000)
+        assert abs(page.evaluate(width) - w) <= 2, w
+        vx_group(page, "style", "text")
+        tops = page.locator("#vxSubColors .vx-cfh").evaluate_all("els => els.map(e => Math.round(e.getBoundingClientRect().top))")
+        assert len(tops) == 3 and len(set(tops)) == 1, (w, tops)
+
+
 def test_drag_subtitles_and_title_on_the_phone(page, studio, project):
     open_step2(page, studio)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='hook']")
     page.check("#vxHookOn")
-    vx_group(page, "hook", "pos")
+    vx_group(page, "hook", "set")
     page.click("#vxHookDur button[data-v='all']")
     page.click("#vxTabs button[data-t='frame']")
     page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")

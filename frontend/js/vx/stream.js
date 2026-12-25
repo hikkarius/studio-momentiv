@@ -147,14 +147,15 @@ VxParts.stream = (K) => {
     $("vxFed").hidden = !fed;
     $("vxPhone").hidden = fed;
     const s = st.stream;
-    let html = "";
-    if (on && !s) html = "Шукаю вебку на стрімі…";
-    else if (s && camOf()) html = st.opts.stream_cam ? "<b>✓ Своя рамка вебки в цьому кліпі.</b> Інші кліпи її не бачать."
-      : s.auto === false ? "<b>✓ Рамку вебки виставлено вручну.</b> Дія з кадру стосується лише цього кліпу."
-      : "<b>✓ Вебку знайдено.</b> Перевір рамку на кадрі; зміни стосуються лише цього кліпу.";
-    else if (s) html = (s.auto === false || (st.opts && st.opts.stream_cam === false)) ? "<b class=\"no\">Вебку вимкнено:</b> на телефоні лише гра."
-      : `<b class="no">Вебку не знайдено.</b> ${escapeText(s.note || "")} Натисни «Рамка вебки» і познач її на кадрі.`;
+    const own = !!(st.opts && st.opts.stream_cam), off = s && (s.auto === false || (st.opts && st.opts.stream_cam === false));
+    const [html, hint] = on && !s ? ["Шукаю…", ""]
+      : s && camOf() ? [own ? "<b>✓ Своя рамка</b>" : s.auto === false ? "<b>✓ Вручну</b>" : "<b>✓ Знайдено</b>", ""]
+      : off ? ["<b class=\"no\">Вимкнено</b>", "На телефоні лише гра."]
+      : s ? ["<b class=\"no\">Не знайдено</b>", `${s.note || ""} Натисни «Рамка» і познач вебку на кадрі.`.trim()] : ["", ""];
     $("vxCamSt").innerHTML = html;
+    $("vxCamSt").title = own ? "Ця рамка діє лише в цьому кліпі" : "";
+    $("vxCamHint").textContent = hint;
+    $("vxCamHint").hidden = !hint;
     $("vxCamOff").disabled = !camOf();
     renderLook();
     placeBoxes();
@@ -168,14 +169,15 @@ VxParts.stream = (K) => {
     $("vxRoundRow").hidden = !hasCam || !pip;
     $("vxDivRow").hidden = !hasCam || pip;
     $("vxFrameRow").hidden = !hasCam || (!pip && !lk.divider);
-    $("vxFrameLbl").textContent = pip ? "Рамка вікна" : "Колір лінії";
+    $("vxFrameLbl").textContent = pip ? "Рамка" : "Колір";
     document.querySelectorAll("#vxCamRound button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "1") === lk.round)));
     document.querySelectorAll("#vxCamFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.frame)));
     document.querySelectorAll("#vxNickStyle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.nick_style)));
     $("vxCamDiv").checked = lk.divider;
     if (document.activeElement !== $("vxNick")) $("vxNick").value = lk.nick;
+    $("vxNickStyle").hidden = !($("vxNick").value || "").trim();
     const own = isOwn();
-    $("vxLookWho").textContent = own ? "Цей кліп має свій вигляд рамок" : "Вигляд рамок спільний із відео";
+    $("vxLookWho").textContent = own ? "Вигляд лише в цьому кліпі" : "Вигляд спільний для відео";
     $("vxLookDrop").hidden = !own;
     renderSel();
   }
@@ -305,8 +307,8 @@ VxParts.stream = (K) => {
     renderLook();
     renderHist();
     const sp = curSp();
-    if (sp && st.opts.pos == null) { const p = K.lookPos(st.opts)[0]; $("vxPos").value = p; $("vxCap").style.top = `${p}%`; }
-    if (sp && st.opts.hook_pos == null) { const hp = sp.hook_pos ?? 9.9; $("vxHookPos").value = hp; $("vxHook").style.top = `${hp}%`; }
+    if (sp && st.opts.pos == null) { const p = K.lookPos(st.opts)[0]; $("vxPos").value = p; $("vxPosV").value = `${$("vxPos").value}%`; $("vxCap").style.top = `${p}%`; }
+    if (sp && st.opts.hook_pos == null) { const hp = sp.hook_pos ?? 9.9; $("vxHookPos").value = hp; $("vxHookPosV").value = `${$("vxHookPos").value}%`; $("vxHook").style.top = `${hp}%`; }
     placeBoxes();
   }
 
@@ -328,6 +330,12 @@ VxParts.stream = (K) => {
   function drawSource() {
     const cv = $("vxSrc"), v = ctx.video();
     if (!v.videoWidth || v.readyState < 2) return;
+    const h = Math.round((cv.width * v.videoHeight) / v.videoWidth);
+    if (cv.height !== h) {  // a video of another shape: the picture and the frames over it keep its proportions
+      cv.height = h;
+      $("vxFed").style.aspectRatio = `${v.videoWidth} / ${v.videoHeight}`;
+      $("vxFed").style.setProperty("--ar", (v.videoWidth / v.videoHeight).toFixed(4));
+    }
     const g = cv.getContext("2d");
     g.drawImage(v, 0, 0, cv.width, cv.height);
   }
@@ -362,7 +370,7 @@ VxParts.stream = (K) => {
   async function redetect() {
     const btn = $("vxCamFind");
     btn.disabled = true;
-    $("vxCamSt").textContent = "Шукаю вебку на стрімі… (до 10 с)";
+    $("vxCamSt").textContent = "Шукаю… до 10 с";
     try {
       st.stream = await ctx.api(`/api/projects/${ctx.pid()}/stream/redetect`, { method: "POST" });
       st.streamPid = ctx.pid();

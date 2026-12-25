@@ -402,7 +402,7 @@ def test_random_look_button_respects_alphabet_and_choices(page, studio, project)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     vx_tab(page, "style")
-    page.evaluate("document.querySelector('.vx-rndopts').open = true")  # the options sit under «Налаштувати»
+    page.click("#vxRndCfg")  # the options sit under ⚙
     # Cyrillic + only «Шрифт»: the font must come from the Cyrillic list, the style stays
     page.click("#vxRndScript button[data-v='cyr']")
     for k in ("style", "preset", "color"):
@@ -431,7 +431,7 @@ def test_title_random_look_has_its_own_button(page, studio, project):
     page.check("#vxHookOn")
     style_before = page.evaluate("Vertical.state().opts.style")
     font_before = page.evaluate("Vertical.state().opts.font")
-    page.evaluate("document.querySelector('#vxHRndGo').closest('.vx-rnd').querySelector('.vx-rndopts').open = true")
+    page.click("#vxHRndCfg")
     page.click("#vxHRndScript button[data-v='cyr']")
     page.click("#vxHRndPlate button[data-v='no']")
     cyr = {"montserrat", "rubik", "unbounded", "oswald", "russo", "playfair", "pacifico", "lobster", "comfortaa", "caveat", "nunito", "fira"}

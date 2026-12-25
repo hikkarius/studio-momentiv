@@ -657,7 +657,7 @@ def vx_tab(page, t):
 
 
 def vx_group(page, tab, g):
-    """Subtitles and title tabs split into «Стиль» (look) / «Текст» (text) / «Позиція» (pos): open one of them."""
+    """Subtitles and title tabs are split into groups (look / text, the title also set): open one of them."""
     page.click(f"#vxTabs button[data-t='{tab}']")
     page.click(f"#vxSubs button[data-t='{tab}'][data-g='{g}']")
 
@@ -748,14 +748,18 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     page.keyboard.press("Enter")
     vx_group(page, "hook", "look")
     page.click("#vxHookPreset button[data-v='blk']")
+    vx_group(page, "hook", "set")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_fg'] .vx-q[data-c='FF4D4D']")
     assert page.locator("#vxHookColors .vx-cf[data-key='hook_color']").is_hidden()  # the first-line colour exists only for «Два кольори»
+    vx_group(page, "hook", "look")
     page.click("#vxHookPreset button[data-v='duo']")
+    vx_group(page, "hook", "set")
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-cfh")
     page.click("#vxHookColors .vx-cf[data-key='hook_color'] .vx-q[data-c='3FA0FF']")
+    vx_group(page, "hook", "look")
     page.click("#vxHookPreset button[data-v='blk']")
-    vx_group(page, "hook", "pos")
+    vx_group(page, "hook", "set")
     page.click("#vxHookDur button[data-v='all']")
     vx_group(page, "style", "text")  # every subtitle setting is on «Субтитри» now (no «Тонко»)
     page.click("#vxSubColors .vx-cf[data-key='color'] .vx-cfh")
@@ -779,7 +783,7 @@ def test_vertical_title_size_colour_and_scrub(page, studio, project):
     assert page.locator("#vxStatus").inner_text().startswith("В роботі")
     # Rounded plates, for captions and for the title
     page.click("#vxRound button[data-v='1']")
-    vx_group(page, "hook", "text")
+    vx_group(page, "hook", "set")
     page.click("#vxHookRound button[data-v='1']")
     assert wait_for(page, lambda: (lambda o: o.get("round") is True and o.get("hook_round") is True)(clip(idx).get("vertical_opts", {})))
     assert not page.errors
@@ -1033,8 +1037,8 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     page.click("#edMode button[data-m='table']")
     page.click("#edMode button[data-m='vx']")
     assert page.locator("#vxHookOn").is_visible()
-    # Height of the captions stays a slider on «Позиція»
-    vx_group(page, "style", "pos")
+    # Height of the captions stays a slider on «Налаштування»
+    vx_group(page, "style", "text")
     assert page.locator("#vxPos").is_visible()
     # «Ще ▾» opens and closes
     assert page.locator("#vxZip").is_hidden()

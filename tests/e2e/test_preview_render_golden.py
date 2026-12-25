@@ -35,6 +35,8 @@ LOOKS = [
     ("ylow-default", {"style": "ylow", "frame": "blur"}),                          # small yellow words, Montserrat Black
     ("ylow-big", {"style": "ylow", "frame": "blur", "size": 1.6}),
     ("hl-big-three-lines", {"style": "hl", "frame": "blur", "size": 1.5}),         # line step (the `font:` shorthand)
+    ("hl-sentence-case", {"style": "hl", "frame": "blur", "caps": "cap"}),           # the picked case, not the style's capitals
+    ("yellow-low", {"style": "yellow", "frame": "blur", "caps": "low"}),
     ("kar-big", {"style": "kar", "frame": "blur", "size": 1.5}),
     ("gold-big", {"style": "gold", "frame": "blur", "size": 1.5}),
     ("min-big", {"style": "min", "frame": "blur", "size": 1.6}),
@@ -54,6 +56,8 @@ LOOKS = [
                        "hook_style": "duo", "hook_size": 2.5}),
     # Artur's real title («Русалочка»): a condensed font, a big size, line gap 0.6, the text 3 words + 1 on the render's wrap
     # (the browser alone wrapped 2 + 2) and the line step of a font whose line height is not Montserrat's
+    ("title-duo-one-line", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Два кольори",
+                            "hook_style": "duo", "hook_size": 1.43, "hook_pos": 25}),
     ("title-fira-big-tight-lines", {"style": "one", "frame": "blur", "pos": 84, "size": 0.65, "hook": True, "hook_full": True,
                                     "hook_text": "хто така РУСАЛОЧКА XXL?👀", "hook_style": "outline", "hook_size": 2.35, "hook_round": True,
                                     "hook_pos": 38, "hook_font": "fira", "hook_preset": "oy", "hook_ital": True, "hook_color": "FF9F1C",
