@@ -1,5 +1,5 @@
 """
-emoji_plate.py — colour emoji on the 9:16 title.
+emoji_plate.py — colour emoji on the 9:16 title and on the text plate («Плашка»).
 
 Montserrat has no emoji glyphs and libass cannot draw colour ones, so the render does it in two steps:
 the ASS line keeps an invisible gap of the emoji's width, and the emoji pictures (frontend/emoji/*.png,
@@ -120,20 +120,22 @@ def compose(items: Sequence[Dict[str, Any]], path: Path, size: Tuple[int, int] =
     return bool(drawn)
 
 
-MARKER = "Comment: 0,0:00:00.00,0:00:00.00,Hook,EMOJI,0,0,0,,"
+def _marker(style: str) -> str:
+    return f"Comment: 0,0:00:00.00,0:00:00.00,{style},EMOJI,0,0,0,,"
 
 
-def encode(items: Sequence[Dict[str, Any]], t0: float, t1: float, fade: float) -> str:
-    """ASS comment line (ignored by libass) carrying the pictures of one title for render_vertical."""
-    return MARKER + json.dumps({"t0": round(t0, 3), "t1": round(t1, 3), "fade": fade, "items": list(items)}, separators=(",", ":"))
+def encode(items: Sequence[Dict[str, Any]], t0: float, t1: float, fade: float, style: str = "Hook") -> str:
+    """ASS comment line (ignored by libass) carrying the pictures of one title («Hook») or plate («Plate») for render_vertical."""
+    return _marker(style) + json.dumps({"t0": round(t0, 3), "t1": round(t1, 3), "fade": fade, "items": list(items)}, separators=(",", ":"))
 
 
-def decode(ass_text: str) -> Dict[str, Any]:
+def decode(ass_text: str, style: str = "Hook") -> Dict[str, Any]:
     """Pictures put there by encode(); {} if the subtitles carry none."""
+    mark = _marker(style)
     for ln in (ass_text or "").splitlines():
-        if ln.startswith(MARKER):
+        if ln.startswith(mark):
             try:
-                return json.loads(ln[len(MARKER):])
+                return json.loads(ln[len(mark):])
             except ValueError:
                 return {}
     return {}

@@ -3537,7 +3537,7 @@ const Editor = (() => {
     const VX_SUBS = {
       style: [["style", "Вигляд", "look"], ["style", "Налаштування", "text"], ["text", "Слова"]],
       hook: [["hook", "Текст", "text"], ["hook", "Вигляд", "look"], ["hook", "Налаштування", "set"]],
-      fx: [["fx", "Вигляд", "look"], ["fx", "Колір", "color"], ["fx", "Плашка", "plate"], ["music", "Музика"]],
+      fx: [["fx", "Ефекти", "look"], ["fx", "Плашка", "plate"], ["music", "Музика"]],
     };
     const VX_PARENT = { text: "style", music: "fx" };
     const VX_GROUP0 = { style: "look", hook: "text", fx: "look" };  // what a pane opens on

@@ -6,8 +6,7 @@ VxParts.fx = (K) => {
   const ctx = K.ctx;
   const { st, writeTemplate, save, $ } = K;
   // ─── «Унікалізація»: mirror, 4K HDR, vignette, plate ───────────────────────
-  const HDR_SL = [["sharp", "Різкість"]];
-  const HDR_DEF = { sharp: 30 };
+  const HDR_DEF = { sharp: 30 }, VIG_DEF = 100, GRAIN_DEF = 25, COLOR_DEF = 60;
   const COLOR_PRESETS = [["warm", "Тепле"], ["cold", "Холодне"], ["cinema", "Кіно"], ["vivid", "Яскраве"]];
   // CSS look of every preset for strength k = 0..1 (same looks as COLOR_PRESETS in vertical_render.py)
   const COLOR_PREVIEW = {
@@ -18,6 +17,7 @@ VxParts.fx = (K) => {
   };
   // same points as vertical_render.VIG_CURVE: [distance from the centre (1 = middle of an edge), alpha 0..255 at 100 %]
   const VIG_CURVE = [[0.56, 0], [0.65, 11.5], [0.75, 27.1], [0.85, 47.2], [0.95, 72.5], [1.05, 99.3], [1.15, 125.9], [1.25, 155.3], [1.35, 186.7], [1.414, 203.3]];
+  const vigGradient = (power) => `radial-gradient(ellipse closest-side, ${VIG_CURVE.map(([r, a]) => `rgb(0 0 0 / ${((a / 255) * power / 100).toFixed(4)}) ${(r * 100).toFixed(1)}%`).join(", ")})`;
   const PLATE_COLORS = ["6A1FD0", "E6C068", "FFFFFF", "111111", "DD3333"];
   const PLATE_DEF = { on: false, text: null, color: "6A1FD0", size: 55, round: 70, x: 50, y: 72, all: true, from: 0, to: 3, img: null, key: false, keysens: 40 };
   const fxOf = (o) => {
@@ -35,33 +35,53 @@ VxParts.fx = (K) => {
     writeTemplate(st.opts);
     save();
   }
-  const slider = (id, label, key, min = 0, max = 100) => `<label class="fx-sl"><span>${label}</span><input type="range" data-k="${key}" min="${min}" max="${max}" step="1" aria-label="${label}"><output></output></label>`;
+  /** A row «name · slider · number»; key = group.setting of opts.fx. */
+  const slider = (label, key) => `<div class="vx-r" data-r="${key}"><span>${label}</span><input type="range" data-k="${key}" min="0" max="100" step="1" aria-label="${label}"><input type="text" class="vx-num" inputmode="numeric" aria-label="${label}, число"></div>`;
+  const row = (key) => document.querySelector(`.vx-fx [data-r="${key}"]`);
+  /** The tiles show this very clip: one small frame per clip, taken from the video that is open. */
+  function paintSamples() {
+    const v = ctx.video(), key = `${ctx.pid()}/${ctx.clip().clip_index}`;
+    if (st.fxShot === key || !v || !v.videoWidth || v.readyState < 2 || v.seeking) return;
+    const cv = document.createElement("canvas");
+    cv.width = 320; cv.height = 180;
+    const k = Math.max(320 / v.videoWidth, 180 / v.videoHeight), w = v.videoWidth * k, h = v.videoHeight * k;
+    try {
+      cv.getContext("2d").drawImage(v, (320 - w) / 2, (180 - h) / 3, w, h);
+      document.querySelector(".vx-fx").style.setProperty("--fx-im", `url(${cv.toDataURL("image/jpeg", 0.85)})`);
+      st.fxShot = key;
+    } catch (_) { /* the plain sample stays */ }
+  }
   function buildFx() {
-    $("fxHdrSl").innerHTML = HDR_SL.map(([k, n]) => slider("", n, "hdr." + k)).join("");
-    $("fxColorSl").innerHTML = slider("", "Сила", "color.power");
-    $("fxGrainSl").innerHTML = slider("", "Сила", "grain.power");
-    $("fxColorPreset").innerHTML = COLOR_PRESETS.map(([k, n]) => `<button type="button" data-v="${k}">${n}</button>`).join("");
-    $("fxColorPreset").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.color.preset = b.dataset.v; f.color.on = true; }); });
-    $("fxColorOn").addEventListener("change", (e) => setFx((f) => { f.color.on = e.target.checked; }));
-    $("fxGrainOn").addEventListener("change", (e) => setFx((f) => { f.grain.on = e.target.checked; }));
-    $("fxVigSl").innerHTML = slider("", "Сила", "vig.strength");
-    $("fxPlateSl").innerHTML = slider("", "Розмір", "plate.size") + slider("", "Заокруглення", "plate.round");
-    $("fxKeySl").innerHTML = slider("", "Чутливість", "plate.keysens");
+    $("fxPicSet").innerHTML = slider("4K HDR", "hdr.sharp") + slider("Віньєтка", "vig.strength") + slider("Зерно", "grain.power");
+    $("fxColorSet").innerHTML = slider("Сила", "color.power");
+    $("fxPlateSl").innerHTML = slider("Розмір", "plate.size") + slider("Кути", "plate.round");
+    $("fxKeySl").innerHTML = slider("Чутливість", "plate.keysens");
+    $("fxColorPreset").innerHTML = COLOR_PRESETS.map(([k, n]) => `<button type="button" data-v="${k}"><i class="vx-fxs" style="filter:${COLOR_PREVIEW[k](1)}"></i>${n}</button>`).join("");
+    // the chosen colour again = off
+    $("fxColorPreset").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.color.on = !(f.color.on && f.color.preset === b.dataset.v); f.color.preset = b.dataset.v; }); });
+    $("fxColorReset").addEventListener("click", () => setFx((f) => { f.color.powers[f.color.preset] = COLOR_DEF; }));
+    $("fxPicReset").addEventListener("click", () => setFx((f) => { Object.assign(f.hdr, HDR_DEF); f.vig.strength = VIG_DEF; f.grain.power = GRAIN_DEF; }));
     $("fxPlateColor").innerHTML = PLATE_COLORS.map((c) => `<button type="button" data-v="${c}" style="background:#${c}" title="#${c}"></button>`).join("");
-    $("fxPlateWhen").innerHTML = '<button type="button" data-v="all">Увесь кліп</button><button type="button" data-v="part">Від–до</button>';
+    $("fxPic").querySelector(".vig").style.setProperty("--fx-vig", vigGradient(70));
     const pane = document.querySelector('.vx-pane[data-t="fx"]');
     pane.addEventListener("input", (e) => {
       const r = e.target.closest("input[type=range][data-k]");
       if (!r) return;
       const [g, k] = r.dataset.k.split(".");
-      r.nextElementSibling.textContent = r.value;
       setFx((f) => { if (g === "color") f.color.powers[f.color.preset] = Number(r.value); else f[g][k] = Number(r.value); }, true);
     });
-    $("fxMirror").addEventListener("change", (e) => setFx((f) => { f.mirror = e.target.checked; }));
-    $("fxHdrOn").addEventListener("change", (e) => setFx((f) => { f.hdr.on = e.target.checked; }));
-    $("fxVigOn").addEventListener("change", (e) => setFx((f) => { f.vig.on = e.target.checked; }));
-    $("fxHdrReset").addEventListener("click", () => setFx((f) => { f.hdr = { on: f.hdr.on, ...HDR_DEF }; }));
-    $("fxPlateOn").addEventListener("change", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), on: e.target.checked }; }));
+    pane.addEventListener("focusin", (e) => { if (e.target.classList.contains("vx-num")) e.target.select(); });
+    pane.addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.classList.contains("vx-num")) e.target.blur(); });
+    pane.addEventListener("change", (e) => {  // a typed number goes through its slider, so the limits are the slider's own
+      if (!e.target.classList.contains("vx-num")) return;
+      const r = e.target.previousElementSibling, n = parseFloat(e.target.value.replace(",", "."));
+      if (Number.isFinite(n)) { r.value = n; r.dispatchEvent(new Event("input", { bubbles: true })); }
+      e.target.value = r.value;
+    });
+    $("fxMirror").addEventListener("click", () => setFx((f) => { f.mirror = !f.mirror; }));
+    [["fxHdrOn", "hdr"], ["fxVigOn", "vig"], ["fxGrainOn", "grain"]].forEach(([id, k]) => $(id).addEventListener("click", () => setFx((f) => { f[k].on = !f[k].on; })));
+    ["loadeddata", "seeked"].forEach((ev) => ctx.video().addEventListener(ev, () => { if (!$("edVx").hidden && st.opts) paintSamples(); }));
+    $("fxPlateOn").addEventListener("change", (e) => { setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), on: e.target.checked }; }); seekPlate(); });
     $("fxPlateText").addEventListener("input", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), text: e.target.value.trim() || null }; }));
     $("fxPlateColor").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), color: b.dataset.v }; }); });
     $("fxPlateWhen").addEventListener("click", (e) => {
@@ -72,8 +92,12 @@ VxParts.fx = (K) => {
         const p = f.plate = { ...(f.plate || PLATE_DEF), all: b.dataset.v === "all" };
         if (!p.all && !(p.to > p.from)) { p.from = 0; p.to = Math.min(3, len); }
       });
+      seekPlate();
     });
-    const range = () => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), from: Number($("fxPlateFrom").value) || 0, to: Number($("fxPlateTo").value) || 0 }; }, false);
+    const range = () => {
+      setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), from: Number($("fxPlateFrom").value) || 0, to: Number($("fxPlateTo").value) || 0 }; });
+      seekPlate();
+    };
     $("fxPlateFrom").addEventListener("change", range);
     $("fxPlateTo").addEventListener("change", range);
     $("fxPlateKey").addEventListener("change", (e) => setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), key: e.target.checked }; }));
@@ -97,51 +121,104 @@ VxParts.fx = (K) => {
     pl.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       e.stopPropagation();
-      const box = $("vxPhone").getBoundingClientRect();
+      const { OW, OH, snapRect, showGuides } = K;  // the kit gets them after this tab is built
+      const box = $("vxPhone").getBoundingClientRect(), r = pl.getBoundingClientRect(), k = OW / box.width;
+      const w = r.width * k, h = r.height * k, x0 = (r.left - box.left) * k, y0 = (r.top - box.top) * k;
+      let xy = null;
       pl.setPointerCapture(e.pointerId);
+      // sticks to the middle and the edges as the other things on the phone do (guide lines show it); Alt = no snapping
       const move = (ev) => {
-        const x = Math.max(0, Math.min(100, ((ev.clientX - box.left) / box.width) * 100));
-        const y = Math.max(0, Math.min(100, ((ev.clientY - box.top) / box.height) * 100));
-        pl.style.left = `${x}%`;
-        pl.style.top = `${y}%`;
-        pl._xy = [Math.round(x * 10) / 10, Math.round(y * 10) / 10];
+        if (!xy && Math.hypot(ev.clientX - e.clientX, ev.clientY - e.clientY) < 4) return;
+        const [x, y] = snapRect(within(x0 + (ev.clientX - e.clientX) * k, OW - w), within(y0 + (ev.clientY - e.clientY) * k, OH - h), w, h, null, ev.altKey);
+        xy = [((x + w / 2) / OW) * 100, ((y + h / 2) / OH) * 100].map((n) => Math.round(within(n, 100) * 10) / 10);
+        pl.style.left = `${xy[0]}%`;
+        pl.style.top = `${xy[1]}%`;
       };
       const up = () => {
-        pl.removeEventListener("pointermove", move);
-        pl.removeEventListener("pointerup", up);
-        if (pl._xy) setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), x: pl._xy[0], y: pl._xy[1] }; });
-        pl._xy = null;
+        ["pointermove", "pointerup", "pointercancel"].forEach((n, i) => pl.removeEventListener(n, i ? up : move));
+        showGuides([], []);
+        if (xy) setFx((f) => { f.plate = { ...(f.plate || PLATE_DEF), x: xy[0], y: xy[1] }; });
+        else openPlateTab();
       };
-      pl.addEventListener("pointermove", move);
-      pl.addEventListener("pointerup", up);
+      ["pointermove", "pointerup", "pointercancel"].forEach((n, i) => pl.addEventListener(n, i ? up : move));
     });
     pl.addEventListener("click", (e) => e.stopPropagation());
+    ["load", "loadedmetadata"].forEach((n) => pl.addEventListener(n, () => st.opts && placePlate(), true));  // an own picture has its size only now
+    if (document.fonts) document.fonts.addEventListener("loadingdone", () => { if (st.opts) { hugPlate(); placePlate(); } });
+  }
+  const within = (v, hi) => Math.max(0, Math.min(hi, v));
+  /** A click on the plate (no drag) opens its settings, as a click on the title or the subtitles does. */
+  function openPlateTab() {
+    const tab = document.querySelector('#vxTabs button[data-t="fx"]');
+    if (tab.getAttribute("aria-selected") !== "true") tab.click();
+    const sub = document.querySelector('#vxSubs button[data-g="plate"]');
+    if (sub) sub.click();
+  }
+  /** Is the plate on the screen at second t of the clip? The same seconds as in the render (server.py, plate from/to). */
+  const plateAt = (p, t) => p.all || (t >= p.from && t < Math.max(p.to, p.from + 0.3));
+  const clipTime = () => Math.max(0, ctx.video().currentTime - ctx.clip().start_sec);
+  /** Called for every drawn frame: outside its seconds the plate is invisible (its box stays, so its size is always known). */
+  function platePaint(t) {
+    const pl = $("vxPlate"), p = st.opts && st.opts.fx && st.opts.fx.plate;
+    const vis = !p || plateAt({ ...PLATE_DEF, ...p }, t) ? "" : "hidden";
+    if (pl.style.visibility !== vis) pl.style.visibility = vis;
+  }
+  /** Its seconds were set while the player stands outside them: go to where the plate is, so the change is seen. */
+  function seekPlate() {
+    const p = fxOf(st.opts).plate, v = ctx.video(), c = ctx.clip();
+    if (p && p.on && v.paused && !plateAt(p, clipTime()) && c.start_sec + p.from < c.end_sec) v.currentTime = c.start_sec + p.from + 0.01;
+  }
+  /** The whole plate stays inside the frame, as in the clip (vertical_render: build_ass, plate_overlay). */
+  function placePlate() {
+    const pl = $("vxPlate"), p = fxOf(st.opts).plate, box = $("vxPhone").getBoundingClientRect(), r = pl.getBoundingClientRect();
+    if (!p || pl.hidden) return;
+    const mid = (c, size, all) => { const s = all ? (size / all) * 100 : 0; return within(c - s / 2, Math.max(0, 100 - s)) + s / 2; };
+    pl.style.left = `${mid(p.x, r.width, box.width)}%`;
+    pl.style.top = `${mid(p.y, r.height, box.height)}%`;
+  }
+  /** The plate hugs its longest line, as in the clip: a browser box whose text wraps stays as wide as it is allowed to be. */
+  function hugPlate() {
+    const pl = $("vxPlate");
+    if (pl.hidden || pl.classList.contains("pic")) return;
+    pl.style.width = "";
+    const r = document.createRange();
+    r.selectNodeContents(pl);
+    const lines = [], em = parseFloat(getComputedStyle(pl).fontSize), k = pl.offsetWidth / (pl.getBoundingClientRect().width || 1);
+    for (const b of r.getClientRects()) {  // an emoji splits its line into several boxes: join those of one line
+      const mid = (b.top + b.bottom) / 2, l = lines.find((x) => Math.abs(x.mid - mid) * k < em / 2);
+      if (l) { l.a = Math.min(l.a, b.left); l.b = Math.max(l.b, b.right); } else lines.push({ mid, a: b.left, b: b.right });
+    }
+    if (lines.length > 1 && em) pl.style.width = `${(Math.max(...lines.map((l) => l.b - l.a)) * k / em + 1.02).toFixed(3)}em`;  // 1 em = the padding on both sides
   }
   function renderFx() {
     const f = fxOf(st.opts);
     const streamLayout = st.plan && st.plan.layout && st.plan.layout.kind === "stream";
-    $("fxMirror").checked = f.mirror;
+    paintSamples();
+    const press = (el, on) => el.setAttribute("aria-pressed", String(on));
+    press($("fxMirror"), f.mirror && !streamLayout);
     $("fxMirror").disabled = !!streamLayout;
-    $("fxHdrOn").checked = f.hdr.on;
-    $("fxVigOn").checked = f.vig.on;
-    $("fxColorOn").checked = f.color.on;
-    $("fxGrainOn").checked = f.grain.on;
-    document.querySelectorAll("#fxColorPreset button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === f.color.preset)));
-    $("fxColorSl").closest(".fx-card").classList.toggle("off", !f.color.on);
-    $("fxGrainSl").closest(".fx-card").classList.toggle("off", !f.grain.on);
-    const p = f.plate || PLATE_DEF;
-    $("fxPlateOn").checked = !!(f.plate && f.plate.on);
-    const set = (k, v) => { const r = document.querySelector(`.vx-fx input[data-k="${k}"]`); if (r && document.activeElement !== r) { r.value = v; r.nextElementSibling.textContent = Math.round(v); } };
-    HDR_SL.forEach(([k]) => set("hdr." + k, f.hdr[k]));
-    set("color.power", f.color.powers[f.color.preset]); set("grain.power", f.grain.power);
-    set("vig.strength", f.vig.strength);
+    $("fxMirror").title = streamLayout ? "Не діє на записі стріму" : "Міняє ліво і право";
+    press($("fxHdrOn"), f.hdr.on); press($("fxVigOn"), f.vig.on); press($("fxGrainOn"), f.grain.on);
+    document.querySelectorAll("#fxColorPreset button").forEach((b) => press(b, f.color.on && b.dataset.v === f.color.preset));
+    const p = f.plate || PLATE_DEF, plateOn = !!(f.plate && f.plate.on);
+    $("fxPlateOn").checked = plateOn;
+    const set = (k, v) => { const [r, n] = row(k).querySelectorAll("input"); if (document.activeElement !== r) r.value = v; if (document.activeElement !== n) n.value = Math.round(v); };
+    set("hdr.sharp", f.hdr.sharp); set("vig.strength", f.vig.strength); set("grain.power", f.grain.power);
+    set("color.power", f.color.powers[f.color.preset]);
     set("plate.size", p.size); set("plate.round", p.round); set("plate.keysens", p.keysens);
-    $("fxHdrSl").closest(".fx-card").classList.toggle("off", !f.hdr.on);
-    $("fxVigSl").closest(".fx-card").classList.toggle("off", !f.vig.on);
-    $("fxPlateSet").classList.toggle("off", !(f.plate && f.plate.on));
+    // only what is on has settings
+    row("hdr.sharp").hidden = !f.hdr.on; row("vig.strength").hidden = !f.vig.on; row("grain.power").hidden = !f.grain.on;
+    $("fxPicSet").hidden = !(f.hdr.on || f.vig.on || f.grain.on);
+    $("fxColorSet").hidden = !f.color.on;
+    row("color.power").firstElementChild.textContent = (COLOR_PRESETS.find(([k]) => k === f.color.preset) || ["", "Сила"])[1];
+    $("fxPicReset").disabled = f.hdr.sharp === HDR_DEF.sharp && f.vig.strength === VIG_DEF && f.grain.power === GRAIN_DEF;
+    $("fxColorReset").disabled = !f.color.on || f.color.powers[f.color.preset] === COLOR_DEF;
+    $("fxPlateSet").hidden = !plateOn;
+    $("fxPlateOff").hidden = plateOn;
+    // a picture replaces the text with everything that belongs to it
+    $("fxPlateText").hidden = $("fxPlateColorRow").hidden = row("plate.round").hidden = !!p.img;
     if (document.activeElement !== $("fxPlateText")) $("fxPlateText").value = p.text || "";
     $("fxPlateText").placeholder = `За замовчуванням: ${(st.opts.hook_text || ctx.clip().title || "заголовок кліпу")}`.slice(0, 80);
-    $("fxPlateText").disabled = !!p.img;
     document.querySelectorAll("#fxPlateColor button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === p.color)));
     document.querySelectorAll("#fxPlateWhen button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "all") === !!p.all)));
     $("fxPlateRange").hidden = p.all;
@@ -150,7 +227,8 @@ VxParts.fx = (K) => {
     $("fxPlateClear").hidden = !p.img;
     $("fxKeyRow").hidden = !p.img;
     $("fxPlateKey").checked = !!p.key;
-    $("fxKeySl").style.display = p.key ? "" : "none";
+    $("fxKeySl").hidden = !p.key;
+    $("fxPlatePick").textContent = p.img ? "Змінити" : "Вибрати файл";
     // the phone
     const cv = $("vxCanvas");
     const h = f.hdr, v = (k) => (h.on ? h[k] / 100 : 0);
@@ -174,13 +252,12 @@ VxParts.fx = (K) => {
     gn.style.opacity = (f.grain.power / 100 * 0.6).toFixed(2);
     const vg = $("vxVig");
     vg.hidden = !f.vig.on;
-    if (f.vig.on) vg.style.background = `radial-gradient(ellipse closest-side, ${VIG_CURVE.map(([r, a]) => `rgb(0 0 0 / ${((a / 255) * f.vig.strength / 100).toFixed(4)}) ${(r * 100).toFixed(1)}%`).join(", ")})`;
+    if (f.vig.on) vg.style.background = vigGradient(f.vig.strength);
     const pl = $("vxPlate");
     const show = !!(f.plate && f.plate.on);
     pl.hidden = !show;
     if (!show) return;
-    pl.style.left = `${p.x}%`;
-    pl.style.top = `${p.y}%`;
+    platePaint(clipTime());
     const bg = `#${p.color}`;
     if (p.img) {
       pl.className = "vx-plate pic";
@@ -198,9 +275,12 @@ VxParts.fx = (K) => {
       pl.style.background = bg;
       pl.style.color = ["FFFFFF", "E6C068"].includes(p.color) ? "#111" : "#fff";
       pl.style.borderRadius = `${(p.round / 100 * 1.1).toFixed(2)}em`;
-      pl.textContent = p.text || st.opts.hook_text || ctx.clip().title || "Текст плашки";
+      const text = p.text || st.opts.hook_text || ctx.clip().title || "Текст плашки";
+      pl.innerHTML = K.emojiHtml ? K.emojiHtml(text) : K.escapeText(text);  // the same emoji pictures as in the title and in the clip
+      hugPlate();
     }
+    placePlate();
   }
 
-  return { fxOf, buildFx, renderFx };
+  return { fxOf, buildFx, renderFx, platePaint };
 };

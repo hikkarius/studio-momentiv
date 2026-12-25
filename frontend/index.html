@@ -1196,18 +1196,18 @@
                 </div>
                 <div class="vx-bg" id="vxBg" hidden>
                   <div class="vx-setcard">
-                    <div class="vx-hd"><b>Відео</b><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
-                    <div class="vx-r"><label for="vxFitZoom">Розмір</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Або тягни відео на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"></div>
+                    <div class="vx-r"><label for="vxFitZoom">Відео</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Розмір відео. Або тягни його на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
                   </div>
                   <div class="vx-setcard">
                     <div class="vx-hd"><b>Фон</b></div>
-                    <div class="vx-bgtiles" id="vxBgMode">
+                    <div class="vx-bgtiles" id="vxBgMode" role="group" aria-label="Фон">
                       <button type="button" data-v="blur"><i class="vx-bgp"></i>Розмитий</button>
                       <button type="button" data-v="color"><i class="vx-bgp"></i>Колір</button>
                       <button type="button" data-v="gradient"><i class="vx-bgp"></i>Градієнт</button>
                       <button type="button" data-v="image" title="Своя картинка: JPG, PNG або WEBP"><i class="vx-bgp"></i>Картинка</button>
                     </div>
-                    <div class="vx-swatches" id="vxBgSw" hidden></div>
+                    <div class="vx-bgsw" id="vxBgSw" role="group" aria-label="Готові кольори фону" hidden></div>
+                    <div class="vx-cfs vx-cfrow3" id="vxBgColors" hidden></div>
                     <div class="vx-bgimg" id="vxBgImg" hidden>
                       <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
                       <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
@@ -1508,84 +1508,79 @@
               </section>
               <section class="vx-pane vx-fx" data-t="fx" hidden>
                 <h3>Ефекти</h3>
-                <p class="vx-lead">Лише для 9:16, чистий 16:9 не змінюється.</p>
-                <div class="fx-grid">
-                  <div data-g="look" class="fx-card">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="fxMirror"> Віддзеркалення</label>
-                    <div class="ed-small">Ліво-право. Не діє на записі стріму.</div>
+                <div class="vx-fxg" data-g="look">
+                  <div class="vx-hd"><b>Картинка</b><button type="button" class="ed-btn sm vx-ico" id="fxPicReset" title="Сила ефектів як спочатку" aria-label="Сила ефектів як спочатку" disabled>↺</button></div>
+                  <div class="vx-bgtiles vx-fxt" id="fxPic" role="group" aria-label="Ефекти картинки">
+                      <button type="button" id="fxMirror" aria-pressed="false" title="Міняє ліво і право"><i class="vx-fxs mir"></i>Дзеркало</button>
+                      <button type="button" id="fxHdrOn" aria-pressed="false" title="Чіткіші деталі, глибші тіні, яскравіші світла"><i class="vx-fxs hdr"></i>4K HDR</button>
+                      <button type="button" id="fxVigOn" aria-pressed="false" title="Темніші краї кадру"><i class="vx-fxs vig"></i>Віньєтка</button>
+                      <button type="button" id="fxGrainOn" aria-pressed="false" title="Дрібний шум, як на плівці"><i class="vx-fxs gr"></i>Зерно</button>
                   </div>
-                  <div data-g="look" class="fx-card">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="fxVigOn"> Віньєтка</label>
-                    <div class="ed-small">Затемнення по краях кадру.</div>
-                    <div class="fx-sls" id="fxVigSl"></div>
+                  <div class="vx-setcard vx-fxset" id="fxPicSet" hidden></div>
+                </div>
+                <div class="vx-fxg" data-g="look">
+                  <div class="vx-hd"><b>Колір</b><button type="button" class="ed-btn sm vx-ico" id="fxColorReset" title="Сила кольору як спочатку" aria-label="Сила кольору як спочатку" disabled>↺</button></div>
+                  <div class="vx-bgtiles vx-fxt" id="fxColorPreset" role="group" aria-label="Кольоровий стиль"></div>
+                  <div class="vx-setcard vx-fxset" id="fxColorSet" hidden></div>
+                </div>
+                <div class="vx-foot" data-g="look">
+                  <span class="vx-hint">Натисни ще раз, щоб вимкнути. Чистий 16:9 не змінюється.</span>
+                  <button type="button" class="ed-btn sm" id="fxAll" title="Ефекти цього кліпу стануть такими на всіх кліпах «В роботі» і на нових">Так само на всіх</button>
+                </div>
+                <label data-g="plate" class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Показувати плашку</label>
+                <p class="vx-hint" id="fxPlateOff" data-g="plate">Фраза-акцент на підкладці. Її можна тягнути на телефоні.</p>
+                <div class="vx-fxg" id="fxPlateSet" data-g="plate" hidden>
+                  <div class="vx-setcard">
+                    <input type="text" class="vx-fxin" id="fxPlateText" maxlength="120" aria-label="Текст плашки">
+                    <div class="vx-r" id="fxPlateColorRow"><span>Колір</span><div class="vx-swatches" id="fxPlateColor"></div></div>
+                    <div class="vx-fxset" id="fxPlateSl"></div>
                   </div>
-                  <div data-g="color" class="fx-card fx-wide">
-                    <div class="fx-head"><label class="vx-check vx-switch"><input type="checkbox" id="fxHdrOn"> 4K HDR</label>
-                      <button type="button" class="ed-btn sm" id="fxHdrReset">Скинути</button></div>
-                    <div class="ed-small">Як «4K HDR» у CapCut: чіткіші деталі, глибші тіні й яскравіші світла.</div>
-                    <div class="fx-sls" id="fxHdrSl"></div>
-                  </div>
-                  <div data-g="color" class="fx-card fx-wide">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="fxColorOn"> Колір</label>
-                    <div class="ed-small">Кольоровий стиль як у CapCut: обери вигляд і силу.</div>
-                    <div class="vx-seg" id="fxColorPreset"></div>
-                    <div class="fx-sls" id="fxColorSl"></div>
-                  </div>
-                  <div data-g="look" class="fx-card fx-wide">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="fxGrainOn"> Зерно плівки</label>
-                    <div class="ed-small">Дрібний шум, як на плівці. Робить картинку живішою.</div>
-                    <div class="fx-sls" id="fxGrainSl"></div>
-                  </div>
-                  <div data-g="plate" class="fx-card fx-wide">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Плашка</label>
-                    <div class="ed-small">Фраза-акцент на підкладці. Тягни її на телефоні.</div>
-                    <div class="fx-plate" id="fxPlateSet">
-                      <input type="text" id="fxPlateText" maxlength="120" aria-label="Текст плашки" placeholder="Текст плашки (за замовчуванням заголовок кліпу)">
-                      <div class="vx-row"><div class="vx-lbl">Колір</div><div class="vx-swatches" id="fxPlateColor"></div></div>
-                      <div class="fx-sls" id="fxPlateSl"></div>
-                      <div class="vx-row"><div class="vx-lbl">Коли</div>
-                        <div class="vx-seg" id="fxPlateWhen">
-                          <button type="button" data-v="all">Увесь кліп</button>
-                          <button type="button" data-v="part">Від–до</button>
-                        </div>
-                        <span class="fx-when" id="fxPlateRange" hidden>
-                          <input type="number" id="fxPlateFrom" min="0" step="0.5" aria-label="Від, секунд"> –
-                          <input type="number" id="fxPlateTo" min="0" step="0.5" aria-label="До, секунд"> с
-                        </span></div>
-                      <div class="vx-row"><div class="vx-lbl">Своя картинка</div>
-                        <button type="button" class="ed-btn sm" id="fxPlatePick">＋ Картинка або відео</button>
-                        <button type="button" class="ed-btn sm" id="fxPlateClear" hidden>Прибрати картинку</button>
-                        <input type="file" id="fxPlateFile" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" hidden></div>
-                      <div class="fx-keyrow" id="fxKeyRow" hidden>
-                        <label class="vx-check"><input type="checkbox" id="fxPlateKey"> Прибрати зелений фон</label>
-                        <div class="fx-sls" id="fxKeySl"></div>
-                        <div class="ed-small">Зелений фон прибирається у готовому відео, на телефоні тут він лишається видно.</div>
-                      </div>
+                  <div class="vx-setcard">
+                    <div class="vx-r"><span>Коли</span>
+                      <div class="vx-seg eq" id="fxPlateWhen">
+                        <button type="button" data-v="all">Увесь кліп</button>
+                        <button type="button" data-v="part">Від і до</button>
+                      </div></div>
+                    <div class="vx-r" id="fxPlateRange" hidden><span>Секунди</span>
+                      <div class="fx-when">
+                        <input type="number" id="fxPlateFrom" min="0" step="0.5" aria-label="Від, секунд"> –
+                        <input type="number" id="fxPlateTo" min="0" step="0.5" aria-label="До, секунд"> с
+                      </div></div>
+                    <div class="vx-swr"><span><b>Своя картинка</b><small>Замість тексту: фото, GIF або відео</small></span>
+                      <button type="button" class="ed-btn sm" id="fxPlatePick">Вибрати файл</button>
+                      <button type="button" class="ed-btn sm" id="fxPlateClear" hidden>Прибрати</button>
+                      <input type="file" id="fxPlateFile" accept=".png,.jpg,.jpeg,.webp,.gif,.mp4,.mov,.webm" hidden></div>
+                    <div id="fxKeyRow" class="vx-fxset" hidden>
+                      <label class="vx-swr vx-check"><span><b>Прибрати зелений фон</b><small>Видно лише в готовому відео</small></span><input type="checkbox" id="fxPlateKey"></label>
+                      <div id="fxKeySl"></div>
                     </div>
                   </div>
+                </div>
+                <div class="vx-foot" data-g="plate">
+                  <span class="vx-hint">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="fxPlateAll" title="Плашка цього кліпу (або її відсутність) стане такою на всіх кліпах «В роботі»">Так само на всіх</button>
                 </div>
               </section>
               <section class="vx-pane vx-music" data-t="music" hidden>
                 <h3>Музика</h3>
-                <p class="vx-lead">Тиха підкладка під розмову. Лише для 9:16.</p>
-                <div class="fx-grid">
-                  <div class="fx-card fx-wide">
-                    <label class="vx-check vx-switch"><input type="checkbox" id="mzOn"> Додати музику до цього кліпу</label>
-                    <div class="mz-tracks" id="mzTracks" role="radiogroup" aria-label="Трек"></div>
-                    <div class="vx-row"><button type="button" class="ed-btn sm" id="mzPick">＋ Свій трек</button>
-                      <input type="file" id="mzFile" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" hidden>
-                      <button type="button" class="ed-btn sm" id="mzDel" hidden>Видалити мій трек</button></div>
-                    <div class="ed-small">Вбудовані треки без авторських прав (CC0). Свої треки лишаються для всіх відео.</div>
-                  </div>
-                  <div class="fx-card fx-wide" id="mzSet">
-                    <div class="fx-sls">
-                      <label class="fx-sl"><span>Гучність</span><input type="range" id="mzVol" min="0" max="100" step="1" aria-label="Гучність музики"><output></output></label>
-                      <label class="fx-sl"><span>Швидкість</span><input type="range" id="mzSpeed" min="50" max="125" step="5" aria-label="Швидкість музики"><output></output></label>
-                      <label class="fx-sl"><span>З секунди</span><input type="range" id="mzStart" min="0" max="120" step="1" aria-label="З якої секунди треку почати"><output></output></label>
-                    </div>
-                    <label class="vx-check vx-switch"><input type="checkbox" id="mzDuck"> Притишувати, коли говорять</label>
-                    <div class="ed-small">Притишування чути лише у готовому відео.</div>
-                  </div>
+                <div class="mz-tracks" id="mzTracks" role="radiogroup" aria-label="Трек"></div>
+                <div class="vx-foot">
+                  <span class="vx-hint">Без авторських прав, лише для 9:16.</span>
+                  <button type="button" class="ed-btn sm" id="mzDel" hidden>Видалити мій трек</button>
+                  <button type="button" class="ed-btn sm" id="mzPick" title="Свій трек лишається для всіх відео">＋ Свій трек</button>
+                  <input type="file" id="mzFile" accept=".mp3,.wav,.m4a,.aac,.ogg,.flac,audio/*" hidden>
+                </div>
+                <div class="vx-fxg" id="mzSet" hidden>
+                <div class="vx-setcard vx-fxset">
+                  <div class="vx-r"><label for="mzVol">Гучність</label><input type="range" id="mzVol" min="0" max="100" step="1"><input type="text" class="vx-num" id="mzVolV" inputmode="decimal" aria-label="Гучність музики, відсотків"></div>
+                  <div class="vx-r"><label for="mzSpeed">Швидкість</label><input type="range" id="mzSpeed" min="50" max="125" step="5"><input type="text" class="vx-num" id="mzSpeedV" inputmode="decimal" aria-label="Швидкість музики"></div>
+                  <div class="vx-r"><label for="mzStart">З секунди</label><input type="range" id="mzStart" min="0" max="120" step="1"><input type="text" class="vx-num" id="mzStartV" inputmode="decimal" aria-label="З якої секунди треку почати"></div>
+                </div>
+                <div class="vx-setcard"><label class="vx-swr vx-check"><span><b>Тихіше під голос</b><small>Чути лише в готовому відео</small></span><input type="checkbox" id="mzDuck"></label></div>
+                </div>
+                <div class="vx-foot">
+                  <span class="vx-hint">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="mzAll" title="Музика цього кліпу (або «Без музики») стане такою на всіх кліпах «В роботі»">Так само на всіх</button>
                 </div>
               </section>
             </div>
@@ -1701,6 +1696,7 @@
   <script src="/js/vx/fit.js"></script>
   <script src="/js/vx/bg.js"></script>
   <script src="/js/vx/allframe.js"></script>
+  <script src="/js/vx/allfx.js"></script>
   <script src="/js/vx/crop.js"></script>
   <script src="/js/vx/halves.js"></script>
   <script src="/js/vx/focus.js"></script>

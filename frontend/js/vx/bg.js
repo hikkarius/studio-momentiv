@@ -8,8 +8,13 @@ VxParts.bg = (K) => {
   const { renderFit } = K;  // built before this part
   // this tab's own state: bgImg, blurCv
   // ─── «Весь кадр»: the background behind the picture ─────────────────────────
-  const BG_SOLID = ["000000", "FFFFFF", "1C3B7A", "7A1C3B"];
-  const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"]];
+  // two rows of eight each; any other colour comes from the picker under them
+  const BG_SOLID = [["000000", "Чорний"], ["3A3A3A", "Графіт"], ["BDBDBD", "Сірий"], ["FFFFFF", "Білий"], ["F3E7D3", "Кремовий"], ["E6C068", "Золотий"], ["D4552E", "Помаранчевий"], ["B3261E", "Червоний"],
+    ["7A1C3B", "Винний"], ["D6548F", "Рожевий"], ["8E7CC3", "Лавандовий"], ["5B2A86", "Фіолетовий"], ["1C3B7A", "Синій"], ["4A9BD9", "Блакитний"], ["1C7A5E", "Смарагдовий"], ["7FB069", "Зелений"]];
+  const BG_GRAD = [["5B2A86", "1C3B7A", "Ніч"], ["D4552E", "7A1C3B", "Захід"], ["1C7A5E", "0C2C3B", "Море"], ["444444", "111111", "Графіт"],
+    ["3A2C10", "000000", "Чорне золото"], ["E6C068", "7A4B12", "Золото"], ["F3E7D3", "B98E5E", "Пісок"], ["FFFFFF", "C2C8D2", "Світлий"],
+    ["FFB02E", "B3261E", "Вогонь"], ["B3261E", "2A0A14", "Вино"], ["F7A1B5", "5B2A86", "Світанок"], ["FF2D8A", "3A1CFF", "Неон"],
+    ["C9B6F2", "6B5BB5", "Лаванда"], ["9BD4F5", "3B6FB5", "Небо"], ["2BB3C0", "0B3C5D", "Океан"], ["7FB069", "1E3D2F", "Ліс"]];
   const bgOf = () => (st.opts && st.opts.bg) || { mode: "blur", dim: 0 };
   /** The picture of an «image» background, loaded once (null while it loads or when it is missing). */
   function bgPicture(name) {
@@ -42,7 +47,8 @@ VxParts.bg = (K) => {
       const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
       if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
       const sg = sm.getContext("2d");
-      sg.drawImage(v, (sw - vw * s / 24) / 2, (sh - vh * s / 24) / 2, vw * s / 24, vh * s / 24);
+      const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not 1/24 of it
+      sg.drawImage(v, (sw - kw) / 2, (sh - kh) / 2, kw, kh);
       g.imageSmoothingEnabled = true;
       g.drawImage(sm, 0, 0, W, H);
       g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);
@@ -68,15 +74,20 @@ VxParts.bg = (K) => {
       cv.width = 16; cv.height = 5;
       try { cv.getContext("2d").drawImage(v, 0, 0, 16, 5); tile("blur").background = `center / 100% 100% url(${cv.toDataURL()})`; } catch (_) { /* the plain sample stays */ }
     }
-    tile("color").background = `#${cc || BG_SOLID[2]}`;
+    tile("color").background = `#${cc || "1C3B7A"}`;
     tile("gradient").background = `linear-gradient(#${(cg || BG_GRAD[0])[0]}, #${(cg || BG_GRAD[0])[1]})`;
     const sw = $("vxBgSw");
     sw.hidden = !["color", "gradient"].includes(bg.mode);
-    sw.innerHTML = bg.mode === "color"
-      ? BG_SOLID.map((c) => `<button type="button" data-c1="${c}" aria-pressed="${bg.c1 === c}" style="background:#${c}" title="#${c}"></button>`).join("")
+    const html = bg.mode === "color"
+      ? BG_SOLID.map(([c, n]) => `<button type="button" data-c1="${c}" aria-pressed="${bg.c1 === c}" style="background:#${c}" title="${n}" aria-label="${n}"></button>`).join("")
       : bg.mode === "gradient"
-        ? BG_GRAD.map(([a, b, n]) => `<button type="button" class="grad" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}"></button>`).join("")
+        ? BG_GRAD.map(([a, b, n]) => `<button type="button" data-c1="${a}" data-c2="${b}" aria-pressed="${bg.c1 === a && bg.c2 === b}" style="background:linear-gradient(#${a},#${b})" title="${n}" aria-label="${n}"></button>`).join("")
         : "";
+    if (sw.dataset.h !== html) { sw.innerHTML = html; sw.dataset.h = html; }
+    $("vxBgColors").hidden = sw.hidden;
+    const own = document.querySelector('#vxBgColors .vx-cf[data-key="bg_c1"] .vx-cfh span');
+    if (own) own.textContent = bg.mode === "gradient" ? "Верх" : "Свій колір";
+    K.syncColors();
     $("vxBgImg").hidden = bg.mode !== "image";
     const has = bg.mode === "image" && !!bg.image;
     const thumb = $("vxBgThumb");
@@ -90,8 +101,8 @@ VxParts.bg = (K) => {
   /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
   function setBg(patch) {
     const bg = { ...bgOf(), ...patch };
-    if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0]; }
-    if (patch.mode === "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
+    if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0][0]; }
+    if (patch.mode === "gradient" && bgOf().mode !== "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
     if (bg.mode === "blur" && !bg.dim) delete st.opts.bg; else st.opts.bg = bg;
     renderBg();
     save();

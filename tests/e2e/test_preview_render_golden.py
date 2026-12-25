@@ -72,6 +72,11 @@ LOOKS = [
     ("quick-talk", {"style": "hl", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "wbk", "hook_round": True}),
     ("quick-standup", {"style": "yellow", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "yel", "hook_round": True}),
     ("quick-stream", {"style": "kar", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_preset": "pur", "hook_round": True}),
+    # «Плашка»: the clip's plate was a third smaller than on the phone
+    ("plate-one-line", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня", "color": "DD3333", "size": 55, "round": 70, "x": 50, "y": 40}}}),
+    ("plate-three-lines", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня змінила все його життя назавжди", "color": "DD3333", "size": 80, "round": 100, "x": 50, "y": 35}}}),
+    ("plate-emoji", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня 😳 змінила все його життя 🫢", "color": "111111", "size": 70, "round": 60, "x": 50, "y": 35}}}),
+    ("plate-corner", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня", "color": "DD3333", "size": 40, "round": 70, "x": 100, "y": 0}}}),
     ("quick-clean", {"style": "min", "frame": "blur"}),
     ("quick-low", {"style": "ylow", "frame": "blur", "size": 0.75, "pos": 82, "hook": True, "hook_text": "Він усе втратив за один день", "hook_style": "outline",
                    "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),
@@ -122,7 +127,7 @@ def _preview_shot(page, studio, idx, safe=None):
     page.wait_for_function("document.querySelector('.vx-screen').classList.contains('fs')")
     # only the picture and the text: no guides, buttons or safe-zone shading (they are not in the clip)
     page.add_style_tag(content="#vxSafe,#vxSafeNote,#vxGuides,#vxFsBtn,#vxBigPlay,#vxBusy,#vxTSel,#vxPart,#vxMusicBadge"
-                               ",.vx-sel,#vxFitBox{display:none!important} #vxPhone{outline:none!important;box-shadow:none!important;border-radius:0!important}")
+                               ",.vx-sel,#vxFitBox{display:none!important} #vxPlate{outline:none!important} #vxPhone{outline:none!important;box-shadow:none!important;border-radius:0!important}")
     page.evaluate(f"""async () => {{
         const v = document.getElementById('edVideo');
         v.pause();

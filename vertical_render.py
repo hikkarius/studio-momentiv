@@ -387,6 +387,29 @@ def tok_width(font: str, tok: str, size: float, eside: float = 0.0) -> float:
     return w
 
 
+def emoji_gaps(row: str, words: Sequence[str], font: str, size: float, side: float, x: float, y: float,
+               keys: Sequence[str]) -> Tuple[str, List[Dict[str, Any]]]:
+    """One centred row of a title or a plate with emoji marks → (the row with an invisible gap for each emoji, the pictures to draw).
+    x = the row's left edge, y = the pictures' top, side = their size, keys = emoji_plate.extract()'s."""
+    pics: List[Dict[str, Any]] = []
+    space = text_width(font, False, " ", size)
+    for k, word in enumerate(words):
+        x += space if k else 0.0
+        buf = ""
+        for ch in word + "\0":
+            if ch == "\0" or emoji_plate.is_mark(ch):
+                x += tok_width(font, buf, size) if buf else 0.0
+                buf = ""
+                if ch != "\0":
+                    pics.append({"k": keys[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1), "y": round(y, 1)})
+                    x += side
+            else:
+                buf += ch
+    kx = text_width(font, False, "M", size) or 1.0
+    gap = "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}"
+    return re.sub("[\ue100-\ue1ff]", lambda _m: gap, row), pics
+
+
 def wrap_lines(widths: Sequence[float], space: float, max_w: float) -> List[List[int]]:
     """Greedy line breaking of word widths → lists of word indexes (one list per line)."""
     lines: List[List[int]] = []
@@ -446,6 +469,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
 HOOK_EM_PLATE, HOOK_EM_OUTLINE = 38.448, 46.116  # the title's letters in the preview: 3.56 / 4.27 % of the frame width (editor.css .vx-hook)
+PLATE_CSS_LINE = 1.1  # the same of «Плашка» (.vx-plate)
 HOOK_CSS_LINE = 1.56  # the preview's title line-height in letter sizes (editor.css .vx-hook)
 HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 # «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
@@ -770,46 +794,47 @@ def build_ass(
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
             if hemoji:
                 x = 540 - (sum(hw[i] for i in hlines[li]) + hsp * (len(hlines[li]) - 1)) / 2
-                side = eside
-                for k, i in enumerate(hlines[li]):
-                    x += hsp if k else 0.0
-                    buf = ""
-                    for ch in hwords[i] + "\0":
-                        if ch == "\0" or emoji_plate.is_mark(ch):
-                            x += tok_width(hst.font, buf, hst.size) if buf else 0.0
-                            buf = ""
-                            if ch != "\0":
-                                emo_items.append({"k": hemoji[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1),
-                                                  "y": round(htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - side / 2, 1)})
-                                x += side
-                        else:
-                            buf += ch
-                kx = text_width(hst.font, False, "M", hst.size) or 1.0
-                row = re.sub("[\ue100-\ue1ff]", lambda _m: "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}", row)
+                row, pics = emoji_gaps(row, [hwords[i] for i in hlines[li]], hst.font, hst.size, eside, x,
+                                       htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - eside / 2, hemoji)
+                emo_items += pics
             ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch + hoff)) + ")" + fade + "}" + row)
         if emo_items:
             events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
 
     if plate and str(plate.get("text") or "").strip():
-        psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
+        # the letters are as big as on the phone (editor.css .vx-plate: 5 % of the width × scale, lines 1.1 of it, padding 0.5 of it);
+        # an .ass size is the font's line height, so it is taken times the ratio
+        pem = 54 * float(plate.get("scale") or 1.0)
+        psz = max(24, int(round(pem * line_ratio("Montserrat Black", False))))
         pst = CaptionStyle("plate", "", "Montserrat Black", psz, True, 0, 0, "none", primary=plate["fg"], outline=0, shadow=0)
         styles.append(_style_line("Plate", pst, align=8))
-        pwords = _ass_text(str(plate["text"]).strip().upper()).split()
-        pw = [text_width(pst.font, False, t, psz) for t in pwords]
+        ptext, pemoji = emoji_plate.extract(str(plate["text"]))  # as in the title: gaps here, pictures overlaid later
+        pwords = emoji_plate.glue_marks(_ass_text(ptext).upper().split()) or [""]
+        pside = pem * emoji_plate.EMOJI_EM
+        pw = [tok_width(pst.font, t, psz, pside) for t in pwords]
         psp = text_width(pst.font, False, " ", psz)
-        ppad = psz * 0.5
+        ppad, pstep = pem * 0.5, pem * PLATE_CSS_LINE
         plines = wrap_lines(pw, psp, OUT_W * 0.86 - 2 * ppad)
         lws = [sum(pw[i] for i in ln) + psp * (len(ln) - 1) for ln in plines]
-        bw, bh = max(lws), len(plines) * float(psz)
+        bw, bh = max(lws), len(plines) * pstep
         cx = OUT_W * max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
         top = OUT_H * max(0.0, min(100.0, float(plate.get("y", 72)))) / 100 - bh / 2
         top = max(ppad, min(OUT_H - bh - ppad, top))
         cx = max(bw / 2 + ppad, min(OUT_W - bw / 2 - ppad, cx))
-        rect = (cx - bw / 2 - ppad, top - ppad * 0.8, cx + bw / 2 + ppad, top + bh + ppad * 0.8)
+        rect = (cx - bw / 2 - ppad, top - ppad, cx + bw / 2 + ppad, top + bh + ppad)
         pa, pb = float(plate.get("start", 0.0)), min(float(plate.get("end", duration)), duration)
-        plates(3, pa, pb, [rect], plate["bg"], 0, (bh + 1.6 * ppad) / 2 * max(0.0, min(1.0, float(plate.get("round", 0.7)))), None, 0)
-        ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(cx)) + "," + str(int(top)) + ")}"
-           + "\\N".join(" ".join(pwords[i] for i in ln) for ln in plines))
+        prad = pem * 1.1 * max(0.0, min(1.0, float(plate.get("round", 0.7))))
+        plates(3, pa, pb, [rect], plate["bg"], 0, min(prad, bh / 2 + ppad, bw / 2 + ppad), None, 0)
+        plate_pics: List[Dict[str, Any]] = []
+        for li, ln in enumerate(plines):  # one event per row: libass's own line step is the font's, not the preview's
+            row, ytop = " ".join(pwords[i] for i in ln), top + li * pstep + (pstep - psz) / 2
+            if pemoji:
+                row, pics = emoji_gaps(row, [pwords[i] for i in ln], pst.font, psz, pside, cx - lws[li] / 2,
+                                       ytop + psz * (0.5 - emoji_plate.LIFT) - pside / 2, pemoji)
+                plate_pics += pics
+            ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(round(cx))) + "," + str(int(round(ytop))) + ")}" + row)
+        if plate_pics:
+            events.append(emoji_plate.encode(plate_pics, pa, pb, 0.0, "Plate"))
 
     if part_label and part_label.strip():
         pst = CaptionStyle("part", "", "Montserrat Black", 44, True, 0, 0, "none", primary="FFFFFF", outline=0, shadow=0)
@@ -2081,8 +2106,9 @@ def _bg_file(bg: Dict[str, Any]) -> str:
     return "bg_user" + Path(bg["image"]).suffix if bg.get("mode") == "image" else "bg_gen.png"
 
 
-def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 8, h: int = 512) -> None:
-    """A vertical gradient c1 (top) to c2 (bottom) as a small PNG; ffmpeg scales it to the screen."""
+def _write_gradient_png(path: Path, c1: str, c2: str, w: int = 288, h: int = 512) -> None:
+    """A vertical gradient c1 (top) to c2 (bottom) as a small 9:16 PNG; ffmpeg scales it to fill the screen and cuts what sticks out,
+    so a picture of another shape would lose its ends."""
     import struct
     import zlib
     a, b = [int(c1[i:i + 2], 16) for i in (0, 2, 4)], [int(c2[i:i + 2], 16) for i in (0, 2, 4)]
@@ -2131,7 +2157,11 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Seq
                 f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
                 f"[{tag}bgz][{tag}bgi]overlay=0:0")
     if dim:
-        back += f",drawbox=x=0:y=0:w=iw:h=ih:color=black@{dim / 100:.2f}:t=fill"
+        # black over the picture: every plane goes to black by the same share (a half-transparent drawbox takes the colour
+        # out of yuv420p several times per pixel, and the background came out grey, unlike the preview)
+        k = 1 - dim / 100
+        mid = "(minval+maxval)/2"
+        back += f",lutyuv=y='minval+(val-minval)*{k:.2f}':u='{mid}+(val-{mid})*{k:.2f}':v='{mid}+(val-{mid})*{k:.2f}'"
     dx, dy, z = fit if fit else (0.0, 0.0, 1.0)
     fw = _even(OUT_W * z) if fit else OUT_W
     return (f"split=2[{tag}bga][{tag}fga];"
@@ -2552,6 +2582,10 @@ def render_vertical(
             spec = emoji_plate.decode(ass_text)
             if spec.get("items") and emoji_plate.compose(spec["items"], work / "emoji.png"):
                 emoji_pic = {"t0": spec["t0"], "t1": spec["t1"], "fade": spec.get("fade", 0)}
+            spec = emoji_plate.decode(ass_text, "Plate")  # emoji of a text plate: a whole-frame picture in the place of the plate's own one
+            if not plate_pic and spec.get("items") and emoji_plate.compose(spec["items"], work / "plate_emoji.png"):
+                plate_pic = {"path": str(work / "plate_emoji.png"), "size": 100, "x": 50, "y": 50, "all": False,
+                             "start": spec["t0"], "end": spec["t1"]}
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
         prepare_bg(layout, work)
         fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
@@ -2932,6 +2966,11 @@ def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional
     return hook_fit(text, raw_opts, hook_pos)["lines"]
 
 
+def _text_plate(opts: Dict[str, Any]) -> bool:
+    plate = (opts.get("fx") or {}).get("plate") or {}
+    return bool(plate.get("on")) and not plate.get("img")
+
+
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "", title_only: bool = False) -> str:
     if not subs and not title_only and (opts.get("fx") or {}).get("plate"):
         opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
@@ -2941,5 +2980,9 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           # «Два кольори» in one line is coloured now: only clips with this title get a new file
                           **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
+                          # «Плашка» with text is as big as in the preview now and draws its emoji: only clips with one get a new file
+                          **({"plate2": 2} if _text_plate(opts) else {}),
+                          # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
+                          **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

@@ -75,6 +75,11 @@ def test_whole_frame_background_really_renders(tmp_path, bg, cuts):
         px = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", "crop=4:4:500:20", "-frames:v", "1", "-f", "rawvideo",
                              "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60).stdout
         assert px[0] > 200 and px[1] < 60 and px[2] < 60
+    if bg["mode"] == "gradient":  # the whole gradient fills the screen: c1 at the top, c2 at the bottom (dimmed by half)
+        for y, want in ((4, (45, 21, 67)), (1912, (14, 29, 61))):
+            px = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-vf", f"crop=4:4:500:{y}", "-frames:v", "1", "-f", "rawvideo",
+                                 "-pix_fmt", "rgb24", "-"], capture_output=True, timeout=60).stdout
+            assert all(abs(px[k] - want[k]) < 10 for k in range(3)), (y, tuple(px[:3]), want)
 
 
 def test_fit_is_stored_only_when_moved_and_clamped():

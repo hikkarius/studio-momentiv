@@ -916,7 +916,13 @@
 .vx-bgimg .vx-hint { margin: 0; }
 .vx-bgthumb { width: 36px; height: 64px; object-fit: cover; border-radius: var(--r-sm); border: 1px solid var(--ed-line); }
 .vx-bgthumb[hidden] { display: none; }
-.vx-swatches button.grad { width: 38px; border-radius: var(--r-md); }
+/* «Весь кадр»: ready colours, two even rows over the whole card */
+.vx-bgsw { display: grid; grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 8px; }
+.vx-bgsw[hidden], .vx-cfs[hidden] { display: none; }
+.vx-bg .vx-hd { min-height: 20px; }
+.vx-bgsw button { height: 28px; padding: 0; border: 1px solid var(--ed-line2); border-radius: var(--r-md); cursor: pointer; }
+.vx-bgsw button:hover { border-color: var(--ed-fg); }
+.vx-bgsw button[aria-pressed="true"] { outline: 2px solid var(--ed-accent); outline-offset: 2px; }
 .vx-tlbox { position: relative; }
 .vx-tl { display: flex; height: 34px; border-radius: var(--r-sm); overflow: hidden; border: 1px solid var(--ed-line); cursor: pointer; }
 .vx-tl i { display: flex; align-items: center; justify-content: center; min-width: 0; overflow: hidden; white-space: nowrap; font-style: normal;
@@ -1235,23 +1241,8 @@
 }
 
 /* «Унікалізація» */
-.fx-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.fx-card { background: var(--panel-alt); border: 1px solid var(--line-2); border-radius: var(--r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
-.fx-wide { grid-column: 1 / -1; }
-.fx-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.fx-sls { display: flex; flex-direction: column; gap: 4px; }
-.fx-sls.two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 28px; }
-.fx-sl { display: grid; grid-template-columns: minmax(56px, 84px) minmax(0, 1fr) 34px; align-items: center; gap: 8px; font-size: var(--fs-sm); }
-.fx-sl input[type="range"] { accent-color: var(--accent); width: 100%; }
-.fx-sl output { text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
-.fx-card.off .fx-sls, .fx-card.off .fx-plate, .fx-card.off .vx-seg { opacity: .45; pointer-events: none; }
-.fx-plate { display: flex; flex-direction: column; gap: 10px; }
-.fx-plate input[type="text"] { font: inherit; font-size: 15px; font-weight: 700; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 8px 11px; width: 100%; }
 .fx-when input { width: 64px; font: inherit; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 5px 6px; }
-.fx-keyrow { display: flex; flex-direction: column; gap: 6px; }
 /* the panel (not the window) decides: one column by default, two only when the panel is wide */
-.fx-grid, .fx-sls.two { grid-template-columns: minmax(0, 1fr); }
-@container vxpane (min-width: 560px) { .fx-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } .fx-sls.two { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 /* live look on the phone: the vignette, and the plate (text or picture) that can be dragged */
 .vx-vig { position: absolute; inset: 0; pointer-events: none; }
 .vx-grain { position: absolute; inset: -10%; pointer-events: none; mix-blend-mode: overlay; animation: vx-grain .6s steps(4) infinite;
@@ -1371,15 +1362,7 @@
 .vx-meter i.high { background: var(--danger-solid); }
 
 /* «Музика» */
-.mz-tracks { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
-.mz-t { display: grid; grid-template-columns: 30px minmax(0, 1fr); gap: 4px 8px; align-items: center; text-align: left; padding: 9px 10px; border: 1px solid var(--line); border-radius: var(--r-md); background: var(--sunk); color: var(--fg); cursor: pointer; font: inherit; }
-.mz-t[aria-checked="true"] { border-color: var(--accent); background: var(--accent-soft); }
-.mz-t:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-.mz-t b { font-size: var(--fs-md); font-weight: 600; overflow-wrap: anywhere; }
-.mz-t small { grid-column: 2; color: var(--muted); font-size: var(--fs-xs); }
-.mz-play { grid-row: span 2; width: 28px; height: 28px; border-radius: 50%; background: var(--accent); color: var(--accent-fg); display: grid; place-items: center; font-size: 10px; }
 .mz-empty { color: var(--muted); font-size: var(--fs-sm); }
-#mzSet.off, #mzTracks.off { opacity: .45; }
 .vx-music-badge { position: absolute; top: 8px; right: 8px; z-index: 5; max-width: 80%; padding: 3px 9px; border-radius: var(--r-pill); background: rgba(0, 0, 0, .62); color: #e6c068; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
 #vxFocusPick.quiet button:not([aria-pressed="true"]) { opacity: .65; }
 /* «Кадр по секундах»: the whole frame next to the phone, segments of who is shown, the editor under the filmstrip */
@@ -1757,6 +1740,8 @@
 .vx-quick .vx-tile { position: absolute; inset: auto 0 6px; height: 22px; border: 0; border-radius: 0; background: transparent; font-size: 9px; }
 .vx-quick .vx-tile:not(.vx-t-min, .vx-t-classic, .vx-t-box, .vx-t-neon) { -webkit-text-stroke-width: 1.5px; }
 .vx-screen.sec > .vx-quick, .vx-screen.fs > .vx-quick { display: none; }
+/* «Рамки на кадрі»: the whole frame is on the stage, no phone, so what belongs to the phone does not lie over it */
+.vx-screen:has(> .vx-fed:not([hidden])) > :is(.vx-quick, .vx-safebar) { display: none; }
 @container (max-height: 440px) { .vx-qpic { display: none; } }
 @container (max-width: 560px) { .vx-quick { display: none; } }
 @media (max-width: 900px) { .vx-screen > .vx-safebar { left: 50%; top: 4px; transform: translateX(-50%); flex-direction: row; width: auto; opacity: .92; } .vx-screen > .vx-safebar span { display: none; } }
@@ -1808,7 +1793,6 @@
 .vx-dimrow > .vx-hint { flex: none; }
 .vx-dimrow > .vx-seg { flex: 1; min-width: 0; }
 /* the checkbox title must never overflow its card */
-.fx-card .vx-check { min-width: 0; overflow-wrap: anywhere; }
 .vx-zoom .vx-range > span { display: none; }
 /* inline «label … slider» rows and toggle rows: sentence case, never clipped on a narrow panel */
 .vx-pane .vx-row:has(> .vx-range) > .vx-lbl { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ed-fg); }
@@ -2210,6 +2194,7 @@
 .vx-lay[hidden], .vx-nicks[hidden], .vx-r[hidden], .vx-swr[hidden], .vx-foot [hidden] { display: none; }
 .vx-bgtiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .vx-bgtiles button { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 7px 4px 9px; border: 1.5px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.vx-bg .vx-bgp { height: 28px; }
 .vx-bgtiles button:hover { border-color: var(--ed-muted); }
 .vx-bgp { width: calc(100% - 6px); height: 34px; border-radius: var(--r-sm); background: linear-gradient(120deg, var(--ed-muted), var(--ed-line2)); }
 .vx-bgtiles [data-v="image"] .vx-bgp { background: repeating-linear-gradient(45deg, var(--ed-line) 0 6px, var(--ed-line2) 6px 12px); }
@@ -2232,3 +2217,35 @@
 .vx-foot > button { flex: none; }
 .vx-foot[data-f="auto"] > :not([data-f="auto"]), .vx-foot[data-f="blur"] > :not([data-f="blur"]), .vx-foot[data-f="stream"] > :not([data-f="stream"]) { display: none; }
 @container vxpane (max-width: 356px) { .vx-camr { flex-wrap: wrap; } .vx-camr > .vx-camst { flex: 0 0 calc(100% - 72px); } .vx-bgtiles { gap: 5px; } #editor .vx-bgtiles button { font-size: var(--fs-xs); } .vx-hd small { display: none; } }
+/* «Ефекти»: tiles with the clip's own frame; the sliders of what is on stand right under their row */
+.vx-fxg { display: flex; flex-direction: column; gap: 10px; }
+.vx-fxg[hidden], .vx-fxset[hidden], .vx-fx [hidden], .vx-music [hidden] { display: none; }
+.vx-fxset { display: flex; flex-direction: column; gap: 2px; }
+.vx-setcard.vx-fxset { padding: 8px 14px; }
+.vx-pane:is(.vx-fx, .vx-music) { gap: 14px; }
+.vx-pane:is(.vx-fx, .vx-music) .vx-hint { margin: 0; }
+.vx-pane:is(.vx-fx, .vx-music) .vx-r > :is(span, label):first-child { width: 72px; }
+.vx-fxt button { position: relative; padding: 6px 6px 9px; }
+.vx-fxt button:disabled { opacity: .45; cursor: not-allowed; }
+.vx-fxt button[aria-pressed="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
+#editor .vx-fxt button[aria-pressed="true"] { color: var(--ed-accent-text); }
+.vx-fxt button[aria-pressed="true"]::after { content: "✓"; position: absolute; top: 10px; right: 10px; width: 20px; height: 20px; border-radius: 50%; background: var(--ed-accent); color: var(--ed-accent-ink); font: 800 var(--fs-xs)/20px var(--ed-sans); }
+.vx-fxs { position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--r-sm); background: var(--fx-im, linear-gradient(120deg, var(--ed-muted), var(--ed-line2))) center / cover; }
+.vx-fxs.mir { transform: scaleX(-1); }
+.vx-fxs.hdr { filter: contrast(1.18) saturate(1.08); }
+.vx-fxs:is(.vig, .gr)::after { content: ""; position: absolute; inset: 0; background: var(--fx-vig); }
+.vx-fxs.gr::after { opacity: .5; mix-blend-mode: overlay; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 1.4 0 0 0 -.2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"); }
+#editor .vx-fxin { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-sunk); color: var(--ed-fg); font: 700 var(--fs-md) var(--ed-sans); }
+/* «Музика»: tracks two in a row, «Без музики» first */
+.mz-tracks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.mz-t { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 46px; padding: 0 12px; text-align: left; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); cursor: pointer; font: inherit; }
+.mz-t:hover { border-color: var(--ed-muted); }
+.mz-t[aria-checked="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
+#editor .mz-t[aria-checked="true"] b { color: var(--ed-accent-text); }
+.mz-t:focus-visible { outline: 2px solid var(--ed-accent); outline-offset: 2px; }
+.mz-t b { flex: 1; min-width: 0; font-size: var(--fs-md); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.mz-t small { flex: none; color: var(--ed-muted); font-size: var(--fs-xs); }
+.mz-play, .mz-no { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; }
+.mz-play { background: var(--ed-accent); color: var(--ed-accent-ink); font-size: 10px; }
+.mz-no { background: var(--ed-sunk); color: var(--ed-muted); font-size: var(--fs-md); }
+@container vxpane (max-width: 420px) { .mz-t { padding: 0 8px; gap: 8px; } .mz-t small { display: none; } .vx-fxt button { padding: 4px 4px 7px; } .vx-fxt button[aria-pressed="true"]::after { top: 6px; right: 6px; width: 16px; height: 16px; line-height: 16px; } }
