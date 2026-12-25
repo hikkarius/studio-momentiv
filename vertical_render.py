@@ -446,6 +446,7 @@ def _style_line(name: str, st: CaptionStyle, *, border_style: int = 1, primary: 
 LIGHT_TEXT = ("FFFFFF", "FFF8EC")
 MAX_LINE_W = OUT_W - 2 * 90  # same side margins as the style lines
 HOOK_EM_PLATE, HOOK_EM_OUTLINE = 38.448, 46.116  # the title's letters in the preview: 3.56 / 4.27 % of the frame width (editor.css .vx-hook)
+PLATE_CSS_LINE = 1.1  # the same of «Плашка» (.vx-plate)
 HOOK_CSS_LINE = 1.56  # the preview's title line-height in letter sizes (editor.css .vx-hook)
 HOOK_LINE_W = MAX_LINE_W * 1.05  # the phone preview draws the title ~3% narrower than this measure; a line that fits there must not wrap here
 # «Безпечна зона»: where a social app draws its interface over the video (fractions of the 1080x1920 frame, measured on
@@ -791,25 +792,30 @@ def build_ass(
             events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
 
     if plate and str(plate.get("text") or "").strip():
-        psz = max(24, int(round(54 * float(plate.get("scale") or 1.0))))
+        # the letters are as big as on the phone (editor.css .vx-plate: 5 % of the width × scale, lines 1.1 of it, padding 0.5 of it);
+        # an .ass size is the font's line height, so it is taken times the ratio
+        pem = 54 * float(plate.get("scale") or 1.0)
+        psz = max(24, int(round(pem * line_ratio("Montserrat Black", False))))
         pst = CaptionStyle("plate", "", "Montserrat Black", psz, True, 0, 0, "none", primary=plate["fg"], outline=0, shadow=0)
         styles.append(_style_line("Plate", pst, align=8))
         pwords = _ass_text(str(plate["text"]).strip().upper()).split()
         pw = [text_width(pst.font, False, t, psz) for t in pwords]
         psp = text_width(pst.font, False, " ", psz)
-        ppad = psz * 0.5
+        ppad, pstep = pem * 0.5, pem * PLATE_CSS_LINE
         plines = wrap_lines(pw, psp, OUT_W * 0.86 - 2 * ppad)
         lws = [sum(pw[i] for i in ln) + psp * (len(ln) - 1) for ln in plines]
-        bw, bh = max(lws), len(plines) * float(psz)
+        bw, bh = max(lws), len(plines) * pstep
         cx = OUT_W * max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
         top = OUT_H * max(0.0, min(100.0, float(plate.get("y", 72)))) / 100 - bh / 2
         top = max(ppad, min(OUT_H - bh - ppad, top))
         cx = max(bw / 2 + ppad, min(OUT_W - bw / 2 - ppad, cx))
-        rect = (cx - bw / 2 - ppad, top - ppad * 0.8, cx + bw / 2 + ppad, top + bh + ppad * 0.8)
+        rect = (cx - bw / 2 - ppad, top - ppad, cx + bw / 2 + ppad, top + bh + ppad)
         pa, pb = float(plate.get("start", 0.0)), min(float(plate.get("end", duration)), duration)
-        plates(3, pa, pb, [rect], plate["bg"], 0, (bh + 1.6 * ppad) / 2 * max(0.0, min(1.0, float(plate.get("round", 0.7)))), None, 0)
-        ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(cx)) + "," + str(int(top)) + ")}"
-           + "\\N".join(" ".join(pwords[i] for i in ln) for ln in plines))
+        prad = pem * 1.1 * max(0.0, min(1.0, float(plate.get("round", 0.7))))
+        plates(3, pa, pb, [rect], plate["bg"], 0, min(prad, bh / 2 + ppad, bw / 2 + ppad), None, 0)
+        for li, ln in enumerate(plines):  # one event per row: libass's own line step is the font's, not the preview's
+            ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(round(cx))) + "," + str(int(round(top + li * pstep + (pstep - psz) / 2))) + ")}"
+               + " ".join(pwords[i] for i in ln))
 
     if part_label and part_label.strip():
         pst = CaptionStyle("part", "", "Montserrat Black", 44, True, 0, 0, "none", primary="FFFFFF", outline=0, shadow=0)
@@ -2937,6 +2943,11 @@ def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional
     return hook_fit(text, raw_opts, hook_pos)["lines"]
 
 
+def _text_plate(opts: Dict[str, Any]) -> bool:
+    plate = (opts.get("fx") or {}).get("plate") or {}
+    return bool(plate.get("on")) and not plate.get("img")
+
+
 def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title: str = "", title_only: bool = False) -> str:
     if not subs and not title_only and (opts.get("fx") or {}).get("plate"):
         opts = {**opts, "fx": {**opts["fx"], "plate": None}}  # a plate is a title: the clean video has none
@@ -2946,6 +2957,8 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           # «Два кольори» in one line is coloured now: only clips with this title get a new file
                           **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
+                          # «Плашка» with text is as big as in the preview now: only clips with one get a new file
+                          **({"plate2": True} if _text_plate(opts) else {}),
                           # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
                           **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)

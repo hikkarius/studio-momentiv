@@ -322,3 +322,17 @@ def test_background_own_colours(page, studio, project, monkeypatch):
     page.wait_for_timeout(1000)
     assert _opts()["bg"] == bg
     assert not page.errors
+
+
+def test_filmstrip_forgets_the_previous_background(page, studio, project, monkeypatch):
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    page.click("#vxBgMode button[data-v='color']")
+    corner = "(() => { const t = document.querySelectorAll('#vxTiles canvas'), c = t[t.length - 1]; return c ? [...c.getContext('2d').getImageData(1, 1, 1, 1).data] : []; })()"
+    page.click("#vxBgSw button[data-c1='FFFFFF']")
+    page.wait_for_function(f"{corner}[0] === 255 && {corner}[2] === 255", timeout=20000)
+    page.click("#vxBgMode button[data-v='blur']")  # the corner of the tile is painted over by the blurred picture
+    page.wait_for_function(f"{corner}[0] < 250 || {corner}[1] < 250 || {corner}[2] < 250", timeout=20000)
+    c = page.evaluate(corner)
+    assert not all(205 <= x <= 230 for x in c[:3]), c  # not the old white under the blur's 15 % shade
+    assert not page.errors

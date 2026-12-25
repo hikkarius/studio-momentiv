@@ -47,7 +47,8 @@ VxParts.bg = (K) => {
       const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
       if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
       const sg = sm.getContext("2d");
-      sg.drawImage(v, (sw - vw * s / 24) / 2, (sh - vh * s / 24) / 2, vw * s / 24, vh * s / 24);
+      const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not 1/24 of it
+      sg.drawImage(v, (sw - kw) / 2, (sh - kh) / 2, kw, kh);
       g.imageSmoothingEnabled = true;
       g.drawImage(sm, 0, 0, W, H);
       g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);

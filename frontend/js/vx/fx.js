@@ -136,6 +136,17 @@ VxParts.fx = (K) => {
       pl.addEventListener("pointerup", up);
     });
     pl.addEventListener("click", (e) => e.stopPropagation());
+    if (document.fonts) document.fonts.addEventListener("loadingdone", hugPlate);
+  }
+  /** The plate hugs its longest line, as in the clip: a browser box whose text wraps stays as wide as it is allowed to be. */
+  function hugPlate() {
+    const pl = $("vxPlate");
+    if (pl.hidden || pl.classList.contains("pic")) return;
+    pl.style.width = "";
+    const r = document.createRange();
+    r.selectNodeContents(pl);
+    const lines = [...r.getClientRects()], em = parseFloat(getComputedStyle(pl).fontSize), k = pl.offsetWidth / (pl.getBoundingClientRect().width || 1);
+    if (lines.length > 1 && em) pl.style.width = `${(Math.max(...lines.map((l) => l.width)) * k / em + 1.02).toFixed(3)}em`;  // 1 em = the padding on both sides
   }
   function renderFx() {
     const f = fxOf(st.opts);
@@ -224,6 +235,7 @@ VxParts.fx = (K) => {
       pl.style.color = ["FFFFFF", "E6C068"].includes(p.color) ? "#111" : "#fff";
       pl.style.borderRadius = `${(p.round / 100 * 1.1).toFixed(2)}em`;
       pl.textContent = p.text || st.opts.hook_text || ctx.clip().title || "Текст плашки";
+      hugPlate();
     }
   }
 
