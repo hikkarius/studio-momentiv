@@ -77,6 +77,11 @@ LOOKS = [
     ("plate-three-lines", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня змінила все його життя назавжди", "color": "DD3333", "size": 80, "round": 100, "x": 50, "y": 35}}}),
     ("plate-emoji", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня 😳 змінила все його життя 🫢", "color": "111111", "size": 70, "round": 60, "x": 50, "y": 35}}}),
     ("plate-corner", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня", "color": "DD3333", "size": 40, "round": 70, "x": 100, "y": 0}}}),
+    # fonts whose win and hhea metrics differ: the title stood up to 1 % lower in the clip
+    ("title-anton", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Lo perdió todo en un día", "hook_style": "outline",
+                     "hook_font": "anton", "hook_size": 1.95, "hook_pos": 17}),
+    ("title-bangers", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Le dio todo su dinero a un extraño", "hook_style": "outline",
+                       "hook_font": "bangers", "hook_preset": "oy", "hook_size": 1.95, "hook_pos": 17, "hook_lh": 0.75}),
     ("quick-clean", {"style": "min", "frame": "blur"}),
     ("quick-low", {"style": "ylow", "frame": "blur", "size": 0.75, "pos": 82, "hook": True, "hook_text": "Він усе втратив за один день", "hook_style": "outline",
                    "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),

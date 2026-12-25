@@ -1858,7 +1858,6 @@ const Vertical = (() => {
     $("edVx").classList.toggle("is-list", list);
     $("vxToOne").setAttribute("aria-pressed", String(!list));
     $("vxToList").setAttribute("aria-pressed", String(list));
-    $("vxViewHint").textContent = list ? "Клік по кліпу відкриває його «По одному»." : "Налаштовуєш кліп за кліпом. «Усі разом»: таблиця всіх кліпів.";
     if (remember) { try { localStorage.setItem("studio-vx-view", list ? "all" : "one"); } catch (_) { /* no storage */ } }
     if (list) { flush(); refreshList(); } else { clearTimeout(st.listTimer); onShow(); }
   }

@@ -431,7 +431,7 @@ const Editor = (() => {
     L.innerHTML = "";
     const vis = stripClips();
     const lis = new Map();
-    const roomy = vis.some((i) => trTitle(st.clips[i])); // titles with a translation make the cards tall: there is an empty place under the picture
+    const roomy = vis.some((i) => trTitle(st.clips[i])); // titles with a translation make the cards tall: there is an empty place on the picture
     vis.forEach((i) => {
       const c = st.clips[i];
       const r = c.review_status || "";
