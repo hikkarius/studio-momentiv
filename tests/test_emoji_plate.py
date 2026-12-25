@@ -94,3 +94,12 @@ def test_spanish_titles_keep_only_drawable_emoji():
     raw = json.dumps([{"kind": "шок", "text": "Lo cachó... 👀 \U0001F9B4", "uk": "x"}], ensure_ascii=False)
     assert title_ideas.parse_variants(raw, "es")[0]["text"] == "Lo cachó... 👀"
     assert "👀" in title_ideas.build_prompt("texto", "", "es") and "ТІЛЬКИ з цього набору" in title_ideas.build_prompt("texto", "", "es")
+
+
+def test_text_plate_draws_its_emoji_for_its_own_seconds():
+    plate = {"text": "Пісня 😳", "bg": "DD3333", "fg": "FFFFFF", "scale": 1.2, "round": 0.7, "x": 50, "y": 40, "start": 1.0, "end": 3.0}
+    ass = vr.build_ass([], 5.0, "none", hook="Hola 🫢", hook_sec=None, plate=plate)
+    spec = ep.decode(ass, "Plate")
+    assert [i["k"] for i in spec["items"]] == ["1f633"] and (spec["t0"], spec["t1"]) == (1.0, 3.0)
+    assert [i["k"] for i in ep.decode(ass)["items"]] == ["1fae2"]  # the title keeps its own
+    assert not any(ep.is_mark(c) for c in ass)

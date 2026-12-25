@@ -75,6 +75,8 @@ LOOKS = [
     # «Плашка»: the clip's plate was a third smaller than on the phone
     ("plate-one-line", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня", "color": "DD3333", "size": 55, "round": 70, "x": 50, "y": 40}}}),
     ("plate-three-lines", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня змінила все його життя назавжди", "color": "DD3333", "size": 80, "round": 100, "x": 50, "y": 35}}}),
+    ("plate-emoji", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня 😳 змінила все його життя 🫢", "color": "111111", "size": 70, "round": 60, "x": 50, "y": 35}}}),
+    ("plate-corner", {"style": "one", "frame": "blur", "fx": {"plate": {"on": True, "text": "Одна пісня", "color": "DD3333", "size": 40, "round": 70, "x": 100, "y": 0}}}),
     ("quick-clean", {"style": "min", "frame": "blur"}),
     ("quick-low", {"style": "ylow", "frame": "blur", "size": 0.75, "pos": 82, "hook": True, "hook_text": "Він усе втратив за один день", "hook_style": "outline",
                    "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),

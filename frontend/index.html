@@ -1523,7 +1523,10 @@
                   <div class="vx-bgtiles vx-fxt" id="fxColorPreset" role="group" aria-label="Кольоровий стиль"></div>
                   <div class="vx-setcard vx-fxset" id="fxColorSet" hidden></div>
                 </div>
-                <p class="vx-hint" data-g="look">Натисни ще раз, щоб вимкнути. Чистий 16:9 не змінюється.</p>
+                <div class="vx-foot" data-g="look">
+                  <span class="vx-hint">Натисни ще раз, щоб вимкнути. Чистий 16:9 не змінюється.</span>
+                  <button type="button" class="ed-btn sm" id="fxAll" title="Ефекти цього кліпу стануть такими на всіх кліпах «В роботі» і на нових">Так само на всіх</button>
+                </div>
                 <label data-g="plate" class="vx-check vx-switch"><input type="checkbox" id="fxPlateOn"> Показувати плашку</label>
                 <p class="vx-hint" id="fxPlateOff" data-g="plate">Фраза-акцент на підкладці. Її можна тягнути на телефоні.</p>
                 <div class="vx-fxg" id="fxPlateSet" data-g="plate" hidden>
@@ -1553,6 +1556,10 @@
                     </div>
                   </div>
                 </div>
+                <div class="vx-foot" data-g="plate">
+                  <span class="vx-hint">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="fxPlateAll" title="Плашка цього кліпу (або її відсутність) стане такою на всіх кліпах «В роботі»">Так само на всіх</button>
+                </div>
               </section>
               <section class="vx-pane vx-music" data-t="music" hidden>
                 <h3>Музика</h3>
@@ -1570,6 +1577,10 @@
                   <div class="vx-r"><label for="mzStart">З секунди</label><input type="range" id="mzStart" min="0" max="120" step="1"><input type="text" class="vx-num" id="mzStartV" inputmode="decimal" aria-label="З якої секунди треку почати"></div>
                 </div>
                 <div class="vx-setcard"><label class="vx-swr vx-check"><span><b>Тихіше під голос</b><small>Чути лише в готовому відео</small></span><input type="checkbox" id="mzDuck"></label></div>
+                </div>
+                <div class="vx-foot">
+                  <span class="vx-hint">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="mzAll" title="Музика цього кліпу (або «Без музики») стане такою на всіх кліпах «В роботі»">Так само на всіх</button>
                 </div>
               </section>
             </div>
@@ -1685,6 +1696,7 @@
   <script src="/js/vx/fit.js"></script>
   <script src="/js/vx/bg.js"></script>
   <script src="/js/vx/allframe.js"></script>
+  <script src="/js/vx/allfx.js"></script>
   <script src="/js/vx/crop.js"></script>
   <script src="/js/vx/halves.js"></script>
   <script src="/js/vx/focus.js"></script>

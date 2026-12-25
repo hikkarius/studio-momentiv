@@ -387,6 +387,29 @@ def tok_width(font: str, tok: str, size: float, eside: float = 0.0) -> float:
     return w
 
 
+def emoji_gaps(row: str, words: Sequence[str], font: str, size: float, side: float, x: float, y: float,
+               keys: Sequence[str]) -> Tuple[str, List[Dict[str, Any]]]:
+    """One centred row of a title or a plate with emoji marks → (the row with an invisible gap for each emoji, the pictures to draw).
+    x = the row's left edge, y = the pictures' top, side = their size, keys = emoji_plate.extract()'s."""
+    pics: List[Dict[str, Any]] = []
+    space = text_width(font, False, " ", size)
+    for k, word in enumerate(words):
+        x += space if k else 0.0
+        buf = ""
+        for ch in word + "\0":
+            if ch == "\0" or emoji_plate.is_mark(ch):
+                x += tok_width(font, buf, size) if buf else 0.0
+                buf = ""
+                if ch != "\0":
+                    pics.append({"k": keys[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1), "y": round(y, 1)})
+                    x += side
+            else:
+                buf += ch
+    kx = text_width(font, False, "M", size) or 1.0
+    gap = "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}"
+    return re.sub("[\ue100-\ue1ff]", lambda _m: gap, row), pics
+
+
 def wrap_lines(widths: Sequence[float], space: float, max_w: float) -> List[List[int]]:
     """Greedy line breaking of word widths → lists of word indexes (one list per line)."""
     lines: List[List[int]] = []
@@ -771,22 +794,9 @@ def build_ass(
         for li, row in enumerate(hrows):  # one event per row: libass cannot change the gap between lines of one event
             if hemoji:
                 x = 540 - (sum(hw[i] for i in hlines[li]) + hsp * (len(hlines[li]) - 1)) / 2
-                side = eside
-                for k, i in enumerate(hlines[li]):
-                    x += hsp if k else 0.0
-                    buf = ""
-                    for ch in hwords[i] + "\0":
-                        if ch == "\0" or emoji_plate.is_mark(ch):
-                            x += tok_width(hst.font, buf, hst.size) if buf else 0.0
-                            buf = ""
-                            if ch != "\0":
-                                emo_items.append({"k": hemoji[ord(ch) - emoji_plate.MARK0], "x": round(x, 1), "s": round(side, 1),
-                                                  "y": round(htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - side / 2, 1)})
-                                x += side
-                        else:
-                            buf += ch
-                kx = text_width(hst.font, False, "M", hst.size) or 1.0
-                row = re.sub("[\ue100-\ue1ff]", lambda _m: "{\\alpha&HFF&\\fscx" + str(max(1, int(round(side / kx * 100)))) + "}M{\\alpha&H00&\\fscx100}", row)
+                row, pics = emoji_gaps(row, [hwords[i] for i in hlines[li]], hst.font, hst.size, eside, x,
+                                       htop + li * hpitch + hoff + hlh * (0.5 - emoji_plate.LIFT) - eside / 2, hemoji)
+                emo_items += pics
             ev(5, 0.0, until, "Hook", "{\\an8\\pos(540," + str(int(htop + li * hpitch + hoff)) + ")" + fade + "}" + row)
         if emo_items:
             events.append(emoji_plate.encode(emo_items, 0.0, until, 0.25 if hook_sec is not None else 0.0))
@@ -798,8 +808,10 @@ def build_ass(
         psz = max(24, int(round(pem * line_ratio("Montserrat Black", False))))
         pst = CaptionStyle("plate", "", "Montserrat Black", psz, True, 0, 0, "none", primary=plate["fg"], outline=0, shadow=0)
         styles.append(_style_line("Plate", pst, align=8))
-        pwords = _ass_text(str(plate["text"]).strip().upper()).split()
-        pw = [text_width(pst.font, False, t, psz) for t in pwords]
+        ptext, pemoji = emoji_plate.extract(str(plate["text"]))  # as in the title: gaps here, pictures overlaid later
+        pwords = emoji_plate.glue_marks(_ass_text(ptext).upper().split()) or [""]
+        pside = pem * emoji_plate.EMOJI_EM
+        pw = [tok_width(pst.font, t, psz, pside) for t in pwords]
         psp = text_width(pst.font, False, " ", psz)
         ppad, pstep = pem * 0.5, pem * PLATE_CSS_LINE
         plines = wrap_lines(pw, psp, OUT_W * 0.86 - 2 * ppad)
@@ -813,9 +825,16 @@ def build_ass(
         pa, pb = float(plate.get("start", 0.0)), min(float(plate.get("end", duration)), duration)
         prad = pem * 1.1 * max(0.0, min(1.0, float(plate.get("round", 0.7))))
         plates(3, pa, pb, [rect], plate["bg"], 0, min(prad, bh / 2 + ppad, bw / 2 + ppad), None, 0)
+        plate_pics: List[Dict[str, Any]] = []
         for li, ln in enumerate(plines):  # one event per row: libass's own line step is the font's, not the preview's
-            ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(round(cx))) + "," + str(int(round(top + li * pstep + (pstep - psz) / 2))) + ")}"
-               + " ".join(pwords[i] for i in ln))
+            row, ytop = " ".join(pwords[i] for i in ln), top + li * pstep + (pstep - psz) / 2
+            if pemoji:
+                row, pics = emoji_gaps(row, [pwords[i] for i in ln], pst.font, psz, pside, cx - lws[li] / 2,
+                                       ytop + psz * (0.5 - emoji_plate.LIFT) - pside / 2, pemoji)
+                plate_pics += pics
+            ev(5, pa, pb, "Plate", "{\\an8\\pos(" + str(int(round(cx))) + "," + str(int(round(ytop))) + ")}" + row)
+        if plate_pics:
+            events.append(emoji_plate.encode(plate_pics, pa, pb, 0.0, "Plate"))
 
     if part_label and part_label.strip():
         pst = CaptionStyle("part", "", "Montserrat Black", 44, True, 0, 0, "none", primary="FFFFFF", outline=0, shadow=0)
@@ -2563,6 +2582,10 @@ def render_vertical(
             spec = emoji_plate.decode(ass_text)
             if spec.get("items") and emoji_plate.compose(spec["items"], work / "emoji.png"):
                 emoji_pic = {"t0": spec["t0"], "t1": spec["t1"], "fade": spec.get("fade", 0)}
+            spec = emoji_plate.decode(ass_text, "Plate")  # emoji of a text plate: a whole-frame picture in the place of the plate's own one
+            if not plate_pic and spec.get("items") and emoji_plate.compose(spec["items"], work / "plate_emoji.png"):
+                plate_pic = {"path": str(work / "plate_emoji.png"), "size": 100, "x": 50, "y": 50, "all": False,
+                             "start": spec["t0"], "end": spec["t1"]}
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
         prepare_bg(layout, work)
         fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
@@ -2957,8 +2980,8 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"dp": CaptionStyle.default_pos} if subs and opts.get("pos") is None else {}),
                           # «Два кольори» in one line is coloured now: only clips with this title get a new file
                           **({"duo1": True} if opts.get("hook") and opts.get("hook_style") == "duo" else {}),
-                          # «Плашка» with text is as big as in the preview now: only clips with one get a new file
-                          **({"plate2": True} if _text_plate(opts) else {}),
+                          # «Плашка» with text is as big as in the preview now and draws its emoji: only clips with one get a new file
+                          **({"plate2": 2} if _text_plate(opts) else {}),
                           # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
                           **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
