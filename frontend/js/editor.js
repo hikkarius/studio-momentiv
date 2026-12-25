@@ -573,7 +573,7 @@ const Editor = (() => {
     $("edPromote").hidden = !(c.reserve && !c.review_status);
     $("vxNo").textContent = `№${c.num} · ${durLabel(playLen(c))}${inParts(c) ? " · 2 частини" : ""}${gluePieces(c).length > 1 ? ` · ⛓ ${gluePieces(c).length} кліпи` : ""}`;
     $("vxClipNo").textContent = c.title || "";
-    ["edStatus", "vxStatus", "edStatusT"].forEach((id) => {
+    ["edStatusT", "vxStatus"].forEach((id) => {
       const b = $(id);
       b.dataset.s = c.review_status || "";
       b.querySelector(".ed-sdot").dataset.s = c.review_status || "";
@@ -581,11 +581,13 @@ const Editor = (() => {
     });
     if (c.review_status === "drop" && c.drop_reason) $("edStatusT").querySelector(".ed-sbtn-l").textContent += ` · ${DropReason.label(c.drop_reason)}`;
     const kept = c.review_status === "keep"; // «✓ В роботі» is the most frequent pick: its own button next to the status menu
-    $("edKeep").disabled = kept;
-    $("edKeep").querySelector(".ed-keep-l").textContent = kept ? "Уже в роботі" : "В роботі";
+    if (kept && document.activeElement === $("edKeep")) $("edGoNext").focus({ preventScroll: true });
+    $("edKeep").hidden = kept; // the state by the title says it; the next step is the next clip
+    $("edGoNext").classList.toggle("pri", kept);
     const sig = (c.signals || []).filter((k) => SIGNALS[k])
       .map((k) => `<span class="ed-sig" title="${esc(SIGNALS[k][1])}">${esc(SIGNALS[k][0])}</span>`).join("");
     $("edWhy").innerHTML = (sig ? `<span class="ed-sigs">${sig}</span>` : "") + (c.reason ? `<b>Чому:</b> ${esc(c.reason)}` : "");
+    $("edWhy").title = c.reason || ""; // one line next to the translation: the whole reason on hover
     renderUnclear(c);
     renderStory(c);
     renderTranslation();
@@ -653,7 +655,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const inClip = t >= c.start_sec - 0.05 && t <= c.end_sec + 0.05;
-    $("edTc").innerHTML = inClip ? `<b>${fmt(playPos(c, Math.max(0, t - c.start_sec)))}</b> / ${fmt(playLen(c))}` : `<b>${fmt(t)}</b> поза кліпом`; // what the viewer sees: cut-out parts do not count
+    $("edTc").innerHTML = inClip ? `<b>${fmt(playPos(c, Math.max(0, t - c.start_sec)))}</b> / ${fmt(playLen(c))}` : `<b>${fmt(t)}</b> поза кліпом / ${fmt(playLen(c))}`; // what the viewer sees: cut-out parts do not count
   }
 
   // ─── Ukrainian helper translation (foreign-language videos only; the clip itself stays as is) ───
@@ -944,13 +946,11 @@ const Editor = (() => {
       const px = (width / 100) * W;
       const inside = a < c.end_sec && b > c.start_sec;
       let inner = "";
-      // the first word must fit whole (≈7.5 px a letter + padding); otherwise «…» instead of a chopped word
+      // the first word must fit whole (≈7.5 px a letter + padding); otherwise the card stays empty and the words are in the card above on hover
       const firstFits = px >= 40 && st.words[j0].word.trim().length * 7.5 + 18 <= px;
       if (firstFits) {
         for (let j = j0; j <= j1; j++) inner += `<span class="w" data-j="${j}">${esc(st.words[j].word)}</span> `;
         inner = `<div class="tx">${inner}</div>` + (px >= 56 ? `<small>${fmt(a)}</small>` : "");
-      } else if (px >= 26) {
-        inner = `<div class="tx dots">…</div>`;
       }
       h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}${pick ? (Math.min(b, pick.b) - Math.max(a, pick.a) >= Math.min(b - a, pick.b - pick.a) / 2 ? " lit" : " away") : ""}" data-a="${a}" data-b="${b}"
         style="left:${left}%;width:calc(${width}% - 3px)" title="${fmt(a)} – ${fmt(b)}">${inner}</div>`;
@@ -1041,6 +1041,7 @@ const Editor = (() => {
     // a phrase whose text does not fit gets the full text in a card above the track on hover
     T.querySelectorAll(".phr .tx").forEach((el) => {
       if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.parentElement.classList.add("more");
+      if (el.scrollWidth > el.clientWidth + 1) el.classList.add("fade"); // a long word fades out instead of being chopped
     });
     renderMap();
     drawWave();
@@ -1209,6 +1210,10 @@ const Editor = (() => {
     el.setAttribute("aria-hidden", "true");
     el.innerHTML = h;
     $("edTrack").prepend(el);
+    // the times of the bounds win: a ruler label under one of them is not shown
+    const ems = [...$("edTrack").querySelectorAll(".hd em")].map((x) => x.getBoundingClientRect());
+    const under = [...el.querySelectorAll("b")].filter((b) => { const r = b.getBoundingClientRect(); return ems.some((m) => r.left < m.right + 4 && r.right > m.left - 4); });
+    under.forEach((b) => b.remove());
   }
 
   /** Sound wave behind the words: where people talk, laugh and where it is quiet. */
@@ -1508,7 +1513,7 @@ const Editor = (() => {
     el.textContent = "";
     const a = document.createElement("b");
     a.textContent = `${t.back ? "↶ Скасовано" : "↷ Повернуто"}: ${t.label}`;
-    el.append(a, document.createTextNode(t.text ? ` · ${t.text}` : ""));
+    el.append(a, document.createTextNode((t.text ? ` · ${t.text}` : "") + (t.moved ? ` · було ${durLabel(t.wasLen)}` : "")));
   }
 
   /** Undo / redo of a glue, split or moved seam: the clips of the video go back to the snapshot taken before (or after) it. */
@@ -2500,7 +2505,7 @@ const Editor = (() => {
     } else {
       const b = btn.getBoundingClientRect();
       top = b.top - h - 8 > 8 ? b.top - h - 8 : Math.min(window.innerHeight - h - 8, b.bottom + 8);
-      left = Math.min(b.left, window.innerWidth - w - 8);
+      left = Math.min(btn.classList.contains("ed-actsbtn") ? b.right - w : b.left, window.innerWidth - w - 8); // «⋯» stands at the right end: its menu opens to the left
     }
     m.style.top = `${Math.max(8, top)}px`;
     m.style.left = `${Math.max(8, left)}px`;
@@ -2619,8 +2624,8 @@ const Editor = (() => {
     return PAUSE_MODES[m] ? m : "dense"; // same tempo as the automatic cuts of new clips (studio.auto_pauses)
   }
 
-  // Темп / Мат: two chips under the track open small pop-ups (the old two rows of settings)
-  const POPS = [["edChipTempo", "edPopTempo"], ["edChipMute", "edPopMute"]];
+  // Темп / Мат / «?»: buttons in the row of tools open small pop-ups
+  const POPS = [["edChipTempo", "edPopTempo"], ["edChipMute", "edPopMute"], ["edHelp", "edPopHelp"]];
   function closePops(except) {
     POPS.forEach(([b, p]) => {
       if (p === except) return;
@@ -2662,6 +2667,7 @@ const Editor = (() => {
   function renderLive() {
     const el = $("edOptsLive");
     if (!el) return;
+    $("edTbar").classList.toggle("live", !!(st.cutMode || st.muteMode)); // «✓ Готово» and its hint take the place of the chips
     el.innerHTML = st.cutMode ? `<button type="button" class="ed-act on" data-a="own" aria-pressed="true">✓ Готово</button><span class="hint">Потягни по доріжці, щоб вирізати шматок</span>`
       : st.muteMode ? `<button type="button" class="ed-act on" data-a="mown" aria-pressed="true">✓ Готово</button><span class="hint">Клікай по словах на доріжці: слово без звуку</span>` : "";
   }
@@ -2687,12 +2693,11 @@ const Editor = (() => {
     const base = len(c) - goneOf(c).reduce((t, [a, b]) => t + (b - a), 0); // without the video between glued pieces and the deleted ones
     const rm = base - playLen(c); // the pauses alone
     const gone = removedPieces(c).length > 0;
-    $("edLen").textContent = cutsOf(c).length ? `${fmt1(playLen(c))} с` : durLabel(len(c)); // what really plays, not the length with the cut-out parts
-    if (st.trace && st.trace.clip === c && st.trace.moved) { const s = document.createElement("s"); s.textContent = `було ${durLabel(st.trace.wasLen)}`; $("edLen").append(s); }
+    renderTc(); // the whole length next to «грати» is what really plays, without the cut-out parts
     renderTraceChip();
     const btn = $("edPauses");
     btn.classList.toggle("on", cuts.length > 0);
-    btn.innerHTML = cuts.length ? `${icon("check")}Паузи прибрано · −${fmt1(rm)} с` : `${icon("scissors")}Прибрати паузи`;
+    btn.innerHTML = cuts.length ? `${icon("check")}<span>Паузи <span class="ed-wide">прибрано · </span>−${fmt1(rm)} с</span>` : `${icon("scissors")}Прибрати паузи`;
     const bar = $("edPauseBar");
     const cut = cuts.length > 0 || st.restored.length > 0;
     const mode = pauseMode();
@@ -3367,7 +3372,7 @@ const Editor = (() => {
     let savedSpeed = 1;
     try { savedSpeed = Number(localStorage.getItem("studio-speed")) || 1; } catch (_) { /* no storage */ }
     setSpeed(savedSpeed, false);
-    ["edStatus", "vxStatus", "edStatusT", "edActs", "vxActs"].forEach((id) => $(id).addEventListener("click", (e) => {
+    ["edStatusT", "vxStatus", "edActs", "vxActs"].forEach((id) => $(id).addEventListener("click", (e) => {
       e.stopPropagation();
       if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget, clip(), null, id.endsWith("Acts")); }
     }));
@@ -3448,10 +3453,11 @@ const Editor = (() => {
       if (act === "own") { st.cutMode = false; renderPauses(); }
       else if (act === "mown") { st.muteMode = false; renderMutes(); }
     });
-    document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.id === "edOpts")) closePops(); }); // composedPath: a re-render may have detached the target
+    document.addEventListener("click", (e) => { if (!e.composedPath().some((n) => n.id === "edOpts" || n.classList?.contains("ed-help"))) closePops(); }); // composedPath: a re-render may have detached the target
     document.addEventListener("keydown", (e) => {
-      if (e.key !== "Escape" || $("edPopTempo").hidden && $("edPopMute").hidden) return;
-      const back = $("edPopTempo").contains(document.activeElement) ? $("edChipTempo") : $("edPopMute").contains(document.activeElement) ? $("edChipMute") : null;
+      if (e.key !== "Escape" || POPS.every(([, p]) => $(p).hidden)) return;
+      const own = POPS.find(([, p]) => $(p).contains(document.activeElement));
+      const back = own ? $(own[0]) : null;
       closePops();
       if (back) back.focus({ preventScroll: true });
     });

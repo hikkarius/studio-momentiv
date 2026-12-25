@@ -67,12 +67,12 @@ def test_focus_stays_on_clip_strip_after_pick_and_arrows(page, studio, project):
 
 def test_status_menu_returns_focus_to_its_button(page, studio, project):
     open_editor(page, studio)
-    kfocus(page, "#edStatus")
+    kfocus(page, "#edStatusT")
     page.keyboard.press("Enter")
     page.locator("#edStatusMenu").wait_for(state="visible")
     page.keyboard.press("Escape")
     assert page.locator("#edStatusMenu").is_hidden()
-    assert active(page).startswith("#edStatus|"), active(page)
+    assert active(page).startswith("#edStatusT|"), active(page)
     # pick a status with the keyboard: the menu closes, the focus is on «Статус ▾» again (not on <body>)
     page.keyboard.press("Enter")
     page.locator("#edStatusMenu button[data-s='reserve'], #edStatusMenu button[data-s='keep']").last.focus()

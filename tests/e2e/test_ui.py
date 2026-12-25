@@ -165,8 +165,8 @@ def test_editor_theme_menu(page, studio, project):
 
 def test_status_menu_shelves_and_keys(page, studio, project):
     open_editor(page, studio)
-    assert page.locator("#edStatus").inner_text().startswith("Нове")
-    page.click("#edStatus")  # the menu lists all four statuses
+    assert page.locator("#edStatusT").inner_text().startswith("Нове")
+    page.click("#edStatusT")  # the menu lists all four statuses
     assert page.locator("#edStatusMenu").is_visible()
     assert page.locator("#edStatusMenu button[data-s]").count() == 4
     assert page.locator("#edPromote").is_hidden()  # «⬆ Перенести у «Вірусні»» only for clips from «Запас»
@@ -175,7 +175,7 @@ def test_status_menu_shelves_and_keys(page, studio, project):
     assert page.locator("#edStatusMenu").is_hidden()
     # it left the «Вірусні» shelf, so the next new clip opens by itself; the counters moved
     assert head(page).startswith("№4")
-    assert page.locator("#edStatus").inner_text().startswith("Нове")
+    assert page.locator("#edStatusT").inner_text().startswith("Нове")
     assert page.locator("#edList .ed-row").count() == 3
     assert page.locator("#edCnt_new").inner_text() == "3" and page.locator("#edCnt_keep").inner_text() == "1"
     assert "№2" in page.locator("#edToast").inner_text()

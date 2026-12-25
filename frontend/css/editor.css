@@ -86,7 +86,6 @@
 .ed-speed button:hover { color: var(--ed-fg); background: var(--ed-accent-soft); }
 .ed-speed button[aria-pressed="true"] { background: var(--ed-accent-soft); color: var(--ed-fg); }
 .ed-spacer { flex: 1; }
-.ed-decide { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; flex: 1 1 230px; max-width: 420px; }
 
 /* Clip track under the video (design B «Текст першим»): phrase cards on time, a thin wave with [ ] brackets, a scrollbar */
 .ed-trim { display: flex; flex-direction: column; gap: 6px; margin-top: -4px; }
@@ -103,8 +102,8 @@
 .ed-track .phr.notime .tx { -webkit-line-clamp: 3; }
 .ed-track .phr small { position: absolute; left: 8px; bottom: 3px; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-faint); }
 .ed-track .phr.now small { color: inherit; opacity: .8; }
-/* a card too narrow for even one word: «…», the words are in the card above on hover */
-.ed-track .phr .tx.dots { font-weight: 700; letter-spacing: .05em; }
+/* a word longer than its card fades out; a card too narrow for one word is empty, the words are in the card above on hover */
+.ed-track .phr .tx.fade { -webkit-mask-image: linear-gradient(90deg, var(--black) 65%, transparent); mask-image: linear-gradient(90deg, var(--black) 65%, transparent); }
 .ed-track .phr.in { color: var(--ed-fg); background: var(--ed-accent-soft); border-color: color-mix(in srgb, var(--ed-accent) 45%, transparent); }
 .ed-track .phr.now { background: var(--ed-accent); color: var(--ed-accent-ink); border-color: var(--ed-accent); font-weight: 700; }
 .ed-track .phr.tiny { padding: 0; }
@@ -163,8 +162,6 @@
 /* What Ctrl+Z / Ctrl+Y changed: where the bounds were, and a line next to the length */
 .ed-track .trace { position: absolute; top: calc(var(--wt) - 2px); height: 34px; box-sizing: border-box; z-index: 4; pointer-events: none; border: 1.5px dashed var(--ed-faint); border-radius: var(--r-sm); }
 .ed-track .trace span { position: absolute; left: 4px; top: 36px; font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-faint); white-space: nowrap; }
-.ed-lenrow { display: flex; align-items: center; gap: 8px; min-width: 0; }
-.ed-len s { margin-left: 8px; font-weight: 500; opacity: .6; }
 .ed-chg { font: 500 var(--fs-sm) var(--ed-sans); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 3px 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
 .ed-chg b { color: var(--ed-accent-text); font-weight: 600; }
 .ed-chg[hidden] { display: none; }
@@ -178,10 +175,6 @@
 .ed-map .win::before, .ed-map .win::after { content: ""; position: absolute; top: 0; bottom: 0; width: 8px; cursor: ew-resize; }
 .ed-map .win::before { left: -2px; } .ed-map .win::after { right: -2px; }
 .ed-map .ph { position: absolute; top: 3px; bottom: 3px; width: 2px; margin-left: -1px; background: var(--ed-fg); pointer-events: none; opacity: .7; }
-/* Hint under the track */
-.ed-navrow { display: flex; align-items: center; gap: 12px; }
-.ed-navrow .ed-small { flex: 1; min-width: 0; }
-.ed-navrow kbd { font: 700 var(--fs-xs) var(--ed-mono); border: 1px solid var(--ed-line); border-bottom-width: 2px; border-radius: var(--r-sm); padding: 0 4px; color: var(--ed-muted); background: var(--ed-panel2); }
 /* Zoom: one segmented group [− | + | ⤢] at the right of the top row */
 .ed-zoom { display: inline-flex; border: 1px solid var(--ed-line); border-radius: var(--r-md); overflow: hidden; justify-self: end; }
 .ed-zoom button { min-width: 34px; height: 30px; border: 0; border-right: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); font: 700 var(--fs-md) var(--ed-sans); cursor: pointer; display: grid; place-items: center; padding: 0 8px; }
@@ -460,12 +453,6 @@
 .ed-stage .ed-screen { flex: 1 1 auto; min-height: 140px; width: 100%; aspect-ratio: auto; display: grid; place-items: center; }
 .ed-stage .ed-screen video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
 .ed-trim { margin-top: 0; gap: 5px; }
-.ed-trim-info { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ed-muted); }
-.ed-trim-info .ed-len { justify-self: start; }
-@media (max-width: 640px) { .ed-trim-info { display: flex; flex-wrap: wrap; } .ed-trim-info .ed-zoom { margin-left: auto; } }
-.ed-trim-info b { color: var(--ed-fg); font: 600 var(--fs-md) var(--ed-mono); margin-left: 4px; }
-.ed-len { color: var(--ed-accent-text); background: var(--ed-accent-soft); font: 800 var(--fs-sm) var(--ed-mono); padding: 5px 12px; border-radius: var(--r-pill); white-space: nowrap; }
-.ed-trim .ed-small { font-size: var(--fs-sm); color: var(--ed-faint); }
 .ed-play { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--ed-accent-grad); color: var(--ed-accent-ink); font-size: var(--fs-lg); cursor: pointer; flex: none; display: grid; place-items: center; }
 .ed-play:hover { filter: brightness(1.06); }
 .ed-controls { flex-wrap: nowrap; }
@@ -904,7 +891,6 @@
 #editor .ed-silence.none:disabled { cursor: default; opacity: 1; border-color: transparent; background: none; color: var(--ed-muted); font-weight: 500; }
 
 /* Touch screens have no mouse wheel: the wheel / Ctrl hint under the track is for a mouse only */
-@media (hover: none) { #edTrackHint { display: none; } }
 /* Bigger targets: a switch for «Показувати заголовок», 28 px tall sliders, at least 32 px theme button */
 #vxHookOn { appearance: none; -webkit-appearance: none; flex: none; width: 40px; height: 24px; margin: 0; border-radius: var(--r-pill);
   background: var(--ed-line); position: relative; cursor: pointer; transition: background .15s; }
@@ -1535,7 +1521,7 @@
 .vx-tplbody .vx-tdr-foot { border-top: 1px solid var(--ed-line); padding-top: 12px; align-items: center; }
 @media (max-width: 760px) { .vx-tplbox { grid-template-columns: 1fr; } .vx-tplpv { display: none; } }
 
-/* ═══ Темп / Мат: рядок чипів під доріжкою, налаштування розкриваються вгору ═══ */
+/* ═══ Темп / Мат: чипи в рядку інструментів над доріжкою, налаштування розкриваються вгору ═══ */
 .ed-opts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; position: relative; }
 .ed-dock { position: relative; }
 .ed-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 4px 14px; border-radius: var(--r-pill); border: 1px solid var(--ed-line);
@@ -1607,7 +1593,6 @@
 .ed-optslive .ed-act { display: inline-flex; align-items: center; min-height: 30px; padding: 3px 14px; border-radius: var(--r-pill); border: 1px solid var(--ed-accent);
   background: var(--ed-accent-soft); color: var(--ed-accent-text); font: 700 var(--fs-sm) var(--ed-sans); cursor: pointer; }
 #editor .ed-silence .ed-silence-s { margin-left: 6px; font: 600 var(--fs-sm) var(--ed-mono); opacity: .8; }
-.ed-trim-info .ed-zoom { grid-column: 3; }
 
 /* full-screen preview of the vertical clip («на повну»): only the frame on black, controls fade out after 2 s of no movement */
 .vx-fsbtn { position: absolute; top: 8px; right: 8px; z-index: 5; width: 32px; height: 32px; border-radius: var(--r-md); border: 1px solid rgb(255 255 255 / .3); background: rgb(0 0 0 / .6); color: #fff; display: grid; place-items: center; padding: 0; cursor: pointer; opacity: 0; transition: opacity .15s; }
@@ -2111,3 +2096,70 @@
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
 .ed-saved.under { grid-column: 1; grid-row: 2; place-self: center; padding: 3px 9px; border-radius: var(--r-pill); background: var(--ok-soft); font-size: var(--fs-xs); }
 .ed-row:has(> .under) { grid-template-rows: auto 1fr; } .ed-row:has(> .under) > .ed-rb { grid-column: 2; grid-row: 1 / span 2; }
+
+/* ═══ Крок 1 у порядку: відео → плеєр і рішення → один рядок інструментів → доріжка (макет B, 2026-12-25) ═══
+   One height, one corner; #editor is in the selectors because «#editor button» resets the font and the colour. */
+#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext, .ed-hbtn) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 36px; min-height: 0; padding: 0 13px;
+  border-radius: var(--r-md); font: 600 var(--fs-md)/1 var(--ed-sans); white-space: nowrap; }
+#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext) svg.i { width: 16px; height: 16px; margin: 0; }
+#editor .ed-stage :is(.ed-zoom, .ed-speed) { box-sizing: border-box; height: 36px; margin: 0; flex: none; }
+#editor .ed-stage :is(.ed-zoom, .ed-speed) button { height: 100%; min-width: 36px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+#editor .ed-speed button[aria-pressed="true"] { color: var(--ed-accent-text); }
+#editor .ed-stage .ed-hbtn { width: 36px; padding: 0; border: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); cursor: pointer; }
+#editor .ed-hbtn:hover, #editor .ed-hbtn.open { color: var(--ed-fg); border-color: var(--ed-accent); }
+#editor .ed-play { width: 40px; height: 40px; }
+#editor :is(.ed-play, .ed-bigdl, .ed-keep, .ed-gonext.pri) { color: var(--ed-accent-ink); }
+#editor :is(.ed-bigdl, .ed-keep, .ed-gonext.pri) { font-weight: 700; }
+#editor .ed-gonext.pri { background: var(--ed-accent-grad); border-color: transparent; }
+#editor .ed-gonext.pri:hover { filter: brightness(1.06); }
+#editor .ed-side .ed-btn { font-weight: 600; }
+#editor .ed-side .ed-btn svg.i { margin: 0; width: 16px; height: 16px; }
+/* the state by the title, the score and «⋯» at the right end, as on step 2 */
+#editor .ed-stage-head .ed-sbtn { height: 30px; padding: 0 12px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+#editor .ed-stage-head .ed-actsbtn { width: 36px; min-width: 0; padding: 0; border-width: 1px; border-radius: var(--r-md); font-size: var(--fs-lg); }
+/* the translation and «Чому» share a line; each is whole on hover */
+.ed-sub { display: flex; gap: 4px 18px; margin-top: -4px; min-width: 0; }
+.ed-sub:not(:has(> :not([hidden], :empty))) { display: none; }
+.ed-sub > .ed-tr, .ed-sub > .ed-why { margin: 0; min-width: 0; }
+.ed-sub > .ed-why { -webkit-line-clamp: 2; }
+.ed-sub > .ed-tr:not([hidden], :has(button)), .ed-sub > .ed-tr:not([hidden], :has(button)) + .ed-why:not(:empty) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ed-sub:has(> .ed-tr button) { flex-wrap: wrap; }
+.ed-controls { gap: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--ed-line2); }
+.ed-tc { white-space: nowrap; }
+.ed-controls .ed-chg { flex: 0 1 auto; }
+/* the row of tools; what it lacks in width it saves on words, never on buttons */
+.ed-stage { container: edstage / inline-size; }
+.ed-tbar { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 1px; }
+.ed-tbar .ed-tools { display: inline-flex; gap: 8px; flex: none; }
+.ed-tbar .ed-opts { flex: 1 1 auto; flex-wrap: nowrap; min-width: 0; }
+.ed-tbar .ed-dock { flex: none; }
+.ed-tdiv { flex: none; width: 1px; height: 20px; margin: 0 4px; background: var(--ed-line); }
+#editor .ed-tbar.live .ed-opts > :not(.ed-optslive) { display: none; }
+.ed-optslive { min-width: 0; }
+.ed-optslive:empty { display: none; }
+.ed-optslive .ed-act { flex: none; min-height: 36px; border-radius: var(--r-md); }
+.ed-optslive .hint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#editor .ed-pophelp { width: 340px; min-width: 0; padding: 16px 18px; }
+.ed-pophelp dl { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; margin: 12px 0 0; font-size: var(--fs-sm); }
+.ed-pophelp dt { white-space: nowrap; } .ed-pophelp dd { margin: 0; color: var(--ed-muted); }
+@container edstage (max-width: 1080px) {
+  .ed-tbar kbd, .ed-tdiv, .ed-wide, .ed-tbar .ed-chip > span { display: none; }
+  .ed-pophelp kbd { display: inline; }
+}
+@container edstage (max-width: 860px) {
+  .ed-tbar { gap: 6px; } .ed-tbar .ed-tools, .ed-tbar .ed-opts { gap: 6px; }
+  #editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip) { padding: 0 10px; }
+  #editor .ed-stage #edDelPiece { width: 36px; padding: 0; gap: 0; font-size: 0; }
+}
+@container edstage (max-width: 720px) {
+  .ed-controls { flex-wrap: wrap; }
+  .ed-tbar, .ed-tbar .ed-opts { flex-wrap: wrap; }
+}
+@media (hover: none) { .ed-help { display: none; } }
+@media (max-width: 760px) {
+  .ed-decide { justify-content: flex-end; }
+  .ed-stage-head { flex-wrap: wrap; } .ed-stage-head .ed-htitle { flex: 1 1 55%; } /* the title keeps its own line */
+  .ed-sub { flex-direction: column; }
+  #editor .ed-sub > :is(.ed-tr, .ed-why) { white-space: normal; }
+}
+#editor .ed-optslive .ed-act { padding: 0 14px; border-color: var(--ed-accent); background: var(--ed-accent); color: var(--ed-accent-ink); font: 700 var(--fs-md)/1 var(--ed-sans); }
