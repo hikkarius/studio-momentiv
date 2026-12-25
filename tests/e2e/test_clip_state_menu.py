@@ -85,11 +85,9 @@ def test_menu_with_the_keyboard(page, studio, project):
     page.keyboard.press("ArrowUp")  # from «Нове» round to the last row, «Дії з кліпом…»
     page.keyboard.press("Enter")
     assert page.locator("#edMenuActs").is_visible() and page.locator("#edMenuStates").is_hidden()
-    page.locator("#edSubGlue").focus()
-    page.keyboard.press("ArrowRight")
-    assert page.locator("#edMergeAny").is_visible()
-    page.keyboard.press("Escape")  # out of the submenu, the menu stays
-    assert page.locator("#edStatusMenu").is_visible() and page.locator("#edMergeAny").is_hidden()
+    first = page.evaluate("document.activeElement.id")
+    page.keyboard.press("ArrowDown")
+    assert page.evaluate("document.activeElement.closest('#edMenuActs') !== null && document.activeElement.id") not in (False, first)
     page.keyboard.press("Escape")
     assert page.locator("#edStatusMenu").is_hidden()
     page.locator("#edList .ed-row[aria-current='true']").click(button="right")
@@ -138,7 +136,6 @@ def test_dots_button_holds_the_actions_on_both_steps(page, studio, project):
     assert page.locator("#edMenuPauses").is_visible() and page.locator("#edSubGlue").is_visible()
     assert page.locator("#edMenuStates").is_hidden() and page.locator("#edMenuMore").is_hidden() and page.locator("#edMenuOpen").is_hidden()
     assert page.locator("#edActs").get_attribute("aria-expanded") == "true"
-    page.click("#edSubGlue")  # the pointer opens the submenu, the click keeps it open
     assert page.locator("#edMergeAny").is_visible()
     page.click("#edActs")  # the second click closes it
     assert page.locator("#edStatusMenu").is_hidden()

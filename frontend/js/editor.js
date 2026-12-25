@@ -939,8 +939,10 @@ const Editor = (() => {
     $("edDelPiece").disabled = !pick;
     const gp = partOf(c), gA = gp ? gp.m[0].start_sec : 0, gB = gp ? gp.m[gp.n - 1].end_sec : 0;
     // phrase cards (split at pauses), each laid out on time: the text, then its start time; every word is clickable
+    const cards = [];
     phrasesOf(st.words).forEach(([j0, j1]) => {
       const a = st.words[j0].start, b = st.words[j1].end;
+      cards.push([a, b]);
       if (b < lo || a > hi || inFold((a + b) / 2)) return; // nothing of the video cut out between glued pieces
       const left = p(a), width = Math.max(0.4, p(b) - left);
       const px = (width / 100) * W;
@@ -955,8 +957,10 @@ const Editor = (() => {
       h += `<div class="phr${inside ? " in" : gp && a < gB && b > gA ? " gpart" : ""}${!firstFits ? (px < 26 ? " tiny" : " more") : px < 56 ? " notime" : ""}${pick ? (Math.min(b, pick.b) - Math.max(a, pick.a) >= Math.min(b - a, pick.b - pick.a) / 2 ? " lit" : " away") : ""}" data-a="${a}" data-b="${b}"
         style="left:${left}%;width:calc(${width}% - 3px)" title="${fmt(a)} – ${fmt(b)}">${inner}</div>`;
     });
-    // a cut pause: a small square with ✂ between the phrases, and a hatched band on the wave
+    // a cut pause: a small square with ✂ between the phrases (a thin line under the words when it is inside a phrase), and a hatched band on the wave
     const gapMark = (a, b, cls, data, title) => {
+      const t = (a + b) / 2;
+      if (cards.some(([x, y]) => t > x && t < y)) cls += " in";
       const mid = (p(a) + p(b)) / 2, wpx = Math.max(18, ((p(b) - p(a)) / 100) * W - 4);
       return `<div class="cut${cls}" ${data} style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${title}">✂</div>`
         + `<div class="cutw" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`;
@@ -2019,10 +2023,11 @@ const Editor = (() => {
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
     pop.innerHTML = `<div class="cap">«${esc(w.word)}» · ${fmt(w.start)}</div>
-      <button class="ed-btn" type="button" role="menuitem" data-p="start">⇤ Почати з цього слова</button>
-      <button class="ed-btn" type="button" role="menuitem" data-p="end">Закінчити цим словом ⇥</button>
-      ${inClip ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Слухати звідси</button>` : `<div class="cap">Поза кліпом. Щоб почути, спершу посунь дужку.</div>`}
-      ${/\p{L}/u.test(w.word) ? `<button class="ed-btn" type="button" role="menuitem" data-p="name">✎ Виправити імʼя в усьому відео</button>` : ""}`;
+      ${inClip ? `<button class="ed-btn" type="button" role="menuitem" data-p="play">${icon("play")}Слухати звідси</button>` : ""}
+      <button class="ed-btn" type="button" role="menuitem" data-p="start">${icon("right")}Почати з цього слова</button>
+      <button class="ed-btn" type="button" role="menuitem" data-p="end">${icon("left")}Закінчити цим словом</button>
+      ${inClip ? "" : `<div class="cap">Поза кліпом. Щоб почути, спершу посунь дужку.</div>`}
+      ${/\p{L}/u.test(w.word) ? `<hr><button class="ed-btn" type="button" role="menuitem" data-p="name">${icon("pen")}Виправити імʼя в усьому відео</button>` : ""}`;
     pop.addEventListener("click", (ev) => {
       const a = ev.target.closest("[data-p]")?.dataset.p;
       if (!a) return;
@@ -2130,11 +2135,11 @@ const Editor = (() => {
     pop.className = "ed-wpop";
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
-    pop.innerHTML = `<div class="cap">⛓ Стик · кліп ${k + 1} → кліп ${k + 2}</div>
-      <button class="ed-btn ghost" type="button" role="menuitem" data-p="play">▶ Послухати перехід</button>
-      <button class="ed-btn" type="button" role="menuitem" data-p="unglue">✂ Розʼєднати тут</button>
-      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 1}">🗑 Прибрати кліп ${k + 1} (ліворуч)</button>
-      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 2}">🗑 Прибрати кліп ${k + 2} (праворуч)</button>
+    pop.innerHTML = `<div class="cap">Стик · кліп ${k + 1} → кліп ${k + 2}</div>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="play">${icon("play")}Послухати перехід</button>
+      <button class="ed-btn" type="button" role="menuitem" data-p="unglue">${icon("scissors")}Розʼєднати тут</button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 1}">${icon("trash")}Прибрати кліп ${k + 1} (ліворуч)</button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="drop" data-k="${k + 2}">${icon("trash")}Прибрати кліп ${k + 2} (праворуч)</button>
       <div class="cap">Між ними вирізано ${durLabel(b - a)} відео</div>`;
     const r = el.getBoundingClientRect();
     pop.style.left = `${Math.max(8, Math.min(r.left - 100, window.innerWidth - 240))}px`;
@@ -2159,9 +2164,9 @@ const Editor = (() => {
     pop.className = "ed-wpop ed-markpop";
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
-    pop.innerHTML = `<div class="cap">✂ Розріз · ${fmt(t)}</div>
-      <button class="ed-btn" type="button" role="menuitem" data-p="parts"${short ? " disabled" : ""}><span>⛓ Зробити межею частин (Ч1 | Ч2)<small>${short ? `частина має бути від ${MIN_PIECE} с` : "лише тоді вийде два окремі відео"}</small></span></button>
-      <button class="ed-btn ghost" type="button" role="menuitem" data-p="off">× Прибрати розріз</button>`;
+    pop.innerHTML = `<div class="cap">Розріз · ${fmt(t)}</div>
+      <button class="ed-btn" type="button" role="menuitem" data-p="parts"${short ? " disabled" : ""}>${icon("link")}<span>Зробити межею частин (Ч1 | Ч2)<small>${short ? `частина має бути від ${MIN_PIECE} с` : "лише тоді вийде два окремі відео"}</small></span></button>
+      <button class="ed-btn ghost" type="button" role="menuitem" data-p="off">${icon("close")}Прибрати розріз</button>`;
     $("editor").appendChild(pop);
     pop.style.left = `${Math.max(8, Math.min(x + 8, window.innerWidth - pop.offsetWidth - 8))}px`;
     pop.style.top = `${Math.min(y + 8, window.innerHeight - pop.offsetHeight - 8)}px`;
@@ -2198,10 +2203,10 @@ const Editor = (() => {
     pop.id = "edPop";
     pop.setAttribute("role", "menu");
     pop.innerHTML = `<div class="cap">${fmt(t)}</div>
-      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="piece">✂ Розрізати тут<kbd>Shift + клік</kbd></button>` : ""}
-      ${pc ? `<button class="ed-btn" type="button" role="menuitem" data-p="del">🗑 Видалити цей шматок<kbd>Del</kbd></button>` : ""}
-      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">🗑 Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}
-      ${two ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="split">⛓ Розділити на частини тут<small>Ч1 | Ч2</small></button>` : ""}`;
+      ${inside ? `<button class="ed-btn" type="button" role="menuitem" data-p="piece">${icon("scissors")}Розрізати тут<kbd>Shift + клік</kbd></button>` : ""}
+      ${pc ? `<button class="ed-btn" type="button" role="menuitem" data-p="del">${icon("trash")}Видалити цей шматок<kbd>Del</kbd></button>` : ""}
+      ${cut ? `<button class="ed-btn" type="button" role="menuitem" data-p="cut">${icon("trash")}Викинути цю фразу<small>−${fmt1(b - a)} с</small></button>` : ""}
+      ${two ? `<button class="ed-btn ghost" type="button" role="menuitem" data-p="split">${icon("link")}Розділити на частини тут<small>Ч1 | Ч2</small></button>` : ""}`;
     $("editor").appendChild(pop);
     pop.style.left = `${Math.max(8, Math.min(e.clientX, window.innerWidth - pop.offsetWidth - 8))}px`;
     pop.style.top = `${Math.min(e.clientY + 6, window.innerHeight - pop.offsetHeight - 8)}px`;
@@ -2480,10 +2485,8 @@ const Editor = (() => {
     $("edMergeAny").hidden = st.clips.length < 2;
     $("edSubSplitW").hidden = $("edSplitHere").hidden && $("edSplit2").hidden && $("edSplit3").hidden;
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
-    closeSubmenus();
-    if (nx) $("edMergeNextT").textContent = `№${nx.num} «${nx.title}»`;
-    if (pv) $("edMergePrevT").textContent = `№${pv.num} «${pv.title}»`;
-    const some = [...$("edMenuActs").children].some((el) => !el.hidden);
+    [["edMergeNext", nx], ["edMergePrev", pv]].forEach(([id, o]) => { if (o) { $(id + "T").textContent = `№${o.num}`; $(id).title = `№${o.num} «${o.title}»`; } });
+    const some = [...$("edMenuActs").querySelectorAll("button")].some((b) => !b.hidden);
     if (acts && !some) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
     $("edMenuStates").hidden = acts;
     $("edMenuActs").hidden = !acts;
@@ -2518,10 +2521,8 @@ const Editor = (() => {
     placeStatusMenu();
     menuItems()[0].focus({ preventScroll: true });
   }
-  /** The buttons the arrows walk over: of the open submenu, else of the menu itself. */
-  function menuItems(sub = null) {
-    return [...(sub || $("edStatusMenu")).querySelectorAll("button")].filter((b) => !b.closest("[hidden]") && (sub || !b.closest(".ed-submenu")));
-  }
+  /** The buttons the arrows walk over. */
+  const menuItems = () => [...$("edStatusMenu").querySelectorAll("button")].filter((b) => !b.closest("[hidden]"));
   /** Right mouse button on a clip card, the video or the title row: the clip menu instead of the browser's own. */
   function ctxMenu(e, target) {
     if (!target) return;
@@ -2529,30 +2530,9 @@ const Editor = (() => {
     e.stopPropagation();
     openStatusMenu(null, target, { x: e.clientX, y: e.clientY });
   }
-  /** «✂ Розділити ▸», «⛓ Склеїти ▸»: the long items sit in a fly-out next to the short menu. */
-  function closeSubmenus(except = null) {
-    document.querySelectorAll("#edStatusMenu .ed-subwrap").forEach((w) => {
-      if (w === except) return;
-      w.classList.remove("open", "flip");
-      w.querySelector(":scope > button").setAttribute("aria-expanded", "false");
-    });
-  }
-  function openSubmenu(w, focusFirst = false) {
-    if (!w || w.hidden) return;
-    closeSubmenus(w);
-    w.classList.add("open");
-    w.querySelector(":scope > button").setAttribute("aria-expanded", "true");
-    const sub = w.querySelector(".ed-submenu");
-    w.classList.toggle("flip", $("edStatusMenu").getBoundingClientRect().right + sub.offsetWidth + 8 > window.innerWidth);
-    sub.style.top = "";
-    const over = sub.getBoundingClientRect().bottom + 8 - window.innerHeight; // near the bottom edge it moves up to stay whole
-    if (over > 0) sub.style.top = `${sub.offsetTop - over}px`;
-    if (focusFirst) sub.querySelector("button:not([hidden])")?.focus({ preventScroll: true });
-  }
   function closeStatusMenu() {
     const m = $("edStatusMenu");
     if (!m || m.hidden) return;
-    closeSubmenus();
     const back = m.contains(document.activeElement) ? st.menuBtn : null; // Esc or a pick: the keyboard returns to «Статус ▾»
     m.hidden = true;
     const marked = st.menuClip;
@@ -2640,19 +2620,20 @@ const Editor = (() => {
     pop.style.left = "";
     if (pop.hidden) return;
     // a parent card clips what sticks out: keep the pop-up inside it (scroll when too tall, slide left when too wide)
-    let box = pop.parentElement, limit = window.innerWidth - 8, top = 8;
+    let box = pop.parentElement, limit = window.innerWidth - 8, top = 8, from = 8;
     for (; box && box !== document.body; box = box.parentElement) {
       if (getComputedStyle(box).overflowX !== "visible" || getComputedStyle(box).overflowY !== "visible") {
         const r = box.getBoundingClientRect();
         limit = Math.min(limit, r.right - 8);
         top = Math.max(top, r.top + 6);
+        from = Math.max(from, r.left + 8);
         break;
       }
     }
     const room = chip.getBoundingClientRect().top - 8 - top;
     if (pop.offsetHeight > room) pop.style.maxHeight = Math.max(220, room) + "px";
-    const over = pop.getBoundingClientRect().right - limit;
-    if (over > 0) pop.style.left = -over + "px";
+    const r = pop.getBoundingClientRect();
+    if (r.right > limit) pop.style.left = -Math.min(r.right - limit, r.left - from) + "px";
   }
   function togglePop(chipId, popId) {
     const open = $(popId).hidden;
@@ -2672,16 +2653,13 @@ const Editor = (() => {
       : st.muteMode ? `<button type="button" class="ed-act on" data-a="mown" aria-pressed="true">✓ Готово</button><span class="hint">Клікай по словах на доріжці: слово без звуку</span>` : "";
   }
 
-  /** A pop-up heading: icon, bold title, muted subtitle. */
-  const popHead = (ic, title, sub) => `<div class="edp-ph">${icon(ic)}<b>${title}</b><span>${sub}</span></div>`;
-  /** A row of a pop-up list: icon square, title, one-line subtitle, then a chevron or a real switch. */
-  function popRow({ a, ic, title, sub, sw, on, tip }) {
-    const t = tip ? ` title="${esc(tip)}"` : "";
-    const end = sw ? `<i class="edp-sw${on ? " on" : ""}" aria-hidden="true"></i>` : `<span class="edp-go" aria-hidden="true">${icon("chevr")}</span>`;
+  /** A row of a pop-up: icon, name, then a chevron or a real switch; the explanation is in the tooltip. */
+  function popRow({ a, ic, title, sw, on, go, tip }) {
+    const end = sw ? `<i class="edp-sw${on ? " on" : ""}" aria-hidden="true"></i>` : go ? `<span class="edp-go" aria-hidden="true">${icon("chevr")}</span>` : "";
     const role = sw ? ` role="switch" aria-checked="${!!on}"` : "";
-    return `<button type="button" class="edp-row" data-a="${a}"${role}${t}><span class="edp-ric">${ic}</span><span class="edp-rt"><b>${title}</b><small>${sub}</small></span>${end}</button>`;
+    return `<button type="button" class="edp-row" data-a="${a}"${role}${tip ? ` title="${esc(tip)}"` : ""}><span class="edp-ric">${ic}</span><b>${title}</b>${end}</button>`;
   }
-  const undoPill = (a, label) => `<button type="button" class="edp-undo" data-a="${a}">${icon("undo")}${label}</button>`;
+  const undoLink = (a, label) => `<button type="button" class="edp-undo" data-a="${a}">${icon("undo")}${label}</button>`;
 
   function renderPauses() {
     const c = clip();
@@ -2714,28 +2692,22 @@ const Editor = (() => {
     if (!cuts.length && !off && !none && pvm && pvm.count) btn.innerHTML += ` <small class="ed-silence-s">−${fmt1(pvm.removed_sec)} с</small>`;
     $("edChipTempoV").textContent = off ? "вимкнено" : none ? "пауз немає" : PAUSE_MODES[mode].label;
     renderLive();
-    const word = (n) => (n === 1 ? "паузу" : n > 1 && n < 5 ? "паузи" : "пауз");
-    const head = popHead("scissors", "Паузи", "скільки тиші лишати між словами");
-    const tg = saved.length ? popRow({ a: "toggle", ic: icon("scissors"), title: "Вирізати паузи", sub: off ? "вимкнено: кліп іде цілий, вирізки збережено" : "вирізки діють; вимкни, щоб кліп ішов цілий", sw: true, on: !off,
-      tip: off ? "Увімкнути: вирізки знову діють" : "Вимкнути: кліп піде цілий, вирізки збережуться" }) : "";
-    const own = popRow({ a: "own", ic: icon("scissors"), title: st.cutMode ? "✓ Готово" : "Своя вирізка", sub: "виділи шматок на доріжці, і він буде вирізаний", tip: "Виділи мишкою шматок на доріжці, і він буде вирізаний" });
-    const fillerRow = fl.length ? popRow({ a: "fillers", ic: "е", title: "Вирізати «еее / ааа»", sub: `знайдено ${fl.length} ${fl.length === 1 ? "звук-паразит" : fl.length < 5 ? "звуки-паразити" : "звуків-паразитів"}`,
-      tip: `Звуки-паразити з тексту: ${fl.map((f) => f.text).join(", ")}` }) : "";
+    const sw = !none || saved.length ? popRow({ a: saved.length ? "toggle" : "cut", ic: icon("clock"), title: "Вирізати паузи", sw: true, on: cuts.length > 0,
+      tip: cuts.length ? "Вимкнути: кліп піде цілий, вирізки збережуться" : off ? "Увімкнути: вирізки знову діють" : "Вирізати довгі паузи всередині кліпу" }) : "";
     if (off) {
-      bar.innerHTML = head + `<div class="edp-rows">${tg}</div><p class="edp-note">Кліп іде цілий. Вирізки збережено: увімкни, щоб повернути.</p>`;
+      bar.innerHTML = `<div class="edp-rows">${sw}</div><p class="edp-note">Кліп іде цілий, вирізки збережено.</p>`;
     } else {
-      const cards = none ? `<p class="edp-note">Довгих пауз немає: кліп і так іде щільно.</p>` : `<div class="edp-cards${cuts.length ? " compact" : ""}" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
-        const r = pv && pv[k];
-        return `<button type="button" class="edp-card" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}"><b>${m.label}</b><span class="n">${r && r.count ? "−" + fmt1(r.removed_sec) : "0"} с</span><small>${m.hint}</small></button>`;
+      const own = popRow({ a: "own", ic: icon("scissors"), title: "Своя вирізка", go: true, tip: "Виділи мишкою шматок на доріжці, і він буде вирізаний" });
+      const fillerRow = fl.length ? popRow({ a: "fillers", ic: "е", title: `Вирізати «еее / ааа» · ${fl.length}`, tip: `Звуки-паразити з тексту: ${fl.map((f) => f.text).join(", ")}` }) : "";
+      const seg = none ? `<p class="edp-note">Довгих пауз немає: кліп і так іде щільно.</p>` : `<div class="edp-seg" role="group" aria-label="Темп: наскільки різати паузи">${Object.entries(PAUSE_MODES).map(([k, m]) => {
+        const can = pv && pv[k] ? pv[k].removed_sec : 0;
+        const now = k === mode && cuts.length ? rm : can; // the picked tempo shows what is really cut, like the button beside: the author may have moved the bounds or given a pause back
+        const again = now !== can && fmt1(now) !== fmt1(can) ? `. Клік: порахувати паузи заново, буде −${fmt1(can)} с` : "";
+        return `<button type="button" data-m="${k}" aria-pressed="${k === mode}" title="${m.label}: ${m.hint}${again}"><b>${m.label}</b><small>${now ? "−" + fmt1(now) : "0"} с</small></button>`;
       }).join("")}</div>`;
-      const cutBtn = none ? "" : cuts.length
-        ? `<button type="button" class="edp-cutbtn" data-a="cut" disabled>${icon("check")}Паузи прибрано · −${fmt1(rm)} с</button>`
-        : `<button type="button" class="edp-cutbtn" data-a="cut">${icon("scissors")}Прибрати паузи</button>`;
       const after = cuts.length ? base - rm : pvm && pvm.count ? base - pvm.removed_sec : null;
-      const sum = after === null ? "" : `<p class="edp-sum">Кліп стане <b>${fmt1(after)} с</b> замість ${fmt1(base)} с</p>`;
-      const result = cut && cuts.length ? `<div class="edp-resrow"><span>прибрано <b>${cuts.length} ${word(cuts.length)} · −${fmt1(rm)} с</b></span>${undoPill("all", "Повернути все")}</div>` : "";
-      bar.innerHTML = head + cards + cutBtn + (cuts.length ? "" : sum) + result + `<div class="edp-rows">${own}${fillerRow}${tg}</div>`
-        + (st.cutMode ? `<p class="edp-note">Потягни по доріжці, щоб вирізати шматок</p>` : "");
+      const sum = after === null ? "" : `<div class="edp-sum"><span>${cuts.length ? "" : "стане "}<b>${fmt1(after)} с</b> замість ${fmt1(base)} с</span>${cuts.length ? undoLink("all", "Повернути все") : ""}</div>`;
+      bar.innerHTML = seg + sum + `<div class="edp-rows">${own}${fillerRow}${sw}</div>`;
     }
     const nMu = mutesOf(c).length;
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
@@ -2775,25 +2747,20 @@ const Editor = (() => {
     $("edChipMute").classList.toggle("on", saved.length > 0 && !off);
     renderLive();
     const n = (kind) => saved.filter((m) => m[2] === kind).length;
-    const head = popHead("volume-x", "Звук", "захист від бану й тіньового бану");
-    const tg = saved.length ? popRow({ a: "mtoggle", ic: icon("volume-x"), title: "Слова заглушати", sub: off ? "вимкнено: звук цілий, мітки збережено" : "вимкни, щоб звук лишився цілий, мітки збережуться", sw: true, on: !off,
+    const tg = saved.length ? popRow({ a: "mtoggle", ic: icon("volume-x"), title: "Слова без звуку", sw: true, on: !off,
       tip: off ? "Увімкнути: слова знову без звуку" : "Вимкнути: звук лишається цілий, мітки збережуться" }) : "";
     bar.hidden = false;
-    if (off) { bar.innerHTML = head + `<div class="edp-rows">${tg}</div><p class="edp-note">Звук цілий. Мітки збережено: увімкни, щоб слова знову були без звуку.</p>`; return; }
-    const risky = muteRisky();
-    const rows = popRow({ a: "mdetect", ic: icon("volume-x"), title: saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене", sub: "слова беруться з тексту, звук глушиться, у субтитрах зірочки",
+    if (off) { bar.innerHTML = `<div class="edp-rows">${tg}</div><p class="edp-note">Звук цілий, мітки збережено.</p>`; return; }
+    const rows = popRow({ a: "mdetect", ic: icon("search"), title: saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене",
         tip: "ШІ не потрібен: слова беруться з транскрипції з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)" })
-      + popRow({ a: "mrisky", ic: icon("alert"), title: "Небезпечні теми", sub: "наркотики, вбивство, самогубство, терор", sw: true, on: risky,
-        tip: "Окрім мату глушити й слова, за які карають TikTok і YouTube" })
-      + popRow({ a: "mown", ic: icon("plus"), title: st.muteMode ? "✓ Готово" : "Слова вручну", sub: "клікай по словах на доріжці", tip: "Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться" })
+      + popRow({ a: "mown", ic: icon("plus"), title: "Слова вручну", go: true, tip: "Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться" })
+      + popRow({ a: "mrisky", ic: icon("alert"), title: "Разом із небезпечними темами", sw: true, on: muteRisky(),
+        tip: "Окрім мату глушити й слова, за які карають TikTok і YouTube: наркотики, вбивство, самогубство, терор" })
       + tg;
     const wd = saved.length === 1 ? "слово" : saved.length < 5 ? "слова" : "слів";
-    const info = saved.length
-      ? `Без звуку <b>${saved.length} ${wd}</b>: мат ${n("swear")}, небезпечних ${n("risky")}, своїх ${n("own")}. Клік по 🔇 на доріжці повертає звук.`
-      : "Це порада, не гарантія: мат і слова-тригери будуть без звуку, але правила платформ змінюються.";
-    bar.innerHTML = head + `<div class="edp-rows">${rows}</div><div class="edp-infocard">${icon("info")}<span>${info}</span></div>`
-      + (saved.length ? `<div class="edp-resrow end">${undoPill("mall", "Прибрати все")}</div>` : "")
-      + (st.muteMode ? `<p class="edp-note">Клікай по словах на доріжці</p>` : "");
+    const kinds = [["мат", "swear"], ["небезпечних", "risky"], ["своїх", "own"]].filter(([, k]) => n(k)).map(([t, k]) => `${t} ${n(k)}`).join(", ");
+    bar.innerHTML = (saved.length ? `<div class="edp-sum"><span>Без звуку <b>${saved.length} ${wd}</b>${kinds ? `: ${kinds}` : ""}</span>${undoLink("mall", "Прибрати все")}</div>` : "")
+      + `<div class="edp-rows">${rows}</div><p class="edp-note">${saved.length ? "Клік по мітці на доріжці повертає звук." : "У субтитрах слово буде зірочками."} Правила платформ змінюються, тож це порада, не гарантія.</p>`;
   }
 
   async function saveMutes(c, mutes, msg) {
@@ -2840,7 +2807,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     const btn = $("edMuteBar").querySelector("[data-a='mdetect']");
-    if (btn) { btn.disabled = true; const t = btn.querySelector(".edp-rt b"); if (t) t.textContent = "Шукаю слова…"; }
+    if (btn) { btn.disabled = true; const t = btn.querySelector("b"); if (t) t.textContent = "Шукаю слова…"; }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/mutes/detect`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky() }),
@@ -3386,8 +3353,6 @@ const Editor = (() => {
       if (e.target.closest("#edMenuMore")) { showActions(); return; }
       const sp = e.target.closest("[data-split]");
       if (sp) { reshape(`/api/projects/${encodeURIComponent(st.project.id)}/clips/${target.clip_index}/split`, { parts: Number(sp.dataset.split) }, `Розділено на ${sp.dataset.split} частини`); return; }
-      const par = e.target.closest(".ed-subwrap > button");
-      if (par) { openSubmenu(par.parentElement); return; } // the pointer has opened it already: a click must not close it
       if (e.target.closest("#edMergeAny")) {
         const r = $("edStatusMenu").getBoundingClientRect();
         closeStatusMenu();
@@ -3413,12 +3378,9 @@ const Editor = (() => {
     $("vxPhone").addEventListener("contextmenu", (e) => ctxMenu(e, clip()));
     $("edStatusMenu").addEventListener("keydown", (e) => {
       const act = document.activeElement;
-      const inSub = act && act.closest(".ed-submenu");
-      const items = menuItems(inSub);
+      const items = menuItems();
       const i = items.indexOf(act);
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
-      else if (e.key === "ArrowRight" && act && act.parentElement?.classList.contains("ed-subwrap")) { e.preventDefault(); e.stopPropagation(); openSubmenu(act.parentElement, true); }
-      else if ((e.key === "ArrowLeft" || (e.key === "Escape" && !st.menuBtn)) && inSub) { e.preventDefault(); e.stopPropagation(); const w = inSub.parentElement; closeSubmenus(); w.querySelector(":scope > button").focus({ preventScroll: true }); }
       else if (e.key === "Tab") closeStatusMenu();
     });
     $("edMergePick").addEventListener("click", (e) => {
@@ -3434,10 +3396,6 @@ const Editor = (() => {
       const i = items.indexOf(document.activeElement);
       if (e.key === "Escape") { e.stopPropagation(); closeMergePick(); }
       else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && items.length) { e.preventDefault(); e.stopPropagation(); items[(i + (e.key === "ArrowDown" ? 1 : items.length - 1)) % items.length].focus(); }
-    });
-    $("edStatusMenu").addEventListener("mouseover", (e) => {
-      const w = e.target.closest(".ed-subwrap");
-      if (w) { if (!w.classList.contains("open")) openSubmenu(w); } else if (e.target.closest(".mi, button")) closeSubmenus();
     });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edMergePick") && !e.target.closest("#edStatusMenu")) closeMergePick(); });
     document.addEventListener("click", (e) => { if (!e.target.closest("#edStatusMenu")) closeStatusMenu(); });

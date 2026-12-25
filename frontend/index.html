@@ -1697,26 +1697,24 @@
       <hr id="edMenuHr">
       <button type="button" role="menuitem" id="edMenuMore"><span class="ed-dots" aria-hidden="true">⋯</span><span><b>Дії з кліпом…</b></span></button>
       <div id="edMenuActs">
-      <button type="button" role="menuitem" id="edMenuOpen" hidden><i class="ed-sdot" data-s=""></i><span><b>Відкрити кліп</b></span></button>
-      <div class="ed-subwrap" id="edSubSplitW" hidden>
-        <button type="button" role="menuitem" aria-haspopup="true" aria-expanded="false" id="edSubSplit"><i class="ed-sdot" data-s=""></i><span><b>⛓ Розділити на частини</b></span><em class="ed-chev">▸</em></button>
-        <div class="ed-submenu" role="menu">
-        <button type="button" role="menuitem" id="edSplitHere" hidden><i class="ed-sdot" data-s=""></i><span><b>Тут, де стоїть плеєр</b><small>вийде два окремі відео: Ч1 і Ч2</small></span></button>
-        <button type="button" role="menuitem" id="edSplit2" data-split="2" hidden><i class="ed-sdot" data-s=""></i><span><b>На 2 частини</b><small>по паузі між реченнями</small></span></button>
-        <button type="button" role="menuitem" id="edSplit3" data-split="3" hidden><i class="ed-sdot" data-s=""></i><span><b>На 3 частини</b><small>по паузах між реченнями</small></span></button>
-        </div>
+      <button type="button" role="menuitem" id="edMenuOpen" hidden><svg class="i" aria-hidden="true"><use href="#i-play"/></svg><b>Відкрити кліп</b></button>
+      <div class="ed-mgroup" role="group" aria-labelledby="edSubSplit" id="edSubSplitW" hidden>
+        <div class="cap" id="edSubSplit">Розділити на частини</div>
+        <button type="button" role="menuitem" id="edSplitHere" title="Вийде два окремі відео: Ч1 і Ч2" hidden><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg><b>Тут, де стоїть плеєр</b></button>
+        <button type="button" role="menuitem" id="edSplit2" data-split="2" title="По паузі між реченнями" hidden><i class="gap"></i><b>На 2 частини</b></button>
+        <button type="button" role="menuitem" id="edSplit3" data-split="3" title="По паузах між реченнями" hidden><i class="gap"></i><b>На 3 частини</b></button>
       </div>
-      <div class="ed-subwrap" id="edSubGlueW" hidden>
-        <button type="button" role="menuitem" aria-haspopup="true" aria-expanded="false" id="edSubGlue"><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти</b></span><em class="ed-chev">▸</em></button>
-        <div class="ed-submenu" role="menu">
-        <button type="button" role="menuitem" id="edMergeNext" hidden><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти з наступним</b><small id="edMergeNextT"></small></span></button>
-        <button type="button" role="menuitem" id="edMergePrev" hidden><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти з попереднім</b><small id="edMergePrevT"></small></span></button>
-        <button type="button" role="menuitem" id="edMergeAny" hidden><i class="ed-sdot" data-s=""></i><span><b>⛓ Склеїти з іншим кліпом…</b><small>обери будь-який із цього відео</small></span></button>
-        </div>
+      <div class="ed-mgroup" role="group" aria-labelledby="edSubGlue" id="edSubGlueW" hidden>
+        <div class="cap" id="edSubGlue">Склеїти</div>
+        <button type="button" role="menuitem" id="edMergeNext" hidden><svg class="i" aria-hidden="true"><use href="#i-link"/></svg><b>З наступним</b><small id="edMergeNextT"></small></button>
+        <button type="button" role="menuitem" id="edMergePrev" hidden><i class="gap"></i><b>З попереднім</b><small id="edMergePrevT"></small></button>
+        <button type="button" role="menuitem" id="edMergeAny" title="Обери будь-який із цього відео" hidden><i class="gap"></i><b>З іншим кліпом…</b></button>
       </div>
-      <button type="button" role="menuitem" id="edMenuUnglue" hidden><i class="ed-sdot" data-s=""></i><span><b>✂ Розʼєднати</b><small id="edMenuUnglueT"></small></span></button>
-      <button type="button" role="menuitem" id="edMenuPauses" hidden><i class="ed-sdot" data-s=""></i><span><b>⏱ Прибрати паузи</b></span></button>
-      <button type="button" role="menuitem" id="edPromote" hidden><i class="ed-sdot" data-s=""></i><span><b>⬆ Перенести у «Вірусні»</b><small>із запасу в головну полицю</small></span></button>
+      <div class="ed-mgroup">
+        <button type="button" role="menuitem" id="edMenuUnglue" hidden><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg><b>Розʼєднати</b><small id="edMenuUnglueT"></small></button>
+        <button type="button" role="menuitem" id="edMenuPauses" hidden><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><b>Прибрати паузи</b></button>
+        <button type="button" role="menuitem" id="edPromote" title="Із запасу в головну полицю" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><b>Перенести у «Вірусні»</b></button>
+      </div>
       </div>
     </div>
   </section>
