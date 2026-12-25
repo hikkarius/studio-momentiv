@@ -69,7 +69,7 @@ def test_typed_size_and_height_of_the_subtitles(page, studio, project):
     page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")
     page.click("#vxCaps button[data-v='low']")
     assert page.evaluate("getComputedStyle(document.getElementById('vxCap')).textTransform") == "none"
-    assert page.evaluate("(t => t === t.toLowerCase())(document.getElementById('vxCap').innerText)")
+    page.wait_for_function("(t => t.trim() && t === t.toLowerCase())(document.getElementById('vxCap').innerText)")  # repainted on the next frame
     assert not page.errors
 
 
