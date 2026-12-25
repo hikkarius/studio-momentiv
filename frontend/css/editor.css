@@ -543,6 +543,7 @@
 #editor.is-vx .ed-prog .ed-stat { display: none; }
 #editor.is-vx .ed-shelf[data-f="new"], #editor.is-vx .ed-shelf[data-f="reserve"] { display: none; } /* step 2: only the shelves a clip can come back from */
 #editor.is-vx .ed-prog .ed-stat-vx { display: flex; flex-direction: row; align-items: center; gap: 8px; box-sizing: border-box; height: 44px; }
+#editor.is-vx .ed-prog, #editor.is-vx .ed-prog .ed-stat-vx { flex-shrink: 0; white-space: nowrap; }  /* a long video title gives way, not this */
 .ed-stat-vx b { font-size: var(--fs-md); }
 #edVx { padding: 0; overflow: hidden; }
 .vx-empty { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; padding: 32px; text-align: center; }
