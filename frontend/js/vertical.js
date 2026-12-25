@@ -778,7 +778,7 @@ const Vertical = (() => {
 
 
   // ─── «Ефекти»: mirror, 4K HDR, vignette, colour, grain, plate: frontend/js/vx/fx.js ───
-  let fxOf, buildFx, renderFx;
+  let fxOf, buildFx, renderFx, platePaint;
   // ─── «Музика»: a quiet track under the speech: frontend/js/vx/music.js ───
   let buildMusic, renderMusic;
   // ─── «Весь кадр»: the picture moved and zoomed by hand: frontend/js/vx/fit.js ───
@@ -1437,6 +1437,7 @@ const Vertical = (() => {
     const el = $("vxCap");
     const s = styleOf(st.opts.style);
     $("vxHook").hidden = !(st.opts.hook && (st.opts.hook_full || t < (st.opts.hook_sec === 5 ? 5 : 3)));
+    platePaint(t);
     // a long story in «2 частини»: each part gets «Частина N/2» in the corner (the render draws it the same)
     const c = ctx.clip();
     const parts = c && c.kind === "story" && c.story_view === "parts";
@@ -2101,7 +2102,7 @@ const Vertical = (() => {
     // the tabs' own parts (frontend/js/vx/*.js): built once, with the kit of shared state and helpers
     const K = { ctx, syncColors };
     Object.assign(K, { $, FONTS, STYLES, TEMPLATE_FIELDS, TILE, escapeText, flush, kept, lookPos, onClip, paintPhoneLook, renderWordChips, save, setOpt, st, startLoop, streamVideos, styleOf, writeTemplate});
-    ({ fxOf, buildFx, renderFx } = VxParts.fx(K));
+    ({ fxOf, buildFx, renderFx, platePaint } = VxParts.fx(K));
     Object.assign(K, { fxOf, buildFx, renderFx });
     ({ buildMusic, renderMusic } = VxParts.music(K));
     Object.assign(K, { buildMusic, renderMusic });
@@ -2130,6 +2131,7 @@ const Vertical = (() => {
     Object.assign(K, { bgOf, drawBg, renderBg, setBg, uploadBg });
     Object.assign(K, { optsFor });
     allFrame = VxParts.allframe(K);
+    VxParts.allfx(K);
     ({ HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel } = VxParts.halves(K));
     Object.assign(K, { HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel });
     ({ focusAt, renderFocus, setFocus, setFocusList, soloDefault } = VxParts.focus(K));

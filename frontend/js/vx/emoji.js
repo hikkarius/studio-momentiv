@@ -75,6 +75,7 @@ VxParts.emoji = (K) => {
     $("vxEmoGrid").addEventListener("click", (e) => { const b = e.target.closest("button[data-c]"); if (b) insert(b.dataset.c); });
     document.addEventListener("click", (e) => { if (!$("vxEmoPanel").hidden && !e.target.closest(".vx-emo-row")) toggle(false); });
     K.repaintHook && K.repaintHook(); // the set is loaded: pictures instead of nothing
+    if (K.st && K.st.opts && K.renderFx) K.renderFx(); // and on the plate
   }
   init();
   return { emojiHtml, key };
