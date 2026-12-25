@@ -64,7 +64,7 @@ const Vertical = (() => {
   let ctx = null;
   const st = { opts: null, plan: null, planKey: "", words: [], loading: false, raf: 0, saveTimer: null, pending: null, selWord: null, capKey: "",
     half: {}, halfTimer: null, bgImg: null, stream: null, streamPid: "", autoPid: "", sel: null, view: "phone", drag: null, live: null, gesture: null, suppressClick: false, wheelTimer: null, spMemo: null,
-    ideasBusy: null, ideasAsked: new Set(), wishDrafts: new Map(), wishStep: new Map(), tsel: null, tselTimer: 0, templates: [], status: new Map(), batch: null, listTimer: 0, listZip: null, viewRestored: false };
+    ideasBusy: null, ideasAsked: new Set(), wishDrafts: new Map(), wishStep: new Map(), tsel: null, tselTimer: 0, templates: [] };
 
   // What each style tile shows: one short phrase drawn in that style
   const TILE = { none: "<i>без тексту</i>", hl: "ЦЕ <i>ВОНО</i>", kar: "<i>ЦЕ</i> ВОНО", one: "ВОНО", box: "<i>Це воно</i>", gold: "ЦЕ <i>ВОНО</i>", min: "це воно", pop: "ЦЕ <i>ВОНО</i>", neon: "<i>ЦЕ</i> ВОНО", pod: "<i>ЦЕ</i> ВОНО", classic: "<i>Це <u>воно</u></i>", yellow: "ЦЕ <i>ВОНО</i>", ylow: "це <i>воно</i>" };
@@ -1842,41 +1842,16 @@ const Vertical = (() => {
   // «Скачати … ▾», the menu and the progress of every download: frontend/js/vx/dl.js
   let paintDl, wireDl;
   // «Вибрати кілька»: pick clips on the strip or in the list and download them together: frontend/js/vx/pick.js
-  let paintPick = () => {}, pickState = () => false, pickMenu = () => false;
+  let paintReady = () => {}, paintPick = () => {}, pickState = () => false, pickMenu = () => false;
 
   // ─── «Заголовок»: three title ideas from the AI: frontend/js/vx/ideas.js ───
   let renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen;
   // ─── Emoji in the title: the same pictures as the render, and the picker: frontend/js/vx/emoji.js ───
   let emojiHtml = escapeText;
   // ─── «Шаблони»: named looks, offered per framing: frontend/js/vx/tpl.js ───
-  let clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd;
-  // ─── «Усі разом»: every clip «В роботі» as a row ───────────────────────────
+  let clipMode, tplMode, tplMatch, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd;
+  // ─── Several clips «В роботі» at once ──────────────────────────────────────
   const kept = () => ctx.clips().filter((c) => c.review_status === "keep").sort((a, b) => (b.rank_score ?? 0) - (a.rank_score ?? 0));
-  const isList = () => !$("vxList").hidden;
-  function setListView(list, remember = true) {
-    $("vxList").hidden = !list;
-    $("edVx").classList.toggle("is-list", list);
-    $("vxToOne").setAttribute("aria-pressed", String(!list));
-    $("vxToList").setAttribute("aria-pressed", String(list));
-    if (remember) { try { localStorage.setItem("studio-vx-view", list ? "all" : "one"); } catch (_) { /* no storage */ } }
-    if (list) { flush(); refreshList(); } else { clearTimeout(st.listTimer); onShow(); }
-  }
-  async function refreshList() {
-    clearTimeout(st.listTimer);
-    if (!isList() || $("edVx").hidden) return;
-    try {
-      const r = await ctx.api(`/api/projects/${ctx.pid()}/vertical-status`);
-      st.status = new Map(r.clips.map((x) => [x.clip_index, x]));
-      st.batch = r.job;
-      // a finished «Зробити …» that skipped clips: the server tells it once, here
-      if (r.job && r.job.status !== "running") {
-        if (r.job.status === "failed") ctx.toast("Не вдалося зробити кліпи: " + (r.job.error || ""), true);
-        else if ((r.job.failed || []).length) ctx.toast(failedNote(r.job.failed), true);
-      }
-    } catch (e) { ctx.toast(e.message, true); }
-    renderList();
-    if (st.batch && st.batch.status === "running") st.listTimer = setTimeout(refreshList, 1500);
-  }
   /** «1 кліп», «3 кліпи», «7 кліпів» */
   const undoneWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? "кліп"
     : n % 10 >= 2 && n % 10 <= 4 && (n % 100 < 12 || n % 100 > 14) ? "кліпи" : "кліпів");
@@ -1890,39 +1865,6 @@ const Vertical = (() => {
     const failed = j.failed || [];
     if (failed.length) ctx.toast(`Архів готовий, але без частини кліпів. ${failedNote(failed)}`, true);
     else ctx.toast("Архів готовий");
-  }
-  function renderList() {
-    const rows = kept();
-    const ready = rows.filter((c) => (st.status.get(c.clip_index) || {}).ready);
-    const todo = rows.length - ready.length;
-    const job = st.batch && st.batch.status === "running" ? st.batch : null;
-    $("vxLSum").innerHTML = `В роботі: <b>${rows.length}</b> · готово ${ready.length}`;
-    $("vxLMake").disabled = !!job || !todo;
-    $("vxLMake").textContent = job ? `Роблю ${Math.min(job.done + 1, job.total)} з ${job.total}…` : todo ? `Зробити ${todo} ${undoneWord(todo)}` : "Усі зроблені";
-    $("vxLZip").disabled = !ready.length || !!st.listZip;
-    $("vxLZipName").textContent = st.listZip ? `Збираю ZIP · ${st.listZip.percent}%` : "Скачати готові · ZIP";
-    $("vxLProg").hidden = !job;
-    if (job) $("vxLProgBar").style.width = `${Math.round((job.done / Math.max(1, job.total)) * 100)}%`;
-    const fmt = (sec) => `${Math.floor(sec / 60)}:${String(Math.round(sec % 60)).padStart(2, "0")}`;
-    $("vxLRows").innerHTML = rows.map((c) => {
-      const s = st.status.get(c.clip_index) || {};
-      const o = c.vertical_opts || {};
-      const hook = o.hook ? (o.hook_text || c.title) : "";
-      const ideas = (c.title_variants || []).length;
-      let state;
-      if (s.ready) state = `<span class="vx-lok">✓ Готово</span><button type="button" class="ed-btn sm" data-dl="${c.clip_index}" aria-label="Скачати №${c.num}">⬇</button>`;
-      else if (job && job.current_index === c.clip_index) state = `<span class="vx-lbusy">Роблю…</span>`;
-      else if (job && !(job.ready || []).includes(c.clip_index)) state = `<span class="vx-lmuted">У черзі</span>`;
-      else state = `<span class="vx-lmuted">Не зроблено</span>`;
-      return `<div class="vx-lrow" role="row" data-i="${c.clip_index}">` +
-        `<span role="cell"><img class="vx-lthumb" alt="" loading="lazy" src="/api/projects/${ctx.pid()}/clips/${c.clip_index}/thumbnail"></span>` +
-        `<span role="cell"><button type="button" class="vx-lname" data-open="${c.clip_index}">№${c.num} ${escapeText(c.title || "")}<small>з ${fmt(c.start_sec)}${ctx.savedAt(c) ? ` · <span class="ed-saved" title="Вертикальне 9:16 скачано ${ctx.savedAt(c)}">⬇ скачано</span>` : ""}</small></button></span>` +
-        `<span role="cell" class="vx-lmuted">${fmt(Editor.playLen(c))}</span>` +
-        `<span role="cell" class="vx-lhook">${hook ? escapeText(hook) : `<button type="button" data-hook="${c.clip_index}">${ideas ? "обрати з 3" : "обрати заголовок"}</button>`}</span>` +
-        `<span role="cell"><select data-tpl="${c.clip_index}" aria-label="Шаблон для №${c.num}">${tplOptions(s.template || "", "— свій —", clipMode(c))}</select></span>` +
-        `<span role="cell" class="vx-lstate">${state}</span></div>`;
-    }).join("");
-    paintPick();
   }
   /** Clips nobody touched yet get, before they are rendered all together, the look the phone would show for them (style, height,
    *  title): else the archive would hold the studio's plain look and one clip downloaded by itself another one. */
@@ -1938,44 +1880,6 @@ const Vertical = (() => {
       await ctx.patch({ vertical_opts: o }, true, c);
     }
   }
-  async function makeAll() {
-    try {
-      await flush();
-      await saveUntouched();
-      st.batch = await ctx.api(`/api/projects/${ctx.pid()}/render-vertical`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clips: [] }),
-      });
-      renderList();
-      st.listTimer = setTimeout(refreshList, 800);
-    } catch (e) { ctx.toast(e.message, true); }
-  }
-  async function listZip() {
-    const ready = kept().filter((c) => (st.status.get(c.clip_index) || {}).ready).map((c) => c.clip_index);
-    if (!ready.length || st.listZip) return;
-    try {
-      const job = await ctx.api(`/api/projects/${ctx.pid()}/export-vertical-zip`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ subs: true, clips: ready }),
-      });
-      st.listZip = job;
-      renderList();
-      for (;;) {
-        const j = await ctx.api(`/api/vertical-jobs/${job.id}`);
-        if (j.status === "completed") { ctx.download(`/api/vertical-jobs/${job.id}/file`); zipDoneToast(j); break; }
-        st.listZip = j;
-        $("vxLZipName").textContent = `Збираю ZIP · ${j.percent}%`;
-        if (j.status !== "running") { ctx.toast("Архів не вдалося зібрати: " + (j.error || ""), true); break; }
-        await new Promise((res) => setTimeout(res, 1000));
-      }
-    } catch (e) { ctx.toast(e.message, true); }
-    st.listZip = null;
-    renderList();
-  }
-  function openFromList(idx, tab) {
-    setListView(false);
-    ctx.openClip(idx);
-    if (tab) { const b = document.querySelector(`#vxTabs button[data-t="${tab}"]`); if (b) b.click(); }
-  }
-
   // ─── Public ────────────────────────────────────────────────────────────────
   /** Called when the selected clip changes or its bounds change. */
   function onClip() {
@@ -2005,17 +1909,11 @@ const Vertical = (() => {
     $("vxIdeaNote").textContent = "";
     if (!$("edVx").hidden) { loadPlan(); startLoop(); }
     if (hookPaneOpen()) onHookPane();
+    document.dispatchEvent(new Event("studio:vxclip")); // the settings of the open clip are known now
   }
 
   function onShow() {
     if ($("edVx").hidden || !ctx.clip()) return;
-    if (!st.viewRestored) {
-      st.viewRestored = true;
-      let v = "one";
-      try { v = localStorage.getItem("studio-vx-view") || "one"; } catch (_) { /* no storage */ }
-      if (v === "all") { setListView(true, false); return; }
-    }
-    if (isList()) { refreshList(); return; }
     if (!st.opts) onClip();
     autoStream();
     loadPlan();
@@ -2110,17 +2008,20 @@ const Vertical = (() => {
     Object.assign(K, { emojiHtml });
     ({ renderIdeas, fetchIdeas, sendWish, wishTyped, showStep, rememberTitle, pickIdea, onHookPane, hookPaneOpen } = VxParts.ideas(K));
     Object.assign(K, { renderIdeas, fetchIdeas, rememberTitle, pickIdea, onHookPane, hookPaneOpen });
-    ({ clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
-    Object.assign(K, { clipMode, tplMode, tplMatch, tplOptions, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
+    ({ clipMode, tplMode, tplMatch, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd } = VxParts.tpl(K));
+    Object.assign(K, { clipMode, tplMode, tplMatch, loadTemplates, renderTemplates, applyTemplate, saveTemplate, deleteTemplate, tplPrev, renderTplMine, saveFormOpen, openTplModal, closeTplModal, tplPreview, tplPreviewEnd });
     Object.assign(K, { ctx, $, FONTS, FONT_SCRIPTS, LOOK_DEFAULT, NICK_STYLES, OH, OW, SIZE_KEYS, cleanLook, cropX, escapeText, fmtLine, fmtT, fxOf, handlePoints, loadPlan, r4, renderControls, save, setOpt, setPlayhead, showGuides, snapRect, st, streamPlan, stripSeek, stripSync, uh, uhGo, uhNote, uhQueue });
     ({ cropOf, pix, renderCrop, wireCrop } = VxParts.crop(K));
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
     Object.assign(K, { hookColors });
     Object.assign(K, { zipDoneToast, undoneWord, saveUntouched });
-    ({ paintDl, wireDl } = VxParts.dl(K));
+    ({ paintDl, wireDl, dlKind: K.dlKind } = VxParts.dl(K));
+    Object.assign(K, { paintDl });
+    Object.assign(K, VxParts.ready(K));
+    paintReady = K.paintReady;
     wireDl();
-    Object.assign(K, { failedNote, isList, refreshList });
+    Object.assign(K, { failedNote });
     ({ paintPick, pickState, pickMenu } = VxParts.pick(K));
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
@@ -2227,7 +2128,7 @@ const Vertical = (() => {
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       const redo = e.code === "KeyY" || e.shiftKey;
-      if (uhGo(!redo) || Editor.shapeKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (uhGo(!redo) || Editor.shapeKey(!redo) || Editor.muteKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {
@@ -2367,33 +2268,6 @@ const Vertical = (() => {
       }
       if (del) { await deleteTemplate(del.dataset.del); renderTplMine(); }
     });
-    $("vxToList").addEventListener("click", () => setListView(true));
-    $("vxToOne").addEventListener("click", () => setListView(false));
-    $("vxLMake").addEventListener("click", makeAll);
-    $("vxLZip").addEventListener("click", listZip);
-    $("vxLApply").addEventListener("click", async () => {
-      const name = $("vxLTpl").value;
-      if (!name) return;
-      try { const n = await applyTemplate(name, []); ctx.toast(`«${name}» на ${n} кліпах`); refreshList(); } catch (e) { ctx.toast(e.message, true); }
-    });
-    $("vxLRows").addEventListener("change", async (e) => {
-      const sel = e.target.closest("select[data-tpl]");
-      if (!sel || !sel.value) return;
-      try { await applyTemplate(sel.value, [Number(sel.dataset.tpl)]); refreshList(); } catch (err) { ctx.toast(err.message, true); }
-    });
-    $("vxLRows").addEventListener("click", (e) => {
-      const b = e.target.closest("button");
-      if (!b) return;
-      if (b.dataset.open) openFromList(Number(b.dataset.open));
-      else if (b.dataset.hook) openFromList(Number(b.dataset.hook), "hook");
-      else if (b.dataset.dl) {
-        const c = ctx.clips().find((x) => x.clip_index === Number(b.dataset.dl));
-        if (c && c.kind === "story" && c.story_view === "parts") {
-          ctx.download(`/api/projects/${ctx.pid()}/clips/${b.dataset.dl}/vertical?subs=true&part=1`);
-          setTimeout(() => ctx.download(`/api/projects/${ctx.pid()}/clips/${b.dataset.dl}/vertical?subs=true&part=2`), 800);
-        } else ctx.download(`/api/projects/${ctx.pid()}/clips/${b.dataset.dl}/vertical?subs=true`);
-      }
-    });
     loadTemplates();
     $("vxIdeaList").addEventListener("click", (e) => { const b = e.target.closest("button[data-i]"); if (b) pickIdea(Number(b.dataset.i)); });
     $("vxIdeaMore").addEventListener("click", () => fetchIdeas());
@@ -2527,5 +2401,5 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => paintPick(), pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), paintSaved: () => { if (ctx && isList() && st.status) renderList(); }, state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, setListView, tplPrev: (...a) => tplPrev(...a) };
+  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => { paintPick(); paintReady(); }, pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, tplPrev: (...a) => tplPrev(...a) };
 })();

@@ -648,6 +648,8 @@
               </div>
               <label class="set-line set-switch-line"><span class="set-l"><b>Питати «Куди зберігати?» при першому завантаженні дня</b><small>Далі цього дня файли зберігаються мовчки. Вимкни, щоб не питати зовсім.</small></span>
                 <input type="checkbox" class="set-switch" data-key="studio.download_ask_daily" role="switch"></label>
+              <label class="set-line set-switch-line"><span class="set-l"><b>Збирати 9:16 наперед</b><small>Поки ти працюєш далі, студія готує кліпи «В роботі», і вони скачуються одразу. Від батареї не готує.</small></span>
+                <input type="checkbox" class="set-switch" data-key="studio.prepare_clips" role="switch"></label>
             </div>
           </div>
           <div class="set-grp">
@@ -840,10 +842,6 @@
         <div class="ed-prog" id="edProg">
           <div class="ed-stat keep ed-stat-vx"><span>В роботі</span><b id="edCntPick">0</b></div>
         </div>
-        <div class="vx-seg vx-lview vx-hview" id="vxViewSw" role="group" aria-label="Як показувати кліпи">
-          <button type="button" id="vxToOne" aria-pressed="true" title="Налаштовуєш кліп за кліпом">По одному</button>
-          <button type="button" id="vxToList" aria-pressed="false" title="Усі кліпи «В роботі» таблицею: заголовок, шаблон, стан"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg>Усі разом</button>
-        </div>
         <span class="ed-spacer"></span>
         <button type="button" class="now-line" aria-haspopup="dialog" hidden><span></span><b></b><small></small></button>
         <button class="ed-reanalyze" id="edReanalyze" type="button" title="Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.">
@@ -974,25 +972,6 @@
             <h2>Поки жодного кліпу «В роботі»</h2>
             <p>На кроці 1 натисни <b>«В роботі»</b> (або клавішу <kbd>Y</kbd>) на кліпах, які хочеш змонтувати. Тут будуть лише вони, готові до 9:16.</p>
             <button type="button" class="vx-big vx-empty-go" id="vxEmptyBack"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg>До монтажного столу</button>
-          </div>
-          <div class="vx-list" id="vxList" hidden>
-            <div class="vx-lhead">
-              <span class="vx-lsum" id="vxLSum"></span>
-              <span class="vx-lsp"></span>
-              <label class="vx-ltpl"><span>Шаблон для всіх</span><select id="vxLTpl"></select></label>
-              <button type="button" class="ed-btn" id="vxLApply">Застосувати</button>
-              <button type="button" class="vx-big vx-lmake" id="vxLMake">Зробити незроблені</button>
-              <button type="button" class="ed-btn" id="vxLZip"><svg class="i" aria-hidden="true"><use href="#i-zip"/></svg><span id="vxLZipName">Скачати готові · ZIP</span></button>
-            </div>
-            <div class="vx-lprog" id="vxLProg" hidden><i id="vxLProgBar"></i></div>
-            <div class="vx-ltable" role="table" aria-label="Кліпи «В роботі»">
-              <div class="vx-lrow vx-lth" role="row">
-                <span role="columnheader">Кадр</span><span role="columnheader">Кліп</span><span role="columnheader">Довжина</span>
-                <span role="columnheader">Заголовок на відео</span><span role="columnheader">Шаблон</span><span role="columnheader">Стан</span>
-              </div>
-              <div id="vxLRows" role="rowgroup"></div>
-            </div>
-            <p class="ed-small">Клік по назві відкриває кліп для тонких правок. Студія робить кліпи по одному у фоні, можна займатися іншим.</p>
           </div>
           <div class="vx-studio">
             <div class="vx-resize" id="vxResize" role="separator" aria-orientation="vertical" tabindex="0" title="Тягни, щоб змінити ширину панелі. Подвійний клік — як було" aria-label="Ширина панелі налаштувань"></div>
@@ -1148,7 +1127,7 @@
               <button type="button" role="tab" data-t="style" aria-selected="true" title="Субтитри"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-subs"/></svg></span><b class="vx-tab-l">Субтитри</b></button>
               <button type="button" role="tab" data-t="hook" aria-selected="false" title="Заголовок"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg></span><b class="vx-tab-l">Заголовок</b></button>
               <button type="button" role="tab" data-t="fx" aria-selected="false" title="Ефекти"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-sliders"/></svg></span><b class="vx-tab-l">Ефекти</b></button>
-              <button type="button" role="tab" data-t="post" aria-selected="false" title="Допис"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg></span><b class="vx-tab-l">Допис</b></button>
+              <button type="button" role="tab" data-t="post" aria-selected="false" title="Перевірка"><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-shield"/></svg></span><b class="vx-tab-l">Перевірка</b></button>
               <button type="button" role="tab" data-t="text" aria-selected="false" id="vxTabText" title="Слова" hidden><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-pen"/></svg></span><b class="vx-tab-l">Текст</b></button>
               <button type="button" role="tab" data-t="music" aria-selected="false" title="Музика" hidden><span aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-music"/></svg></span><b class="vx-tab-l">Музика</b></button>
             </nav>
@@ -1483,27 +1462,36 @@
                 <div class="ed-small">Обведене: ти вже виправив. Кольорове: ключове слово. Червоне: мат, у субтитрах зірочками. Закреслене: прибране з субтитрів. Виправлення йдуть і у відео, і в SRT.</div>
               </section>
               <section class="vx-pane vx-post" data-t="post" hidden>
-                <h3>Допис</h3>
-                <p class="vx-lead">Текст під відео для TikTok, Reels і Shorts.</p>
-                <p class="vx-posthook" id="vxPostHook"></p>
-                <div class="vx-risk" id="vxRisk"></div>
-                <div class="ed-field">
-                  <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
-                  <input id="edTitle" type="text" maxlength="200">
+                <h3>Перевірка</h3>
+                <p class="vx-lead">Чи готовий кліп до публікації.</p>
+                <div class="vx-setcard vx-risk" id="vxRisk"></div>
+                <div class="vx-setcard vx-checks" id="vxChecks" role="list" aria-label="Перевірки кліпу"></div>
+                <div class="vx-setcard vx-fold">
+                  <div class="vx-fold-h">
+                    <button type="button" class="vx-fold-b" id="vxPostFold" aria-expanded="false" aria-controls="vxPostBody"><span class="vx-chev" aria-hidden="true"><svg class="i"><use href="#i-chev"/></svg></span><span><b>Текст допису</b><small>Заголовок, опис і хештеги</small></span></button>
+                    <button class="ed-btn" id="edCopyPost" type="button" title="Увесь допис для TikTok і Reels"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Скопіювати</button>
+                    <button class="ed-btn" id="edPostTxt" type="button" title="Заголовок, опис і хештеги одним файлом"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати .txt</button>
+                  </div>
+                  <div class="vx-fold-c" id="vxPostBody" hidden>
+                    <p class="vx-posthook" id="vxPostHook"></p>
+                    <div class="ed-field">
+                      <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
+                      <input id="edTitle" type="text" maxlength="200">
+                    </div>
+                    <div class="ed-field">
+                      <label for="edCaption">Опис <button type="button" id="edCopyCaption">Копіювати</button></label>
+                      <textarea id="edCaption" rows="4"></textarea>
+                    </div>
+                    <div class="ed-field">
+                      <label for="edTags">Хештеги <button type="button" id="edCopyTags">Копіювати</button></label>
+                      <input id="edTags" type="text">
+                    </div>
+                    <div class="ed-copyrow">
+                      <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
+                      <span class="ed-small">Shorts показує лише назву до 100 знаків, тому туди йде заголовок із відео.</span>
+                    </div>
+                  </div>
                 </div>
-                <div class="ed-field">
-                  <label for="edCaption">Опис <button type="button" id="edCopyCaption">Копіювати</button></label>
-                  <textarea id="edCaption" rows="4"></textarea>
-                </div>
-                <div class="ed-field">
-                  <label for="edTags">Хештеги <button type="button" id="edCopyTags">Копіювати</button></label>
-                  <input id="edTags" type="text">
-                </div>
-                <div class="ed-copyrow">
-                  <button class="ed-btn" id="edCopyPost" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Для TikTok і Reels</button>
-                  <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
-                </div>
-                <div class="ed-small">TikTok і Reels: увесь допис. Shorts показує лише назву до 100 знаків, тому туди йде заголовок-гачок.</div>
               </section>
               <section class="vx-pane vx-fx" data-t="fx" hidden>
                 <h3>Ефекти</h3>
@@ -1710,10 +1698,12 @@
   <script src="/js/vx/tpl.js"></script>
   <script src="/js/vx/dl.js"></script>
   <script src="/js/vx/pick.js"></script>
+  <script src="/js/vx/ready.js"></script>
   <script src="/js/vx/quick.js"></script>
   <script src="/js/vertical.js"></script>
   <script src="/js/safe_zone.js"></script>
   <script src="/js/drop_reason.js"></script>
+  <script src="/js/clip_check.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/js/folders.js"></script>
   <script src="/js/home.js"></script>

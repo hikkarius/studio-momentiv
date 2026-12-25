@@ -63,7 +63,7 @@ def needed(source: str) -> bool:
     return min(w, h) > 1080
 
 
-def _low_priority() -> Dict:
+def low_priority() -> Dict:
     if sys.platform == "win32":
         return {"creationflags": getattr(subprocess, "BELOW_NORMAL_PRIORITY_CLASS", 0)}
     return {"preexec_fn": lambda: os.nice(10)}
@@ -124,7 +124,7 @@ def make(source: str, out_path: Path, gpu: bool = False, task=None) -> Optional[
             if task is not None:
                 cmd = [cmd[0], *task.watch_ffmpeg(progress, dur), *cmd[1:]]
             try:
-                proc = subprocess.run(cmd, capture_output=True, timeout=int(dur * 3) + 600, **_low_priority())
+                proc = subprocess.run(cmd, capture_output=True, timeout=int(dur * 3) + 600, **low_priority())
             except (OSError, subprocess.SubprocessError) as e:
                 log.warning(f"Preview copy failed: {e}")
                 continue

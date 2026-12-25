@@ -422,7 +422,6 @@ const Editor = (() => {
     if (!made.length || !st.project || of !== pid()) return;
     st.clips.forEach((c) => { if (made.includes(c.clip_index)) c.downloads = { ...c.downloads, "9x16": { at: Date.now() / 1000, start: c.start_sec, end: c.end_sec } }; });
     renderList();
-    if (typeof Vertical !== "undefined") Vertical.paintSaved();
   }
 
   function renderList() {
@@ -591,7 +590,7 @@ const Editor = (() => {
     renderUnclear(c);
     renderStory(c);
     renderTranslation();
-    renderRisk();
+    Check.render();
     $("edStartTc").textContent = fmt(c.start_sec);
     $("edEndTc").textContent = fmt(c.end_sec);
     renderPauses();
@@ -781,10 +780,10 @@ const Editor = (() => {
     if (first && !body.hidden) body.scrollTop = Math.max(0, first.offsetTop - body.offsetTop - 120);
   }
 
-  // the clip's text is the only tab left on step 1: the post («Допис») moved to step 2
+  // the clip's text is the only tab left on step 1: the post moved to step 2, tab «Перевірка»
   function renderTabs() { $("edTabText").hidden = false; }
 
-  /** «Допис» on step 2 shows the title that is on the video, with a way to change it. */
+  /** The post on step 2 shows the title that is on the video, with a way to change it. */
   function renderPostHook() {
     const c = clip();
     const o = (typeof Vertical !== "undefined" && Vertical.state().opts) || (c && c.vertical_opts) || {};
@@ -1346,10 +1345,12 @@ const Editor = (() => {
     $("edWords").textContent = "Завантаження тексту…";
     trackLoading(1);
     let words = [];
+    st.wordsLang = null;
     const lo = Math.max(0, c.start_sec - TEXT_PAD), hi = c.end_sec + TEXT_PAD;
     try {
       const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}/words?lo=${lo}&hi=${hi}`);
       words = data.words || [];
+      st.wordsLang = { lang: data.lang || "", known: !!data.lang_known, any: !!data.available };
       st.textRange = { lo, hi };
     } catch (e) { // the editor still works with the edges
       toast("Текст кліпу не завантажився: " + e.message, true);
@@ -1360,6 +1361,7 @@ const Editor = (() => {
     st.words = words;
     renderWords();
     renderTrack();
+    Check.render();
   }
 
   /** Text and sound wave are loaded a bit beyond the clip; when a dragged edge gets near the end of what is loaded, load further (no switching videos needed). */
@@ -2226,9 +2228,11 @@ const Editor = (() => {
   // ─── Post texts & status ───────────────────────────────────────────────────
   async function patch(fields, quiet = false, c = clip()) {
     try {
-      const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+      const sent = api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(fields),
       });
+      st.patching = sent.catch(() => null);
+      const data = await sent;
       for (const k of Object.keys(fields)) if (k in data.clip) c[k] = data.clip[k]; // only what we sent: a pending trim must not be undone
       if (!quiet) toast("Збережено");
     } catch (e) {
@@ -2765,11 +2769,12 @@ const Editor = (() => {
       + `<div class="edp-rows">${rows}</div><p class="edp-note">${saved.length ? "Клік по мітці на доріжці повертає звук." : "У субтитрах слово буде зірочками."} Правила платформ змінюються, тож це порада, не гарантія.</p>`;
   }
 
+  const MUTE_LABEL = "заглушення слів";
   async function saveMutes(c, mutes, msg) {
     const prev = c.mutes, prevOff = c.mutes_off;
     c.mutes = mutes;
     c.mutes_off = 0; // editing the marks switches them back on
-    commit(c, "заглушення слів");
+    commit(c, MUTE_LABEL);
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
@@ -2838,36 +2843,8 @@ const Editor = (() => {
     else saveMutes(c, [...cur, [Math.max(c.start_sec, wordCore(w)[0]), Math.min(c.end_sec, wordCore(w)[1]), "own"]].sort((x, y) => x[0] - y[0]), "");
   }
 
-  // ─── «Ризик бану» in the post tab: the AI's score with short reasons ───
-  function renderRisk() {
-    const c = clip(), el = $("vxRisk");
-    if (!c || !el) return;
-    const r = c.ban_risk && c.ban_risk.score != null ? c.ban_risk : null;
-    if (!r) {
-      el.innerHTML = `<div class="vx-risk-h"><b>Ризик бану</b><button type="button" class="ed-btn sm" data-a="risk">Оцінити ШІ</button></div>
-        <div class="ed-small">ШІ прочитає текст кліпу, заголовок і хештеги та скаже, чи не різатимуть охоплення TikTok і Shorts.</div>`;
-      return;
-    }
-    const f = r.found || {};
-    const reasons = (r.reasons || []).map((x) => `<li><b>${esc(x.topic)}</b>${x.quote ? ` «${esc(x.quote)}»` : ""}: ${esc(x.why)}${x.fix ? ` <i>→ ${esc(x.fix)}</i>` : ""}</li>`).join("");
-    el.innerHTML = `<div class="vx-risk-h"><b>Ризик бану: <span class="lv ${esc(r.level)}">${esc(r.label || r.level)} · ${esc(r.score)}/100</span></b><button type="button" class="ed-btn sm" data-a="risk">Оцінити ще раз</button></div>
-      <div class="vx-meter" role="img" aria-label="Ризик ${esc(r.score)} зі 100"><i class="${esc(r.level)}" style="width:${Math.max(3, Math.min(100, Number(r.score) || 0))}%"></i></div>
-      ${r.summary ? `<p>${esc(r.summary)}</p>` : ""}${reasons ? `<ul>${reasons}</ul>` : ""}
-      ${r.advice ? `<p class="adv"><b>Що зробити:</b> ${esc(r.advice)}</p>` : ""}
-      <div class="ed-small">Знайдено в тексті: мат ${esc(f.swear || 0)}, небезпечних слів ${esc(f.risky || 0)}. ${mutesOf(c).length ? "Слова без звуку, у субтитрах зірочки." : "Звук поки цілий: на кроці 1 є «Заглушити мат і заборонене»."} Це порада, не гарантія: правила платформ змінюються.</div>`;
-  }
-
-  async function assessRisk() {
-    const c = clip();
-    if (!c) return;
-    const btn = $("vxRisk").querySelector("[data-a='risk']");
-    if (btn) { btn.disabled = true; btn.textContent = "ШІ читає…"; }
-    try {
-      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/ban-risk`, { method: "POST" });
-      c.ban_risk = d.risk;
-    } catch (e) { toast(e.message, true); }
-    if (clip() === c) renderRisk();
-  }
+  /** The tab «Перевірка» (clip_check.js): the ban risk and the clip's own checks. */
+  const Check = ClipCheck({ $, st, clip, pid, api, esc, toast, fmtS, fmt, durLabel, playLen, cutsOf, mutesOf, savedMutes, saveMutes, wordCore, setMode: (m) => setMode(m) });
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
   const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}:${JSON.stringify(removedPieces(c))}`; // a deleted piece takes its pauses along
@@ -3446,7 +3423,8 @@ const Editor = (() => {
       else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) { /* no storage */ } renderMutes(); }
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
-    $("vxRisk").addEventListener("click", (ev) => { if (ev.target.closest("button[data-a='risk']")) assessRisk(); });
+    Check.init();
+    document.addEventListener("studio:vxclip", () => { if (!document.querySelector('#edVx .vx-pane[data-t="post"]').hidden) renderPostHook(); });
     $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead
     const onWheel = (e) => {
@@ -3510,6 +3488,11 @@ const Editor = (() => {
     $("edCopyTags").addEventListener("click", () => copy($("edTags").value));
     $("edCopyPost").addEventListener("click", () => copy(postText()));
     $("edCopyShorts").addEventListener("click", () => copy(shortsTitle()));
+    $("edPostTxt").addEventListener("click", async () => {
+      const url = `/api/projects/${pid()}/clips/${clip().clip_index}/post.txt`;
+      await st.patching; // the field just left is still being saved
+      download(url);
+    });
     $("edMp4").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download`); });
     $("edMp4WholeBtn").addEventListener("click", () => $("edMp4").click());
     $("edMp4Parts").addEventListener("click", (e) => {
@@ -3531,7 +3514,7 @@ const Editor = (() => {
     document.querySelectorAll("#edSort button").forEach((b) => b.addEventListener("click", () => setSort(b.dataset.s)));
     $("edGoVx").addEventListener("click", () => setMode("vx"));
     // «Вертикальні кліпи»: one settings tab at a time (remembered), «Ще ▾» downloads, previous / next kept clip
-    // 5 tabs (Кадр · Субтитри · Заголовок · Ефекти · Допис). Inside a tab: sub-tabs. A sub-tab either shows another
+    // 5 tabs (Кадр · Субтитри · Заголовок · Ефекти · Перевірка). Inside a tab: sub-tabs. A sub-tab either shows another
     // pane («Слова», «Музика») or another group of the same pane (elements with data-g: Вигляд / Налаштування …).
     // Every pane keeps its own state: sub-tabs only choose what is shown.
     const VX_SUBS = {
@@ -3552,7 +3535,7 @@ const Editor = (() => {
       bar.innerHTML = subs.map(([id, name, grp]) => `<button type="button" role="tab" data-t="${id}"${grp ? ` data-g="${grp}"` : ""} aria-selected="${id === t && (!grp || grp === cur)}"${id === "text" && $("vxTabText").classList.contains("dot") ? ' class="dot"' : ""}>${name}</button>`).join("");
       document.querySelectorAll("#edVx .vx-pane").forEach((p) => { p.hidden = p.dataset.t !== t; });
       if (t === "hook" && typeof Vertical !== "undefined") Vertical.onHookPane();
-      if (t === "post") renderPostHook();
+      if (t === "post") { renderPostHook(); Check.render(); }
       if (typeof Vertical !== "undefined" && Vertical.onTab) Vertical.onTab(t);
       const tp = document.querySelector("#edVx .vx-tp");
       if (tp) tp.scrollTop = 0;  // each tab starts at its top, not where the previous one was scrolled
@@ -3591,7 +3574,17 @@ const Editor = (() => {
 
   /** Step 2 asks: is the newest action a glue / split or a state of many clips (then Ctrl+Z / Ctrl+Y is ours)? */
   const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !(top.shape || top.many)) return false; statusGo(back); return true; };
-  return { init, open, close, state, shapeKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  /** Ctrl+Z on step 2 after «Заглушити» on the tab «Перевірка»: the words get their sound back. */
+  const muteKey = (back) => {
+    const c = clip();
+    if (!c || st.mutedOn2 !== `${pid()}:${c.clip_index}`) return false;
+    const h = histOf(c), top = (back ? h.undo : h.redo).slice(-1)[0];
+    if (!top || top[1] !== MUTE_LABEL) return false;
+    historyGo(back);
+    toast(back ? "Звук слів повернуто" : "Слова знову без звуку");
+    return true;
+  };
+  return { init, open, close, state, shapeKey, muteKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());

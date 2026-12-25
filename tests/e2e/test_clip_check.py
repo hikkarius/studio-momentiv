@@ -1,0 +1,109 @@
+"""tests/e2e/test_clip_check.py — the tab «Перевірка»: words with sound, app buttons, silent start, length, the folded post."""
+from pathlib import Path
+
+import pytest
+
+import backend.server as server
+from backend import db
+
+from .conftest import PROJECT_ID, expect_saved
+from .test_step2_layout import open_step2
+from .test_ui import clip, wait_for
+
+
+@pytest.fixture
+def transcript(monkeypatch):
+    """Puts words into the video: transcript([(start, end, word)…], lang)."""
+    def put(words, lang="uk"):
+        rows = [{"start": a, "end": b, "word": w} for a, b, w in words]
+        monkeypatch.setattr(server, "load_transcript_cache", lambda p, **kw: ([], rows, lang))
+    return put
+
+
+def open_check(page, studio):
+    open_step2(page, studio)
+    page.click("#vxTabs button[data-t='post']")
+    page.wait_for_function("!document.querySelector('#vxChecks').textContent.includes('Шукаю')")
+    return page.evaluate("Editor.state().clipIndex")
+
+
+def row(page, i):
+    return page.locator("#vxChecks .vx-ck").nth(i)
+
+
+def kept_start():
+    """The start of the clip that step 2 opens (keep_first_clip keeps the earliest one)."""
+    return min(c["start_sec"] for c in db.get_candidate_clips(PROJECT_ID))
+
+
+def test_dangerous_words_are_found_and_silenced(page, studio, project, transcript):
+    a = kept_start()
+    transcript([(a + 0.2, a + 0.6, "Добре"), (a + 3, a + 3.5, "Cocaína,"), (a + 5, a + 5.4, "matar"), (a + 7, a + 7.4, "materia")], "es")
+    idx = open_check(page, studio)
+    text = row(page, 0).inner_text()
+    assert "2 небезпечні слова зі звуком" in text and "«Cocaína» на 0:03" in text and "«matar» на 0:05" in text
+    row(page, 0).locator("button").click()
+    assert wait_for(page, lambda: len(clip(idx)["mutes"]) == 2 and {m[2] for m in clip(idx)["mutes"]} == {"risky"})
+    page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('ok')")
+    assert "Без звуку: 2" in row(page, 0).inner_text()
+    page.keyboard.press("Control+z")  # the tooltip promises it
+    assert wait_for(page, lambda: clip(idx)["mutes"] == [])
+    page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('bad')")
+    page.keyboard.press("Control+Shift+z")
+    assert wait_for(page, lambda: len(clip(idx)["mutes"]) == 2)
+    page.wait_for_function("document.querySelector('#vxChecks .vx-ck').classList.contains('ok')")
+    assert "Починається одразу" in row(page, 2).inner_text() and "Довжина" in row(page, 3).inner_text()
+    assert not page.errors
+
+
+def test_silent_start_and_a_language_the_list_does_not_know(page, studio, project, transcript):
+    a = kept_start()
+    transcript([(a + 4, a + 4.5, "Guten"), (a + 5, a + 5.5, "Tag")], "de")
+    open_check(page, studio)
+    assert "Слова цією мовою не перевіряю" in row(page, 0).inner_text() and "ok" not in row(page, 0).get_attribute("class")
+    assert "Тиша на початку 4,0 с" in row(page, 2).inner_text()
+    row(page, 2).locator("button").click()
+    assert page.locator("#edTrack").is_visible()
+    assert not page.errors
+
+
+def test_text_under_the_app_buttons(page, studio, project):
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"frame": "auto", "hook": True, "hook_text": "Заголовок", "hook_full": True, "hook_pos": 4})
+    open_check(page, studio)
+    page.wait_for_function("document.querySelectorAll('#vxChecks .vx-ck')[1].classList.contains('bad')")
+    assert "Текст заходить під кнопки TikTok" in row(page, 1).inner_text()
+    row(page, 1).locator("button").click()
+    assert page.locator("#vxSafeBar button[data-n='tiktok']").get_attribute("aria-pressed") == "true"
+    assert not page.errors
+
+
+def test_the_title_on_the_video_is_of_the_open_clip(page, studio, project):
+    for c in db.get_candidate_clips(PROJECT_ID)[:3]:
+        db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep",
+                              vertical_opts={"frame": "auto", "hook": True, "hook_text": f"Гачок {c['clip_index']}"})
+    open_check(page, studio)
+    page.click("#vxPostFold")
+    for i in (1, 2, 0):
+        page.locator("#edList .ed-row").nth(i).click()
+        want = f"Гачок {page.evaluate('Editor.state().clipIndex')}"
+        page.wait_for_function("(t) => document.getElementById('vxPostHook').textContent.includes(t)", arg=want)
+    assert not page.errors
+
+
+def test_the_post_opens_with_the_arrow_and_is_saved_as_a_file(page, studio, project):
+    idx = open_check(page, studio)
+    fold = page.locator("#vxPostFold")
+    assert page.locator("#vxPostBody").is_hidden() and fold.get_attribute("aria-expanded") == "false"
+    fold.click()
+    assert page.locator("#edCaption").is_visible() and fold.get_attribute("aria-expanded") == "true"
+    page.fill("#edCaption", "Опис, який щойно змінили 🥩")
+    with expect_saved(page) as dl:
+        page.click("#edPostTxt")  # leaves the field: the file must already have the new text
+    text = Path(dl.value.path()).read_text(encoding="utf-8-sig")
+    assert text.startswith(clip(idx)["title"]) and "Опис, який щойно змінили 🥩" in text
+    assert dl.value.suggested_filename.endswith(".txt")
+    page.reload()  # remembered open
+    page.locator("#editor").wait_for(state="visible")
+    assert page.locator("#vxPostFold").get_attribute("aria-expanded") == "true"
+    assert not page.errors

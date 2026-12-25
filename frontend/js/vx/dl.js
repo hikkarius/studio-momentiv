@@ -41,6 +41,7 @@ VxParts.dl = (K) => {
       el.style.setProperty("--p", `${j && j.state === "run" ? j.percent || 0 : 0}%`);
       mark.textContent = !j ? "" : j.state === "done" ? "✓ скачано" : j.state === "err" ? "не вдалося" : j.percent != null ? `${j.percent}%` : "готую…";
     }
+    if (K.paintReady) K.paintReady();
     const btn = $("vxDlSubs"), j = jobOf(dl), run = !!j && j.state === "run";
     const said = !!j && j.state === "done" && Date.now() - j.at < SAID_MS;
     btn.disabled = $(DL[dl].item).disabled && !run;
@@ -50,7 +51,7 @@ VxParts.dl = (K) => {
     btn.querySelector("svg").style.display = said ? "none" : "";
     btn.title = run ? "Можна працювати далі, студія скаже, коли файл буде готовий" : $(DL[dl].item).title;
     $("vxDlName").textContent = run ? `${j.text}${j.percent != null ? ` · ${j.percent}%` : "…"}`
-      : said ? "✓ Скачано" : DL[dl].name + (DL[dl].all ? ` · ${n} ${K.undoneWord(n)}` : "");
+      : said ? "✓ Скачано" : DL[dl].name + (DL[dl].all ? ` · ${n} ${K.undoneWord(n)}` : K.isReady && K.isReady(ctx.clip(), dl) ? " · готове" : "");
   }
 
   function pickDl(kind) {
@@ -88,7 +89,7 @@ VxParts.dl = (K) => {
    *  (ctx.pid() is encoded for links, the server names the plain id). */
   function follow(j) {
     const find = (kind) => Activity.find(kind, decodeURIComponent(j.pid), j.clip.clip_index);
-    const work = find("render") || find("cut");
+    const work = find("render") || find("ahead") || find("cut");
     if (work) { j.text = `${j.part}Збираю відео`; j.percent = work.percent; return; }
     j.percent = null;
     j.text = j.part + (find("faces") ? "Шукаю обличчя" : Activity.find("render") ? "Чекаю черги" : "Готую");
@@ -137,5 +138,5 @@ VxParts.dl = (K) => {
       $("vxMorePop").style.maxHeight = `${Math.max(200, room / ($("vxMoreBtn").getBoundingClientRect().height / $("vxMoreBtn").offsetHeight || 1))}px`;
     });
   }
-  return { paintDl, wireDl };
+  return { paintDl, wireDl, dlKind: () => dl };
 };

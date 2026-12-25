@@ -298,14 +298,14 @@ def test_muted_words_marks_and_switch(page, studio, project):
     assert not page.errors
 
 
-def test_ban_risk_card_in_the_post_tab(page, studio, project):
+def test_ban_risk_card_in_the_check_tab(page, studio, project):
     db.update_clip_fields(PROJECT_ID, 2, ban_risk={"score": 72, "level": "high", "label": "Високий", "summary": "Є небезпечні теми.",
                                                    "reasons": [{"topic": "Наркотики", "quote": "слово", "why": "обмежують", "fix": "заглушити"}],
                                                    "advice": "Заглуши слово.", "found": {"swear": 1, "risky": 1}})
     open_editor(page, studio)
-    text = page.locator("#vxRisk").inner_text()
-    assert "Високий" in text and "72/100" in text and "Наркотики" in text and "Заглуши слово." in text
-    assert page.locator("#vxRisk .vx-meter i.high").count() == 1
+    text = " ".join(page.locator("#vxRisk").text_content().split())
+    assert "Ризик бану високий" in text and "72" in text and "Наркотики" in text and "Заглуши слово." in text
+    assert page.locator("#vxRisk .vx-dial.high").count() == 1
     assert not page.errors
 
 
@@ -559,7 +559,7 @@ def test_word_menu_sets_end(page, studio, project):
 # ─── Post text & downloads ───────────────────────────────────────────────────
 
 def test_edit_post_texts(page, studio, project):
-    """«Допис» lives on step 2, next to the title on the video; step 1 keeps only the clip's text."""
+    """The post lives on step 2, folded in the tab «Перевірка»; step 1 keeps only the clip's text."""
     keep_first_clip()
     open_editor(page, studio)
     assert page.locator("#edTabText").is_visible() and page.locator("#edTitle").is_hidden()
@@ -567,6 +567,8 @@ def test_edit_post_texts(page, studio, project):
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='post']")
+    assert page.locator("#edTitle").is_hidden() and page.locator("#edCopyPost").is_visible()
+    page.click("#vxPostFold")
     assert any(w in page.locator("#vxPostHook").inner_text() for w in ("На відео", "вимкнено", "немає"))
     page.fill("#edTitle", "Новий заголовок")
     page.press("#edTitle", "Tab")
@@ -649,7 +651,7 @@ def test_editor_fits_phone_and_dark_theme(browser, studio, project):
 # ─── Vertical 9:16 export ────────────────────────────────────────────────────
 
 def vx_tab(page, t):
-    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Допис."""
+    """«Вертикальні кліпи» shows one settings tab at a time: Кадр, Субтитри (Вигляд / Слова), Заголовок, Ефекти (Ефекти / Музика), Перевірка."""
     top = {"text": "style", "music": "fx"}.get(t, t)
     page.click(f"#vxTabs button[data-t='{top}']")
     if top != t:
@@ -850,7 +852,7 @@ def test_vertical_title_wishes(page, studio, project, monkeypatch):
     assert not page.errors
 
 
-def test_vertical_list_templates_and_make_all(page, studio, project):
+def test_template_is_saved_and_put_on_several_clips(page, studio, project):
     for c in sorted(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])[:2]:
         db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep")
     for t in db.list_vertical_templates():
@@ -868,23 +870,14 @@ def test_vertical_list_templates_and_make_all(page, studio, project):
     assert wait_for(page, lambda: [t["name"] for t in db.list_vertical_templates()] == ["Подкаст"])
     page.click("#vxTmClose")
     assert page.locator("#vxTplCur").inner_text() == "Подкаст"
-    # «Усі разом»: one row per clip «В роботі»
-    page.click("#vxToList")
-    rows = page.locator("#vxLRows .vx-lrow")
-    rows.first.wait_for()
-    assert rows.count() == 2
-    assert "Не зроблено" in rows.nth(0).inner_text()
-    page.wait_for_function("[...document.querySelectorAll('#vxLRows img')].every((i) => i.complete && i.naturalWidth > 0)", timeout=20000)
-    page.click("#vxLApply")
+    # «Вибрати кілька» puts it on both clips «В роботі»
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.click("#vxPickMore")
+    page.hover("#vxPickTpl")
+    page.click("#vxPickTpl button[data-tpl='Подкаст']")
+    page.click(".ask-dialog button[data-a=yes]")
     assert wait_for(page, lambda: all(c["vertical_opts"].get("style") == "one" for c in db.get_candidate_clips(PROJECT_ID) if c["review_status"] == "keep"))
-    page.wait_for_function("[...document.querySelectorAll('#vxLRows select')].every((s) => s.value === 'Подкаст')")
-    assert page.locator("#vxLMake").inner_text() == "Зробити 2 кліпи"
-    page.click("#vxLMake")
-    page.wait_for_function("document.querySelectorAll('#vxLRows .vx-lok').length === 2", timeout=180000)
-    assert page.locator("#vxLMake").inner_text() == "Усі зроблені"
-    # The list is remembered; «По одному» goes back to the phone
-    page.click("#vxToOne")
-    assert page.locator("#vxList").is_hidden() and page.locator("#vxPhone").is_visible()
     assert not page.errors
 
 

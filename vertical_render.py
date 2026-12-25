@@ -2559,6 +2559,7 @@ def render_vertical(
     crop: Optional[Sequence[float]] = None,
     seams_rel: Optional[Sequence[Tuple[float, float]]] = None,
     task: Any = None,
+    job: Any = None,
 ) -> str:
     """
     Renders one vertical clip. task: the backend.activity.Task that shows the percent (ffmpeg writes it to a file). seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
@@ -2674,7 +2675,7 @@ def render_vertical(
                 "ffmpeg", "-y", "-v", "error", *progress, *inputs(hw, extra), "-t", f"{final_dur:.3f}",
                 "-filter_complex", fc if glued else frames_to_cpu(hw, fc, entry), "-map", "[v]", *amap_now, *af, *enc,
                 "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-movflags", "+faststart", *clean_metadata_args(), str(tmp_out.resolve())]
-            proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=not glued, cwd=str(work), text=True, encoding="utf-8", errors="replace")
+            proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=not glued, job=job, cwd=str(work), text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp_out.exists() and tmp_out.stat().st_size > 1000:
                 os.replace(tmp_out, out)
                 return str(out)
