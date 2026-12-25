@@ -724,7 +724,7 @@
 .vx-phone[data-ff] .vx-cap { font-family: var(--vx-ff), sans-serif !important; font-weight: 700 !important; }
 .vx-phone[data-hff] .vx-hook, .vx-phone[data-hff] .vx-hook span { font-family: var(--vx-hff), sans-serif !important; font-weight: 700 !important; }
 .vx-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-#vxStyle button { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ed-muted); padding: 0; }
+#vxStyle button, #vxHookReady button { display: flex; flex-direction: column; align-items: center; gap: 6px; border: 0; background: none; cursor: pointer; font-weight: 600; font-size: 13px; color: var(--ed-muted); padding: 0; }
 .vx-tiles button b { font-weight: 600; }
 .vx-tiles button[aria-pressed="true"] { color: var(--ed-fg); }
 .vx-tiles button[aria-pressed="true"] b { font-weight: 800; }
@@ -1615,15 +1615,7 @@
 @font-face { font-family: "VXL caveat"; src: url("/fonts/Caveat-Regular.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 @font-face { font-family: "VXL nunito"; src: url("/fonts/Nunito-Medium.ttf") format("truetype"); font-weight: 100 900; font-display: swap; }
 /* «Текст»: weight / slant / underline as three big toggles, then the letter case */
-.vx-textcard { display: block; padding: 12px; border: 1px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); }
 .vx-sub { font-size: var(--fs-xs); font-weight: 800; letter-spacing: .06em; text-transform: uppercase; color: var(--ed-muted); margin: 10px 0 6px; }
-.vx-textcard .vx-lbl + .vx-sub { margin-top: 4px; }
-.vx-tg { display: flex; gap: 8px; }
-.vx-tg button { flex: 1; display: flex; align-items: center; gap: 8px; padding: 7px 9px; border-radius: var(--r-md); border: 1px solid var(--ed-line2); background: transparent; color: var(--ed-fg); font: inherit; font-weight: 600; cursor: pointer; }
-.vx-tg button em { width: 26px; height: 26px; border-radius: 7px; display: flex; align-items: center; justify-content: center; font-style: normal; background: var(--ed-panel2); font-weight: 800; }
-.vx-tg button[aria-pressed="true"] { border-color: var(--ed-accent); }
-.vx-tg button[aria-pressed="true"] em { background: var(--ed-accent); color: var(--ed-accent-ink); }
-.vx-tg button:disabled { opacity: .45; cursor: not-allowed; }
 /* Full screen: breathing room round the frame (~85% of the height), rounded like a phone; the controls are a pill UNDER it */
 .vx-screen.fs { --fs-h: max(120px, min(85cqh, 100cqw * 16 / 9, 100cqh - 140px)); }
 #editor.is-vx .vx-screen.fs .vx-phone { height: var(--fs-h); border-radius: 20px; box-shadow: 0 0 0 1px rgb(255 255 255 / .14), 0 14px 56px rgb(0 0 0 / .7); }
@@ -1650,21 +1642,10 @@
 .vx-chk { display: flex; flex-wrap: wrap; gap: 6px 14px; }
 .vx-chk input { accent-color: var(--ed-accent); }
 .vx-chk label { display: inline-flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--ed-fg); cursor: pointer; }
-.vx-rndgo { width: 100%; margin-top: 12px; padding: 10px 0; border: 0; border-radius: var(--r-md); background: var(--ed-accent); color: var(--ed-accent-ink); font: inherit; font-weight: 800; cursor: pointer; }
-#editor .vx-rndgo { color: var(--ed-accent-ink); }
-.vx-rndgo:hover { filter: brightness(1.08); }
-.vx-rndgo { margin-top: 4px; }
-.vx-rndopts summary { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--ed-line2); border-radius: var(--r-md); font-size: var(--fs-sm); color: var(--ed-fg); cursor: pointer; list-style: none; text-align: center; }
-.vx-rndopts summary::-webkit-details-marker { display: none; }
-.vx-rndopts summary:hover { border-color: var(--ed-accent); }
-.vx-rndopts[open] summary { margin-bottom: 4px; }
 /* Title style «Два кольори»: the first line takes the accent colour, the rest is white */
 .vx-hook.h-duo { font-size: calc(4.27cqw * var(--vx-hs)); color: var(--vx-hpfg, var(--vx-txt)); -webkit-text-stroke: calc(.7cqw * var(--vx-hs)) #000; paint-order: stroke fill; }
 .vx-hook.h-duo::first-line { color: var(--vx-acc); }
 .vx-hook.h-duo span { padding: 0; }
-.vx-ready { display: flex; flex-direction: column; gap: 6px; }
-.vx-ready button { padding: 9px 12px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-md) "VX Montserrat", sans-serif; text-align: left; cursor: pointer; }
-.vx-ready button:hover { border-color: var(--ed-muted); }
 /* Title: a hard line break (Shift+Enter) and an adjustable line gap */
 .vx-hook { white-space: pre-line; }
 /* the breaks are the render's (syncHookWrap in vertical.js): the browser must not wrap again, and the wider box keeps the text centred where it is a little wider than the margins */
@@ -1792,7 +1773,7 @@
 /* groups of one pane (Стиль / Текст / Позиція): only the chosen group's elements show */
 .vx-pane[data-g="look"] [data-g]:not([data-g="look"]),
 .vx-pane[data-g="text"] [data-g]:not([data-g="text"]),
-.vx-pane[data-g="pos"] [data-g]:not([data-g="pos"]),
+.vx-pane[data-g="set"] [data-g]:not([data-g="set"]),
 .vx-pane[data-g="color"] [data-g]:not([data-g="color"]),
 .vx-pane[data-g="plate"] [data-g]:not([data-g="plate"]) { display: none !important; }
 /* the tab and its sub-tab already say what this is: no second heading */
@@ -1832,8 +1813,6 @@
 .vx-zoom .vx-range > span { display: none; }
 /* inline «label … slider» rows and toggle rows: sentence case, never clipped on a narrow panel */
 .vx-pane .vx-row:has(> .vx-range) > .vx-lbl { text-transform: none; letter-spacing: 0; font-size: var(--fs-sm); font-weight: 700; color: var(--ed-fg); }
-.vx-tg { flex-wrap: wrap; }
-.vx-tg button { min-width: 0; flex: 1 1 auto; }
 /* «Обрізка джерела»: the card in «Кадр» and the dialog with the whole frame and the trimming box */
 .vx-crop.on { border-color: var(--ed-accent); }
 .vx-cropbtns { display: flex; gap: 8px; margin-top: 8px; }
@@ -2205,5 +2184,14 @@
 /* the narrowest panel: the name goes above the colours, so all three still fit in one row */
 @container vxpane (max-width: 356px) { .vx-setcard > .vx-r.top { flex-direction: column; align-items: stretch; gap: 6px; } .vx-r.top > span { width: auto; line-height: 1.2; } .vx-r.top > .vx-cfs { flex: none; } }
 .vx-aa.vx-aarow { grid-template-columns: repeat(8, minmax(0, 1fr)); gap: 6px; }
+.vx-aa.vx-aarow.nine { grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 5px; }
 .vx-aa.vx-aarow button { height: 36px; min-height: 0; padding: 0; font-size: var(--fs-md); }
 .vx-seg.eq button:disabled { opacity: .45; cursor: not-allowed; }
+/* «Заголовок»: the switch and «Для всіх кліпів» in one line, the emoji button inside the text field */
+.vx-hookhd > .vx-check { flex: 1; min-width: 0; }
+.vx-hooktext { position: relative; display: block; }
+.vx-hooktext textarea { min-height: 62px; padding: 10px 52px 10px 12px; border-radius: var(--r-md); }
+.vx-hooktext > .ed-btn { position: absolute; right: 8px; top: 8px; width: 34px; height: 34px; padding: 0; justify-content: center; }
+.vx-hooktext .vx-emo-i { margin: 0; }
+.vx-tiles.vx-tiles3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vx-tiles3 .vx-tile { font-size: var(--fs-md); }

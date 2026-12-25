@@ -54,6 +54,7 @@ def test_font_picker_changes_subtitles_and_title(page, studio, project):
     # the title has its own field
     page.click("#vxTabs button[data-t='hook']")
     page.check("#vxHookOn")
+    vx_group(page, "hook", "set")
     page.click("#vxHookFont .vx-fsel")
     page.click("#vxHookFont [data-s='cyr']")  # the last used list (Latin) stays open until switched
     page.click("#vxHookFont .vx-flist button[data-v='rubik']")

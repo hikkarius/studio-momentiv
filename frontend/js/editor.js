@@ -3536,7 +3536,7 @@ const Editor = (() => {
     // Every pane keeps its own state: sub-tabs only choose what is shown.
     const VX_SUBS = {
       style: [["style", "Вигляд", "look"], ["style", "Налаштування", "text"], ["text", "Слова"]],
-      hook: [["hook", "Стиль", "look"], ["hook", "Текст", "text"], ["hook", "Позиція", "pos"]],
+      hook: [["hook", "Текст", "text"], ["hook", "Вигляд", "look"], ["hook", "Налаштування", "set"]],
       fx: [["fx", "Вигляд", "look"], ["fx", "Колір", "color"], ["fx", "Плашка", "plate"], ["music", "Музика"]],
     };
     const VX_PARENT = { text: "style", music: "fx" };

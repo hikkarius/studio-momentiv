@@ -73,6 +73,42 @@ def test_typed_size_and_height_of_the_subtitles(page, studio, project):
     assert not page.errors
 
 
+def test_title_tab_text_look_settings(page, studio, project):
+    open_step2(page, studio)
+    idx = page.evaluate("Editor.state().clipIndex")
+    page.click("#vxTabs button[data-t='hook']")
+    assert page.locator("#vxSubs button").all_inner_texts() == ["Текст", "Вигляд", "Налаштування"]
+    # switched off: every sub-tab says why it is empty instead of a blank panel
+    for g in ("look", "set", "text"):
+        vx_group(page, "hook", g)
+        assert page.locator("#vxHookOff").is_visible() and not page.locator("#vxHookSet").is_visible()
+    page.check("#vxHookOn")
+    assert not page.locator("#vxHookOff").is_visible()
+    pane = page.locator("#edVx .vx-pane[data-t='hook']")
+    groups = {"text": ("#vxHookText", "#vxEmoBtn", "#vxIdeas"), "look": ("#vxHookReady", "#vxHookPreset", "#vxHRndGo", "#vxHookReset"),
+              "set": ("#vxHookFont", "#vxHookDeco", "#vxHookCaps", "#vxHookSize", "#vxHookPos", "#vxHookLh", "#vxHookColors", "#vxHookRound", "#vxHookDur")}
+    for g, sels in groups.items():
+        vx_group(page, "hook", g)
+        for other, others in groups.items():
+            for sel in others:
+                assert pane.locator(sel).is_visible() == (other == g), (g, sel)
+    for num, typed, shown, key, saved in (("#vxHookSizeV", "143", "143%", "hook_size", 1.43), ("#vxHookPosV", "25", "25%", "hook_pos", 25),
+                                          ("#vxHookLhV", "20", "60%", "hook_lh", 0.6)):  # below the slider's own limit
+        page.fill(num, typed)
+        page.press(num, "Enter")
+        assert page.input_value(num) == shown
+        assert wait_for(page, lambda: clip(idx).get("vertical_opts", {}).get(key) == saved), key
+    # a ready-made title stays marked until something of it (not the size) is changed
+    mark = page.locator("#vxHookReady button[aria-pressed='true']")
+    vx_group(page, "hook", "look")
+    page.click("#vxHookReady button[data-v='yellow']")
+    assert mark.get_attribute("data-v") == "yellow"
+    vx_group(page, "hook", "set")
+    page.click("#vxHookDeco button[data-k='ital']")
+    assert mark.count() == 0
+    assert not page.errors
+
+
 def test_the_panel_keeps_its_width_and_the_colours_one_row(page, studio, project):
     open_step2(page, studio)
     width = "Math.round(document.querySelector('#edVx .vx-tp').getBoundingClientRect().width)"
@@ -93,7 +129,7 @@ def test_drag_subtitles_and_title_on_the_phone(page, studio, project):
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='hook']")
     page.check("#vxHookOn")
-    vx_group(page, "hook", "pos")
+    vx_group(page, "hook", "set")
     page.click("#vxHookDur button[data-v='all']")
     page.click("#vxTabs button[data-t='frame']")
     page.wait_for_function("document.getElementById('vxCap').textContent.trim().length > 0")
