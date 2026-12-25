@@ -1307,62 +1307,61 @@
               <section class="vx-pane" data-t="style">
                 <h3>Субтитри</h3>
                 <p class="vx-lead">Усе про слова внизу відео: стиль, розмір, місце й кольори.</p>
+                <div data-g="look" class="vx-hd"><b>Готові стилі</b>
+                  <button type="button" class="ed-btn sm" id="vxRndGo" title="Випадковий вигляд субтитрів. Не сподобався: натисни ще раз">🎲 Випадковий</button>
+                  <button type="button" class="ed-btn sm vx-ico" id="vxRndCfg" aria-expanded="false" aria-controls="vxRndOpts" aria-label="Налаштувати випадковий вигляд" title="Що саме міняє «Випадковий»">⚙</button></div>
+                <div data-g="look" class="vx-setcard" id="vxRndOpts" hidden>
+                  <div class="vx-r"><span>Шрифти</span>
+                    <div class="vx-seg eq" id="vxRndScript">
+                      <button type="button" data-v="cyr">Кирилиця</button>
+                      <button type="button" data-v="lat">Латиниця</button>
+                    </div></div>
+                  <div class="vx-r"><span>Плашка</span>
+                    <div class="vx-seg eq" id="vxRndPlate">
+                      <button type="button" data-v="any">Як вийде</button>
+                      <button type="button" data-v="yes">З нею</button>
+                      <button type="button" data-v="no">Без неї</button>
+                    </div></div>
+                  <div class="vx-r"><span>Міняти</span>
+                    <div class="vx-chk" id="vxRndWhat">
+                      <label><input type="checkbox" data-k="style"> Стиль</label>
+                      <label><input type="checkbox" data-k="font"> Шрифт</label>
+                      <label><input type="checkbox" data-k="preset"> Кольори стилю</label>
+                      <label><input type="checkbox" data-k="color"> Колір слова</label>
+                    </div></div>
+                </div>
                 <div data-g="look" class="vx-tiles" id="vxStyle"></div>
-                <div data-g="look" class="vx-row"><div class="vx-lbl">Пресет вигляду</div><div class="vx-aa" id="vxPreset" data-key="preset"></div></div>
-                <div data-g="text" class="vx-row"><div class="vx-lbl" id="vxFontLbl">Шрифт</div><div class="vx-font" id="vxFont" data-key="font"></div></div>
-                <div data-g="text" class="vx-row vx-textcard"><div class="vx-lbl">Текст</div>
-                  <div class="vx-sub">Накреслення</div>
-                  <div class="vx-tg" id="vxDeco">
-                    <button type="button" data-k="bold"><em style="font-weight:900">Ж</em>Жирний</button>
-                    <button type="button" data-k="ital"><em style="font-style:italic">К</em>Курсив</button>
-                    <button type="button" data-k="under"><em style="text-decoration:underline">П</em>Підкр.</button>
-                  </div>
-                  <div class="vx-sub">Регістр</div>
-                  <div class="vx-seg" id="vxCaps">
-                    <button type="button" data-v="">Як у стилі</button>
-                    <button type="button" data-v="up">ВЕЛИКІ</button>
-                    <button type="button" data-v="low">малі</button>
-                    <button type="button" data-v="cap">З великої</button>
-                  </div></div>
-                <p data-g="pos" class="vx-hint vx-draghint">Розмір і місце можна міняти й прямо на телефоні: тягни субтитри вгору-вниз, а за кутик рамки, щоб збільшити.</p>
-                <div class="vx-row" data-g="text">
-                  <label class="vx-lbl" for="vxSize">Розмір субтитрів <span id="vxSizeV"></span></label>
-                  <div class="vx-range"><span>менше</span><input type="range" id="vxSize" min="10" max="160" step="5"><span>більше</span></div>
+                <div data-g="look" class="vx-hd"><b>Кольори стилю</b>
+                  <button type="button" class="vx-link" id="vxSubReset" title="Шрифт, жирність, регістр, кольори, розмір і висота: як у вибраного стилю спочатку">↺ Скинути все</button></div>
+                <div data-g="look" class="vx-aa vx-aarow" id="vxPreset" data-key="preset"></div>
+                <div data-g="text" class="vx-setcard">
+                  <div class="vx-r"><span id="vxFontLbl">Шрифт</span><div class="vx-font" id="vxFont" data-key="font"></div></div>
+                  <div class="vx-r"><span>Літери</span>
+                    <div class="vx-seg eq" id="vxDeco">
+                      <button type="button" data-k="bold" title="Жирний" aria-label="Жирний"><b>Ж</b></button>
+                      <button type="button" data-k="ital" title="Курсив" aria-label="Курсив"><i>К</i></button>
+                      <button type="button" data-k="under" title="Підкреслення" aria-label="Підкреслення"><u>П</u></button>
+                    </div></div>
+                  <div class="vx-r"><span>Регістр</span>
+                    <div class="vx-seg eq" id="vxCaps">
+                      <button type="button" data-v="" title="Як у стилі">Авто</button>
+                      <button type="button" data-v="up" title="ВСІ ВЕЛИКІ" aria-label="Всі великі">АА</button>
+                      <button type="button" data-v="low" title="всі малі" aria-label="Всі малі">аа</button>
+                      <button type="button" data-v="cap" title="Кожне Слово З Великої" aria-label="Кожне слово з великої">Аа</button>
+                    </div></div>
+                  <div class="vx-r"><label for="vxSize">Розмір</label><input type="range" id="vxSize" min="10" max="160" step="5"><input class="vx-num" id="vxSizeV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Розмір субтитрів у відсотках"></div>
+                  <div class="vx-r"><label for="vxPos">Висота</label><input type="range" id="vxPos" min="30" max="80" step="1"><input class="vx-num" id="vxPosV" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Висота субтитрів у відсотках" title="0% це верх екрана, 100% це низ"></div>
                 </div>
-                <div class="vx-row" data-g="pos">
-                  <label class="vx-lbl" for="vxPos">Висота субтитрів</label>
-                  <div class="vx-range"><span>вище</span><input type="range" id="vxPos" min="30" max="80" step="1"><span>нижче</span></div>
+                <div data-g="text" class="vx-setcard">
+                  <div class="vx-r top"><span>Кольори</span><div class="vx-cfs vx-cfrow3" id="vxSubColors"></div></div>
+                  <p class="vx-hint vx-warn" id="vxSubRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни «🎲 Випадковий» на вкладці «Вигляд».</p>
+                  <div class="vx-r"><span>Кути</span>
+                    <div class="vx-seg eq" id="vxRound" role="group" aria-label="Кути плашки">
+                      <button type="button" data-v="0">▭ Прямі</button>
+                      <button type="button" data-v="1">▢ Круглі</button>
+                    </div></div>
                 </div>
-                <div data-g="text" class="vx-cfs" id="vxSubColors"></div>
-                <p data-g="text" class="vx-hint vx-warn" id="vxSubRead" hidden>⚠ Такі кольори важко читати: збільш різницю між текстом і плашкою або натисни 🎲 ще раз.</p>
-                <div data-g="text" class="vx-row"><div class="vx-lbl">Кути плашки</div>
-                  <div class="vx-seg" id="vxRound">
-                    <button type="button" data-v="0">▭ Прямі</button>
-                    <button type="button" data-v="1">▢ Закруглені</button>
-                  </div></div>
-                <div data-g="look" class="vx-row vx-textcard vx-rnd"><div class="vx-lbl">🎲 Випадковий вигляд субтитрів</div>
-                  <button type="button" class="vx-rndgo" id="vxRndGo">🎲 Згенерувати</button>
-                  <details class="vx-rndopts"><summary>⚙ Налаштувати генератор: шрифти, що міняти, плашка ▾</summary>
-                  <div class="vx-sub">Шрифти</div>
-                  <div class="vx-seg" id="vxRndScript">
-                    <button type="button" data-v="cyr">Кирилиця</button>
-                    <button type="button" data-v="lat">Латиниця</button>
-                  </div>
-                  <div class="vx-sub">Що міняти</div>
-                  <div class="vx-chk" id="vxRndWhat">
-                    <label><input type="checkbox" data-k="style"> Стиль</label>
-                    <label><input type="checkbox" data-k="font"> Шрифт</label>
-                    <label><input type="checkbox" data-k="preset"> Пресет</label>
-                    <label><input type="checkbox" data-k="color"> Колір акценту</label>
-                  </div>
-                  <div class="vx-sub">Плашка</div>
-                  <div class="vx-seg" id="vxRndPlate">
-                    <button type="button" data-v="any">Випадково</button>
-                    <button type="button" data-v="yes">З плашкою</button>
-                    <button type="button" data-v="no">Без плашки</button>
-                  </div>
-                  </details></div>
-                <button data-g="look" type="button" class="ed-btn sm vx-resetlook" id="vxSubReset" title="Шрифт, жирність, регістр, пресет, кольори, розмір і висота: як у вибраного стилю спочатку">↺ Скинути стиль до початкового</button>
+                <p data-g="text" class="vx-hint vx-draghint">Розмір і місце зручніше міняти прямо на телефоні: тягни текст або його кутик.</p>
               </section>
               <section class="vx-pane" data-t="hook" hidden>
                 <h3>Заголовок на відео</h3>

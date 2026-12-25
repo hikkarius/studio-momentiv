@@ -176,7 +176,7 @@ const Vertical = (() => {
     return [f(5), f(3), f(1)].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("").toUpperCase();
   }
   const COLOR_FIELDS = {
-    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова"], ["plate_bg", "Колір плашки", "Без власного: за пресетом"]],
+    vxSubColors: [["text", "Колір тексту без фокусу", "Авто: колір стилю. Так виглядають слова, які зараз не звучать", "Текст"], ["color", "Колір фокусу", "Авто: колір стилю. Слово, що звучить, або підсвічені слова", "Слово"], ["plate_bg", "Колір плашки", "Без власного: за кольорами стилю", "Плашка"]],
     vxHookColors: [["hook_fg", "Колір тексту", "Авто: за пресетом"], ["hook_color", "Колір першого рядка", "Авто: помаранчевий"], ["hook_plate", "Колір плашки", "Без власного: за пресетом"]],
   };
   const cp = { open: "", hsv: [0, 0, 1], drag: false }; // one picker open at a time
@@ -185,8 +185,8 @@ const Vertical = (() => {
   const sqBtn = (c, cls = "") => `<button type="button" class="vx-q ${cls}" data-c="${c}" style="background:#${c}" title="#${c}" aria-label="#${c}"></button>`;
   function buildColorFields() {
     for (const [cid, list] of Object.entries(COLOR_FIELDS)) {
-      $(cid).innerHTML = list.map(([key, label, auto]) => `<div class="vx-cf" data-key="${key}">
-        <button type="button" class="vx-cfh" aria-expanded="false"><i class="vx-sq"></i><span>${label}</span><em></em></button>
+      $(cid).innerHTML = list.map(([key, label, auto, short]) => `<div class="vx-cf" data-key="${key}">
+        <button type="button" class="vx-cfh" aria-expanded="false" title="${label}"><i class="vx-sq"></i><span>${short || label}</span><em></em></button>
         <div class="vx-cfp" hidden>
           <div class="vx-sv"><i></i></div>
           <div class="vx-hue"><i></i></div>
@@ -508,6 +508,27 @@ const Vertical = (() => {
     half += 0.5;
     return Math.max(80, Math.min(90, Math.floor((1 - z.bottom) * 100 - half)));
   }
+  /** The number next to a slider («Розмір 100%»): shows its value… */
+  function showNum(id) {
+    const box = $(`${id}V`);
+    if (document.activeElement !== box) box.value = `${$(id).value}%`;
+  }
+  /** …and takes a typed one: it goes through the slider, so the limits and the saving are the slider's own. */
+  function wireNum(id) {
+    const box = $(`${id}V`), inp = $(id);
+    box.addEventListener("focus", () => box.select());
+    box.addEventListener("change", () => {
+      const v = parseFloat(box.value.replace(",", "."));
+      if (Number.isFinite(v)) {
+        if (id === "vxPos") syncPosMax();
+        inp.value = v;
+        inp.dispatchEvent(new Event("input"));
+        inp.dispatchEvent(new Event("change"));
+      }
+      box.value = `${inp.value}%`;
+    });
+    box.addEventListener("keydown", (e) => { if (e.key === "Enter") box.blur(); });
+  }
   /** The height slider's limit follows the zone; never below the value it holds now (a clip already lower is left where it is). */
   function syncPosMax() {
     const inp = $("vxPos");
@@ -690,8 +711,9 @@ const Vertical = (() => {
     $("vxPos").max = Math.max(Number($("vxPos").max) || 80, Math.ceil(capPos));
     $("vxPos").min = Math.min(30, Math.floor(capPos));
     $("vxPos").value = capPos;
+    showNum("vxPos");
     $("vxSize").value = Math.round((o.size || 1) * 100);
-    $("vxSizeV").textContent = `${Math.round((o.size || 1) * 100)}%`;
+    showNum("vxSize");
     syncColors();
     $("vxHookOn").checked = !!o.hook;
     $("vxHookSet").hidden = !o.hook;
@@ -2220,11 +2242,17 @@ const Vertical = (() => {
     });
     $("vxFed").addEventListener("pointerdown", startDrag);
     $("vxPos").addEventListener("pointerdown", syncPosMax);
-    $("vxPos").addEventListener("input", (e) => { $("vxCap").style.top = `${e.target.value}%`; });
+    $("vxPos").addEventListener("input", (e) => { $("vxCap").style.top = `${e.target.value}%`; showNum("vxPos"); });
     $("vxPos").addEventListener("change", (e) => setOpt("pos", Number(e.target.value)));
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
     $("vxHookAll").addEventListener("click", hookForAll);
-    $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); $("vxSizeV").textContent = `${e.target.value}%`; st.capKey = ""; });
+    $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); showNum("vxSize"); st.capKey = ""; });
+    ["vxPos", "vxSize"].forEach(wireNum);
+    $("vxRndCfg").addEventListener("click", () => {
+      const box = $("vxRndOpts");
+      box.hidden = !box.hidden;
+      $("vxRndCfg").setAttribute("aria-expanded", String(!box.hidden));
+    });
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
     $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); if (st.opts) syncHookWrap({ ...st.opts, hook_size: e.target.value / 100 }, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); });
     $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));

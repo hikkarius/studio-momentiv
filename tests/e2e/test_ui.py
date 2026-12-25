@@ -657,7 +657,7 @@ def vx_tab(page, t):
 
 
 def vx_group(page, tab, g):
-    """Subtitles and title tabs split into «Стиль» (look) / «Текст» (text) / «Позиція» (pos): open one of them."""
+    """Subtitles and title tabs are split into groups (look / text / pos, the title only): open one of them."""
     page.click(f"#vxTabs button[data-t='{tab}']")
     page.click(f"#vxSubs button[data-t='{tab}'][data-g='{g}']")
 
@@ -1033,8 +1033,8 @@ def test_vertical_tabs_more_menu_and_prev_next(page, studio, project):
     page.click("#edMode button[data-m='table']")
     page.click("#edMode button[data-m='vx']")
     assert page.locator("#vxHookOn").is_visible()
-    # Height of the captions stays a slider on «Позиція»
-    vx_group(page, "style", "pos")
+    # Height of the captions stays a slider on «Налаштування»
+    vx_group(page, "style", "text")
     assert page.locator("#vxPos").is_visible()
     # «Ще ▾» opens and closes
     assert page.locator("#vxZip").is_hidden()

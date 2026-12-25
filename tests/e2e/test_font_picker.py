@@ -43,6 +43,10 @@ def test_font_picker_changes_subtitles_and_title(page, studio, project):
     assert page.locator("#vxFont .vx-flist button[data-v='bebas']").count() == 0
     page.click("#vxFont [data-s='lat']")
     assert page.locator("#vxFont .vx-fnote").is_visible()
+    page.keyboard.press("Escape")  # right after a click in the list: it is rebuilt, but keeps the focus
+    assert not pop.is_visible()
+    page.click("#vxFont .vx-fsel")
+    page.click("#vxFont [data-s='lat']")
     page.click("#vxFont .vx-flist button[data-v='bebas']")
     assert not pop.is_visible()
     assert page.evaluate("Vertical.state().opts.font") == "bebas"

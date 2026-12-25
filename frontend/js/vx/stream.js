@@ -305,7 +305,7 @@ VxParts.stream = (K) => {
     renderLook();
     renderHist();
     const sp = curSp();
-    if (sp && st.opts.pos == null) { const p = K.lookPos(st.opts)[0]; $("vxPos").value = p; $("vxCap").style.top = `${p}%`; }
+    if (sp && st.opts.pos == null) { const p = K.lookPos(st.opts)[0]; $("vxPos").value = p; $("vxPosV").value = `${$("vxPos").value}%`; $("vxCap").style.top = `${p}%`; }
     if (sp && st.opts.hook_pos == null) { const hp = sp.hook_pos ?? 9.9; $("vxHookPos").value = hp; $("vxHook").style.top = `${hp}%`; }
     placeBoxes();
   }

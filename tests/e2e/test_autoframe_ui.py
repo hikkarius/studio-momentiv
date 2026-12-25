@@ -402,7 +402,7 @@ def test_random_look_button_respects_alphabet_and_choices(page, studio, project)
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     vx_tab(page, "style")
-    page.evaluate("document.querySelector('.vx-rndopts').open = true")  # the options sit under «Налаштувати»
+    page.click("#vxRndCfg")  # the options sit under ⚙
     # Cyrillic + only «Шрифт»: the font must come from the Cyrillic list, the style stays
     page.click("#vxRndScript button[data-v='cyr']")
     for k in ("style", "preset", "color"):

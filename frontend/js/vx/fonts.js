@@ -16,6 +16,7 @@ VxParts.fonts = (K) => {
     const open = st.fontOpen === boxId;
     const script = st.fontScript || (cur ? cur[2] : "cyr");
     const own = cur ? `font-family:'VXF ${cur[0]}',sans-serif` : "";
+    const had = box.contains(document.activeElement) ? document.activeElement.dataset.s || "sel" : "";
     box.innerHTML = `<button type="button" class="vx-fsel" aria-haspopup="listbox" aria-expanded="${open}" style="${own}"><span>${cur ? cur[1] : "Як у стилі"}</span><i aria-hidden="true">▾</i></button>` +
       `<div class="vx-fpop" ${open ? "" : "hidden"}><div class="vx-seg" role="group" aria-label="Мова шрифту">` +
       FONT_SCRIPTS.map(([s, n]) => `<button type="button" data-s="${s}" aria-pressed="${s === script}">${n}</button>`).join("") +
@@ -23,6 +24,8 @@ VxParts.fonts = (K) => {
       `<button type="button" class="plain" role="option" data-v="" aria-pressed="${!cur}">Як у стилі</button>` +
       FONTS.filter((f) => f[2] === script).map((f) => `<button type="button" role="option" data-v="${f[0]}" aria-pressed="${f[0] === st.opts[key]}" style="font-family:'VXF ${f[0]}',sans-serif">${f[1]}</button>`).join("") +
       `</div>` + (script === "lat" ? `<p class="vx-fnote">Тільки для латинського тексту: українських літер тут немає.</p>` : "") + `</div>`;
+    // the rebuilt list keeps the focus, otherwise Esc right after a click would not reach it
+    if (had) (box.querySelector(open ? `[data-s="${had}"]` : ".vx-fsel") || box.querySelector(".vx-fsel")).focus({ preventScroll: true });
   }
   function wireFont(boxId) {
     const box = $(boxId);
