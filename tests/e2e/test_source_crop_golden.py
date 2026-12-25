@@ -22,28 +22,29 @@ TITLE = "Обрізка золотий"
 CROP = [0.1, 0.0, 0.8, 0.8]
 
 
-@pytest.fixture(scope="module")
-def clip(studio):
-    video = Path(studio["video"]).with_name("boxes.mp4")
+@pytest.fixture(scope="module", params=["1280x720", "1080x1524"])  # a vertical source is trimmed the same way
+def clip(studio, request):
+    pid, title = f"{PID}_{request.param}", f"{TITLE} {request.param}"  # an own id: rendered files are kept per project
+    video = Path(studio["video"]).with_name(f"boxes_{request.param}.mp4")
     if not video.exists():
         vf = ("drawbox=x=iw*0.15:y=ih*0.15:w=iw*0.2:h=ih*0.2:color=0xff0000:t=fill,"
               "drawbox=x=iw*0.65:y=ih*0.35:w=iw*0.2:h=ih*0.2:color=0x0000ff:t=fill,"
-              "drawbox=x=0:y=ih*0.8:w=iw:h=ih*0.2:color=0x00ff00:t=fill")
-        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "color=c=0x808080:size=1280x720:rate=25",
+              "drawbox=x=0:y=ih*0.82:w=iw:h=ih*0.18:color=0x00ff00:t=fill")
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color=c=0x808080:size={request.param}:rate=25",
                         "-f", "lavfi", "-i", "sine=frequency=300", "-t", str(VIDEO_SEC), "-vf", vf,
                         "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "32k", str(video)],
                        check=True, timeout=120)
-    if db.get_project(PID):
-        db.delete_project(PID)
-    db.create_project(PID, TITLE, str(video), VIDEO_SEC)
-    db.save_candidate_clips(PID, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Кадр", "reason": "", "caption": "",
+    if db.get_project(pid):
+        db.delete_project(pid)
+    db.create_project(pid, title, str(video), VIDEO_SEC)
+    db.save_candidate_clips(pid, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Кадр", "reason": "", "caption": "",
                                    "hashtags": []}])
-    db.update_project_status(PID, "ready")
-    idx = db.get_candidate_clips(PID)[0]["clip_index"]
-    db.update_clip_fields(PID, idx, review_status="keep",
+    db.update_project_status(pid, "ready")
+    idx = db.get_candidate_clips(pid)[0]["clip_index"]
+    db.update_clip_fields(pid, idx, review_status="keep",
                           vertical_opts={"style": "none", "frame": "blur", "crop": CROP})
-    yield idx
-    db.delete_project(PID)
+    yield pid, title, idx
+    db.delete_project(pid)
 
 
 def _centroid(img, rgb_test):
@@ -63,9 +64,10 @@ GREEN = lambda p: p[1] > 170 and p[0] < 90 and p[2] < 90  # noqa: E731
 
 
 def test_trimmed_preview_matches_the_render(page, studio, clip, monkeypatch):
-    monkeypatch.setattr(golden, "PID", PID)  # the render helper of the text test works on its own project id
+    pid, title, idx = clip
+    monkeypatch.setattr(golden, "PID", pid)  # the render helper of the text test works on its own project id
     page.goto(studio["url"] + "/")
-    page.locator(".history-item-left", has_text=TITLE).click()
+    page.locator(".history-item-left", has_text=title).click()
     page.locator("#editor").wait_for(state="visible")
     page.wait_for_function("Editor.state().words > 0")
     page.click("#edMode button[data-m='vx']")
@@ -82,7 +84,7 @@ def test_trimmed_preview_matches_the_render(page, studio, clip, monkeypatch):
     }}""")
     page.wait_for_timeout(600)
     shot = Image.open(io.BytesIO(page.locator("#vxPhone").screenshot())).convert("RGB")
-    out = _render_frame(page, studio, clip, shot.size)
+    out = _render_frame(page, studio, idx, shot.size)
     for name, test in (("red", RED), ("blue", BLUE)):
         a, b = _centroid(shot, test), _centroid(out, test)
         assert a and b, f"{name} box missing: preview {a}, render {b}"

@@ -68,7 +68,7 @@ import pytest  # noqa: E402
 
 from tests.e2e import test_preview_render_golden as golden  # noqa: E402
 from tests.e2e.conftest import VIDEO_SEC  # noqa: E402
-from tests.e2e.test_source_crop_golden import BLUE, RED, _centroid, clip as boxes_clip  # noqa: E402,F401  (the fixture makes boxes.mp4)
+from tests.e2e.test_source_crop_golden import BLUE, RED, _centroid, clip as boxes_clip  # noqa: E402,F401  (the fixture makes the video with boxes)
 from tests.e2e.test_preview_render_golden import AT, CLIP_END, CLIP_START, _render_frame  # noqa: E402
 
 Image = pytest.importorskip("PIL.Image")
@@ -76,16 +76,16 @@ PID2 = "e2e_allframe_golden"
 
 
 def test_applied_look_preview_matches_the_render(page, studio, boxes_clip, monkeypatch):
-    from pathlib import Path
-    video = Path(studio["video"]).with_name("boxes.mp4")
-    if db.get_project(PID2):
-        db.delete_project(PID2)
-    db.create_project(PID2, "Однаково золотий", str(video), VIDEO_SEC)
-    db.save_candidate_clips(PID2, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Вигляд", "reason": "", "caption": "", "hashtags": []}])
-    db.update_project_status(PID2, "ready")
-    idx = db.get_candidate_clips(PID2)[0]["clip_index"]
-    db.update_clip_fields(PID2, idx, review_status="keep", vertical_opts={"style": "none", "frame": "blur", **LOOK})
-    monkeypatch.setattr(golden, "PID", PID2)
+    boxes_pid = boxes_clip[0]
+    video, pid = db.get_project(boxes_pid)["source_path"], f"{PID2}_{boxes_pid}"  # an own id per video shape
+    if db.get_project(pid):
+        db.delete_project(pid)
+    db.create_project(pid, "Однаково золотий", video, VIDEO_SEC)
+    db.save_candidate_clips(pid, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Вигляд", "reason": "", "caption": "", "hashtags": []}])
+    db.update_project_status(pid, "ready")
+    idx = db.get_candidate_clips(pid)[0]["clip_index"]
+    db.update_clip_fields(pid, idx, review_status="keep", vertical_opts={"style": "none", "frame": "blur", **LOOK})
+    monkeypatch.setattr(golden, "PID", pid)
     try:
         page.goto(studio["url"] + "/")
         page.locator(".history-item-left", has_text="Однаково золотий").click()
@@ -113,7 +113,7 @@ def test_applied_look_preview_matches_the_render(page, studio, boxes_clip, monke
             assert abs(a[0] - b[0]) < 0.03 and abs(a[1] - b[1]) < 0.03, f"{name}: preview {a[:2]}, render {b[:2]}"
             assert abs(a[2] - b[2]) / b[2] < 0.15, f"{name} size: preview {a[2]}, render {b[2]}"
         for img in (shot, out):  # the background colour 1C3B7A (darkened by 25%) shows at the very top
-            r, g, b = img.getpixel((img.size[0] // 2, 3))
+            r, g, b = img.getpixel((img.size[0] // 2, 0))
             assert b > r and b > 30 and r < 40, (r, g, b)
     finally:
-        db.delete_project(PID2)
+        db.delete_project(pid)

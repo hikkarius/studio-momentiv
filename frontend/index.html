@@ -1161,75 +1161,19 @@
                 <div class="vx-opts" id="vxFrame">
                   <button type="button" data-v="auto" title="Стежить за обличчям; двоє в одному кадрі: ділить екран; облич немає: весь кадр">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><circle cx="33" cy="36" r="10" fill="currentColor" opacity=".6"/><path d="M14 66c3-12 11-17 19-17s16 5 19 17" fill="currentColor" opacity=".4"/><rect x="18" y="20" width="30" height="32" rx="4" fill="none" stroke="#58c27d" stroke-width="2"/></svg>
-                    <span><b>Авто (за обличчям)</b><small>Кадр стежить за тим, хто говорить.</small></span></button>
+                    <span><b>Авто</b><small>за обличчям</small></span></button>
                   <button type="button" data-v="blur" title="Весь горизонтальний кадр на розмитому тлі">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="2" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="2" y="63" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="3" y="28" width="60" height="34" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.2"/><circle cx="24" cy="41" r="5" fill="currentColor" opacity=".7"/><circle cx="43" cy="41" r="5" fill="currentColor" opacity=".7"/></svg>
-                    <span><b>Весь кадр</b><small>Усе відео, зверху й знизу розмитий фон.</small></span></button>
+                    <span><b>Весь кадр</b><small>з фоном</small></span></button>
                   <button type="button" data-v="stream" title="Запис стріму: вебка окремо, гра окремо">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
-                    <span><b>Стрім: вебка + гра</b><small>Вебка окремо, гра окремо.</small></span></button>
+                    <span><b>Стрім</b><small>вебка + гра</small></span></button>
                 </div>
-                <div class="vx-card vx-crop" id="vxCrop">
-                  <h4 class="vx-ch">Обрізка джерела</h4>
-                  <p class="vx-hint" id="vxCropSt"></p>
-                  <p class="vx-hint vx-warn" id="vxCropWarn" hidden>Вебка потрапила під обрізку, тому її в кадрі немає. Зменш обрізку або познач вебку заново.</p>
-                  <div class="vx-cropbtns">
-                    <button type="button" class="ed-btn sm" id="vxCropOpen">Обрізати</button>
-                    <button type="button" class="ed-btn sm" id="vxCropReset" hidden>Скинути</button>
-                  </div>
+                <div class="vx-setcard" id="vxAutoNote" hidden>
+                  <label class="vx-check vx-swr"><span><b>Завжди одна людина</b><small>Не ділити екран, коли говорять двоє</small></span><input type="checkbox" id="vxSolo"></label>
+                  <p class="vx-hint" id="vxHand" hidden>Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
                 </div>
-                <div class="vx-row vx-bg" id="vxBg" hidden>
-                  <div class="vx-card">
-                    <h4 class="vx-ch">Відео в кадрі</h4>
-                    <div class="vx-zoom">
-                      <div class="vx-range"><span>менше</span><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" aria-label="Масштаб відео в кадрі"><span>більше</span></div>
-                      <output id="vxFitZoomVal">100%</output>
-                      <button type="button" class="ed-btn sm" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button>
-                    </div>
-                    <p class="vx-hint">Тягни відео на телефоні, щоб посунути; колесо миші — масштаб.</p>
-                  </div>
-                  <div class="vx-card">
-                    <h4 class="vx-ch">Фон зверху й знизу</h4>
-                    <div class="vx-seg vx-grid2" id="vxBgMode">
-                      <button type="button" data-v="blur">Розмитий</button>
-                      <button type="button" data-v="color">Колір</button>
-                      <button type="button" data-v="gradient">Градієнт</button>
-                      <button type="button" data-v="image">Своя картинка</button>
-                    </div>
-                    <div class="vx-swatches" id="vxBgSw" hidden></div>
-                    <div class="vx-bgimg" id="vxBgImg" hidden>
-                      <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
-                      <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
-                      <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
-                      <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
-                      <span class="vx-hint" id="vxBgName"></span>
-                    </div>
-                    <div class="vx-dimrow"><span class="vx-hint">Затемнення</span>
-                      <div class="vx-seg vx-grid4" id="vxBgDim">
-                        <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
-                        <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
-                      </div>
-                    </div>
-                    <p class="vx-hint">Фон запам'ятовується для цього кліпу.</p>
-                  </div>
-                  <div class="vx-card" id="vxAll">
-                    <h4 class="vx-ch">Однаково для всіх</h4>
-                    <p class="vx-hint" id="vxAllSt"></p>
-                    <div class="vx-cropbtns">
-                      <button type="button" class="ed-btn sm" id="vxAllBtn">Застосувати до всіх у роботі</button>
-                      <button type="button" class="ed-btn sm" id="vxAllForget" hidden title="Нові кліпи знову почнуть зі стандартного вигляду">Забути типовий</button>
-                    </div>
-                  </div>
-                </div>
-                <div class="vx-card vx-autonote" id="vxAutoNote" hidden>
-                  <h4 class="vx-ch">Кадр сам стежить за тим, хто говорить</h4>
-                  <label class="vx-check vx-switch"><input type="checkbox" id="vxSolo"> Не ділити екран на двох</label>
-                  <p class="vx-hint">Увімкнено: завжди одна людина, та, що говорить. Вимкнено: говорять двоє, екран ділиться навпіл. Вручну можна кнопкою «Правити по секундах» під телефоном.</p>
-                  <button type="button" class="ed-btn sm" id="vxSoloAll" title="Так само на всіх кліпах «В роботі» в «Авто» і на нових">Для всіх кліпів</button>
-                </div>
-                <div class="vx-row vx-focus" id="vxFocus" hidden>
-                  <div class="vx-lbl">Кого показувати</div>
-                  <p class="vx-hint">Вибери, хто на екрані в кожну секунду: кнопка «Кадр по секундах» під телефоном.</p>
+                <div class="vx-focus" id="vxFocus" hidden>
                   <div class="vx-oldfocus" aria-hidden="true" hidden>
                     <div class="vx-lbl"><span id="vxFocusAt"></span></div>
                   <p class="vx-hint" id="vxFocusNone" hidden>У цьому кліпі я бачу одну людину, тому вибір нічого не змінить у кадрі. Позначка збережеться й діятиме там, де в кадрі з'являться двоє.</p>
@@ -1250,58 +1194,88 @@
                   <p class="vx-hint">Клікни на смужку, щоб перейти на потрібну секунду, і обери, кого показувати. Вибір діє до наступної позначки.</p>
                   </div>
                 </div>
-                <div class="vx-row" id="vxHand" hidden>
-                  <div class="vx-lbl">Положення кадру</div>
-                  <p class="vx-hint">Тягни картинку на телефоні, щоб посунути кадр; коліщатко наближає.</p>
+                <div class="vx-bg" id="vxBg" hidden>
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Відео</b><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
+                    <div class="vx-r"><label for="vxFitZoom">Розмір</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Або тягни відео на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"></div>
+                  </div>
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Фон</b></div>
+                    <div class="vx-bgtiles" id="vxBgMode">
+                      <button type="button" data-v="blur"><i class="vx-bgp"></i>Розмитий</button>
+                      <button type="button" data-v="color"><i class="vx-bgp"></i>Колір</button>
+                      <button type="button" data-v="gradient"><i class="vx-bgp"></i>Градієнт</button>
+                      <button type="button" data-v="image" title="Своя картинка: JPG, PNG або WEBP"><i class="vx-bgp"></i>Картинка</button>
+                    </div>
+                    <div class="vx-swatches" id="vxBgSw" hidden></div>
+                    <div class="vx-bgimg" id="vxBgImg" hidden>
+                      <img class="vx-bgthumb" id="vxBgThumb" alt="Твоя картинка фону" hidden>
+                      <button type="button" class="ed-btn sm" id="vxBgUp">＋ Завантажити картинку</button>
+                      <button type="button" class="ed-btn sm" id="vxBgDel" hidden>Прибрати картинку</button>
+                      <input type="file" id="vxBgFile" accept="image/jpeg,image/png,image/webp" hidden>
+                      <span class="vx-hint" id="vxBgName"></span>
+                    </div>
+                    <div class="vx-r"><span>Темніше</span>
+                      <div class="vx-seg eq" id="vxBgDim" role="group" aria-label="Затемнення фону">
+                        <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
+                        <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
+                      </div>
+                    </div>
+                  </div>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
-                  <p class="vx-camst" id="vxCamSt" role="status"></p>
-                  <div class="vx-cambtns">
-                    <button type="button" class="ed-btn sm" id="vxCamMark" title="Показати рамку вебки на кадрі, щоб посунути її">▭ Рамка вебки</button>
-                    <button type="button" class="ed-btn sm" id="vxCamFind" title="Знайти вебку ще раз автоматично"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Знайти</button>
-                    <button type="button" class="ed-btn sm" id="vxCamOff">Без вебки</button>
-                  </div>
-                  <div class="vx-lbl">Розкладка</div>
-                  <div class="vx-lay" id="vxLay">
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Розкладка <small id="vxLookHint" title="З'явиться рамка: тягни кут чи всередину. Alt: без прилипання.">розмір міняй на телефоні</small></b>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxLookReset" title="Розміри й наближення як спочатку" aria-label="Розміри як спочатку">↺</button></div>
+                    <div class="vx-lay" id="vxLay">
                     <button type="button" data-v="top"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Вебка зверху</button>
                     <button type="button" data-v="full"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="height:20%"></s><s class="b" style="flex:1"></s></i>Вебка + вся гра</button>
                     <button type="button" data-v="pip"><i class="m"><s class="g" style="flex:1"></s><s class="c pip"></s></i>Гра на весь екран</button>
-                  </div>
-                  <div class="vx-look" id="vxLook">
-                    <p class="vx-hint" id="vxLookHint"><b>Клікни по вебці або грі на телефоні</b>, щоб з'явилась рамка: тягни кут чи всередину. Alt — без прилипання, Ctrl+Z скасовує.</p>
-                    <div class="vx-row" id="vxRoundRow"><div class="vx-lbl">Кути вікна</div>
-                      <div class="vx-seg" id="vxCamRound">
-                        <button type="button" data-v="0">Прямі кути</button>
+                    </div>
+                    <div class="vx-r vx-camr"><span>Вебка</span><span class="vx-camst" id="vxCamSt" role="status"></span>
+                      <button type="button" class="ed-btn sm" id="vxCamMark" title="Показати рамку вебки на кадрі, щоб посунути її">Рамка</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxCamFind" title="Знайти вебку ще раз автоматично" aria-label="Знайти вебку ще раз"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                      <button type="button" class="ed-btn sm" id="vxCamOff" title="Показувати лише гру">Без неї</button></div>
+                    <p class="vx-hint" id="vxCamHint" hidden></p>
+                    <label class="vx-check vx-swr" id="vxDivRow"><span>Лінія між вебкою й грою</span><input type="checkbox" id="vxCamDiv"></label>
+                    <div class="vx-two">
+                    <div class="vx-r" id="vxRoundRow"><span>Кути</span>
+                      <div class="vx-seg eq" id="vxCamRound">
+                        <button type="button" data-v="0">Прямі</button>
                         <button type="button" data-v="1">Заокруглені</button>
                       </div></div>
-                    <div class="vx-row" id="vxFrameRow"><div class="vx-lbl" id="vxFrameLbl">Рамка вікна</div>
+                    <div class="vx-r" id="vxFrameRow"><span id="vxFrameLbl">Рамка</span>
                       <div class="vx-swatches" id="vxCamFrame">
                         <button type="button" data-v="none" class="auto" title="Без рамки">Без</button>
                         <button type="button" data-v="white" style="background:#FFFFFF" title="Біла"></button>
                         <button type="button" data-v="cam" style="background:#9146FF" title="Фіолетова"></button>
                         <button type="button" data-v="gold" style="background:#E6C068" title="Золота"></button>
-                      </div></div>
-                    <label class="vx-check vx-switch" id="vxDivRow"><input type="checkbox" id="vxCamDiv"> Лінія між вебкою й грою</label>
-                    <div class="vx-row"><label class="vx-lbl" for="vxNick">Нік стрімера на відео</label>
-                      <input type="text" id="vxNick" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
-                    <div class="vx-nicks" id="vxNickStyle" role="group" aria-label="Вигляд ніку">
-                      <button type="button" data-v="twitch"><span class="vx-nkp"><span class="nk-twitch">nick</span></span><b>Плашка Twitch</b></button>
-                      <button type="button" data-v="neon"><span class="vx-nkp"><span class="nk-neon">NICK</span></span><b>Неон</b></button>
-                      <button type="button" data-v="pill"><span class="vx-nkp"><span class="nk-pill">nick</span></span><b>Біла пігулка</b></button>
-                      <button type="button" data-v="bold"><span class="vx-nkp"><span class="nk-bold">NICK</span></span><b>Жирний з тінню</b></button>
-                      <button type="button" data-v="tape"><span class="vx-nkp"><span class="nk-tape">NICK</span></span><b>Стрічка</b></button>
-                    </div>
-                    <div class="vx-lookfoot">
-                      <span class="vx-lookwho" id="vxLookWho"></span>
-                      <button type="button" class="ed-btn sm" id="vxLookAll" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Застосувати до всіх кліпів</button>
-                      <button type="button" class="ed-btn sm" id="vxLookDrop" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
-                      <span class="vx-hist">
-                        <button type="button" class="ed-btn sm" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
-                        <button type="button" class="ed-btn sm" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
-                        <button type="button" class="ed-btn sm" id="vxLookReset" title="Розміри й наближення як спочатку">↺ Як було</button>
-                      </span>
+                      </div></div></div>
+                  </div>
+                  <div class="vx-setcard">
+                    <div class="vx-r"><label for="vxNick">Нік</label><input type="text" id="vxNick" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
+                    <div class="vx-nicks" id="vxNickStyle" role="group" aria-label="Вигляд ніку" hidden>
+                      <button type="button" data-v="twitch" title="Плашка Twitch" aria-label="Плашка Twitch"><span class="nk-twitch">nick</span></button><button type="button" data-v="neon" title="Неон" aria-label="Неон"><span class="nk-neon">NICK</span></button><button type="button" data-v="pill" title="Біла пігулка" aria-label="Біла пігулка"><span class="nk-pill">nick</span></button><button type="button" data-v="bold" title="Жирний з тінню" aria-label="Жирний з тінню"><span class="nk-bold">NICK</span></button><button type="button" data-v="tape" title="Стрічка" aria-label="Стрічка"><span class="nk-tape">NICK</span></button>
                     </div>
                   </div>
+                </div>
+                <div class="vx-setcard vx-crop" id="vxCrop">
+                  <div class="vx-swr"><span><b>Обрізати краї</b><small id="vxCropSt"></small></span>
+                    <button type="button" class="ed-btn sm vx-ico" id="vxCropReset" title="Прибрати обрізку" aria-label="Прибрати обрізку" hidden>↺</button>
+                    <button type="button" class="ed-btn sm" id="vxCropOpen">Обрізати</button></div>
+                  <p class="vx-hint vx-warn" id="vxCropWarn" hidden>Вебка потрапила під обрізку, тому її в кадрі немає. Зменш обрізку або познач вебку заново.</p>
+                </div>
+                <div class="vx-foot" id="vxFrameFoot">
+                  <span class="vx-hint" data-f="auto">Зміни лише в цьому кліпі</span>
+                  <button type="button" class="ed-btn sm" id="vxSoloAll" data-f="auto" title="«Завжди одна людина» так само на всіх кліпах «В роботі» в «Авто» і на нових">Так само на всіх</button>
+                  <span class="vx-hint" id="vxAllSt" data-f="blur"></span>
+                  <button type="button" class="vx-link" id="vxAllForget" data-f="blur" hidden title="Нові кліпи знову почнуть зі стандартного вигляду">Забути</button>
+                  <button type="button" class="ed-btn sm" id="vxAllBtn" data-f="blur" title="Обрізка, розмір відео й фон так само на всіх кліпах «В роботі» і на нових">Так само на всіх</button>
+                  <span class="vx-hint" id="vxLookWho" data-f="stream"></span>
+                  <button type="button" class="vx-link" id="vxLookDrop" data-f="stream" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
+                  <button type="button" class="ed-btn sm" id="vxLookAll" data-f="stream" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Так само на всіх</button>
                 </div>
               </section>
               <section class="vx-pane" data-t="style">

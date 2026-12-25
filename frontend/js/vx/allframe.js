@@ -1,7 +1,7 @@
 /* vx/allframe.js — «Весь кадр»: one look (source crop, picture zoom/position, background) for many clips
  * Part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() and passes the kit K
  * (shared state and helpers). It writes only keys of the «Кадр» tab (LOOK_KEYS) and only into clips that are in «Весь кадр».
- * Two things: the button «Застосувати до всіх у роботі» (every clip «В роботі» of this video), and the remembered default
+ * Two things: the button «Так само на всіх» (every clip «В роботі» of this video), and the remembered default
  * that new clips get when they are in «Весь кадр». To add «Авто» or «Стрім» later, give each mode its own key list. */
 window.VxParts = window.VxParts || {};
 VxParts.allframe = (K) => {
@@ -50,13 +50,12 @@ VxParts.allframe = (K) => {
   const others = () => { const me = ctx.clip(); return kept().filter((c) => !me || c.clip_index !== me.clip_index); };
   const inFrame = (c) => optsFor(c).frame === "blur";
   function render() {
-    const d = readDefault(), n = others().filter(inFrame).length;
-    $("vxAllBtn").textContent = "Застосувати до всіх у роботі";
+    const d = readDefault();
     $("vxAllBtn").disabled = !st.opts || st.opts.frame !== "blur";
     $("vxAllForget").hidden = !d;
     $("vxAllSt").textContent = d
-      ? `Нові кліпи в «Весь кадр» одразу отримують цей вигляд.${n ? ` Зараз у роботі ще ${n}.` : ""}`
-      : "Обрізка, відео в кадрі й фон разом: на всі кліпи «В роботі» і на нові.";
+      ? "Нові кліпи одразу отримують збережений вигляд"
+      : "Зміни лише в цьому кліпі";
   }
 
   async function applyAll() {

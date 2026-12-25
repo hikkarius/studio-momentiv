@@ -31,7 +31,7 @@ VxParts.crop = (K) => {
   function renderCrop() {
     const c = cropOf(), card = $("vxCrop");
     if (!card || !st.opts) return;
-    $("vxCropSt").textContent = c ? `Обрізано: лишилось ${Math.round(c[2] * 100)}% ширини й ${Math.round(c[3] * 100)}% висоти.` : "Прибери зайве по краях ще до кадрування: плашки, логотипи, чужі субтитри.";
+    $("vxCropSt").textContent = c ? `Обрізано: лишилось ${Math.round(c[2] * 100)}% ширини, ${Math.round(c[3] * 100)}% висоти` : "Логотип, чужі субтитри";
     $("vxCropOpen").textContent = c ? "Змінити" : "Обрізати";
     $("vxCropReset").hidden = !c;
     card.classList.toggle("on", !!c);

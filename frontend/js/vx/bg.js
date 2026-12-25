@@ -60,6 +60,16 @@ VxParts.bg = (K) => {
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
     pressed("vxBgMode", bg.mode);
     pressed("vxBgDim", bg.dim || 0);
+    const [cc, cg] = bg.mode === "color" ? [bg.c1] : bg.mode === "gradient" ? [null, [bg.c1, bg.c2 || bg.c1]] : [];
+    const tile = (m) => document.querySelector(`#vxBgMode button[data-v="${m}"] .vx-bgp`).style;
+    const v = ctx.video();
+    if (v && v.videoWidth && v.readyState >= 2) {  // «Розмитий» shows this very clip, tiny and stretched
+      const cv = document.createElement("canvas");
+      cv.width = 16; cv.height = 5;
+      try { cv.getContext("2d").drawImage(v, 0, 0, 16, 5); tile("blur").background = `center / 100% 100% url(${cv.toDataURL()})`; } catch (_) { /* the plain sample stays */ }
+    }
+    tile("color").background = `#${cc || BG_SOLID[2]}`;
+    tile("gradient").background = `linear-gradient(#${(cg || BG_GRAD[0])[0]}, #${(cg || BG_GRAD[0])[1]})`;
     const sw = $("vxBgSw");
     sw.hidden = !["color", "gradient"].includes(bg.mode);
     sw.innerHTML = bg.mode === "color"
@@ -75,7 +85,7 @@ VxParts.bg = (K) => {
     if (has && thumb.getAttribute("src") !== src) thumb.src = src;
     $("vxBgUp").textContent = has ? "Змінити картинку" : "＋ Завантажити картинку";
     $("vxBgDel").hidden = !has;
-    $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "Обери картинку: JPG, PNG або WEBP до 12 МБ." : "";
+    $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "JPG, PNG або WEBP до 12 МБ" : "";
   }
   /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
   function setBg(patch) {

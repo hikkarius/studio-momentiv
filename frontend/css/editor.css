@@ -909,9 +909,8 @@
 
 /* ── «Стрім: вебка + гра» ── */
 .vx-opts svg .cm { fill: var(--cam); }
-.vx-stream { display: flex; flex-direction: column; gap: 12px; padding: 14px; border-radius: var(--r-lg); border: 1px solid var(--ed-line2); background: var(--ed-panel2); }
+.vx-stream { display: flex; flex-direction: column; gap: 12px; }
 .vx-stream[hidden] { display: none; }
-.vx-focus, .vx-bg { margin-top: 14px; }
 .vx-bg[hidden], .vx-bgimg[hidden], .vx-swatches[hidden] { display: none; }
 .vx-bgimg { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
 .vx-bgimg .vx-hint { margin: 0; }
@@ -1779,12 +1778,12 @@
 /* the tab and its sub-tab already say what this is: no second heading */
 .vx-pane[data-t="style"] > h3, .vx-pane[data-t="style"] > .vx-lead, .vx-pane[data-t="hook"] > h3, .vx-pane[data-t="hook"] > .vx-lead,
 .vx-pane[data-t="text"] > h3, .vx-pane[data-t="fx"] > h3, .vx-pane[data-t="music"] > h3 { display: none; }
-/* «Кадр»: the three framings as one compact row of choices (the sentence about each stays in the tooltip) */
-.vx-pane[data-t="frame"] .vx-opts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
-.vx-pane[data-t="frame"] .vx-opts button { flex-direction: column; align-items: center; text-align: center; gap: 8px; padding: 12px 6px; }
-.vx-pane[data-t="frame"] .vx-opts svg { width: 34px; height: 46px; }
-.vx-pane[data-t="frame"] .vx-opts b { font-size: var(--fs-sm); }
-.vx-pane[data-t="frame"] .vx-opts small { display: none; }
+/* «Кадр»: the three framings as one row of cards */
+.vx-pane[data-t="frame"] .vx-opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.vx-pane[data-t="frame"] .vx-opts button { flex-direction: column; align-items: center; text-align: center; gap: 7px; padding: 12px 6px 10px; }
+.vx-pane[data-t="frame"] .vx-opts svg { width: 38px; height: 52px; }
+.vx-pane[data-t="frame"] .vx-opts b { font-size: var(--fs-md); }
+.vx-pane[data-t="frame"] .vx-opts small { margin-top: 4px; font-size: var(--fs-xs); }
 .vx-pane[data-t="frame"] > h3, .vx-pane[data-t="frame"] > .vx-lead { display: none; }
 /* a slider row reads «name ... slider»: label on the left, the control on the right */
 .vx-pane .vx-row:has(> .vx-range) { display: grid; grid-template-columns: minmax(96px, 34%) 1fr; align-items: center; gap: 4px 12px; }
@@ -2197,3 +2196,39 @@
 .vx-hooktext .vx-emo-i { margin: 0; }
 .vx-tiles.vx-tiles3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vx-tiles3 .vx-tile { font-size: var(--fs-md); }
+/* «Кадр»: choices are cards, a row with a switch or a button on its right, one bottom row «for all» in every framing */
+.vx-pane[data-t="frame"] :is(.vx-opts, .vx-lay, .vx-bgtiles) button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: none; background: var(--ed-accent-soft); }
+#editor .vx-pane[data-t="frame"] :is(.vx-opts, .vx-lay, .vx-bgtiles) button[aria-pressed="true"], .vx-pane[data-t="frame"] .vx-opts button[aria-pressed="true"] b { color: var(--ed-accent-text); }
+.vx-swr { display: flex; align-items: center; gap: 10px; min-height: 34px; }
+.vx-swr > span { flex: 1; min-width: 0; font-size: var(--fs-md); }
+.vx-swr b, .vx-swr small { display: block; }
+.vx-swr b { font-weight: 700; }
+.vx-swr small { margin-top: 3px; font-size: var(--fs-sm); line-height: 1.3; color: var(--ed-muted); }
+.vx-pane[data-t="frame"] .vx-hint { margin: 0; }
+.vx-pane[data-t="frame"] .vx-setcard .vx-ico { flex: none; width: 34px; height: 34px; padding: 0; justify-content: center; }
+.vx-lay { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.vx-lay[hidden], .vx-nicks[hidden], .vx-r[hidden], .vx-swr[hidden], .vx-foot [hidden] { display: none; }
+.vx-bgtiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.vx-bgtiles button { display: flex; flex-direction: column; align-items: center; gap: 8px; min-width: 0; padding: 7px 4px 9px; border: 1.5px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); font-size: var(--fs-sm); font-weight: 600; cursor: pointer; }
+.vx-bgtiles button:hover { border-color: var(--ed-muted); }
+.vx-bgp { width: calc(100% - 6px); height: 34px; border-radius: var(--r-sm); background: linear-gradient(120deg, var(--ed-muted), var(--ed-line2)); }
+.vx-bgtiles [data-v="image"] .vx-bgp { background: repeating-linear-gradient(45deg, var(--ed-line) 0 6px, var(--ed-line2) 6px 12px); }
+.vx-camr > .vx-camst { flex: 1; width: auto; min-width: 0; font-size: var(--fs-sm); white-space: nowrap; }
+.vx-two { display: flex; flex-wrap: wrap; gap: 12px 16px; }
+.vx-two:not(:has(> .vx-r:not([hidden]))) { display: none; }
+.vx-two > .vx-r { flex: 1 1 240px; }
+.vx-two > #vxFrameRow { flex-grow: 0; }
+.vx-two .vx-swatches { flex-wrap: nowrap; }
+.vx-hd small { margin-left: 8px; font-size: var(--fs-sm); font-weight: 500; color: var(--ed-muted); }
+.vx-pane[data-t="frame"] { gap: 12px; }
+.vx-pane[data-t="frame"] .vx-lay .m { width: 26px; height: 46px; }
+.vx-r > input#vxNick { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-sunk); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 6px 11px; }
+.vx-nicks { grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+#editor .vx-nicks button { height: 36px; justify-content: center; overflow: hidden; border: 1.5px solid var(--ed-line2); border-radius: var(--r-md); background: var(--ed-sunk); }
+#editor .vx-nicks button[aria-pressed="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
+.vx-nicks button > span { zoom: .8; }
+.vx-foot { display: flex; align-items: center; gap: 12px; min-height: 34px; }
+.vx-foot > .vx-hint { flex: 1; min-width: 0; }
+.vx-foot > button { flex: none; }
+.vx-foot[data-f="auto"] > :not([data-f="auto"]), .vx-foot[data-f="blur"] > :not([data-f="blur"]), .vx-foot[data-f="stream"] > :not([data-f="stream"]) { display: none; }
+@container vxpane (max-width: 356px) { .vx-camr { flex-wrap: wrap; } .vx-camr > .vx-camst { flex: 0 0 calc(100% - 72px); } .vx-bgtiles { gap: 5px; } #editor .vx-bgtiles button { font-size: var(--fs-xs); } .vx-hd small { display: none; } }

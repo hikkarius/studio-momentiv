@@ -63,7 +63,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
     assert page.locator("#vxFrame button[data-v='stream']").get_attribute("aria-pressed") == "true"
     assert page.locator("#vxStream").is_visible()
-    assert "Вебку знайдено" in page.locator("#vxCamSt").inner_text()
+    assert "Знайдено" in page.locator("#vxCamSt").inner_text()
     assert page.evaluate("Vertical.state().stream.layout") == "top"
     assert page.locator("#vxLay button[data-v='top']").get_attribute("aria-pressed") == "true"
 
@@ -106,7 +106,7 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     # «Без вебки»: the game only
     page.click("#vxCamOff")
     page.wait_for_function("Vertical.state().stream.layout === 'game'")
-    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('Вебку вимкнено')")
+    page.wait_for_function("document.getElementById('vxCamSt').innerText.includes('Вимкнено')")
     assert found["n"] == 1
 
     # back to «Авто»: the stream controls go away and the phone comes back
@@ -272,6 +272,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     # styling and the nick: pick a style, drag the nick
     page.click("#vxCamRound button[data-v='1']")
     page.click("#vxCamFrame button[data-v='gold']")
+    assert page.locator("#vxNickStyle").is_hidden()  # looks of the nick appear with the nick
     page.fill("#vxNick", "lebiga")
     page.press("#vxNick", "Enter")
     page.click("#vxNickStyle button[data-v='tape']")

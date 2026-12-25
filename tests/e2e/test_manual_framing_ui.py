@@ -268,3 +268,22 @@ def test_swap_drag_moves_the_picture_you_grab(page, studio, project, monkeypatch
     page.wait_for_timeout(700)
     assert set(_opts()["halves"]) == {"bot"} and "swap" not in _opts()
     assert not page.errors
+
+
+def test_frame_tab_fits_one_screen_and_has_one_row_for_all(page, studio, project, monkeypatch):
+    page.set_viewport_size({"width": 1920, "height": 1032})
+    _open_frame_tab(page, studio, monkeypatch)
+    for mode, button in (("auto", "#vxSoloAll"), ("blur", "#vxAllBtn")):
+        page.click(f"#vxFrame button[data-v='{mode}']")
+        page.locator(button).wait_for(state="visible")
+        assert page.locator("#vxFrameFoot > button.ed-btn:visible").count() == 1  # only this framing's «Так само на всіх»
+        assert page.evaluate("(() => { const p = document.querySelector('.vx-tp'); return p.scrollHeight <= p.clientHeight; })()"), mode
+    page.fill("#vxFitZoomV", "150")  # a typed size goes through the slider and is saved
+    page.press("#vxFitZoomV", "Enter")
+    page.wait_for_timeout(900)
+    assert _opts()["fit"][2] == 1.5
+    assert page.locator("#vxFitZoom").input_value() == "150"
+    page.click("#vxFitReset")
+    page.wait_for_timeout(900)
+    assert "fit" not in _opts() and page.locator("#vxFitZoomV").input_value() == "100%"
+    assert not page.errors

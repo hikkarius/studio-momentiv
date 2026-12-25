@@ -710,6 +710,7 @@ const Vertical = (() => {
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
+    $("vxFrameFoot").dataset.f = frame;  // the bottom row speaks about the chosen framing
     renderFont("vxFont");
     renderFont("vxHookFont");
     renderStream();
@@ -2191,7 +2192,7 @@ const Vertical = (() => {
     $("vxCamRound").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ round: b.dataset.v === "1" }); });
     $("vxCamFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ frame: b.dataset.v }); });
     $("vxCamDiv").addEventListener("change", (e) => commitLook({ divider: e.target.checked }));
-    $("vxNick").addEventListener("input", (e) => liveLook({ nick: e.target.value }));
+    $("vxNick").addEventListener("input", (e) => { $("vxNickStyle").hidden = !e.target.value.trim(); liveLook({ nick: e.target.value }); });
     $("vxNick").addEventListener("change", (e) => commitLook({ nick: e.target.value }));
     $("vxSmOk").addEventListener("click", closeModal);
     $("vxSmNo").addEventListener("click", modalNotStream);
@@ -2262,7 +2263,7 @@ const Vertical = (() => {
     $("vxHookOn").addEventListener("change", (e) => setOpt("hook", e.target.checked));
     $("vxHookAll").addEventListener("click", hookForAll);
     $("vxSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-s", e.target.value / 100); st.capKey = ""; });
-    ["vxPos", "vxSize", "vxHookPos", "vxHookSize", "vxHookLh"].forEach(wireNum);
+    ["vxPos", "vxSize", "vxHookPos", "vxHookSize", "vxHookLh", "vxFitZoom"].forEach(wireNum);
     $("vxSize").addEventListener("change", (e) => setOpt("size", Number(e.target.value) / 100));
     $("vxHookSize").addEventListener("input", (e) => { $("vxPhone").style.setProperty("--vx-hs", e.target.value / 100); paintHookPlates(); if (st.opts) syncHookWrap({ ...st.opts, hook_size: e.target.value / 100 }, st.opts.hook_text || ctx.clip().title || "", parseFloat($("vxHook").style.top) || 9.9); });
     $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));
