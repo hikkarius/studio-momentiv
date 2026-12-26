@@ -526,7 +526,7 @@ const Vertical = (() => {
     bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
     sun: { hook_style: "white", hook_preset: "yel", hook_font: "montserrat", hook_size: 1.1 },
     paper: { hook_style: "white", hook_preset: "wbk", hook_font: "oswald", hook_size: 1.35, hook_round: true },
-    night: { hook_style: "white", hook_preset: "blk", hook_font: "russo", hook_size: 1.15, hook_fg: "FFE14D" },
+    flame: { hook_style: "white", hook_preset: "blk", hook_font: "russo", hook_size: 1.15, hook_plate: "E0261F", hook_fg: "FFFFFF" },
     red: { hook_style: "duo", hook_preset: null, hook_font: "fira", hook_size: 1.6, hook_color: "FF3B30" },
     lime: { hook_style: "duo", hook_preset: null, hook_font: "montserrat", hook_size: 1.15, hook_color: "B6FF2E" },
     hand: { hook_style: "outline", hook_preset: "ow", hook_font: "caveat", hook_size: 1.5 },
