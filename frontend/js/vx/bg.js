@@ -15,7 +15,10 @@ VxParts.bg = (K) => {
     ["3A2C10", "000000", "Чорне золото"], ["E6C068", "7A4B12", "Золото"], ["F3E7D3", "B98E5E", "Пісок"], ["FFFFFF", "C2C8D2", "Світлий"],
     ["FFB02E", "B3261E", "Вогонь"], ["B3261E", "2A0A14", "Вино"], ["F7A1B5", "5B2A86", "Світанок"], ["FF2D8A", "3A1CFF", "Неон"],
     ["C9B6F2", "6B5BB5", "Лаванда"], ["9BD4F5", "3B6FB5", "Небо"], ["2BB3C0", "0B3C5D", "Океан"], ["7FB069", "1E3D2F", "Ліс"]];
-  const bgOf = () => (st.opts && st.opts.bg) || { mode: "blur", dim: 0 };
+  /** {mode: none (black) | blur | color | gradient | image, …}. No saved background is the blur of the clips made before the
+   *  switch «Фон», and of the whole-frame pieces of «Авто». */
+  const bgOf = () => (st.opts && st.opts.frame === "blur" && st.opts.bg) || { mode: "blur", dim: 0 };
+  let before = null; // {key, bg}: what this clip had when the switch went off
   /** The picture of an «image» background, loaded once (null while it loads or when it is missing). */
   function bgPicture(name) {
     const key = `${ctx.pid()}/${name}`;
@@ -30,7 +33,7 @@ VxParts.bg = (K) => {
   function drawBg(g, v, W, H, vw, vh) {
     const bg = bgOf();
     const pic = bg.mode === "image" && bg.image ? bgPicture(bg.image) : null;
-    if (bg.mode === "color" || bg.mode === "gradient") {
+    if (bg.mode === "none") { g.fillStyle = "#000"; g.fillRect(0, 0, W, H); } else if (bg.mode === "color" || bg.mode === "gradient") {
       if (bg.mode === "gradient") {
         const gr = g.createLinearGradient(0, 0, 0, H);
         gr.addColorStop(0, `#${bg.c1}`); gr.addColorStop(1, `#${bg.c2 || bg.c1}`);
@@ -64,6 +67,11 @@ VxParts.bg = (K) => {
     renderFit();
     const bg = bgOf();
     const pressed = (id, v) => document.querySelectorAll(`#${id} button`).forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === String(v))));
+    const off = bg.mode === "none";
+    $("vxBgOn").checked = !off;
+    $("vxBgOpts").hidden = off;
+    $("vxBgOnNote").textContent = off ? "Зараз чорний" : "";
+    if (off) return;
     pressed("vxBgMode", bg.mode);
     pressed("vxBgDim", bg.dim || 0);
     const [cc, cg] = bg.mode === "color" ? [bg.c1] : bg.mode === "gradient" ? [null, [bg.c1, bg.c2 || bg.c1]] : [];
@@ -98,12 +106,19 @@ VxParts.bg = (K) => {
     $("vxBgDel").hidden = !has;
     $("vxBgName").textContent = bg.mode === "image" && !bg.image ? "JPG, PNG або WEBP до 12 МБ" : "";
   }
-  /** Changes the background; «blur» with no dimming is the default and is stored as nothing. */
   function setBg(patch) {
     const bg = { ...bgOf(), ...patch };
     if (patch.mode === "color") { bg.c1 = bg.c1 || BG_SOLID[0][0]; }
     if (patch.mode === "gradient" && bgOf().mode !== "gradient") { bg.c1 = BG_GRAD[0][0]; bg.c2 = BG_GRAD[0][1]; }
-    if (bg.mode === "blur" && !bg.dim) delete st.opts.bg; else st.opts.bg = bg;
+    st.opts.bg = bg;
+    renderBg();
+    save();
+  }
+  /** «Фон»: off is black, on brings back what this clip had (at first the blur). */
+  function bgSwitch(on) {
+    const key = `${ctx.pid()}/${ctx.clip().clip_index}`;
+    if (!on) { before = { key, bg: bgOf() }; st.opts.bg = { mode: "none", dim: 0 }; }
+    else st.opts.bg = before && before.key === key ? before.bg : { mode: "blur", dim: 0 };
     renderBg();
     save();
   }
@@ -122,5 +137,5 @@ VxParts.bg = (K) => {
   }
 
 
-  return { bgOf, drawBg, renderBg, setBg, uploadBg };
+  return { bgOf, drawBg, renderBg, setBg, bgSwitch, uploadBg };
 };

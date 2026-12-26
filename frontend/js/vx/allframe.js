@@ -20,12 +20,18 @@ VxParts.allframe = (K) => {
   }
   const clearDefault = () => { try { localStorage.removeItem(DEFAULT_KEY); } catch (_) { /* no storage */ } };
 
-  /** Puts the remembered look into the options of a clip that is in «Весь кадр» and has none of its own (new clips). */
+  /** Puts the remembered look into the options of a clip that is in «Весь кадр» and has none of its own (new clips).
+   *  The background is black unless the author picked another. */
   function fillDefault(o) {
+    fillLook(o);
+    if (o.frame === "blur" && !o.bg) o.bg = { mode: "none", dim: 0 };
+  }
+  function fillLook(o) {
     const d = readDefault();
     if (!d || o.frame !== "blur" || LOOK_KEYS.some((k) => o[k] !== undefined)) return;
     const look = JSON.parse(JSON.stringify(d.look));
     if (look.bg && look.bg.mode === "image" && d.pid !== ctx.pid()) { delete look.bg; pendingImage = true; }  // the picture lives in the video's folder
+    if (look.bg && look.bg.mode === "color" && look.bg.c1 === "000000") look.bg = { mode: "none", dim: 0 };  // black picked by hand before the switch «Фон»
     Object.assign(o, look);
   }
   /** Copies the remembered background picture into this video (the same upload the «Своя картинка» button does). */
@@ -44,7 +50,7 @@ VxParts.allframe = (K) => {
       o.bg = { ...d.look.bg, image: j.name };
       K.renderBg();
       save();
-    } catch (e) { Api.note("Background picture was not copied", e); } // the clip just keeps the blurred background
+    } catch (e) { Api.note("Background picture was not copied", e); } // the clip just keeps the black background
   }
 
   const others = () => { const me = ctx.clip(); return kept().filter((c) => !me || c.clip_index !== me.clip_index); };
@@ -66,7 +72,7 @@ VxParts.allframe = (K) => {
       : "Інших кліпів «В роботі» у «Весь кадр» немає. Запам'ятати вигляд для нових кліпів?";
     if (!(await window.askConfirm(text, { ok: todo.length ? "Застосувати" : "Запам'ятати", title: "Вигляд «Весь кадр»" }))) return;
     await flush();
-    const look = pick(st.opts);
+    const look = { bg: { mode: "blur", dim: 0 }, ...pick(st.opts) };
     writeDefault(look);
     for (const c of todo) {
       const next = JSON.parse(JSON.stringify(optsFor(c)));

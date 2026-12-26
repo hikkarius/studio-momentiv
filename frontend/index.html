@@ -1140,7 +1140,7 @@
                     <span><b>Авто</b><small>за обличчям</small></span></button>
                   <button type="button" data-v="blur" title="Весь горизонтальний кадр на розмитому тлі">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="2" y="2" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="2" y="63" width="62" height="25" rx="8" fill="currentColor" opacity=".12"/><rect x="3" y="28" width="60" height="34" fill="currentColor" opacity=".25" stroke="currentColor" stroke-width="1.2"/><circle cx="24" cy="41" r="5" fill="currentColor" opacity=".7"/><circle cx="43" cy="41" r="5" fill="currentColor" opacity=".7"/></svg>
-                    <span><b>Весь кадр</b><small>з фоном</small></span></button>
+                    <span><b>Весь кадр</b><small>без обрізки</small></span></button>
                   <button type="button" data-v="stream" title="Запис стріму: вебка окремо, гра окремо">
                     <svg viewBox="0 0 66 90" aria-hidden="true"><rect x="1" y="1" width="64" height="88" rx="9" class="f" stroke="currentColor" stroke-width="1.5"/><rect x="3" y="3" width="60" height="28" rx="7" class="cm" opacity=".45"/><circle cx="33" cy="15" r="6" fill="currentColor" opacity=".7"/><path d="M22 31c2-6 6-8 11-8s9 2 11 8" fill="currentColor" opacity=".5"/><rect x="3" y="33" width="60" height="54" rx="7" fill="currentColor" opacity=".18"/><path d="M8 78l14-18 10 10 9-14 18 22z" fill="currentColor" opacity=".35"/></svg>
                     <span><b>Стрім</b><small>вебка + гра</small></span></button>
@@ -1175,7 +1175,8 @@
                     <div class="vx-r"><label for="vxFitZoom">Відео</label><input type="range" id="vxFitZoom" min="50" max="400" step="5" value="100" title="Розмір відео. Або тягни його на телефоні; коліщатко міняє розмір"><input type="text" class="vx-num" id="vxFitZoomV" inputmode="numeric" aria-label="Розмір відео, відсотків"><button type="button" class="ed-btn sm vx-ico" id="vxFitReset" title="Повернути відео на ввесь кадр по центру" aria-label="Скинути масштаб і положення" disabled>↺</button></div>
                   </div>
                   <div class="vx-setcard">
-                    <div class="vx-hd"><b>Фон</b></div>
+                    <label class="vx-check vx-swr"><span><b>Фон</b><small id="vxBgOnNote"></small></span><input type="checkbox" id="vxBgOn"></label>
+                    <div class="vx-bgopts" id="vxBgOpts">
                     <div class="vx-bgtiles" id="vxBgMode" role="group" aria-label="Фон">
                       <button type="button" data-v="blur"><i class="vx-bgp"></i>Розмитий</button>
                       <button type="button" data-v="color"><i class="vx-bgp"></i>Колір</button>
@@ -1196,6 +1197,7 @@
                         <button type="button" data-v="0">0%</button><button type="button" data-v="25">25%</button>
                         <button type="button" data-v="50">50%</button><button type="button" data-v="75">75%</button>
                       </div>
+                    </div>
                     </div>
                   </div>
                 </div>
@@ -1356,6 +1358,12 @@
                     <button type="button" data-v="yellow"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF fira',sans-serif;font-style:italic;color:#ffe14d">ЖОВТИЙ</span><b>Жовтий курсив</b></button>
                     <button type="button" data-v="duo"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF oswald',sans-serif"><i style="color:#ff9f1c">ДВА</i>КОЛЬОРИ</span><b>Два кольори</b></button>
                     <button type="button" data-v="bold"><span class="vx-tile" aria-hidden="true">БІЛИЙ</span><b>З обведенням</b></button>
+                    <button type="button" data-v="sun"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF montserrat',sans-serif"><em style="color:#111;background:#ffd400">ЖОВТА</em></span><b>Жовта плашка</b></button>
+                    <button type="button" data-v="paper"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF oswald',sans-serif"><em style="color:#111;background:#fff;border-radius:7px">БІЛА</em></span><b>Біла плашка</b></button>
+                    <button type="button" data-v="flame"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF russo',sans-serif"><em style="color:#fff;background:#e0261f">ЧЕРВОНА</em></span><b>Червона плашка</b></button>
+                    <button type="button" data-v="red"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF fira',sans-serif"><i style="color:#ff3b30">ЧЕРВОНИЙ</i>АКЦЕНТ</span><b>Червоний акцент</b></button>
+                    <button type="button" data-v="lime"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF montserrat',sans-serif"><i style="color:#b6ff2e">НЕОН</i>ЛАЙМ</span><b>Неоновий лайм</b></button>
+                    <button type="button" data-v="hand"><span class="vx-tile" aria-hidden="true" style="font-family:'VXF caveat',sans-serif;font-size:19px">ВІД РУКИ</span><b>Від руки</b></button>
                   </div>
                   <div data-g="look" class="vx-hd"><b>Кольори стилю</b>
                     <button type="button" class="vx-link" id="vxHookReset" title="Шрифт, жирність, регістр, кольори, розмір і висота: як було спочатку">↺ Скинути все</button></div>
@@ -1466,16 +1474,16 @@
                 <div class="vx-setcard vx-checks" id="vxChecks" role="list" aria-label="Перевірки кліпу"></div>
                 <div class="vx-setcard vx-fold">
                   <div class="vx-fold-h">
-                    <button type="button" class="vx-fold-b" id="vxPostFold" aria-expanded="false" aria-controls="vxPostBody"><span class="vx-chev" aria-hidden="true"><svg class="i"><use href="#i-chev"/></svg></span><span><b>Текст допису</b><small>Заголовок, опис і хештеги</small></span></button>
-                    <button class="ed-btn" id="edCopyPost" type="button" title="Увесь допис для TikTok і Reels"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Скопіювати</button>
-                    <button class="ed-btn" id="edPostTxt" type="button" title="Заголовок, опис і хештеги одним файлом"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати .txt</button>
+                    <button type="button" class="vx-fold-b" id="vxPostFold" aria-expanded="false" aria-controls="vxPostBody"><span class="vx-chev" aria-hidden="true"><svg class="i"><use href="#i-chev"/></svg></span><span><b>Текст допису</b><small>Опис і хештеги</small></span></button>
+                    <button class="ed-btn" id="edPostTxt" type="button" title="Опис і хештеги одним файлом"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg>Скачати .txt</button>
+                  </div>
+                  <div class="vx-nets" id="vxNets" role="group" aria-label="Скопіювати допис для">
+                    <button type="button" data-n="shorts" title="Скопіювати назву для Shorts: заголовок із відео, до 100 знаків"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#f03" d="M17.8 9.6l-1.3-.6 1.3-.7a4 4 0 0 0 1.8-5.4 4.1 4.1 0 0 0-5.5-1.8L6 5.300a4 4 0 0 0 .2 7.200l1.300.5-1.300.700a4 4 0 0 0-1.800 5.400 4.100 4.100 0 0 0 5.500 1.800l8.100-4.200a4 4 0 0 0-.2-7.100z"/><path fill="#fff" d="M10 8.500v6l5-3z"/></svg><b>Shorts</b><small>назва</small></button>
+                    <button type="button" data-n="tiktok" title="Скопіювати опис і хештеги для TikTok"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="6" fill="#010101" stroke="#3a3a3a" stroke-width=".6"/><g transform="translate(5 4.500) scale(.62)"><path fill="#25f4ee" transform="translate(-1 -.8)" d="M16.600 0h-4.100v16.400a3.400 3.400 0 1 1-2.400-3.300V8.900a7.500 7.500 0 1 0 6.500 7.500V8a9.200 9.200 0 0 0 5.400 1.700V5.600A5.400 5.400 0 0 1 16.600 0z"/><path fill="#fe2c55" transform="translate(1 .8)" d="M16.600 0h-4.100v16.400a3.400 3.400 0 1 1-2.400-3.300V8.900a7.500 7.500 0 1 0 6.500 7.500V8a9.200 9.200 0 0 0 5.400 1.700V5.600A5.400 5.400 0 0 1 16.600 0z"/><path fill="#fff" d="M16.600 0h-4.100v16.400a3.400 3.400 0 1 1-2.400-3.300V8.900a7.500 7.500 0 1 0 6.500 7.500V8a9.200 9.200 0 0 0 5.400 1.700V5.600A5.400 5.400 0 0 1 16.600 0z"/></g></svg><b>TikTok</b><small>опис + хештеги</small></button>
+                    <button type="button" data-n="facebook" title="Скопіювати опис і хештеги для Facebook"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#0866ff"/><path fill="#fff" d="M13.400 23v-8.300h2.800l.5-3.300h-3.300V9.300c0-.95.45-1.850 1.900-1.850h1.500V4.600s-1.350-.23-2.600-.23c-2.700 0-4.400 1.600-4.400 4.550v2.480H6.800v3.300h3V23z"/></svg><b>Facebook</b><small>опис + хештеги</small></button>
+                    <button type="button" data-n="youtube" title="Скопіювати опис і хештеги для YouTube"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="4" width="22" height="16" rx="4.500" fill="#f03"/><path fill="#fff" d="M9.800 8.400v7.200l6.200-3.600z"/></svg><b>YouTube</b><small>опис + хештеги</small></button>
                   </div>
                   <div class="vx-fold-c" id="vxPostBody" hidden>
-                    <p class="vx-posthook" id="vxPostHook"></p>
-                    <div class="ed-field">
-                      <label for="edTitle">Заголовок <button type="button" id="edCopyTitle">Копіювати</button></label>
-                      <input id="edTitle" type="text" maxlength="200">
-                    </div>
                     <div class="ed-field">
                       <label for="edCaption">Опис <button type="button" id="edCopyCaption">Копіювати</button></label>
                       <textarea id="edCaption" rows="4"></textarea>
@@ -1483,10 +1491,6 @@
                     <div class="ed-field">
                       <label for="edTags">Хештеги <button type="button" id="edCopyTags">Копіювати</button></label>
                       <input id="edTags" type="text">
-                    </div>
-                    <div class="ed-copyrow">
-                      <button class="ed-btn" id="edCopyShorts" type="button"><svg class="i" aria-hidden="true"><use href="#i-copy"/></svg>Назва для Shorts</button>
-                      <span class="ed-small">Shorts показує лише назву до 100 знаків, тому туди йде заголовок із відео.</span>
                     </div>
                   </div>
                 </div>
@@ -1610,7 +1614,6 @@
             <small id="vxPickInfo"></small>
           </div>
         </div>
-        <div class="ed-ov" id="edOv" title="Усе відео: де кліпи цієї полиці. Клік відкриває кліп"></div>
         <div class="ed-films">
           <button class="ed-scroll prev" id="edScrollPrev" type="button" aria-label="Гортати назад" hidden>←</button>
           <ul class="ed-list" id="edList"></ul>

@@ -3,10 +3,12 @@ tests/e2e/test_manual_framing_ui.py — hand work on the framing: the timeline b
 two halves of the split screen on the phone, and the «Весь кадр» background (face search is faked;
 tests/test_manual_framing.py checks the maths and the render).
 """
+import json
+
 import vertical_render as vr
 from backend import db
 from tests.e2e.conftest import PROJECT_ID
-from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
+from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab, wait_for
 from tests.test_autoframe import QUIET, TALK, two_shot
 
 
@@ -72,6 +74,12 @@ def test_whole_frame_background(page, studio, project, monkeypatch):
     _open_frame_tab(page, studio, monkeypatch)
     page.click("#vxFrame button[data-v='blur']")
     page.locator("#vxBg").wait_for(state="visible")
+    corner = "Array.from(document.getElementById('vxCanvas').getContext('2d').getImageData(3, 3, 1, 1).data).slice(0, 3)"
+    # black until the switch is on, and only then the kinds of background are seen
+    assert not page.locator("#vxBgOn").is_checked() and page.locator("#vxBgMode").is_hidden()
+    assert wait_for(page, lambda: _opts().get("bg") == {"mode": "none", "dim": 0})
+    page.wait_for_function(f"{corner}.join() === '0,0,0'")
+    page.locator("#vxBgOn").click()
     assert page.locator("#vxBgMode button[data-v='blur']").get_attribute("aria-pressed") == "true"
     page.click("#vxBgMode button[data-v='color']")
     page.click("#vxBgSw button[data-c1='1C3B7A']")
@@ -84,9 +92,12 @@ def test_whole_frame_background(page, studio, project, monkeypatch):
     px = page.evaluate("Array.from(document.getElementById('vxCanvas').getContext('2d').getImageData(3, 3, 1, 1).data)")
     assert px[:3] == [0x1C, 0x3B, 0x7A]
     page.click("#vxBgMode button[data-v='blur']")
-    page.click("#vxBgDim button[data-v='0']")
-    page.wait_for_timeout(1000)
-    assert "bg" not in _opts()
+    page.click("#vxBgDim button[data-v='25']")
+    assert wait_for(page, lambda: _opts()["bg"] == {"mode": "blur", "dim": 25})
+    page.locator("#vxBgOn").click()
+    assert wait_for(page, lambda: _opts()["bg"] == {"mode": "none", "dim": 0})
+    page.locator("#vxBgOn").click()  # what it was comes back
+    assert wait_for(page, lambda: _opts()["bg"] == {"mode": "blur", "dim": 25})
     assert not page.errors
 
 
@@ -144,6 +155,7 @@ def test_whole_frame_drag_snaps_to_the_centre(page, studio, project, monkeypatch
     # «Дзеркало» is on: the canvas is flipped on screen, so a drag to the right stores a shift to the left
     assert fit[0] < -0.05 and fit[1] < -0.02 and fit[2] == 1.0
     # the frame sits on the picture as it is seen: its top-left corner is where the picture's edge is on the screen
+    page.locator("#vxBgOn").click()
     page.click("#vxBgMode button[data-v='color']")
     page.click("#vxBgSw button[data-c1='000000']")
     page.wait_for_timeout(500)
@@ -168,7 +180,7 @@ def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkey
         pics.append(str(p))
     _open_frame_tab(page, studio, monkeypatch)
     page.click("#vxFrame button[data-v='blur']")
-    page.locator("#vxBg").wait_for(state="visible")
+    page.locator("#vxBgOn").click()
     with page.expect_file_chooser() as fc:
         page.click("#vxBgMode button[data-v='image']")
     fc.value.set_files(pics[0])
@@ -192,7 +204,7 @@ def test_whole_frame_own_picture_change_and_remove(page, studio, project, monkey
     page.click("#vxBgDel")
     page.click(".ask-dialog [data-a='yes']")
     page.wait_for_timeout(1000)
-    assert "bg" not in _opts()
+    assert _opts()["bg"] == {"mode": "blur", "dim": 0}
     assert page.locator("#vxBgMode button[data-v='blur']").get_attribute("aria-pressed") == "true"
     assert not page.errors
 
@@ -278,6 +290,7 @@ def test_frame_tab_fits_one_screen_and_has_one_row_for_all(page, studio, project
         page.locator(button).wait_for(state="visible")
         assert page.locator("#vxFrameFoot > button.ed-btn:visible").count() == 1  # only this framing's «Так само на всіх»
         assert page.evaluate("(() => { const p = document.querySelector('.vx-tp'); return p.scrollHeight <= p.clientHeight; })()"), mode
+    page.locator("#vxBgOn").click()
     for mode in ("color", "gradient"):
         page.click(f"#vxBgMode button[data-v='{mode}']")
         assert page.locator("#vxBgSw button").count() == 16
@@ -297,6 +310,7 @@ def test_background_own_colours(page, studio, project, monkeypatch):
     _open_frame_tab(page, studio, monkeypatch)
     page.click("#vxFrame button[data-v='blur']")
     own, low = "#vxBgColors .vx-cf[data-key='bg_c1']", "#vxBgColors .vx-cf[data-key='bg_c2']"
+    page.locator("#vxBgOn").click()
     assert not page.locator("#vxBgColors").is_visible()  # «Розмитий» has no colours
     page.click("#vxBgMode button[data-v='color']")
     assert page.locator(f"{low} .vx-cfh").count() == 1 and not page.locator(f"{low} .vx-cfh").is_visible()
@@ -327,6 +341,7 @@ def test_background_own_colours(page, studio, project, monkeypatch):
 def test_filmstrip_forgets_the_previous_background(page, studio, project, monkeypatch):
     _open_frame_tab(page, studio, monkeypatch)
     page.click("#vxFrame button[data-v='blur']")
+    page.locator("#vxBgOn").click()
     page.click("#vxBgMode button[data-v='color']")
     corner = "(() => { const t = document.querySelectorAll('#vxTiles canvas'), c = t[t.length - 1]; return c ? [...c.getContext('2d').getImageData(1, 1, 1, 1).data] : []; })()"
     page.click("#vxBgSw button[data-c1='FFFFFF']")
@@ -335,4 +350,14 @@ def test_filmstrip_forgets_the_previous_background(page, studio, project, monkey
     page.wait_for_function(f"{corner}[0] < 250 || {corner}[1] < 250 || {corner}[2] < 250", timeout=20000)
     c = page.evaluate(corner)
     assert not all(205 <= x <= 230 for x in c[:3]), c  # not the old white under the blur's 15 % shade
+    assert not page.errors
+
+
+def test_black_remembered_before_the_switch_leaves_the_background_off(page, studio, project, monkeypatch):
+    look = {"bg": {"mode": "color", "c1": "000000", "dim": 0}, "fit": [0, 0, 1.2]}
+    page.add_init_script(f"localStorage.setItem('studio-vx-allframe-look', JSON.stringify({json.dumps({'pid': 'x', 'look': look})}))")
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    assert wait_for(page, lambda: _opts().get("bg") == {"mode": "none", "dim": 0} and _opts().get("fit") == [0, 0, 1.2])
+    assert not page.locator("#vxBgOn").is_checked()
     assert not page.errors

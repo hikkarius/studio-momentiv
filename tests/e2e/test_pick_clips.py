@@ -351,11 +351,12 @@ def test_undo_while_the_states_are_still_being_saved(picking):
     assert len(sent) == 2 and not page.errors
 
 
-def test_cards_with_a_translation_are_as_low_as_the_others(picking):
+def test_cards_with_a_translation_are_no_taller_than_the_others(picking):
     page, _, _ = picking
     low = card(page, 0).bounding_box()["height"]
     ids = [index_of(page, i) for i in range(4)]
     db.mark_downloaded(PID, ids[:2], "9x16")
+    assert 78 <= low <= 92
     page.route("**/translation", lambda r: r.fulfill(json={"foreign": True, "titles": {str(i): "Довгий переклад заголовка на кілька рядків картки" for i in ids}, "clips": {}}))
     page.reload()
     page.wait_for_function("Vertical.state().layout", timeout=20000)

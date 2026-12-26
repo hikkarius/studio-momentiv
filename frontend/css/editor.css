@@ -235,7 +235,6 @@
 .ed-field label { display: flex; justify-content: space-between; align-items: center; font-size: var(--fs-sm); letter-spacing: .06em; text-transform: uppercase; color: var(--ed-muted); font-weight: 800; }
 .ed-field label button { border: 0; background: none; color: var(--ed-accent-text); font-weight: 700; font-size: var(--fs-sm); letter-spacing: 0; text-transform: none; cursor: pointer; }
 .ed-field input, .ed-field textarea { font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 9px 11px; width: 100%; resize: vertical; }
-.ed-field input#edTitle { font-weight: 800; }
 
 /* ─── Toast ─────────────────────────────────────────────────────────────── */
 
@@ -483,18 +482,6 @@
 .ed-strip-head { display: flex; align-items: center; gap: 10px; }
 .ed-strip-head h2 { margin: 0; font: 400 var(--fs-md) var(--ed-head); text-transform: uppercase; letter-spacing: .04em; white-space: nowrap; }
 .ed-vx-note { display: none; }
-/* the map under the tabs: the whole video, only the clips of the open shelf */
-.ed-ov { flex: none; position: relative; height: 24px; border-radius: var(--r-sm); background: var(--ed-sunk); cursor: pointer; }
-.ed-ov .c { position: absolute; top: 3px; bottom: 3px; border-radius: var(--r-sm); min-width: 4px; background: var(--ed-cand); display: grid; place-items: center; overflow: hidden; }
-.ed-ov .c:hover { filter: brightness(1.12); }
-.ed-ov .c.keep { background: var(--ed-keep); } .ed-ov .c.keep .lab { color: var(--white); } .ed-ov .c.drop { background: var(--ed-drop); opacity: .45; } .ed-ov .c.drop .lab { color: var(--white); }
-.ed-ov .c.sel { background: var(--ed-accent); opacity: 1; top: 0; bottom: 0; min-width: 6px; box-shadow: 0 0 0 2px var(--ed-fg); z-index: 2; }
-.ed-ov .lab { font: 800 var(--fs-sm) var(--ed-sans); color: var(--ed-muted); line-height: 1; }
-.ed-ov .c.sel .lab { color: var(--ed-accent-ink); }
-/* a clip too narrow for its number: a slim bar, the number is in the tooltip */
-.ed-ov .c.slim { top: 8px; bottom: 8px; border-radius: var(--r-pill); }
-.ed-ov .c.sel.slim { top: 2px; bottom: 2px; }
-.ed-ov .pl { position: absolute; top: -2px; bottom: -2px; width: 2px; background: var(--ed-fg); z-index: 3; pointer-events: none; }
 .ed-sort { display: inline-flex; gap: 2px; padding: 2px; border-radius: var(--r-md); border: 1px solid var(--ed-line); background: var(--ed-sunk); flex: none; }
 .ed-sort button { border: 0; background: none; border-radius: var(--r-sm); padding: 7px 13px; font-size: var(--fs-md); font-weight: 700; color: var(--ed-muted); cursor: pointer; }
 .ed-sort button:hover { color: var(--ed-fg); }
@@ -510,7 +497,7 @@
 .ed-row:hover, .ed-row.ctx { border-color: var(--ed-muted); }
 .ed-row.ctx { box-shadow: 0 0 0 1.5px var(--ed-muted); }
 .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
-.ed-th { position: relative; min-height: 66px; background: var(--ed-screen); }
+.ed-th { position: relative; min-height: 84px; background: var(--ed-screen); }
 .ed-th img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
 .ed-th .ed-num { position: absolute; left: 6px; top: 6px; font: 700 var(--fs-xs) var(--ed-sans); background: rgb(var(--scrim-rgb) / .62); color: var(--white); border-radius: var(--r-sm); padding: 1px 6px; }
 .ed-row[aria-current="true"] .ed-num { background: var(--ed-accent); color: var(--ed-accent-ink); }
@@ -533,7 +520,7 @@
 .ed-cols.vx-mode { grid-template-columns: minmax(0, 1fr); }
 .ed-cols.vx-mode > .ed-side { display: none; }
 .ed-cols.vx-mode > .ed-stage { position: fixed; left: -10000px; top: 0; width: 640px; height: 520px; pointer-events: none; }
-#editor.is-vx .ed-shelf-note, #editor.is-vx .ed-ov, #editor.is-vx .ed-sort { display: none; }
+#editor.is-vx .ed-shelf-note, #editor.is-vx .ed-sort { display: none; }
 #editor.is-vx .ed-vx-note { display: block; flex: 1; }
 
 /* «Вертикальні кліпи» as a studio: the phone big in the middle with download under it,
@@ -777,7 +764,6 @@
   .ed-stage, .ed-side { overflow: visible; }
   .ed-side { max-height: none; }
   .ed-side .ed-tabbody { max-height: 420px; }
-  .ed-ov { display: none; }
 }
 @media (max-width: 760px) {
   #editor { flex-direction: column; }
@@ -833,8 +819,6 @@
 .ed-mpick .mp-n { flex: none; min-width: 2.2em; display: block; font: 600 var(--fs-sm) var(--ed-mono); color: var(--ed-faint); }
 .ed-mpick .mp-t { min-width: 0; } .ed-mpick .mp-t b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ed-smenu kbd { margin-left: auto; font: 600 var(--fs-xs) var(--ed-mono); border: 1px solid var(--ed-line); border-radius: var(--r-sm); padding: 1px 6px; color: var(--ed-faint); background: none; }
-.ed-ov .c.done { background: var(--ed-done); } .ed-ov .c.done .lab { color: var(--white); }
-.ed-ov .c.keep { background: var(--ed-accent); } .ed-ov .c.keep .lab { color: var(--ed-accent-ink); }
 /* «Підрізати тишу» next to the clip length */
 /* «Прибрати паузи»: a clear call to action (soft accent pill), solid accent once the pauses are cut */
 #editor .ed-silence { display: inline-flex; align-items: center; gap: 6px; padding: 6px 16px; border-radius: var(--r-pill); border: 1.5px solid var(--ed-accent);
@@ -892,7 +876,6 @@
 .ed-th .ed-tier.top { background: var(--ed-accent); color: var(--ed-accent-ink); }
 .ed-th .ed-tier.good { background: var(--ed-accent-soft); color: var(--ed-accent-text); border: 1px solid color-mix(in srgb, var(--ed-accent) 45%, transparent); }
 /* «Запас» clips are dimmer on the video map */
-#edOv .c.reserve { opacity: .45; }
 /* the tier badge takes the bottom-left corner, so the «В роботі» tick moves to the top right */
 .ed-th .ed-ok { left: auto; right: 5px; top: 5px; bottom: auto; }
 #editor .ed-silence.none:disabled { cursor: default; opacity: 1; border-color: transparent; background: none; color: var(--ed-muted); font-weight: 500; }
@@ -1073,7 +1056,6 @@
 .vx-wish-step { max-width: min(100%, 260px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font: inherit; font-size: var(--fs-sm); color: var(--ed-muted); background: none; border: 1px solid var(--ed-line); border-radius: var(--r-pill); padding: 4px 11px; cursor: pointer; }
 .vx-wish-step:hover { color: var(--ed-fg); border-color: var(--ed-muted); }
 #editor .vx-wish-step[aria-pressed="true"] { color: var(--ed-fg); border-color: var(--ed-accent); background: var(--ed-accent-soft); }
-.ed-copyrow { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 
 .vx-tplrow, .vx-tplnew { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .vx-tplnew input { flex: 1; min-width: 140px; font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-panel2); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 8px 10px; }
@@ -1095,9 +1077,6 @@
 .vx-tsel i[data-h="nw"] { left: -6px; top: -6px; } .vx-tsel i[data-h="ne"] { right: -6px; top: -6px; }
 .vx-tsel i[data-h="sw"] { left: -6px; bottom: -6px; } .vx-tsel i[data-h="se"] { right: -6px; bottom: -6px; }
 .vx-post .ed-field textarea { min-height: 96px; resize: vertical; }
-.vx-posthook { margin: 0; padding: 10px 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); font-size: var(--fs-md); color: var(--ed-muted); }
-.vx-posthook b { color: var(--ed-fg); }
-.vx-posthook .link { border: 0; background: none; padding: 0; color: var(--ed-accent-text); font: inherit; font-weight: 700; text-decoration: underline; cursor: pointer; }
 .vx-tm { width: min(720px, 100%); max-height: calc(100vh - 32px); overflow: auto; display: flex; flex-direction: column; gap: 14px; }
 .vx-tm-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .vx-tm-head h3 { margin: 0; }
@@ -1190,8 +1169,7 @@
   .ed-strip { gap: 6px; }
   .ed-strip-head .ed-btn, .ed-strip-head .ed-sort button { padding-top: 5px; padding-bottom: 5px; }
   .ed-shelf { padding-top: 4px; padding-bottom: 4px; }
-  .ed-ov { height: 18px; }
-  .ed-th { min-height: 54px; }
+  .ed-th { min-height: 78px; }
   .ed-rb { padding: 5px 9px; }
 }
 
@@ -1261,7 +1239,7 @@
 .ed-cols.vx-mode { grid-template-rows: minmax(0, 1fr); }
 /* Ukrainian helper translation for foreign-language videos */
 .ed-rtu { display: -webkit-box; line-height: 1.3; }
-.ed-row:has(.ed-rtu) { width: 300px; } .ed-row:has(.ed-rtu) :is(.ed-rt, .ed-rtu) { -webkit-line-clamp: 1; word-break: break-all; } /* as low as a card without a translation */
+.ed-row:has(.ed-rtu) { width: 300px; } .ed-row:has(.ed-rtu) .ed-rtu { -webkit-line-clamp: 1; word-break: break-all; }
 .vx-idea-u { display: block; }
 .ed-rtu, .vx-idea-u { color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
 .ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
@@ -1851,9 +1829,6 @@
 .ed-grp .ed-th { overflow: hidden; border-radius: var(--r-md) 0 0 var(--r-md); }
 .ed-grp .ed-row[aria-current="true"] { border-color: var(--ed-accent); box-shadow: none; background: color-mix(in srgb, var(--ed-accent) 16%, transparent); }
 .ed-part { position: absolute; left: 6px; top: 26px; z-index: 2; font: 800 var(--fs-xs) var(--ed-sans); padding: 0 5px; border-radius: var(--r-sm); background: var(--ed-accent); color: var(--ed-accent-ink); }
-.ed-ov .c.grp { box-shadow: inset 0 0 0 1.5px var(--ed-accent); border-radius: 0; margin-left: -1px; background: color-mix(in srgb, var(--ed-accent) 30%, var(--ed-cand)); }
-.ed-ov .c.grp.g1 { border-radius: var(--r-sm) 0 0 var(--r-sm); margin-left: 0; } .ed-ov .c.grp.gn { border-radius: 0 var(--r-sm) var(--r-sm) 0; }
-.ed-ov .c.grp.g1.gn { border-radius: var(--r-sm); }
 .ed-track .seam { position: absolute; top: calc(var(--wt) - 6px); height: 42px; width: 14px; margin-left: -7px; z-index: 6; cursor: ew-resize; }
 .ed-track .seam::before { content: ""; position: absolute; left: 6px; top: 0; bottom: 0; border-left: 3px dashed var(--ed-accent); }
 .ed-track .seam em { position: absolute; top: -20px; left: 50%; transform: translateX(-50%); font: 800 var(--fs-xs) var(--ed-sans); font-style: normal; white-space: nowrap;
@@ -2045,6 +2020,7 @@
   #editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip) { padding: 0 10px; }
   #editor .ed-stage #edDelPiece { width: 36px; padding: 0; gap: 0; font-size: 0; }
 }
+@container edstage (max-width: 800px) { #editor .ed-stage #edCutHere { width: 36px; padding: 0; gap: 0; font-size: 0; } } /* «?» stood on the chip */
 @container edstage (max-width: 720px) {
   .ed-controls { flex-wrap: wrap; }
   .ed-tbar, .ed-tbar .ed-opts { flex-wrap: wrap; }
@@ -2126,6 +2102,7 @@
 .vx-hooktext .vx-emo-i { margin: 0; }
 .vx-tiles.vx-tiles3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .vx-tiles3 .vx-tile { font-size: var(--fs-md); }
+.vx-tile em { font-style: normal; padding: .18em .55em; -webkit-text-stroke: 0; } /* a title on a plate */
 /* «Кадр»: choices are cards, a row with a switch or a button on its right, one bottom row «for all» in every framing */
 .vx-pane[data-t="frame"] :is(.vx-opts, .vx-lay, .vx-bgtiles) button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: none; background: var(--ed-accent-soft); }
 #editor .vx-pane[data-t="frame"] :is(.vx-opts, .vx-lay, .vx-bgtiles) button[aria-pressed="true"], .vx-pane[data-t="frame"] .vx-opts button[aria-pressed="true"] b { color: var(--ed-accent-text); }
@@ -2236,3 +2213,16 @@
 .vx-ck.bad > i { background: var(--ed-accent-soft); color: var(--ed-accent-text); }
 .vx-risk-h > .ed-btn, .vx-ck > .ed-btn, .vx-fold-h > .ed-btn { flex: none; height: 34px; padding: 0 13px; }
 @media (prefers-reduced-motion: reduce) { .vx-chev { transition: none; } }
+
+/* «Весь кадр»: the background is black until its switch is on */
+.vx-bgopts { display: flex; flex-direction: column; gap: 12px; }
+.vx-bgopts[hidden] { display: none; }
+
+/* «Текст допису»: one button for every app, each copies what that app takes */
+.vx-nets { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+#editor .vx-nets button { display: flex; flex-direction: column; align-items: center; gap: 7px; min-width: 0; padding: 12px 6px 11px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel2); color: var(--ed-fg); cursor: pointer; transition: border-color .15s, background .15s; }
+#editor .vx-nets button:hover { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
+.vx-nets svg { width: 30px; height: 30px; }
+.vx-nets b { font: 700 var(--fs-md)/1.1 var(--ed-sans); }
+.vx-nets small { font: 500 var(--fs-xs)/1.2 var(--ed-sans); color: var(--ed-muted); text-align: center; }
+@container vxpane (max-width: 356px) { .vx-nets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

@@ -1549,9 +1549,9 @@ def export_clip_srt(project_id: str, clip_index: int, part: int = 0):
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/post.txt")
 def export_clip_post(project_id: str, clip_index: int):
-    """The post under the clip (title, caption, hashtags) as a text file."""
+    """The post under the clip (caption, hashtags) as a text file; the file's name has the title."""
     _, clip = _get_project_and_clip(project_id, clip_index)
-    parts = [clip.get("title"), clip.get("caption"), " ".join(clip.get("hashtags") or [])]
+    parts = [clip.get("caption"), " ".join(clip.get("hashtags") or [])]
     text = "\r\n\r\n".join(t for t in (str(p or "").strip().replace("\r\n", "\n").replace("\n", "\r\n") for p in parts) if t)
     name = _download_name(project_id, clip, ext="txt")
     # utf-8-sig: Notepad and Word open the emoji and the Cyrillic letters right

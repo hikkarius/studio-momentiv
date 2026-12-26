@@ -519,11 +519,19 @@ const Vertical = (() => {
     return Math.max(80, Math.min(90, Math.floor((1 - z.bottom) * 100 - half)));
   }
   // ready-made titles: one click sets style, font, preset, slant and case together
+  const PLAIN = { hook_plate: null, hook_fg: null, hook_color: null, hook_round: false, hook_under: false, hook_light: false, hook_caps: null, hook_ital: false };
   const READY = {
     yellow: { hook_style: "outline", hook_preset: "oy", hook_font: "fira", hook_size: 1.5, hook_ital: true, hook_light: false, hook_caps: null },
     duo: { hook_style: "duo", hook_preset: null, hook_font: "oswald", hook_size: 1.5, hook_ital: false, hook_light: false, hook_caps: null, hook_color: "FF9F1C" },
     bold: { hook_style: "outline", hook_preset: "ow", hook_font: "montserrat", hook_size: 1.2, hook_ital: false, hook_light: false, hook_caps: null },
+    sun: { hook_style: "white", hook_preset: "yel", hook_font: "montserrat", hook_size: 1.1 },
+    paper: { hook_style: "white", hook_preset: "wbk", hook_font: "oswald", hook_size: 1.35, hook_round: true },
+    flame: { hook_style: "white", hook_preset: "blk", hook_font: "russo", hook_size: 1.15, hook_plate: "E0261F", hook_fg: "FFFFFF" },
+    red: { hook_style: "duo", hook_preset: null, hook_font: "fira", hook_size: 1.6, hook_color: "FF3B30" },
+    lime: { hook_style: "duo", hook_preset: null, hook_font: "montserrat", hook_size: 1.15, hook_color: "B6FF2E" },
+    hand: { hook_style: "outline", hook_preset: "ow", hook_font: "caveat", hook_size: 1.5 },
   };
+  Object.keys(READY).forEach((k) => { READY[k] = { ...PLAIN, ...READY[k] }; }); // nothing is left from the title before it
   /** The chosen ready-made title («» once anything of it but the size is changed). */
   const readyOf = (o) => Object.keys(READY).find((k) => Object.entries(READY[k]).every(([f, v]) => f === "hook_size" || (o[f] || null) === (v || null))) || "";
   /** The number next to a slider («Розмір 100%»): shows its value… */
@@ -784,7 +792,7 @@ const Vertical = (() => {
   // ─── «Весь кадр»: the picture moved and zoomed by hand: frontend/js/vx/fit.js ───
   let GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel;
   // ─── «Весь кадр»: the background behind the picture: frontend/js/vx/bg.js ───
-  let bgOf, drawBg, renderBg, setBg, uploadBg;
+  let bgOf, drawBg, renderBg, setBg, bgSwitch, uploadBg;
   // ─── «Авто»: split screen, the two halves moved by hand: frontend/js/vx/halves.js ───
   let HALF_KEYS, halfKey, swapHalves, renderSwap, splitNow, composeHalf, commitHalves, resetHalves, splitDown, oneNow, oneCrop, oneOf, oneDown, oneWheel, splitWheel;
   // ─── «Авто»: «Кого показувати» when two people share a shot: frontend/js/vx/focus.js ───
@@ -1909,7 +1917,6 @@ const Vertical = (() => {
     $("vxIdeaNote").textContent = "";
     if (!$("edVx").hidden) { loadPlan(); startLoop(); }
     if (hookPaneOpen()) onHookPane();
-    document.dispatchEvent(new Event("studio:vxclip")); // the settings of the open clip are known now
   }
 
   function onShow() {
@@ -2026,7 +2033,7 @@ const Vertical = (() => {
     wireQuick();
     ({ GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel } = VxParts.fit(K));
     Object.assign(K, { GRAB_PX, fitOf, fitNow, setFit, renderFit, renderFitBox, fitCornerAt, fitDown, fitWheel });
-    ({ bgOf, drawBg, renderBg, setBg, uploadBg } = VxParts.bg(K));
+    ({ bgOf, drawBg, renderBg, setBg, bgSwitch, uploadBg } = VxParts.bg(K));
     Object.assign(K, { bgOf, drawBg, renderBg, setBg, uploadBg });
     Object.assign(K, { optsFor });
     allFrame = VxParts.allframe(K);
@@ -2073,9 +2080,10 @@ const Vertical = (() => {
     $("vxBgMode").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (!b) return;
-      if (b.dataset.v === "image" && !bgOf().image) $("vxBgFile").click();
+      if (b.dataset.v === "image" && !(st.opts.bg || {}).image) $("vxBgFile").click();
       setBg({ mode: b.dataset.v });
     });
+    $("vxBgOn").addEventListener("change", (e) => bgSwitch(e.target.checked));
     $("vxBgSw").addEventListener("click", (e) => {
       const b = e.target.closest("button");
       if (b) setBg(b.dataset.c2 ? { c1: b.dataset.c1, c2: b.dataset.c2 } : { c1: b.dataset.c1 });
