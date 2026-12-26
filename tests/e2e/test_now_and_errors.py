@@ -105,7 +105,7 @@ def test_click_on_the_line_says_what_the_work_is_for(page, studio, project):
         expect(pop).to_be_hidden()
         line.click()
         pop.get_by_role("button").click()  # everything the studio does by itself, to read at any time
-        expect(page.locator("#aboutWork .now-row")).to_have_count(7)
+        expect(page.locator("#aboutWork .now-row")).to_have_count(8)
         page.keyboard.press("Escape")
         expect(page.locator("#settingsScreen")).to_be_hidden()
         assert page.evaluate("document.body.style.overflow") == "hidden"  # the page behind the editor does not scroll

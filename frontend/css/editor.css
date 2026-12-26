@@ -1956,15 +1956,17 @@
 #editor .ed-markpop .ed-btn small { margin: 0; font: 500 var(--fs-xs) var(--ed-sans); }
 
 /* «Вибрати кілька» on step 2: circles on the cards and rows, and the head of the strip turns into the download bar */
-#editor.is-vx .vx-pickbtn { margin-left: auto; }
+.vx-prep { display: inline-flex; align-items: center; gap: 6px; flex: none; color: var(--ed-accent-text); font-weight: 700; font-size: var(--fs-md); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.vx-prep[hidden] { display: none; }
 .vx-pickbtn, .vx-pickbar .ed-btn { white-space: nowrap; flex: none; }
 .vx-pickbtn[hidden], .vx-pickbar[hidden], .vx-pickbar > [hidden] { display: none; }
 #editor #vxPickGo { color: var(--ed-accent-ink); font-weight: 700; }
 #editor.picking .ed-strip-head > :not(.vx-pickbar) { display: none; }
 .vx-pickbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
 .vx-pickbar > b { font-size: var(--fs-lg); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); text-align: right; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vx-pickbar.run > small { text-align: left; font-variant-numeric: tabular-nums; }
+.vx-pickbar:not(.run) > b { min-width: 7em; } #vxPickAll { min-width: 92px; } #vxPickGo { min-width: 168px; } /* the buttons stay under the mouse while the marks change */
+.vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vx-pickbar.run > small { font-variant-numeric: tabular-nums; }
 .vx-pickto { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
 .vx-pickto[hidden], .vx-pickto > [hidden], #vxPickMenu [hidden] { display: none; }
 .vx-pickto small { color: var(--ed-muted); font-size: var(--fs-sm); }
@@ -1978,12 +1980,16 @@
 .picking .ed-row .ed-ok { display: none; }
 .picking .ed-row[aria-current="true"] { border-color: var(--ed-line); box-shadow: none; }
 .picking .ed-row.picked { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
+@media (max-width: 1420px) { #editor .vx-pickbar .ed-btn { padding-left: 9px; padding-right: 9px; } .vx-pickto small { display: none; } #vxPickGo { min-width: 154px; } #vxPickAll { min-width: 76px; } }
+@media (max-width: 1300px) { .ed-strip-head, .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
 @media (max-width: 760px) { .vx-pickbar, .vx-pickto { flex-wrap: wrap; } .vx-pickto { padding-left: 0; border-left: 0; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }
 
 /* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
 .ed-rdy { color: var(--ed-accent-text); font-weight: 700; white-space: nowrap; }
+.ed-rdy.wait { color: var(--ed-muted); }
+.ed-rm:has(.ed-rdy) .ed-saved { display: none; } /* made once more: one line has room for one of them */
 .ed-saved.under { grid-column: 1; grid-row: 1; place-self: center; z-index: 1; padding: 3px 8px; border-radius: var(--r-pill); background: var(--ed-panel); font-size: var(--fs-xs); }
 .ed-row:has(> .under) > .ed-th { grid-area: 1 / 1; }
 

@@ -2015,13 +2015,12 @@ const Vertical = (() => {
     Object.assign(K, { cropOf, pix, renderCrop, wireCrop });
     ({ wireSrt, resetClean } = VxParts.srt(K));
     Object.assign(K, { hookColors });
-    Object.assign(K, { zipDoneToast, undoneWord, saveUntouched });
+    Object.assign(K, { zipDoneToast, undoneWord, saveUntouched, failedNote });
     ({ paintDl, wireDl, dlKind: K.dlKind } = VxParts.dl(K));
     Object.assign(K, { paintDl });
     Object.assign(K, VxParts.ready(K));
     paintReady = K.paintReady;
     wireDl();
-    Object.assign(K, { failedNote });
     ({ paintPick, pickState, pickMenu } = VxParts.pick(K));
     ({ renderQuick, wireQuick } = VxParts.quick(K));
     wireQuick();
