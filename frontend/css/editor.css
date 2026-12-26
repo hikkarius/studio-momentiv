@@ -1938,16 +1938,16 @@
 .vx-pickbtn[hidden], .vx-pickbar[hidden], .vx-pickbar > [hidden] { display: none; }
 #editor #vxPickGo { color: var(--ed-accent-ink); font-weight: 700; }
 #editor.picking .ed-strip-head > :not(.vx-pickbar) { display: none; }
-.vx-pickbar { flex: 1; min-width: 0; display: flex; align-items: center; gap: 10px; }
+.vx-pickbar { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: flex-end; gap: 10px; } /* the states on the left; the choice and the downloads in the right corner, where «Вибрати кілька» was pressed */
 .vx-pickbar > b { font-size: var(--fs-lg); white-space: nowrap; font-variant-numeric: tabular-nums; }
-.vx-pickbar:not(.run) > b { min-width: 7em; } #vxPickAll { min-width: 92px; } #vxPickGo { min-width: 168px; } /* the buttons stay under the mouse while the marks change */
+.vx-pickbar:not(.run) > b { min-width: 7em; } #vxPickAll { min-width: 92px; } #vxPickGo { min-width: 190px; } /* the buttons stay under the mouse while the marks change */
 .vx-pickbar > small { flex: 1; min-width: 0; color: var(--ed-muted); font-size: var(--fs-sm); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.vx-pickbar.run > small { font-variant-numeric: tabular-nums; }
-.vx-pickto { display: flex; align-items: center; gap: 6px; padding-left: 12px; border-left: 1px solid var(--ed-line); }
+.vx-pickbar.run > small { text-align: right; font-variant-numeric: tabular-nums; }
+.vx-pickto { display: flex; align-items: center; gap: 6px; }
 .vx-pickto[hidden], .vx-pickto > [hidden], #vxPickMenu [hidden] { display: none; }
 .vx-pickto small { color: var(--ed-muted); font-size: var(--fs-sm); }
 .vx-pickmn { padding: 8px 12px; font-weight: 700; border-bottom: 1px solid var(--ed-line); margin-bottom: 6px; }
-@media (max-width: 1500px) { .vx-pickbar { gap: 7px; } .vx-pickto { padding-left: 8px; gap: 5px; } .vx-pickbar:not(.run, .busy) > small { visibility: hidden; } }
+@media (max-width: 1500px) { .vx-pickbar { gap: 7px; } .vx-pickto { gap: 5px; } .vx-pickbar:not(.run, .busy) > small { visibility: hidden; } }
 .vx-pickprog { flex: 0 1 260px; height: 6px; border-radius: var(--r-pill); background: var(--ed-line); overflow: hidden; }
 .vx-pickprog i { display: block; height: 100%; width: 0; background: var(--ed-accent); transition: width .4s; }
 .vx-pickc { position: absolute; top: 5px; right: 5px; z-index: 2; box-sizing: border-box; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--white); background: rgb(var(--scrim-rgb) / .45); color: var(--ed-accent-ink); display: grid; place-items: center; font: 800 var(--fs-sm)/1 var(--ed-sans); pointer-events: none; }
@@ -1956,9 +1956,9 @@
 .picking .ed-row .ed-ok { display: none; }
 .picking .ed-row[aria-current="true"] { border-color: var(--ed-line); box-shadow: none; }
 .picking .ed-row.picked { border-color: var(--ed-accent); box-shadow: 0 0 0 1.5px var(--ed-accent); }
-@media (max-width: 1420px) { #editor .vx-pickbar .ed-btn { padding-left: 9px; padding-right: 9px; } .vx-pickto small { display: none; } #vxPickGo { min-width: 154px; } #vxPickAll { min-width: 76px; } }
-@media (max-width: 1300px) { .ed-strip-head, .vx-pickbar { flex-wrap: wrap; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
-@media (max-width: 760px) { .vx-pickbar, .vx-pickto { flex-wrap: wrap; } .vx-pickto { padding-left: 0; border-left: 0; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
+@media (max-width: 1420px) { #editor .vx-pickbar .ed-btn { padding-left: 9px; padding-right: 9px; } .vx-pickto small { display: none; } #vxPickGo { min-width: 176px; } #vxPickAll { min-width: 76px; } }
+@media (max-width: 1300px) { .ed-strip-head, .vx-pickbar { flex-wrap: wrap; } .vx-pickbar { gap: 5px; } .vx-pickbar:not(.run, .busy) > small { display: none; } #vxPickMore { margin-right: auto; } }
+@media (max-width: 760px) { .vx-pickbar, .vx-pickto { flex-wrap: wrap; } .vx-pickbar:not(.run, .busy) > small { display: none; } }
 @media (prefers-reduced-motion: reduce) { .vx-pickprog i { transition: none; } }
 
 /* «скачано» on a clip of step 2: its 9:16 is already in the download folder */
