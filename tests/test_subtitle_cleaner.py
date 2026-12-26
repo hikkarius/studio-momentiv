@@ -142,6 +142,84 @@ def test_ask_gemini_errors_are_plain_ukrainian(monkeypatch, err, msg):
     assert str(e.value) == msg
 
 
+OK_ANSWER = json.dumps([{"n": 0, "t": "ok"}])
+
+
+def _ask(monkeypatch, answers, line_count=1, models=("m1", "m2")):
+    import ai_selector as ai
+    monkeypatch.setattr(ai, "mark_exhausted_today", lambda m: None)
+    monkeypatch.setattr(ai, "_rate_limiter", ai._RateLimiter())
+    fm = FakeModels(answers)
+    return fm, lambda: sc.ask_gemini(b"x", "p", models=list(models), client=SimpleNamespace(models=fm), line_count=line_count)
+
+
+def test_ask_gemini_does_not_wait_for_minutes(monkeypatch):
+    """Google once held a request for 91 s; the studio's common limit is 120 s for EACH model."""
+    seen = []
+    fm, ask = _ask(monkeypatch, [OK_ANSWER])
+    real = fm.generate_content
+    fm.generate_content = lambda model, contents, config: (seen.append(config.http_options.timeout), real(model, contents, config))[1]
+    ask()
+    assert seen == [sc.REQUEST_TIMEOUT_MS] and sc.REQUEST_TIMEOUT_MS <= 30_000
+
+
+def test_hung_model_is_replaced_by_the_next_one(monkeypatch):
+    fm, ask = _ask(monkeypatch, [TimeoutError("The read operation timed out"), OK_ANSWER])
+    assert ask()[1] == "m2"
+
+
+@pytest.mark.parametrize("errors, msg", [
+    ([TimeoutError("The read operation timed out")] * 2, sc.SLOW_MESSAGE),
+    ([RuntimeError("504 DEADLINE_EXCEEDED")] * 2, sc.SLOW_MESSAGE),
+    ([OSError("[Errno 11001] getaddrinfo failed")] * 2, sc.OFFLINE_MESSAGE),
+    ([TimeoutError("timed out"), RuntimeError("503 UNAVAILABLE high demand")], sc.SLOW_MESSAGE),
+    ([RuntimeError("429 quota"), RuntimeError("503 UNAVAILABLE")], sc.BUSY_MESSAGE),
+    (["[]", "[]"], sc.BAD_ANSWER_MESSAGE),
+    (["not json", ""], sc.BAD_ANSWER_MESSAGE),
+    ([RuntimeError("something new")] * 2, sc.FAILED_MESSAGE),
+])
+def test_the_reason_is_named(monkeypatch, errors, msg):
+    _, ask = _ask(monkeypatch, errors)
+    with pytest.raises(sc.CleanError) as e:
+        ask()
+    assert str(e.value) == msg
+
+
+def test_all_models_out_of_today_is_a_limit_not_busy(monkeypatch):
+    _, ask = _ask(monkeypatch, [], models=())
+    with pytest.raises(sc.CleanError) as e:
+        ask()
+    assert str(e.value) == sc.QUOTA_MESSAGE
+
+
+def test_used_up_minute_is_not_waited_for(monkeypatch):
+    import ai_selector as ai
+    fm, ask = _ask(monkeypatch, [OK_ANSWER])
+    monkeypatch.setattr(ai, "_max_rpm", lambda: 2)
+    for _ in range(2):
+        ai._rate_limiter.acquire("m1", 2)
+    assert ask()[1] == "m2" and [m for m, _ in fm.calls] == ["m2"]
+    ai._rate_limiter.acquire("m2", 2)
+    with pytest.raises(sc.CleanError) as e:
+        ask()
+    assert str(e.value) == sc.MINUTE_MESSAGE
+
+
+@pytest.mark.parametrize("answer, count, ok", [
+    ([{"n": 0, "t": "a"}, {"n": 1, "t": ""}], 2, True),     # one phantom line is a real answer
+    ([{"n": 0, "t": ""}, {"n": 1, "t": ""}], 2, False),     # would wipe all the subtitles
+    ([{"n": 0, "t": "a"}], 4, False),                       # a cut-off answer is not «nothing to fix»
+    ([{"n": 90, "t": "a"}], 1, False),
+    ("text", 1, False),
+])
+def test_check_answer(answer, count, ok):
+    if ok:
+        sc.check_answer(answer, count)
+    else:
+        with pytest.raises(sc.BadAnswer):
+            sc.check_answer(answer, count)
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg")
 def test_clip_audio_is_small_mono_mp3_without_files(tmp_path):
     src = tmp_path / "v.wav"

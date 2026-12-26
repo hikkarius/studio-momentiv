@@ -134,3 +134,30 @@ def test_clean_subtitles_closed_without_replace_can_be_reopened(page, studio, pr
     page.wait_for_selector("#vxSrtModal", state="hidden")
     assert "Чистозвук" in page.locator("#vxWords").inner_text()
     assert page.locator("#vxCleanAgain").is_hidden()   # applied: nothing left to reopen
+
+
+def test_clean_subtitles_slow_and_failed_answers_are_told_honestly(page, studio, project):
+    """A long wait is named, a failure offers «Спробувати ще раз» on the same button, and the retry works."""
+    _open_words(page, studio)
+    page.evaluate("""() => {
+      const real = window.fetch; window.__n = 0;
+      window.fetch = (u, o) => !String(u).includes('clean-subtitles') ? real(u, o) : new Promise((ok) => {
+        window.__n += 1;
+        window.__answer = (status, body) => ok(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
+      });
+      const now = Date.now.bind(Date); window.__skip = 0; Date.now = () => now() + window.__skip;
+    }""")
+    note = lambda text: page.wait_for_function("(t) => document.getElementById('vxCleanNote').innerText.includes(t)", arg=text, timeout=5000)
+    page.click("#vxClean")
+    note("слухає кліп")
+    page.evaluate("window.__skip = 20000")
+    note("Довше, ніж зазвичай")
+    page.evaluate("window.__answer(503, { detail: 'Gemini не відповів вчасно.' })")
+    note("не відповів вчасно")
+    assert page.locator("#vxCleanNote.bad").count() == 1
+    assert "Спробувати ще раз" in page.inner_text("#vxClean") and page.locator("#vxClean").is_enabled()
+    page.click("#vxClean")
+    note("слухає кліп")
+    page.evaluate("window.__answer(200, { next: {}, rows: [], changed: 0, words: 3, model: 'fake' })")
+    note("не знайшов, що виправити")
+    assert "Почистити субтитри" in page.inner_text("#vxClean") and page.evaluate("window.__n") == 2

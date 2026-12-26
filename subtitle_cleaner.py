@@ -6,7 +6,8 @@ nobody said (a «phantom»). The studio cuts the clip's sound to a light mono MP
 files), sends it with the clip's words split into short timed lines, and gets each line back corrected.
 The new text is laid over the SAME words (their timing never moves), so the per-word subtitles,
 mutes and Ctrl+Z keep working: an extra word joins its neighbour, a word that was not said goes empty.
-One request per clip; the next candidate model is asked only when one fails.
+One request per clip; the next candidate model is asked only when one fails, does not answer in
+REQUEST_TIMEOUT_MS or answers with something unusable. When nobody helps, the author is told why.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import json
 import logging
 import os
 import subprocess
+import time
 from typing import Any, Callable, Dict, List, Optional, Sequence
 
 from transcript_fixer import _letters
@@ -30,6 +32,10 @@ MAX_INSERT = 3           # more new words in one place than this = made up, drop
 MAX_DELETE = 3           # a longer run of dropped words is kept (unless Gemini called its whole line phantom)
 MIN_RUN_SIMILARITY = 0.3 # a changed run longer than 3 words must still look like what Whisper heard
 
+REQUEST_TIMEOUT_MS = 25_000  # an answer takes 2–15 s; sometimes Google holds one request for minutes while a new one is quick
+MAX_RPM_WAIT = 5.0           # an analysis used up this minute's requests: a longer wait is not worth it, ask the next model
+MIN_ANSWERED = 0.5           # Gemini must return at least this share of the lines, or the clip was not really checked
+
 SCHEMA = {
     "type": "array",
     "items": {"type": "object", "properties": {"n": {"type": "integer"}, "t": {"type": "string"}},
@@ -38,11 +44,75 @@ SCHEMA = {
 
 QUOTA_MESSAGE = "Ліміт безкоштовного ключа Gemini на зараз вичерпано. Спробуй почистити субтитри пізніше."
 BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
-BUSY_MESSAGE = "Gemini зараз не відповідає. Спробуй ще раз за хвилину."
+BUSY_MESSAGE = "Сервери Gemini зараз перевантажені. Субтитри не змінено, спробуй ще раз за хвилину."
+SLOW_MESSAGE = "Gemini не відповів вчасно. Субтитри не змінено, спробуй ще раз."
+OFFLINE_MESSAGE = "Немає зв'язку з Gemini. Перевір інтернет і спробуй ще раз."
+BAD_ANSWER_MESSAGE = "Gemini відповів не так, як треба. Субтитри не змінено, спробуй ще раз."
+MINUTE_MESSAGE = "Студія вже надіслала до Gemini всі дозволені на хвилину запити. Спробуй ще раз за хвилину."
+FAILED_MESSAGE = "Gemini не зміг почистити субтитри. Нічого не змінено, спробуй ще раз."
+
+_OFFLINE_MARKERS = ("getaddrinfo", "name or service", "name resolution", "connecterror", "connection refused",
+                    "network is unreachable", "errno 11001", "errno 101")
+_SLOW_MARKERS = ("timed out", "timeout", "deadline")
+_BUSY_MARKERS = ("503", "unavailable", "overloaded", "high demand")
 
 
 class CleanError(RuntimeError):
     """Nothing changed: the message is shown to the user as is."""
+
+
+class BadAnswer(ValueError):
+    """Gemini answered, but the answer does not cover the clip."""
+
+
+def _failure_kind(e: Exception) -> str:
+    """bad_key | quota | bad_answer | offline | slow | busy | other."""
+    import ai_selector as ai
+    if isinstance(e, ValueError):  # BadAnswer and broken JSON
+        return "bad_answer"
+    text = f"{type(e).__name__}: {e}".lower()
+    # a timeout first: ai_selector takes the word «exceeded» in «504 DEADLINE_EXCEEDED» for a used-up limit
+    for kind, markers in (("slow", _SLOW_MARKERS), ("offline", _OFFLINE_MARKERS)):
+        if any(m in text for m in markers):
+            return kind
+    kind = ai._gemini_error_kind(str(e))
+    if kind != "other":
+        return kind
+    return "busy" if any(m in text for m in _BUSY_MARKERS) else "other"
+
+
+def _failure_message(kinds: Sequence[str]) -> str:
+    """What to tell the author when no model helped (kinds: one per model asked)."""
+    if not kinds or all(k == "quota" for k in kinds):
+        return QUOTA_MESSAGE  # no models at all = every one is out of today's limit
+    for kind, message in (("bad_key", BAD_KEY_MESSAGE), ("offline", OFFLINE_MESSAGE), ("slow", SLOW_MESSAGE),
+                          ("busy", BUSY_MESSAGE), ("minute", MINUTE_MESSAGE), ("bad_answer", BAD_ANSWER_MESSAGE)):
+        if kind in kinds:
+            return message
+    return FAILED_MESSAGE
+
+
+def answered_lines(answer: Any, count: int) -> Dict[int, str]:
+    """{line: text} for the lines Gemini really returned."""
+    fixed: Dict[int, str] = {}
+    for d in answer if isinstance(answer, list) else []:
+        if isinstance(d, dict) and "n" in d and "t" in d:
+            try:
+                n = int(d["n"])
+            except (TypeError, ValueError):
+                continue
+            if 0 <= n < count:
+                fixed[n] = str(d["t"] or "").strip()
+    return fixed
+
+
+def check_answer(answer: Any, count: int) -> None:
+    """An empty or half answer must not look like «nothing to fix», nor wipe all the subtitles."""
+    fixed = answered_lines(answer, count)
+    if len(fixed) < max(1, count * MIN_ANSWERED):
+        raise BadAnswer(f"only {len(fixed)} of {count} lines answered")
+    if count > 1 and not any(fixed.values()):
+        raise BadAnswer(f"all {count} lines came back empty")
 
 
 # ─── Lines ───────────────────────────────────────────────────────────────────
@@ -153,14 +223,7 @@ def align_line(old: Sequence[str], new_text: str) -> List[str]:
 def plan_changes(words: Sequence[Dict[str, Any]], lines: List[List[int]], answer: Any) -> Dict[str, Any]:
     """{"next": {word id: new text}, "rows": [{t, was, now}], "changed": n} from Gemini's [{n, t}].
     A line Gemini skipped stays as it was; an empty line means «not said» (its words may go)."""
-    fixed: Dict[int, str] = {}
-    if isinstance(answer, list):
-        for d in answer:
-            if isinstance(d, dict) and "n" in d and "t" in d:
-                try:
-                    fixed[int(d["n"])] = str(d["t"] or "").strip()
-                except (TypeError, ValueError):
-                    continue
+    fixed = answered_lines(answer, len(lines))
     old = [str(w["word"]) for w in words]
     stream: List[str] = []
     phantom: set = set()
@@ -198,8 +261,10 @@ def clip_audio(source: str, start: float, end: float, timeout: int = 60) -> byte
     return proc.stdout
 
 
-def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None, client=None) -> tuple[Any, str]:
-    """(parsed JSON answer, model) from the first candidate model that answers; one request each."""
+def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None, client=None,
+               line_count: int = 0) -> tuple[Any, str]:
+    """(parsed JSON answer, model) from the first candidate model that answers properly; one request each.
+    line_count: how many lines were asked about (0 = the answer is not checked)."""
     import ai_selector as ai
     from google.genai import types
 
@@ -211,25 +276,29 @@ def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None
     contents = [types.Part.from_bytes(data=audio, mime_type="audio/mp3"), prompt]
     kinds: List[str] = []
     for model_name in (models if models is not None else ai.available_models()):
+        if ai._rate_limiter.wait_time(model_name, ai._max_rpm()) > MAX_RPM_WAIT:
+            kinds.append("minute")
+            log.warning(f"Subtitle clean: {model_name} skipped, this minute's requests are used up")
+            continue
+        t0 = time.monotonic()
         try:
-            response = ai._generate(client, model_name, contents, SCHEMA, temperature=0.0)
+            response = ai._generate(client, model_name, contents, SCHEMA, temperature=0.0, timeout_ms=REQUEST_TIMEOUT_MS)
             data = json.loads(ai._strip_fences((response.text or "").strip()))
             if isinstance(data, dict):
                 data = next((v for v in data.values() if isinstance(v, list)), [])
+            if line_count:
+                check_answer(data, line_count)
+            log.info(f"Subtitle clean: {model_name} answered in {time.monotonic() - t0:.1f} s")
             return data, model_name
         except Exception as e:
-            kind = ai._gemini_error_kind(str(e))
+            kind = _failure_kind(e)
             kinds.append(kind)
-            log.warning(f"Subtitle clean: {model_name} failed ({e})")
+            log.warning(f"Subtitle clean: {model_name} failed after {time.monotonic() - t0:.1f} s: {kind} ({e})")
             if kind == "quota" and ai._is_daily_quota(str(e)):
                 ai.mark_exhausted_today(model_name)
             if kind == "bad_key":
                 break
-    if kinds and all(k == "bad_key" for k in kinds):
-        raise CleanError(BAD_KEY_MESSAGE)
-    if kinds and all(k == "quota" for k in kinds):
-        raise CleanError(QUOTA_MESSAGE)
-    raise CleanError(BUSY_MESSAGE)
+    raise CleanError(_failure_message(kinds))
 
 
 def kept_spans(clip_start: float, clip_end: float, cuts: Optional[Sequence[Sequence[float]]]) -> List[tuple[float, float]]:
@@ -287,7 +356,8 @@ def clean_clip(source: str, clip_start: float, clip_end: float, words: Sequence[
     timed = [{**w, "start": played(float(w["start"])), "end": played(float(w["end"]))} for w in words]
     lines = make_lines(timed)
     audio = clip_audio_spans(source, spans)
-    answer, model = (ask or ask_gemini)(audio, build_prompt(timed, lines, language))
+    prompt = build_prompt(timed, lines, language)
+    answer, model = ask(audio, prompt) if ask else ask_gemini(audio, prompt, line_count=len(lines))
     out = plan_changes(timed, lines, answer)
     log.info(f"Subtitle clean with {model}: {out['changed']} of {len(words)} words changed, {len(out['rows'])} lines")
     return {**out, "model": model, "words": len(words)}
