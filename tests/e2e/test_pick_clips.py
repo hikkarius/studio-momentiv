@@ -418,18 +418,20 @@ def test_making_in_advance_is_stopped_with_the_cross_and_is_not_offered_on_step_
     assert not page.errors
 
 
-@pytest.mark.parametrize("width", [1366, 1920])
-def test_the_buttons_of_the_marked_clips_stand_together_on_the_left(picking, width):
+@pytest.mark.parametrize("width", [1250, 1366, 1920])
+def test_the_buttons_of_the_marked_clips_stand_on_the_right_and_the_states_on_the_left(picking, width):
     page, _made, _gate = picking
     page.set_viewport_size({"width": width, "height": 900})
     at = page.locator("#vxPickBtn").bounding_box()
     page.click("#vxPickBtn")
     page.click("#vxPickAll")
-    go = page.locator("#vxPickGo").bounding_box()
-    assert abs(go["x"] - at["x"]) < 350  # the same place where the first button was pressed
-    bar = page.locator("#vxPickBar").bounding_box()
-    more = page.locator("#vxPickMore").bounding_box()
-    assert more["x"] + more["width"] <= bar["x"] + bar["width"] + 1
+    right = lambda q: (lambda b: b["x"] + b["width"])(page.locator(q).bounding_box())  # noqa: E731
+    head = right(".ed-strip-head")
+    assert abs(at["x"] + at["width"] - head) < 2  # «Вибрати кілька» in the corner, its buttons open in the same place
+    assert abs(right("#vxPickPrep") - head) < 2
+    left = [page.locator(f"#{i}").bounding_box()["x"] for i in ("vxPickMore", "vxPickX", "vxPickN", "vxPickAll", "vxPickGo", "vxPickZip", "vxPickPrep")]
+    assert left == sorted(left)
+    assert abs(page.locator("#vxPickTo").bounding_box()["x"] - page.locator(".ed-strip-head").bounding_box()["x"]) < 2  # the states start on the left
 
 
 def test_a_downloaded_clip_made_once_more_keeps_one_line_on_its_card(picking):
