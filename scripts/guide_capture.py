@@ -117,9 +117,8 @@ with sync_playwright() as pw:
     def wait(sec):
         pg.wait_for_timeout(int(sec * 1000))
 
-    pg.goto(URL + "/")
-    pg.evaluate("localStorage.setItem('studio-theme','dark'); localStorage.setItem('studio-news-seen','999.0.0')")
-    pg.reload()
+    pg.add_init_script("localStorage.setItem('studio-theme','dark'); localStorage.setItem('studio-news-seen','999.0.0')")
+    pg.goto(URL + "/")  # no reload: it shows «Вікно оновилося» over the first pictures
     pg.locator("#welcomeScreen").wait_for(state="visible"); wait(1.5); shot("01-welcome")
     pg.locator("a[href*='aistudio']:visible").first.hover(); wait(1.2)
     pg.click("#welcomeKey"); pg.keyboard.type("AIzaSyB" + "x7Qk2mN" * 4 + "Ab12", delay=25); wait(0.6)

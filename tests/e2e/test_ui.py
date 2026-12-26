@@ -354,6 +354,21 @@ def test_a_click_on_a_card_opens_it_even_with_an_unsteady_hand(page, studio, pro
     assert not page.errors
 
 
+def test_the_undo_note_never_takes_the_click_from_a_card(page, studio, project):
+    open_editor(page, studio)
+    page.keyboard.press("u")  # «Виконано · Повернути»
+    undo = page.locator("#edToast .ed-toast-undo")
+    undo.wait_for(state="visible")
+    takes = "(() => { const t = document.getElementById('edToast'), b = t.getBoundingClientRect(); return t.contains(document.elementFromPoint(b.left + 6, b.top + 6)); })()"
+    assert not page.evaluate(takes)
+    undo.click()  # the button itself works; a plain note comes in its place
+    page.wait_for_timeout(300)
+    assert not page.evaluate(takes)
+    page.wait_for_function("!document.getElementById('edToast').classList.contains('on')")
+    assert not page.evaluate(takes)
+    assert not page.errors
+
+
 # ─── Player ──────────────────────────────────────────────────────────────────
 
 def test_click_on_video_plays_and_pauses(page, studio, project):

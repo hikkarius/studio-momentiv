@@ -854,7 +854,8 @@
 .ed-smenu .ed-whychips button { width: auto; padding: 5px 11px; border: 1px solid var(--ed-line); border-radius: var(--r-pill); font: 600 var(--fs-sm) var(--ed-sans); }
 .ed-smenu .ed-whychips button[aria-checked="true"] { background: var(--ed-drop-soft); border-color: var(--ed-drop); box-shadow: none; }
 /* toast with «↶ Повернути» */
-.ed-toast.act { pointer-events: auto; display: flex; align-items: center; gap: 12px; }
+.ed-toast.on .ed-toast-undo { pointer-events: auto; } /* only the button: the clip cards under the note stay clickable */
+.ed-toast.act { display: flex; align-items: center; gap: 12px; }
 .ed-toast-undo { border: 0; background: none; color: inherit; font: 800 var(--fs-md) var(--ed-sans); text-decoration: underline; cursor: pointer; padding: 8px 10px; margin: -8px -10px -8px 0; min-height: 36px; border-radius: var(--r-sm); }
 @media (max-width: 1439px) { .ed-shelf { padding: 6px 9px; } }
 .ed-decide .ed-gonext { padding: 8px 14px; border-radius: var(--r-pill); font-size: var(--fs-md); }

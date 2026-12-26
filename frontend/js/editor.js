@@ -315,6 +315,7 @@ const Editor = (() => {
     const t = $("edToast");
     t.textContent = msg;
     t.classList.toggle("err", !!err);
+    t.classList.remove("act"); // the layout of «… · Повернути»
     t.classList.add("on");
     clearTimeout(t._h);
     t._h = setTimeout(() => t.classList.remove("on"), err ? 4000 : 1800);
@@ -2269,13 +2270,17 @@ const Editor = (() => {
       const rest = stripClips().filter((i) => st.mode !== "vx" || st.vxFilter !== "keep" || st.clips[i].review_status === "keep");
       if (rest.length) select(rest[Math.min(st.anchor, rest.length - 1)]);
     }
+    // into the history at once, so a quick Ctrl+Z finds it; the requests go one after another, so the last state wins
+    const entry = { c, prev, prevWhy, next: status, why: reason, tick: ++tick };
+    if (log) { sLog.push(entry); sRedo.length = 0; }
+    const url = `/api/projects/${pid()}/clips/${c.clip_index}`;
+    const sent = (st.marking || Promise.resolve()).then(() => api(url, {
+      method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status, drop_reason: status === "drop" ? reason : "" }),
+    }));
+    st.marking = sent.catch(() => null);
     try {
-      const data = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
-        method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ review_status: status, drop_reason: status === "drop" ? reason : "" }),
-      });
+      const data = await sent;
       const freed = data.freed_bytes || 0;
-      const entry = { c, prev, prevWhy, next: status, why: reason, tick: ++tick };
-      if (log) { sLog.push(entry); sRedo.length = 0; }
       const msg = { "": "Знову «Нове»", keep: "✓ В роботі", done: "✓ Виконано", drop: "✕ Не беру" + (reason ? `: ${DropReason.label(reason)}` : "") }[status]
         + (freed ? `. Звільнено ${kb(freed)}` : "");
       const back = () => { const k = sLog.indexOf(entry); if (k >= 0) sLog.splice(k, 1); const i = st.clips.indexOf(c); mark(prev, c, { undo: false, reason: prevWhy }); if (i >= 0 && (st.mode !== "vx" || (prev || (c.reserve ? "reserve" : "new")) === st.vxFilter)) select(i); };
@@ -2284,6 +2289,7 @@ const Editor = (() => {
       if (undo && prev !== status) toastUndo(left ? `${msg} · №${c.num}${where}` : msg, back);
       else toast(msg);
     } catch (e) {
+      if (sLog.includes(entry)) sLog.splice(sLog.indexOf(entry), 1);
       c.review_status = prev;
       c.drop_reason = prevWhy;
       c.reserve = prevReserve;

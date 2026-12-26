@@ -78,6 +78,18 @@ def test_ctrl_z_undoes_status_change(page, studio, project):
     assert not page.errors
 
 
+def test_a_quick_ctrl_z_finds_a_state_that_is_still_being_saved(page, studio, project):
+    open_editor(page, studio)
+    first = page.evaluate("Editor.state().clipIndex")
+    page.route(f"**/clips/{first}", lambda r: (page.wait_for_timeout(300), r.continue_()))  # a slow save
+    page.keyboard.press("u")
+    page.keyboard.press("Control+z")
+    page.wait_for_function(f"Editor.state().clipIndex === {first}")
+    page.wait_for_timeout(1000)
+    assert _status(first) == ""
+    assert not page.errors
+
+
 def test_menu_with_the_keyboard(page, studio, project):
     open_editor(page, studio)
     opened = page.evaluate("Editor.state().clipIndex")
