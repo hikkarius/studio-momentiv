@@ -1989,6 +1989,7 @@
 .ed-saved { color: var(--ok); font-weight: 700; white-space: nowrap; }
 .ed-rdy { color: var(--ed-accent-text); font-weight: 700; white-space: nowrap; }
 .ed-rdy.wait { color: var(--ed-muted); }
+.ed-rm:has(.ed-rdy) .ed-saved { display: none; } /* made once more: one line has room for one of them */
 .ed-saved.under { grid-column: 1; grid-row: 1; place-self: center; z-index: 1; padding: 3px 8px; border-radius: var(--r-pill); background: var(--ed-panel); font-size: var(--fs-xs); }
 .ed-row:has(> .under) > .ed-th { grid-area: 1 / 1; }
 

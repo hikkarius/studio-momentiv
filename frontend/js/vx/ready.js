@@ -26,7 +26,7 @@ VxParts.ready = (K) => {
       let m = li.querySelector(".ed-rdy"), text = "";
       if (c && row && !$("edVx").hidden && c.review_status === "keep" && !li.dataset.piece) {
         if (line.now === c.clip_index) text = line.percent != null ? `збираю ${line.percent}%` : "збираю";
-        else if (line.wait.includes(c.clip_index)) text = "у черзі";
+        else if (line.wait.includes(c.clip_index) && !isReady(c)) text = "у черзі";
         else if (isReady(c) && !ctx.savedAt(c)) text = "⚡ готове";
       }
       if (!text) { if (m) m.remove(); return; }

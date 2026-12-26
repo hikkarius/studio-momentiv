@@ -426,3 +426,21 @@ def test_the_buttons_of_the_marked_clips_stand_together_on_the_left(picking, wid
     bar = page.locator("#vxPickBar").bounding_box()
     more = page.locator("#vxPickMore").bounding_box()
     assert more["x"] + more["width"] <= bar["x"] + bar["width"] + 1
+
+
+def test_a_downloaded_clip_made_once_more_keeps_one_line_on_its_card(picking):
+    page, _made, gate = picking
+    gate.update({i: threading.Event() for i in (1, 2, 3, 4)})
+    db.mark_downloaded(PID, [1, 2, 3, 4], "9x16")
+    page.reload()
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    expect(page.locator("#edList .ed-saved")).to_have_count(4)
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.click("#vxPickPrep")
+    expect(page.locator("#edList .ed-rdy")).to_have_count(4)
+    lines = page.eval_on_selector_all("#edList .ed-rm", "els => els.map((e) => e.offsetHeight)")
+    page.click("#vxPrepStop")
+    expect(page.locator("#edList .ed-rdy")).to_have_count(0)
+    expect(page.locator("#edList .ed-saved").first).to_be_visible()
+    assert set(lines) == set(page.eval_on_selector_all("#edList .ed-rm", "els => els.map((e) => e.offsetHeight)"))
