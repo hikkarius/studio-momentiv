@@ -4,7 +4,7 @@
  * The marks stand on the strip of clips. The states themselves: pickMany() in editor.js. */
 window.VxParts = window.VxParts || {};
 VxParts.pick = (K) => {
-  const { ctx, $, st, save, flush, saveUntouched, undoneWord, failedNote, clipMode, tplMode, applyTemplate } = K;
+  const { ctx, $, st, save, flush, saveUntouched, prepare, undoneWord, failedNote, clipMode, tplMode, applyTemplate } = K;
   let on = false, pid = "", place = "", last = null, busy = ""; // last: the clip marked last, Shift goes on from it; busy: what is being done to the marked clips
   let run = null; // run: the download going on, it lives on when another video is opened
   const set = new Set(); // clip_index of the marked clips
@@ -43,7 +43,8 @@ VxParts.pick = (K) => {
     marks(show);
     if (!show) { closeMenu(); return; }
     $("vxPickBar").classList.toggle("run", running);
-    ["vxPickX", "vxPickAll", "vxPickTo", "vxPickMore", "vxPickZip", "vxPickGo"].forEach((id) => { $(id).hidden = running; });
+    ["vxPickX", "vxPickAll", "vxPickTo", "vxPickMore", "vxPickZip", "vxPickGo", "vxPickPrep"].forEach((id) => { $(id).hidden = running; });
+    if (wide()) $("vxPickPrep").hidden = true; // clean 16:9 needs no making
     ["vxPickProg", "vxPickStop"].forEach((id) => { $(id).hidden = !running; });
     if (running) { paintRun(); return; }
     const sel = chosen(), n = sel.length, files = sel.reduce((a, c) => a + filesOf(c).length, 0);
@@ -53,7 +54,7 @@ VxParts.pick = (K) => {
     $("vxPickBar").classList.toggle("busy", !!busy);
     const shelf = ctx.shelf();
     $("vxPickTo").querySelectorAll("button").forEach((b) => { b.hidden = (b.dataset.s || "new") === shelf; b.disabled = !n || !!busy; });
-    ["vxPickMore", "vxPickZip", "vxPickGo"].forEach((id) => { $(id).disabled = !n || !!busy; });
+    ["vxPickMore", "vxPickZip", "vxPickGo", "vxPickPrep"].forEach((id) => { $(id).disabled = !n || !!busy; });
     $("vxPickGo").querySelector("span").textContent = n ? `Скачати ${files} ${fileWord(files)}` : "Скачати";
   }
 
@@ -152,6 +153,7 @@ VxParts.pick = (K) => {
     const clips = chosen(), n = clips.length, shelf = ctx.shelf();
     $("vxPickMenuN").textContent = `Вибрано ${n} ${undoneWord(n)}`;
     menu.querySelectorAll(".all").forEach((el) => { el.hidden = !at; });
+    if (wide()) $("vxPickMPrep").hidden = true;
     menu.querySelectorAll("[data-s]").forEach((b) => { if (b.tagName === "BUTTON" && at) b.hidden = (b.dataset.s || "new") === shelf; });
     const modes = new Set(clips.map(clipMode)), fit = wide() ? [] : (st.templates || []).filter((t) => modes.has(tplMode(t)));
     sub.hidden = !fit.length;
@@ -178,6 +180,15 @@ VxParts.pick = (K) => {
     const over = box.getBoundingClientRect().bottom + 8 - window.innerHeight;
     if (over > 0) box.style.top = `${box.offsetTop - over}px`;
     if (focus) box.querySelector("button")?.focus({ preventScroll: true });
+  }
+  /** «Підготувати»: the marked clips are made in the background (vx/ready.js), the marks go and the work goes on. */
+  async function ahead() {
+    const clips = chosen();
+    busy = "Готую";
+    paintPick();
+    let ok = false;
+    try { ok = await prepare(clips); } finally { busy = ""; }
+    if (ok) setOn(false); else paintPick();
   }
   /** The right mouse button on a marked clip. False: the clip is not marked, its own menu opens. */
   function pickMenu(e, c) {
@@ -296,6 +307,7 @@ VxParts.pick = (K) => {
   });
   $("vxPickGo").addEventListener("click", () => start(false));
   $("vxPickZip").addEventListener("click", () => start(true));
+  $("vxPickPrep").addEventListener("click", ahead);
   $("vxPickStop").addEventListener("click", stop);
   $("vxPickTo").addEventListener("click", (e) => { const b = e.target.closest("[data-s]"); if (b) pickState(b.dataset.s); });
   $("vxPickMore").addEventListener("click", () => { if (menu.hidden) openMenu(null); else closeMenu(); });
@@ -307,6 +319,7 @@ VxParts.pick = (K) => {
     if ("s" in b.dataset) pickState(b.dataset.s);
     else if (b.dataset.tpl) template(b.dataset.tpl);
     else if (b.id === "vxPickPauses") pauses();
+    else if (b.id === "vxPickMPrep") ahead();
     else start(b.id === "vxPickMZip");
   });
   menu.addEventListener("mouseover", (e) => { if (e.target.closest("#vxPickTpl")) openSub(false); else sub.classList.remove("open"); });

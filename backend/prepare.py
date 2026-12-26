@@ -1,24 +1,24 @@
 """
-backend/prepare.py — 9:16 files made in advance, while the author works on.
+backend/prepare.py — 9:16 files made in advance, only for the clips the author marked with «Підготувати».
 
-The page tells every few seconds which video is open (POST /api/projects/{id}/prepare). A clip «В роботі» whose settings
-have not changed for QUIET_SEC is rendered then, one at a time and with a low priority, so «Скачати» gives it at once.
-A download never waits for this: a render the author asked for stops the one made in advance (give_way).
+The marked clips wait in a line and are rendered one at a time with a low priority, so «Скачати» gives them at once later.
+A download never waits for this: a render the author asked for stops the one made in advance (author), and it is made
+again when the download is over. Nothing starts by itself, and the line is not kept when the studio is closed.
 """
 from __future__ import annotations
 
 import logging
 import subprocess
-import sys
 import threading
 import time
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
 
 from backend.preview_proxy import low_priority
 
 log = logging.getLogger("shorts_core")
-QUIET_SEC = 20.0
+RETRY_SEC = 0.5
 
 
 class Cancelled(Exception):
@@ -59,78 +59,105 @@ class Job:
         return subprocess.CompletedProcess(cmd, self._proc.returncode, out, err)
 
 
+class Line:
+    """The marked clips of one video."""
+
+    def __init__(self, make: Callable[[int, Job], Any], free: Callable[[], bool]):
+        self.make, self.free = make, free
+        self.wait: List[int] = []  # the first one is in work
+        self.total = 0
+        self.failed: List[Dict[str, Any]] = []
+
+
 _lock = threading.Lock()
+_lines: Dict[str, Line] = {}
 _job: Optional[Job] = None
-_seen: Dict[Tuple[str, int], Tuple[Tuple[str, ...], float]] = {}  # the files a clip needs now, and since when they are these
-_failed: set = set()  # files that could not be made: not tried again and again
+_author = 0  # renders the author waits for right now
+_working = False
 
 
 def current() -> Optional[Job]:
     return _job
 
 
-def give_way(path: Path) -> None:
-    """The author asked for this file: what is being made in advance stops, unless it is this very file."""
-    job = _job
-    if job and str(path) not in job.paths:
+@contextmanager
+def author(path: Path) -> Iterator[None]:
+    """The author waits for this file: what is being made in advance stops, unless it is this very file."""
+    global _author
+    with _lock:
+        _author += 1
+        job = _job
+    try:
+        if job and str(path) not in job.paths:
+            job.cancel()
+        yield
+    finally:
+        with _lock:
+            _author -= 1
+
+
+def add(project_id: str, clips: Sequence[int], make: Callable[[int, Job], Any], free: Callable[[], bool]) -> None:
+    """make(clip_index, job) renders a clip and names its files in job.paths; free(): may the next one start now."""
+    global _working
+    with _lock:
+        line = _lines.get(project_id)
+        if not line or not line.wait:
+            _lines.pop(project_id, None)
+            line = _lines[project_id] = Line(make, free)
+        new = [i for i in dict.fromkeys(clips) if i not in line.wait]
+        line.wait += new
+        line.total += len(new)
+        if new and not _working:
+            _working = True
+            threading.Thread(target=_work, daemon=True).start()
+
+
+def stop(project_id: str) -> None:
+    with _lock:
+        _lines.pop(project_id, None)
+        job = _job
+    if job and job.project_id == project_id:
         job.cancel()
 
 
-def on_battery() -> bool:
-    if sys.platform != "win32":
-        return False
-    import ctypes
-
-    class Status(ctypes.Structure):
-        _fields_ = [("ac", ctypes.c_byte), ("flag", ctypes.c_byte), ("percent", ctypes.c_byte), ("saver", ctypes.c_byte),
-                    ("left", ctypes.c_ulong), ("full", ctypes.c_ulong)]
-    s = Status()
-    return bool(ctypes.windll.kernel32.GetSystemPowerStatus(ctypes.byref(s))) and s.ac == 0
+def state(project_id: str) -> Dict[str, Any]:
+    with _lock:
+        line = _lines.get(project_id)
+        job = _job
+        return {"now": job.clip_index if line and job and job.project_id == project_id else None,
+                "wait": list(line.wait) if line else [], "total": line.total if line else 0,
+                "failed": list(line.failed) if line else []}
 
 
-def tick(project_id: str, clips: Sequence[Tuple[int, List[Path]]], open_clip: Optional[int], free: Callable[[], bool],
-         make: Callable[[int, Job], Any], now: Optional[float] = None) -> Dict[str, Any]:
-    """clips: (clip_index, the files it needs with its settings now), the best first. free(): is the computer free for this.
-    make(clip_index, job) renders it. Returns which clips are ready and which one is being made."""
-    global _job
-    now = time.monotonic() if now is None else now
-    ready, wait = [], []
-    for idx, paths in clips:
-        names = tuple(str(p) for p in paths)
-        if all(p.exists() for p in paths):
-            ready.append(idx)
-            continue
-        key = (project_id, idx)
-        if _seen.get(key, ((), 0.0))[0] != names:
-            _seen[key] = (names, now)
-        if now - _seen[key][1] >= QUIET_SEC and not _failed.intersection(names):
-            wait.append((idx != open_clip, idx, paths))
-    job = _job
-    if job and job.project_id == project_id:
-        mine = next((paths for idx, paths in clips if idx == job.clip_index), None)
-        if mine is None or [str(p) for p in mine] != job.paths:  # changed or left «В роботі» meanwhile: nobody needs this file
-            job.cancel()
-    wait.sort(key=lambda w: w[0])  # the open clip first, it is the likeliest to be downloaded
-    if wait and free():
+def _work() -> None:
+    global _job, _working
+    while True:
         with _lock:
-            if _job is None:
-                _, idx, paths = wait[0]
-                _job = job = Job(project_id, idx, paths)
-                threading.Thread(target=_work, args=(job, make), daemon=True).start()
-    job = _job
-    return {"ready": ready, "now": job.clip_index if job and job.project_id == project_id else None}
-
-
-def _work(job: Job, make: Callable[[int, Job], Any]) -> None:
-    global _job
-    try:
-        make(job.clip_index, job)
-    except Cancelled:
-        pass
-    except Exception as e:  # noqa: BLE001 - «Скачати» will show the reason; here it is only not made in advance
-        if not job.cancelled:
-            _failed.update(job.paths)
-            log.warning("Clip %s was not made in advance: %s", job.clip_index, getattr(e, "detail", e))
-    finally:
+            line = next((x for x in _lines.values() if x.wait), None)
+            if line is None:
+                _working = False
+                return
+            project_id = next(k for k, x in _lines.items() if x is line)
+        if not line.free():
+            time.sleep(RETRY_SEC)
+            continue
+        with _lock:
+            job = None
+            if not _author and line.wait and _lines.get(project_id) is line:
+                _job = job = Job(project_id, line.wait[0], [])
+        if job is None:
+            time.sleep(RETRY_SEC)
+            continue
+        error = None
+        try:
+            line.make(job.clip_index, job)
+        except Exception as e:  # noqa: BLE001 - the page shows the reason, the other clips still go
+            if not job.cancelled:
+                error = str(getattr(e, "detail", e))
+                log.warning("Clip %s was not made in advance: %s", job.clip_index, error)
         with _lock:
             _job = None
+            if not job.cancelled and job.clip_index in line.wait:  # a cancelled one stays first in the line
+                line.wait.remove(job.clip_index)
+                if error:
+                    line.failed.append({"clip_index": job.clip_index, "error": error})

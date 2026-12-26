@@ -648,8 +648,6 @@
               </div>
               <label class="set-line set-switch-line"><span class="set-l"><b>Питати «Куди зберігати?» при першому завантаженні дня</b><small>Далі цього дня файли зберігаються мовчки. Вимкни, щоб не питати зовсім.</small></span>
                 <input type="checkbox" class="set-switch" data-key="studio.download_ask_daily" role="switch"></label>
-              <label class="set-line set-switch-line"><span class="set-l"><b>Збирати 9:16 наперед</b><small>Поки ти працюєш далі, студія готує кліпи «В роботі», і вони скачуються одразу. Від батареї не готує.</small></span>
-                <input type="checkbox" class="set-switch" data-key="studio.prepare_clips" role="switch"></label>
             </div>
           </div>
           <div class="set-grp">
@@ -1585,6 +1583,8 @@
             <button type="button" class="ed-shelf" data-f="drop" aria-pressed="false" title="Відкинуті кліпи"><span><i class="ed-sdot" data-s="drop"></i>Не беру</span><b id="edCnt_drop">0</b></button>
             <button type="button" class="ed-shelf" data-f="reserve" aria-pressed="false" title="Слабші кліпи: ШІ знайшов, але вони гірші за інші"><span><i class="ed-sdot" data-s="reserve"></i>Запас</span><b id="edCnt_reserve">0</b></button>
           </div>
+          <button type="button" class="ed-btn vx-pickbtn" id="vxPickBtn" title="Познач кілька кліпів, щоб змінити їм стан або скачати разом (Ctrl+клік по кліпу)" hidden><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Вибрати кілька</button>
+          <span class="vx-prep" id="vxPrep" hidden><span role="status"></span><button type="button" class="ed-btn" id="vxPrepStop" aria-label="Зупинити підготовку" title="Зупинити підготовку, готові кліпи лишаться">✕</button></span>
           <span class="ed-small ed-shelf-note" id="edShelfNote"></span>
           <span class="ed-small ed-vx-note">Тут лише кліпи «В роботі». Щоб додати ще, повернись на крок 1.</span>
           <span class="ed-spacer"></span>
@@ -1592,11 +1592,14 @@
             <button type="button" data-s="score" aria-pressed="true" title="Найвища оцінка спершу">Найкращі</button>
             <button type="button" data-s="time" aria-pressed="false" title="Як ідуть у відео">По черзі</button>
           </div>
-          <button type="button" class="ed-btn vx-pickbtn" id="vxPickBtn" title="Познач кілька кліпів, щоб змінити їм стан або скачати разом (Ctrl+клік по кліпу)" hidden><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Вибрати кілька</button>
           <div class="vx-pickbar" id="vxPickBar" role="group" aria-label="Вибрані кліпи: що з ними зробити" hidden>
             <button type="button" class="ed-btn" id="vxPickX" aria-label="Вийти з вибору" title="Вийти з вибору (Esc)">✕</button>
             <b id="vxPickN" role="status"></b>
             <button type="button" class="ed-btn" id="vxPickAll" title="Усі кліпи цієї полиці (Ctrl+A)"></button>
+            <button type="button" class="ed-btn primary" id="vxPickGo" title="Файли зберігаються по черзі в папку завантажень"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span></span></button>
+            <button type="button" class="ed-btn" id="vxPickZip" title="Один архів з усіма вибраними відео"><svg class="i" aria-hidden="true"><use href="#i-zip"/></svg>Одним ZIP</button>
+            <button type="button" class="ed-btn" id="vxPickPrep" title="Зібрати 9:16 у фоні зараз, щоб потім скачати одразу">⚡ Підготувати</button>
+            <button type="button" class="ed-btn" id="vxPickStop">Зупинити</button>
             <span class="vx-pickto" id="vxPickTo" role="group" aria-label="Стан вибраних кліпів"><small>Стан:</small>
               <button type="button" class="ed-btn" data-s="" title="Перенести у «Вірусні» (0)"><i class="ed-sdot" data-s=""></i>Вірусні</button>
               <button type="button" class="ed-btn" data-s="keep" title="Перенести у «В роботі» (Y)"><i class="ed-sdot" data-s="keep"></i>В роботі</button>
@@ -1605,9 +1608,6 @@
             <button type="button" class="ed-btn" id="vxPickMore" aria-haspopup="true" aria-expanded="false">Ще ▾</button>
             <span class="vx-pickprog" id="vxPickProg"><i></i></span>
             <small id="vxPickInfo"></small>
-            <button type="button" class="ed-btn" id="vxPickZip" title="Один архів з усіма вибраними відео"><svg class="i" aria-hidden="true"><use href="#i-zip"/></svg>Одним ZIP</button>
-            <button type="button" class="ed-btn primary" id="vxPickGo" title="Файли зберігаються по черзі в папку завантажень"><svg class="i" aria-hidden="true"><use href="#i-download"/></svg><span></span></button>
-            <button type="button" class="ed-btn" id="vxPickStop">Зупинити</button>
           </div>
         </div>
         <div class="ed-ov" id="edOv" title="Усе відео: де кліпи цієї полиці. Клік відкриває кліп"></div>
@@ -1635,6 +1635,7 @@
       <hr class="all">
       <button type="button" role="menuitem" class="all" id="vxPickMGo"><i class="ed-sdot" data-s=""></i><span><b>Скачати окремими файлами</b></span></button>
       <button type="button" role="menuitem" class="all" id="vxPickMZip"><i class="ed-sdot" data-s=""></i><span><b>Скачати одним ZIP</b></span></button>
+      <button type="button" role="menuitem" class="all" id="vxPickMPrep"><i class="ed-sdot" data-s=""></i><span><b>⚡ Підготувати 9:16</b><small>скачати можна буде одразу</small></span></button>
     </div>
     <div class="ed-smenu" id="edStatusMenu" role="menu" aria-label="Що зробити з кліпом" hidden>
       <div id="edMenuStates">

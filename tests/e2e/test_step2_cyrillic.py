@@ -58,8 +58,8 @@ def test_step2_walkthrough_with_cyrillic_video_id(page, studio, project):
         with expect_saved(page, timeout=120000) as dl:
             page.click("#vxPickZip")
         assert len(zipfile.ZipFile(io.BytesIO(open(dl.value.path(), "rb").read())).namelist()) == 2
-        # the file made in advance is asked for with the Cyrillic id too
-        assert page.evaluate("Api.fetch(`/api/projects/${encodeURIComponent('" + PID + "')}/prepare`, {method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).then((r) => r.status)") == 200
+        # the files made in advance are asked for with the Cyrillic id too
+        assert page.evaluate("Api.fetch(`/api/projects/${encodeURIComponent('" + PID + "')}/prepare`).then((r) => r.status)") == 200
         assert not bad, bad
         assert not page.errors
     finally:

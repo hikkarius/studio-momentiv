@@ -751,6 +751,7 @@ def _purge_project(project_id: str) -> None:
     proj = db.get_project(project_id)
     if not proj:
         raise HTTPException(status_code=404, detail="Проєкт не знайдено.")
+    prepare.stop(project_id)
 
     source_path = proj.get("source_path")
     # read first: the transcript is found by the source file, which goes away below
@@ -1902,6 +1903,17 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                      job: Optional["prepare.Job"] = None) -> tuple[str, str]:
     """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename).
     job: this render is made in advance (backend/prepare.py), a download stops it."""
+    path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
+    if path.exists():
+        return str(path), filename
+    if job:
+        return _make_vertical(project_id, proj, clip, subs, title_only, job)
+    with prepare.author(path):
+        return _make_vertical(project_id, proj, clip, subs, title_only, None)
+
+
+def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool,
+                   job: Optional["prepare.Job"]) -> tuple[str, str]:
     opts = _clip_vertical_opts(project_id, clip)
     subs = subs and opts["style"] != "none"
     title_only = title_only and not subs
@@ -1912,10 +1924,6 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
     idx = clip["clip_index"]
     vdir = _vertical_dir(project_id)
     path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
-    if path.exists():
-        return str(path), filename
-    if job is None:
-        prepare.give_way(path)
     duration = clip["end_sec"] - clip["start_sec"]
     if stream_info:
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
@@ -1987,8 +1995,6 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
         music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
     t_wait = time.perf_counter()
-    if job is None:
-        prepare.give_way(path)  # one may have started while the faces were looked for
     with vertical_render.RENDER_LOCK:
         if job:
             job.check()
@@ -2545,33 +2551,49 @@ def _kept_clips(project_id: str, wanted: Optional[List[int]] = None) -> tuple[Di
 
 
 class PrepareRequest(BaseModel):
-    kind: Literal["subs", "title", "clean"] = "subs"  # what the big button «Скачати» gives now
-    open: Optional[int] = None  # the clip on the phone
+    clips: List[int] = Field(min_length=1, max_length=200)
+
+
+def _ready_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> bool:
+    return all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, clip))
+
+
+@app.get("/api/projects/{project_id}/prepare")
+def get_prepared(project_id: str):
+    """Which clips have their 9:16 with subtitles made, and how the ones marked with «Підготувати» are going."""
+    proj, clips = _kept_clips(project_id)
+    s = prepare.state(project_id)
+    s["percent"] = next((t["percent"] for t in activity.snapshot()
+                         if t["kind"] == "ahead" and t.get("project_id") == project_id and t.get("clip_index") == s["now"]), None)
+    return {**s, "ready": [c["clip_index"] for c in clips if _ready_vertical(project_id, proj, c)]}
 
 
 @app.post("/api/projects/{project_id}/prepare")
 def prepare_clips(project_id: str, payload: PrepareRequest):
-    """9:16 made in advance: the page asks every few seconds. Clips «В роботі» that have their own look and are left alone
-    are rendered one by one, while the computer has nothing else to do. Returns the clips whose file is ready."""
-    from config_loader import app_config
-    proj, clips = _kept_clips(project_id)
-    if not app_config.studio.prepare_clips:
-        return {"ready": [], "now": None}
-    subs, title = payload.kind == "subs", payload.kind == "title"
-    clips = [c for c in clips if c.get("vertical_opts")]  # nobody opened the others yet: their look is not chosen
-    clips.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
-    needs = [(c["clip_index"], [_vertical_target(project_id, one, subs, proj, title)[0] for one in _story_parts(proj, c)]) for c in clips]
+    """«Підготувати»: the marked clips are made one by one in the background, to be downloaded at once later."""
+    proj, clips = _kept_clips(project_id, payload.clips)
+    todo = {c["clip_index"] for c in clips if not _ready_vertical(project_id, proj, c)}
 
     def free() -> bool:
-        return (not activity.snapshot() and not db.analysis_running() and not prepare.on_battery()
-                and not any(j["status"] == "running" for j in list(_vjobs.values())))
+        return not any(j["status"] == "running" for j in list(_vjobs.values()))  # an archive goes first
 
     def make(idx: int, job: prepare.Job) -> None:
-        clip = next(c for c in db.get_candidate_clips(project_id) if c["clip_index"] == idx)
-        for one in _story_parts(proj, clip):
-            _ensure_vertical(project_id, proj, one, subs, title, job=job)
+        now, kept = _kept_clips(project_id, [idx])  # as it is at this moment: it may have been edited or put away
+        for clip in kept:
+            parts = _story_parts(now, clip)
+            job.paths = [str(_vertical_target(project_id, one, True, now)[0]) for one in parts]
+            for one in parts:
+                _ensure_vertical(project_id, now, one, True, job=job)
 
-    return prepare.tick(project_id, needs, payload.open, free, make)
+    prepare.add(project_id, [i for i in payload.clips if i in todo], make, free)  # in the order they were sent
+    return get_prepared(project_id)
+
+
+@app.delete("/api/projects/{project_id}/prepare")
+def stop_preparing(project_id: str):
+    _validate_project_id(project_id)
+    prepare.stop(project_id)
+    return {"status": "stopped"}
 
 
 class ApplyTemplateRequest(BaseModel):

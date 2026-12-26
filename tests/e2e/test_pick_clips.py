@@ -21,7 +21,7 @@ def picking(page, studio, project, monkeypatch):
     """Step 2 of a video with four clips «В роботі»; a render is a small fake file. Yields (page, made, gate)."""
     made, gate = [], {}
 
-    def fake(project_id, proj, clip, subs, title_only=False):
+    def fake(project_id, proj, clip, subs, title_only=False, job=None):
         idx = clip["clip_index"]
         if idx in gate:
             gate[idx].wait(20)
@@ -367,3 +367,62 @@ def test_downloaded_mark_sits_under_the_picture_when_titles_are_translated(picki
     page.click("#edMode button[data-m='table']")
     expect(page.locator("#edList .ed-row.saved")).to_have_count(0)  # only step 2 speaks about 9:16
     assert not page.errors
+
+
+def test_marked_clips_are_made_in_advance_only_by_the_button(picking):
+    page, made, gate = picking
+    page.wait_for_timeout(1500)
+    assert not made  # nothing starts by itself
+    expect(page.locator("#vxPrep")).to_be_hidden()
+    gate[2] = threading.Event()
+    page.click("#vxPickBtn")
+    card(page, 0).click()
+    card(page, 1).click()
+    page.click("#vxPickPrep")
+    expect(page.locator("#vxPickBar")).to_be_hidden()  # the work goes on
+    expect(page.locator("#vxPrep > span")).to_contain_text("з 2")
+    page.wait_for_timeout(500)
+    gate[2].set()
+    expect(page.locator("#edToast")).to_contain_text("Підготовлено 2 кліпи", timeout=15000)
+    expect(page.locator("#vxPrep")).to_be_hidden()
+    expect(page.locator("#edList .ed-rdy")).to_have_count(2)
+    assert len(made) == 2
+    assert not page.errors
+
+
+def test_making_in_advance_is_stopped_with_the_cross_and_is_not_offered_on_step_one(picking):
+    page, made, gate = picking
+    for i in (1, 2, 3, 4):
+        gate[i] = threading.Event()
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    page.click("#vxPickPrep")
+    expect(page.locator("#vxPrep > span")).to_contain_text("Готую 1 з 4")
+    expect(page.locator("#edList .ed-rdy.wait")).to_have_count(3)
+    page.click("#vxPrepStop")
+    expect(page.locator("#vxPrep")).to_be_hidden()
+    expect(page.locator("#edList .ed-rdy")).to_have_count(0)
+    for g in gate.values():
+        g.set()
+    page.click("#edMode button[data-m='table']")
+    page.wait_for_timeout(300)
+    assert len(made) <= 1
+    page.click(".ed-strip-head .ed-shelf[data-f='keep']")
+    page.click("#vxPickBtn")
+    expect(page.locator("#vxPickGo")).to_be_visible()
+    expect(page.locator("#vxPickPrep")).to_be_hidden()
+    assert not page.errors
+
+
+@pytest.mark.parametrize("width", [1366, 1920])
+def test_the_buttons_of_the_marked_clips_stand_together_on_the_left(picking, width):
+    page, _made, _gate = picking
+    page.set_viewport_size({"width": width, "height": 900})
+    at = page.locator("#vxPickBtn").bounding_box()
+    page.click("#vxPickBtn")
+    page.click("#vxPickAll")
+    go = page.locator("#vxPickGo").bounding_box()
+    assert abs(go["x"] - at["x"]) < 350  # the same place where the first button was pressed
+    bar = page.locator("#vxPickBar").bounding_box()
+    more = page.locator("#vxPickMore").bounding_box()
+    assert more["x"] + more["width"] <= bar["x"] + bar["width"] + 1

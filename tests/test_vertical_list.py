@@ -159,35 +159,27 @@ def test_own_quick_looks_are_kept_per_framing_without_the_clip_s_own_things():
 
 @pytest.fixture
 def ahead(monkeypatch):
-    from config_loader import app_config
-    monkeypatch.setattr(app_config.studio, "prepare_clips", True)
-    monkeypatch.setattr(prepare, "QUIET_SEC", 0.0)
-    monkeypatch.setattr(prepare, "_failed", set())
-    monkeypatch.setattr(server.activity, "snapshot", lambda: [])
-    monkeypatch.setattr(db, "analysis_running", lambda: False)
+    monkeypatch.setattr(prepare, "RETRY_SEC", 0.01)
+    monkeypatch.setattr(prepare, "_lines", {})
     yield
-    for _ in range(100):
-        if prepare.current() is None:
-            break
-        time.sleep(0.02)
+    prepare._lines.clear()
+    _idle()
 
 
 def _idle():
-    for _ in range(100):
-        if prepare.current() is None:
+    for _ in range(300):
+        if not prepare._working:
             return
         time.sleep(0.02)
     raise AssertionError("still at work")
 
 
-def _touch(pid, *idx, **opts):
-    for i in idx:
-        db.update_clip_fields(pid, i, vertical_opts=vertical_render.normalize_opts({"style": "one", **opts}))
-
-
-def _fake(made, bad=()):
+def _fake(made, bad=(), hold=None):
     def ensure(project_id, proj, clip, subs, title_only=False, job=None):
-        assert job is not None
+        assert job is not None and subs
+        if hold:
+            hold.wait(5)
+        job.check()
         if clip["clip_index"] in bad:
             raise RuntimeError("ffmpeg впав")
         path, name = server._vertical_target(project_id, clip, subs, proj, title_only)
@@ -198,35 +190,53 @@ def _fake(made, bad=()):
     return ensure
 
 
-def test_clips_with_a_look_are_made_in_advance_the_open_one_first(ahead, monkeypatch):
+def test_only_the_marked_clips_are_made_in_the_order_they_were_sent(ahead, monkeypatch):
     pid, made = _project(4), []
-    _touch(pid, 1, 2, 3)  # nobody opened clip 4
+    url = f"/api/projects/{pid}/prepare"
     monkeypatch.setattr(server, "_ensure_vertical", _fake(made, bad=(2,)))
-    ask = lambda **kw: client.post(f"/api/projects/{pid}/prepare", json={"open": 3, **kw}).json()
-    assert ask()["ready"] == []
-    for _ in range(5):
-        _idle()
-        got = ask()
-    assert made == [3, 1] and sorted(got["ready"]) == [1, 3]  # the one that failed is not tried again and again
-    _touch(pid, 1, size=1.4)
-    assert ask()["ready"] == [3]  # a changed clip is no longer ready
+    assert client.get(url).json() == {"now": None, "wait": [], "total": 0, "failed": [], "percent": None, "ready": []}
+    time.sleep(0.1)
+    assert not made  # asking starts nothing
+    assert client.post(url, json={"clips": []}).status_code == 422
+    assert client.post(url, json={"clips": [3, 2, 1]}).json()["total"] == 3
     _idle()
+    got = client.get(url).json()
+    assert made == [3, 1] and sorted(got["ready"]) == [1, 3] and not got["wait"]
+    assert got["failed"] == [{"clip_index": 2, "error": "ffmpeg впав"}]
+    db.update_clip_fields(pid, 1, vertical_opts=vertical_render.normalize_opts({"style": "one", "size": 1.4}))
+    assert client.get(url).json()["ready"] == [3]  # a changed clip is no longer ready, and is not made again by itself
+    time.sleep(0.1)
+    assert made == [3, 1]
+    assert client.post(url, json={"clips": [3]}).json()["wait"] == []  # ready already
 
 
-def test_nothing_is_made_in_advance_while_the_clip_is_being_edited_or_when_switched_off(ahead, monkeypatch):
-    from config_loader import app_config
-    pid, made = _project(1), []
-    _touch(pid, 1)
-    monkeypatch.setattr(server, "_ensure_vertical", _fake(made))
-    monkeypatch.setattr(prepare, "QUIET_SEC", 60.0)
-    assert client.post(f"/api/projects/{pid}/prepare", json={}).json() == {"ready": [], "now": None}
-    monkeypatch.setattr(prepare, "QUIET_SEC", 0.0)
-    monkeypatch.setattr(db, "analysis_running", lambda: True)
-    assert client.post(f"/api/projects/{pid}/prepare", json={}).json()["now"] is None
-    monkeypatch.setattr(db, "analysis_running", lambda: False)
-    monkeypatch.setattr(app_config.studio, "prepare_clips", False)
-    assert client.post(f"/api/projects/{pid}/prepare", json={}).json()["now"] is None
-    assert not made
+def test_the_line_can_be_stopped(ahead, monkeypatch):
+    pid, made, hold = _project(3), [], threading.Event()
+    url = f"/api/projects/{pid}/prepare"
+    monkeypatch.setattr(server, "_ensure_vertical", _fake(made, hold=hold))
+    client.post(url, json={"clips": [1, 2]})
+    assert client.post(url, json={"clips": [2, 3]}).json()["total"] == 3  # more of them, none twice
+    client.delete(url)
+    hold.set()
+    _idle()
+    assert not made and client.get(url).json()["wait"] == []
+
+
+def test_a_clip_stopped_by_a_download_is_made_after_it(ahead, monkeypatch, tmp_path):
+    pid, made, hold = _project(1), [], threading.Event()
+    url = f"/api/projects/{pid}/prepare"
+    monkeypatch.setattr(server, "_ensure_vertical", _fake(made, hold=hold))
+    client.post(url, json={"clips": [1]})
+    for _ in range(100):
+        if prepare.current() and prepare.current().paths:
+            break
+        time.sleep(0.02)
+    with prepare.author(tmp_path / "other.mp4"):
+        hold.set()
+        time.sleep(0.2)
+        assert not made and client.get(url).json()["wait"] == [1]
+    _idle()
+    assert made == [1]
 
 
 def test_a_download_stops_the_render_made_in_advance(tmp_path):
@@ -243,9 +253,10 @@ def test_a_download_stops_the_render_made_in_advance(tmp_path):
     try:
         t.start()
         time.sleep(0.5)
-        prepare.give_way(tmp_path / "a.mp4")  # this very file: let it finish
-        assert not job.cancelled
-        prepare.give_way(tmp_path / "b.mp4")
+        with prepare.author(tmp_path / "a.mp4"):  # this very file: let it finish
+            assert not job.cancelled
+        with prepare.author(tmp_path / "b.mp4"):
+            assert job.cancelled
         t.join(5)
         assert said == ["stopped"]
     finally:
