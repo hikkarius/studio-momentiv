@@ -405,23 +405,33 @@ const Editor = (() => {
     });
   }
 
-  /** «24.12 о 11:50»: when the 9:16 of the clip was last downloaded, "" = never, or its bounds moved since (the file is another clip). */
-  function savedAt(c) {
-    const f = ((c && c.downloads) || {})["9x16"];
+  /** «24.12 о 11:50»: when the clip was last downloaded in this shape, "" = never, or its bounds moved since (the file is another clip). */
+  function savedAt(c, shape = "9x16") {
+    const f = ((c && c.downloads) || {})[shape];
     if (!f || Math.abs(f.start - c.start_sec) > 0.05 || Math.abs(f.end - c.end_sec) > 0.05) return "";
     const d = new Date(f.at * 1000), two = (n) => String(n).padStart(2, "0");
     return `${two(d.getDate())}.${two(d.getMonth() + 1)} о ${two(d.getHours())}:${two(d.getMinutes())}`;
   }
-  /** A file has just been saved (downloads.js): a 9:16 video or an archive of them marks its clips at once. */
+  /** «скачано» in the bottom line of a card, the same on both steps: the 9:16 is in the folder; «16:9» = only the clean clip is. */
+  function savedTag(c) {
+    const tall = savedAt(c), wide = savedAt(c, "16x9");
+    if (!tall && !wide) return "";
+    const tip = [tall && `Вертикальне 9:16 скачано ${tall}`, wide && `Чистий кліп 16:9 скачано ${wide}`].filter(Boolean).join("\n");
+    // one line of the card has room for the short sign only beside «не беру» and the story chip
+    const short = c.review_status === "drop" || (tall && (isStory(c) || storyOf(c)));
+    const text = !tall ? "⬇ 16:9" : c.start_sec >= 3600 ? "скачано" : "⬇ скачано";
+    return `<span class="ed-saved" title="${tip}">${short ? "⬇" : text}</span>`;
+  }
+  /** A file has just been saved (downloads.js): a video (9:16 or the clean 16:9) or an archive of them marks its clips at once. */
   async function onDownloaded(url) {
-    const one = /^\/api\/projects\/([^/]+)\/clips\/(\d+)\/vertical\b/.exec(url), zip = /^\/api\/vertical-jobs\/\w+(?=\/file)/.exec(url);
-    let of = one && one[1], made = one ? [Number(one[2])] : [];
+    const one = /^\/api\/projects\/([^/]+)\/clips\/(\d+)\/(vertical|download)\b/.exec(url), zip = /^\/api\/vertical-jobs\/\w+(?=\/file)/.exec(url);
+    let of = one && one[1], made = one ? [Number(one[2])] : [], shape = one && one[3] === "download" ? "16x9" : "9x16";
     if (zip) {
       const job = await api(zip[0]).catch(() => null); // which clips got into the archive
-      if (job && job.format === "9x16") { of = encodeURIComponent(job.project_id); made = job.made || []; }
+      if (job) { of = encodeURIComponent(job.project_id); made = job.made || []; shape = job.format; }
     }
     if (!made.length || !st.project || of !== pid()) return;
-    st.clips.forEach((c) => { if (made.includes(c.clip_index)) c.downloads = { ...c.downloads, "9x16": { at: Date.now() / 1000, start: c.start_sec, end: c.end_sec } }; });
+    st.clips.forEach((c) => { if (made.includes(c.clip_index)) c.downloads = { ...c.downloads, [shape]: { at: Date.now() / 1000, start: c.start_sec, end: c.end_sec } }; });
     renderList();
   }
 
@@ -435,18 +445,16 @@ const Editor = (() => {
       const c = st.clips[i];
       const r = c.review_status || "";
       const li = document.createElement("li");
-      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "") + (st.mode === "vx" && savedAt(c) ? " saved" : "");
+      li.className = "ed-row" + (r === "drop" ? " dropped" : "") + (st.menuClip === c ? " ctx" : "") + (savedAt(c) ? " saved" : "");
       li.tabIndex = 0;
       li.dataset.i = i;
       li.setAttribute("aria-current", String(i === st.cur));
       li.title = [c.title, trTitle(c)].filter(Boolean).join("\n"); // the card shows one line of each when there is a translation
-      const savedTag = (pc) => (st.mode === "vx" && savedAt(c) && !(pc && pc.k > 1)
-        ? `<span class="ed-saved" title="Вертикальне 9:16 скачано ${savedAt(c)}">${isStory(c) || storyOf(c) ? "⬇" : c.start_sec >= 3600 ? "скачано" : "⬇ скачано"}</span>` : "");
       const html = (pc) => `<div class="ed-th"><img data-thumb="/api/projects/${pid()}/clips/${c.clip_index}/thumbnail?s=${Math.round(c.start_sec * 10)}${pc ? `&at=${pc.start.toFixed(1)}` : ""}" alt="" draggable="false">
           <span class="ed-num">${pc ? `Кліп ${pc.k}/${pc.n}` : `№${c.num}`}</span>${partOf(c) ? `<span class="ed-part" title="Частина ${partOf(c).k} з ${partOf(c).n} однієї історії">Ч${partOf(c).k}/${partOf(c).n}</span>` : ""}<span class="ed-dur">${durLabel(pc ? pc.end - pc.start : playLen(c))}</span>${TIER[c.tier] || ""}${r === "keep" ? '<span class="ed-ok" title="В роботі">✓</span>' : ""}</div>
         <div class="ed-rb"><div class="ed-rt">${pc && pc.k > 1 ? "⛓ Продовження" : esc(c.title)}</div>${!(pc && pc.k > 1) && trTitle(c) ? `<div class="ed-rtu">${esc(trTitle(c))}</div>` : ""}
         <div class="ed-rm"><span>${pc ? fmtS(pc.start) : isStory(c) && !partOf(c) ? `<span class="ed-story-chip" title="Довга історія">📖 ${inParts(c) ? "×2" : "ціла"}</span>`
-          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${savedTag(pc)}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
+          : storyOf(c) ? `<span class="ed-in-chip" title="Цей момент є в довгій історії №${storyOf(c).num}">📖 є в №${storyOf(c).num}</span>` : fmtS(pc ? pc.start : c.start_sec)}${r === "drop" ? " · не беру" : ""}</span>${pc && pc.k > 1 ? "" : savedTag(c)}${pc && pc.k > 1 ? "" : `<span class="s" title="Місце серед кліпів цього відео (ШІ дав ${esc(c.virality_score)})">★ ${esc(scoreOf(c))}</span>`}</div></div>`;
       li.innerHTML = html(null);
       const pcs = gluePieces(c);
       if (pcs.length > 1) li._pieces = pcs.map((pc, k) => { const x = li.cloneNode(false); x.innerHTML = html(pc); x.dataset.piece = String(k + 1); return x; });
