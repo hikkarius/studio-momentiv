@@ -1,5 +1,6 @@
 """«Вибрати кілька»: mark clips like messages in Telegram, download them or change their state together."""
 import io
+import re
 import threading
 import zipfile
 
@@ -369,7 +370,45 @@ def test_cards_with_a_translation_are_no_taller_than_the_others(picking):
     mark, star = card(page, 1).locator(".ed-saved").bounding_box(), card(page, 1).locator(".ed-rm .s").bounding_box()
     assert abs(mark["y"] - star["y"]) < 4 and mark["x"] + mark["width"] <= star["x"]
     page.click("#edMode button[data-m='table']")
-    expect(page.locator("#edList .ed-row.saved")).to_have_count(0)  # only step 2 speaks about 9:16
+    page.click(".ed-strip-head .ed-shelf[data-f='keep']")
+    expect(page.locator("#edList .ed-saved")).to_have_count(2)  # step 1 says the same
+    expect(page.locator("#edList .ed-row.saved")).to_have_count(2)
+    assert not page.errors
+
+
+def test_both_steps_show_the_same_marks_of_downloaded_clips(picking):
+    page, _, _ = picking
+    titles = [card(page, i).get_attribute("title") for i in range(4)]  # the steps sort the cards differently
+    one, two = titles[0], titles[1]
+    of = lambda t: page.locator(f'#edList .ed-row[title="{t}"]')  # noqa: E731
+    marks = lambda: {t: (of(t).locator(".ed-saved").all_text_contents(), "saved" in of(t).get_attribute("class").split()) for t in titles}  # noqa: E731
+    # the green frame: the 9:16 is made
+    wanted = {one: (["⬇ 16:9"], False), two: (["⬇ скачано"], True), titles[2]: ([], False), titles[3]: ([], False)}
+    db.mark_downloaded(PID, [index_of(page, 1)], "9x16")
+    page.reload()
+    page.wait_for_function("Vertical.state().layout", timeout=20000)
+    page.click("#edMode button[data-m='table']")
+    page.click(".ed-strip-head .ed-shelf[data-f='keep']")
+    of(one).click()
+    with expect_saved(page):
+        page.click("#edMp4")
+    expect(page.locator("#edList .ed-saved")).to_have_count(2)
+    assert marks() == wanted
+    page.click("#edMode button[data-m='vx']")
+    assert marks() == wanted
+    page.click("#edMode button[data-m='table']")
+    of(two).click()
+    with expect_saved(page):
+        page.click("#edMp4")
+    expect(of(two).locator(".ed-saved")).to_have_attribute("title", re.compile("9:16 скачано .*\n.*16:9 скачано"))
+    assert marks() == wanted
+    # new bounds on step 1: the files are no longer this clip, the mark goes at once
+    page.wait_for_function("document.querySelector('#edVideo').readyState >= 1")
+    page.evaluate("document.activeElement.blur(); document.querySelector('#edVideo').currentTime = Editor.state().start + 2")
+    page.wait_for_timeout(300)
+    page.keyboard.press("[")
+    expect(of(two).locator(".ed-saved")).to_have_count(0)
+    assert "saved" not in of(two).get_attribute("class").split()
     assert not page.errors
 
 
@@ -391,6 +430,9 @@ def test_marked_clips_are_made_in_advance_only_by_the_button(picking):
     expect(page.locator("#vxPrep")).to_be_hidden()
     expect(page.locator("#edList .ed-rdy")).to_have_count(2)
     assert len(made) == 2
+    page.click("#edMode button[data-m='table']")
+    page.click(".ed-strip-head .ed-shelf[data-f='keep']")
+    expect(page.locator("#edList .ed-rdy")).to_have_count(2)  # step 1 says the same
     assert not page.errors
 
 
