@@ -105,7 +105,9 @@ VxParts.srt = (K) => {
   function close() { $("vxSrtModal").hidden = true; pending = null; renderAgain(); }
 
   /** «Почистити субтитри»: one Gemini request for this clip; the answer is shown as «Було → Буде» before anything changes. */
-  let cleanBusy = false;
+  const SLOW_SEC = 15;   // an answer usually takes 2–15 s; the server gives up by itself in about a minute
+  let cleaning = null;   // the request on its way: { key, n, t0 }
+  const failed = new Map();   // why the last cleaning of a clip did not work, until it is asked again
   // Gemini's answer that was closed without «Замінити» stays here (per clip) and opens again with «Правки Gemini», no new request
   const kept = new Map();
   const keptKey = () => { const c = ctx.clip(); return c ? `${ctx.pid()}:${c.clip_index}` : ""; };
@@ -127,42 +129,59 @@ VxParts.srt = (K) => {
     showClean(k.r, key);
   }
   const cleanNote = (text, bad) => { const n = $("vxCleanNote"); n.textContent = text; n.classList.toggle("bad", !!bad); };
+  const plural = (n, one, few, many) => {
+    const d = n % 10, h = n % 100;
+    return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+  };
+  const cleanLabel = (retry) => { $("vxCleanLabel").textContent = retry ? "Спробувати ще раз" : "Почистити субтитри"; };
+  function cleanTick() {
+    if (!cleaning) return;
+    const sec = Math.round((Date.now() - cleaning.t0) / 1000);
+    if (cleaning.key !== keptKey()) cleanNote(`Gemini ще слухає кліп №${cleaning.n}…`);
+    else cleanNote(`${sec > SLOW_SEC ? "Довше, ніж зазвичай…" : "Gemini слухає кліп…"}${sec ? ` ${sec}\u00a0с` : ""}`);
+  }
   async function clean() {
     const c = ctx.clip();
-    if (!c || cleanBusy) return;
-    const words = wordsNow();
+    if (!c || cleaning) return;
+    const words = wordsNow(), key = keptKey();
     if (!words.length) { cleanNote("У кліпі немає субтитрів, чистити нічого.", true); return; }
-    cleanBusy = true;
+    failed.delete(key);
+    cleaning = { key, n: c.clip_index, t0: Date.now() };
     $("vxClean").disabled = true;
-    const t0 = Date.now();
-    cleanNote("Gemini слухає кліп…");
-    const tick = setInterval(() => { if (ctx.clip() === c) cleanNote(`Gemini слухає кліп… ${Math.round((Date.now() - t0) / 1000)} с`); }, 1000);
+    cleanLabel(false);
+    cleanTick();
+    const tick = setInterval(cleanTick, 1000);
+    let r = null;
     try {
-      const r = await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/clean-subtitles`, {
+      r = await ctx.api(`/api/projects/${ctx.pid()}/clips/${c.clip_index}/clean-subtitles`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ words }),
       });
-      if (ctx.clip() !== c) return;
-      cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${r.changed % 10 === 1 && r.changed % 100 !== 11 ? "слово" : "слів"}` : "Gemini не знайшов, що виправити");
-      if (r.changed) {
-        const key = `${ctx.pid()}:${c.clip_index}`;
-        kept.set(key, { r, wkey: JSON.stringify(words) });
-        showClean(r, key);
-      }
+      // another clip is open by now: the answer waits under «Правки Gemini» of its own clip
+      if (r.changed) kept.set(key, { r, wkey: JSON.stringify(words) });
     } catch (e) {
-      if (ctx.clip() === c) cleanNote(e.message, true);
+      failed.set(key, e.message);
     } finally {
       clearInterval(tick);
-      cleanBusy = false;
+      cleaning = null;
       $("vxClean").disabled = false;
     }
+    if (key !== keptKey() || !r) { resetClean(); return; }
+    cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${plural(r.changed, "слово", "слова", "слів")}` : "Gemini не знайшов, що виправити");
+    if (r.changed) showClean(r, key);
   }
-  /** Another clip opened: the note goes back to its hint (a late answer for the old clip is dropped). */
-  function resetClean() { cleanNote("ШІ звірить текст зі звуком кліпу"); renderAgain(); }
+  /** The line under the button for the clip that is open now: a request on its way, why the last one failed, or the hint. */
+  function resetClean() {
+    const why = failed.get(keptKey());
+    cleanLabel(!!why && !cleaning);
+    if (cleaning) cleanTick();
+    else cleanNote(why || "ШІ звірить текст зі звуком кліпу", !!why);
+    renderAgain();
+  }
   function showClean(r, key) {
     pending = { plan: { next: r.next, changed: r.changed }, cleanKey: key };
     const sum = $("vxSrtSum");
     sum.className = "vx-srt-sum ok";
-    sum.textContent = `Виправлено ${r.rows.length} ${r.rows.length === 1 ? "рядок" : "рядків"} із ${r.words} слів`;
+    sum.textContent = `Виправлено ${r.rows.length} ${plural(r.rows.length, "рядок", "рядки", "рядків")} із ${r.words} слів`;
     $("vxSrtTitle").textContent = "Почистити субтитри · за звуком";
     $("vxSrtRows").innerHTML = `<div class="h">БУЛО</div><div></div><div class="h">БУДЕ</div>` + r.rows.slice(0, 8).map((row) =>
       `<div class="o">${escapeText(row.was || "—")}</div><div class="ar">→</div><div class="n">${escapeText(row.now || "— (прибрати)")}</div>`).join("")

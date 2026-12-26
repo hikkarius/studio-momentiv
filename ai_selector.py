@@ -501,6 +501,15 @@ class _RateLimiter:
             log.info(f"{model_name}: {limit} запитів за хвилину вже надіслано, чекаємо {wait:.0f} с")
             self._sleep(wait)
 
+    def wait_time(self, model_name: str, limit: int) -> float:
+        """How long (s) acquire() would wait now; nothing is reserved."""
+        if limit <= 0:
+            return 0.0
+        with self._lock:
+            now = self._clock()
+            recent = [t for t in self._sent.get(model_name, []) if now - t < 60.0]
+            return 0.0 if len(recent) < limit else 60.0 - (now - recent[-limit]) + 0.05
+
 
 _rate_limiter = _RateLimiter()
 
