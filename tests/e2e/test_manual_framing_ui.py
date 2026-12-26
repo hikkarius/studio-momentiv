@@ -3,6 +3,8 @@ tests/e2e/test_manual_framing_ui.py — hand work on the framing: the timeline b
 two halves of the split screen on the phone, and the «Весь кадр» background (face search is faked;
 tests/test_manual_framing.py checks the maths and the render).
 """
+import json
+
 import vertical_render as vr
 from backend import db
 from tests.e2e.conftest import PROJECT_ID
@@ -348,4 +350,14 @@ def test_filmstrip_forgets_the_previous_background(page, studio, project, monkey
     page.wait_for_function(f"{corner}[0] < 250 || {corner}[1] < 250 || {corner}[2] < 250", timeout=20000)
     c = page.evaluate(corner)
     assert not all(205 <= x <= 230 for x in c[:3]), c  # not the old white under the blur's 15 % shade
+    assert not page.errors
+
+
+def test_black_remembered_before_the_switch_leaves_the_background_off(page, studio, project, monkeypatch):
+    look = {"bg": {"mode": "color", "c1": "000000", "dim": 0}, "fit": [0, 0, 1.2]}
+    page.add_init_script(f"localStorage.setItem('studio-vx-allframe-look', JSON.stringify({json.dumps({'pid': 'x', 'look': look})}))")
+    _open_frame_tab(page, studio, monkeypatch)
+    page.click("#vxFrame button[data-v='blur']")
+    assert wait_for(page, lambda: _opts().get("bg") == {"mode": "none", "dim": 0} and _opts().get("fit") == [0, 0, 1.2])
+    assert not page.locator("#vxBgOn").is_checked()
     assert not page.errors

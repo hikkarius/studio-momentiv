@@ -2020,6 +2020,7 @@
   #editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip) { padding: 0 10px; }
   #editor .ed-stage #edDelPiece { width: 36px; padding: 0; gap: 0; font-size: 0; }
 }
+@container edstage (max-width: 800px) { #editor .ed-stage #edCutHere { width: 36px; padding: 0; gap: 0; font-size: 0; } } /* «?» stood on the chip */
 @container edstage (max-width: 720px) {
   .ed-controls { flex-wrap: wrap; }
   .ed-tbar, .ed-tbar .ed-opts { flex-wrap: wrap; }

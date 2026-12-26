@@ -31,6 +31,7 @@ VxParts.allframe = (K) => {
     if (!d || o.frame !== "blur" || LOOK_KEYS.some((k) => o[k] !== undefined)) return;
     const look = JSON.parse(JSON.stringify(d.look));
     if (look.bg && look.bg.mode === "image" && d.pid !== ctx.pid()) { delete look.bg; pendingImage = true; }  // the picture lives in the video's folder
+    if (look.bg && look.bg.mode === "color" && look.bg.c1 === "000000") look.bg = { mode: "none", dim: 0 };  // black picked by hand before the switch «Фон»
     Object.assign(o, look);
   }
   /** Copies the remembered background picture into this video (the same upload the «Своя картинка» button does). */
