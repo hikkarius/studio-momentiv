@@ -520,7 +520,6 @@
 .ed-rt, .ed-rtu { -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .ed-rt { display: -webkit-box; font-size: var(--fs-sm); line-height: 1.25; font-weight: 600; }
 .ed-rm { font: var(--fs-xs) var(--ed-sans); color: var(--ed-faint); display: flex; justify-content: space-between; margin: auto 0 0; padding-top: 4px; }
-.ed-rtu + .ed-rm { border-top: 1px solid var(--ed-line2); }
 .ed-rm .s { color: var(--ed-accent-text); font-weight: 800; }
 /* «Не беру» looks put aside, but its text stays readable (no opacity on the whole card) */
 .ed-row.dropped .ed-th img { filter: grayscale(1) brightness(.55); }
@@ -1262,6 +1261,7 @@
 .ed-cols.vx-mode { grid-template-rows: minmax(0, 1fr); }
 /* Ukrainian helper translation for foreign-language videos */
 .ed-rtu { display: -webkit-box; line-height: 1.3; }
+.ed-row:has(.ed-rtu) { width: 300px; } .ed-row:has(.ed-rtu) :is(.ed-rt, .ed-rtu) { -webkit-line-clamp: 1; word-break: break-all; } /* as low as a card without a translation */
 .vx-idea-u { display: block; }
 .ed-rtu, .vx-idea-u { color: var(--ed-muted); font-size: var(--fs-xs); font-weight: 400; font-style: italic; }
 .ed-tr { color: var(--ed-muted); font-size: var(--fs-md); margin-top: -4px; }
@@ -1990,8 +1990,6 @@
 .ed-rdy { color: var(--ed-accent-text); font-weight: 700; white-space: nowrap; }
 .ed-rdy.wait { color: var(--ed-muted); }
 .ed-rm:has(.ed-rdy) .ed-saved { display: none; } /* made once more: one line has room for one of them */
-.ed-saved.under { grid-column: 1; grid-row: 1; place-self: center; z-index: 1; padding: 3px 8px; border-radius: var(--r-pill); background: var(--ed-panel); font-size: var(--fs-xs); }
-.ed-row:has(> .under) > .ed-th { grid-area: 1 / 1; }
 
 /* ═══ Крок 1 у порядку: відео → плеєр і рішення → один рядок інструментів → доріжка (макет B, 2026-12-25) ═══
    One height, one corner; #editor is in the selectors because «#editor button» resets the font and the colour. */
