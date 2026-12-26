@@ -351,19 +351,22 @@ def test_undo_while_the_states_are_still_being_saved(picking):
     assert len(sent) == 2 and not page.errors
 
 
-def test_downloaded_mark_sits_under_the_picture_when_titles_are_translated(picking):
+def test_cards_with_a_translation_are_as_low_as_the_others(picking):
     page, _, _ = picking
+    low = card(page, 0).bounding_box()["height"]
     ids = [index_of(page, i) for i in range(4)]
     db.mark_downloaded(PID, ids[:2], "9x16")
     page.route("**/translation", lambda r: r.fulfill(json={"foreign": True, "titles": {str(i): "Довгий переклад заголовка на кілька рядків картки" for i in ids}, "clips": {}}))
     page.reload()
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     expect(page.locator("#edList .ed-row.saved")).to_have_count(2)
-    expect(page.locator("#edList .ed-saved")).to_have_count(2)  # once on a card, not in both places
-    mark, pic = card(page, 1).locator(".ed-saved").bounding_box(), card(page, 1).locator(".ed-th").bounding_box()
-    assert pic["x"] <= mark["x"] and mark["x"] + mark["width"] <= pic["x"] + pic["width"]  # on the picture, between its other badges
-    tier = card(page, 1).locator(".ed-num").bounding_box()
-    assert mark["y"] >= tier["y"] + tier["height"] and mark["y"] + mark["height"] <= pic["y"] + pic["height"]
+    expect(page.locator("#edList .ed-saved")).to_have_count(2)
+    expect(page.locator("#edList .ed-rtu")).to_have_count(4)
+    for i in range(4):
+        assert card(page, i).bounding_box()["height"] <= low + 3
+    assert "Довгий переклад заголовка на кілька рядків картки" in card(page, 0).get_attribute("title")  # in full on hover
+    mark, star = card(page, 1).locator(".ed-saved").bounding_box(), card(page, 1).locator(".ed-rm .s").bounding_box()
+    assert abs(mark["y"] - star["y"]) < 4 and mark["x"] + mark["width"] <= star["x"]
     page.click("#edMode button[data-m='table']")
     expect(page.locator("#edList .ed-row.saved")).to_have_count(0)  # only step 2 speaks about 9:16
     assert not page.errors
