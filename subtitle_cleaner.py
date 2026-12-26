@@ -32,8 +32,9 @@ MAX_INSERT = 3           # more new words in one place than this = made up, drop
 MAX_DELETE = 3           # a longer run of dropped words is kept (unless Gemini called its whole line phantom)
 MIN_RUN_SIMILARITY = 0.3 # a changed run longer than 3 words must still look like what Whisper heard
 
-REQUEST_TIMEOUT_MS = 25_000  # an answer takes 2–15 s; sometimes Google holds one request for minutes while a new one is quick
+REQUEST_TIMEOUT_MS = 20_000  # an answer takes 2–15 s; sometimes Google holds one request for minutes while a new one is quick
 MAX_RPM_WAIT = 5.0           # an analysis used up this minute's requests: a longer wait is not worth it, ask the next model
+SEEK_GAP = 30.0              # pieces further apart than this are read with their own seek
 MIN_ANSWERED = 0.5           # Gemini must return at least this share of the lines, or the clip was not really checked
 
 SCHEMA = {
@@ -319,12 +320,24 @@ def kept_spans(clip_start: float, clip_end: float, cuts: Optional[Sequence[Seque
 
 
 def clip_audio_spans(source: str, spans: Sequence[tuple[float, float]], timeout: int = 90) -> bytes:
-    """Sound of several pieces of the source joined one after another (one ffmpeg run)."""
+    """Sound of several pieces of the source joined one after another (one ffmpeg run).
+    ffmpeg jumps to the pieces: read from the start, a clip at the end of a 3-hour video took over 90 s."""
     if len(spans) == 1:
         return clip_audio(source, spans[0][0], spans[0][1])
-    parts = "".join(f"[0:a]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}];" for i, (a, b) in enumerate(spans))
-    graph = parts + "".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1,aformat=sample_rates=16000:channel_layouts=mono[o]"
-    cmd = ["ffmpeg", "-v", "error", "-i", os.path.abspath(source), "-filter_complex", graph, "-map", "[o]",
+    inputs: List[tuple[float, float]] = []  # (from, to) read by each ffmpeg input: neighbour pieces share one
+    trims: List[str] = []
+    for i, (a, b) in enumerate(spans):
+        if inputs and a - inputs[-1][1] <= SEEK_GAP:
+            inputs[-1] = (inputs[-1][0], b)
+        else:
+            inputs.append((max(0.0, a), b))
+        base = inputs[-1][0]
+        trims.append(f"[{len(inputs) - 1}:a]atrim=start={a - base:.3f}:end={b - base:.3f},asetpts=PTS-STARTPTS[a{i}];")
+    graph = "".join(trims) + "".join(f"[a{i}]" for i in range(len(spans))) + f"concat=n={len(spans)}:v=0:a=1,aformat=sample_rates=16000:channel_layouts=mono[o]"
+    cmd = ["ffmpeg", "-v", "error"]
+    for a, b in inputs:
+        cmd += ["-ss", f"{a:.3f}", "-t", f"{b - a + 0.5:.3f}", "-vn", "-i", os.path.abspath(source)]
+    cmd += ["-filter_complex", graph, "-map", "[o]",
            "-c:a", "libmp3lame", "-b:a", f"{AUDIO_KBPS}k", "-f", "mp3", "-"]
     try:
         proc = subprocess.run(cmd, capture_output=True, timeout=timeout)

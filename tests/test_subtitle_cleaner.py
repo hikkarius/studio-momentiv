@@ -5,6 +5,7 @@ import subprocess
 import uuid
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from fastapi.testclient import TestClient
 
@@ -340,3 +341,23 @@ def test_skipped_line_stays():
     words, lines, ans = _case([("я знаю", "Я не знаю"), ("ну так", "")])
     out = sc.plan_changes(words, lines, ans[:1])
     assert out["next"] == {words[0]["id"]: "Я", words[1]["id"]: "не знаю"}
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="no ffmpeg")
+def test_pieces_are_read_with_a_seek_and_sound_as_before(tmp_path, monkeypatch):
+    """The pieces keep their place and length, near ones share a seek, a far one has its own."""
+    src = tmp_path / "v.wav"  # the tone gets higher all the time: every moment sounds different
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "aevalsrc='sin(2*PI*(200*t+5*t*t))':d=120:s=16000", str(src)],
+                   check=True, timeout=30)
+    spans = [(50.0, 52.0), (53.0, 54.5), (100.0, 101.0)]
+    cmds, real = [], subprocess.run
+    monkeypatch.setattr(sc.subprocess, "run", lambda cmd, **k: (cmds.append(cmd), real(cmd, **k))[1])
+    mp3 = sc.clip_audio_spans(str(src), spans)
+    assert [cmds[0][i + 1] for i, x in enumerate(cmds[0]) if x == "-ss"] == ["50.000", "100.000"]
+    pcm = np.frombuffer(real(["ffmpeg", "-v", "error", "-i", "-", "-f", "s16le", "-ar", "16000", "-"], input=mp3,
+                             capture_output=True, timeout=30).stdout, np.int16)
+    assert abs(len(pcm) / 16000 - 4.5) < 0.15
+    for at, t in ((1.0, 51.0), (2.75, 53.75), (4.0, 100.5)):  # play time -> source time
+        cut = pcm[int(at * 16000) - 1600:int(at * 16000) + 1600]
+        hz = np.abs(np.fft.rfft(cut * np.hanning(len(cut)))).argmax() * 16000 / len(cut)
+        assert abs(hz - (200 + 10 * t)) < 12, (at, hz)

@@ -129,6 +129,10 @@ VxParts.srt = (K) => {
     showClean(k.r, key);
   }
   const cleanNote = (text, bad) => { const n = $("vxCleanNote"); n.textContent = text; n.classList.toggle("bad", !!bad); };
+  const plural = (n, one, few, many) => {
+    const d = n % 10, h = n % 100;
+    return d === 1 && h !== 11 ? one : d >= 2 && d <= 4 && (h < 12 || h > 14) ? few : many;
+  };
   const cleanLabel = (retry) => { $("vxCleanLabel").textContent = retry ? "Спробувати ще раз" : "Почистити субтитри"; };
   function cleanTick() {
     if (!cleaning) return;
@@ -162,7 +166,7 @@ VxParts.srt = (K) => {
       $("vxClean").disabled = false;
     }
     if (key !== keptKey() || !r) { resetClean(); return; }
-    cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${r.changed % 10 === 1 && r.changed % 100 !== 11 ? "слово" : "слів"}` : "Gemini не знайшов, що виправити");
+    cleanNote(r.changed ? `Gemini пропонує змінити ${r.changed} ${plural(r.changed, "слово", "слова", "слів")}` : "Gemini не знайшов, що виправити");
     if (r.changed) showClean(r, key);
   }
   /** The line under the button for the clip that is open now: a request on its way, why the last one failed, or the hint. */
@@ -177,7 +181,7 @@ VxParts.srt = (K) => {
     pending = { plan: { next: r.next, changed: r.changed }, cleanKey: key };
     const sum = $("vxSrtSum");
     sum.className = "vx-srt-sum ok";
-    sum.textContent = `Виправлено ${r.rows.length} ${r.rows.length === 1 ? "рядок" : "рядків"} із ${r.words} слів`;
+    sum.textContent = `Виправлено ${r.rows.length} ${plural(r.rows.length, "рядок", "рядки", "рядків")} із ${r.words} слів`;
     $("vxSrtTitle").textContent = "Почистити субтитри · за звуком";
     $("vxSrtRows").innerHTML = `<div class="h">БУЛО</div><div></div><div class="h">БУДЕ</div>` + r.rows.slice(0, 8).map((row) =>
       `<div class="o">${escapeText(row.was || "—")}</div><div class="ar">→</div><div class="n">${escapeText(row.now || "— (прибрати)")}</div>`).join("")
