@@ -6,6 +6,7 @@ scrubbing and changing clip bounds on the track under the video, editing the pos
 import io
 import zipfile
 
+import pytest
 from playwright.sync_api import expect as pw_expect
 
 import title_ideas
@@ -131,8 +132,6 @@ def test_open_project_shows_editor_sorted_by_score(page, studio, project):
     # numbers follow the place in the video: the best clip (30–50 s) is the 2nd one in time
     assert head(page).startswith("№2 · Найкращий момент")
     assert page.locator("#edList .ed-num").all_inner_texts() == ["№2", "№4", "№1", "№3"]
-    assert page.locator("#edOv .c").count() == 4
-    assert page.locator("#edOv .lab").all_inner_texts() == ["1", "2", "3", "4"]
     assert page.locator("#edTrack").is_visible()  # the clip track sits right under the video
     screen = page.locator("#edScreen").bounding_box()
     track = page.locator("#edTrack").bounding_box()
@@ -193,11 +192,8 @@ def test_status_menu_shelves_and_keys(page, studio, project):
     page.click("#edShelves [data-f='keep']")
     assert page.locator("#edList .ed-row").count() == 1
     assert head(page).startswith("№2")
-    assert page.locator("#edOv .c.keep").count() == 1
-    assert page.locator("#edOv .c").count() == 1  # the map shows only the clips of the open shelf
     page.click("#edShelves [data-f='done']")
-    assert page.locator("#edOv .c.done").count() == 1 and page.locator("#edOv .c.keep").count() == 0
-    page.locator("#edOv .c.done").click()
+    page.locator("#edList .ed-row").click()
     assert page.locator("#edShelves [data-f='done'][aria-pressed='true']").is_visible()
     page.keyboard.press("0")  # 0 → back to Нове
     assert wait_for(page, lambda: clip(4)["review_status"] == "")
@@ -322,14 +318,40 @@ def test_sort_best_or_in_order(page, studio, project):
     assert not page.errors
 
 
-def test_timeline_and_arrows_navigate(page, studio, project):
+def test_arrows_navigate(page, studio, project):
     open_editor(page, studio)
-    page.locator("#edOv .lab", has_text="1").first.click()  # №1 = first clip in time
+    page.locator("#edList .ed-row", has_text="№1").click()  # №1 = first clip in time
     page.wait_for_function("Editor.state().clipIndex === 1")
     page.keyboard.press("ArrowDown")
     page.wait_for_function("Editor.state().clipIndex !== 1")
     page.keyboard.press("ArrowUp")
     page.wait_for_function("Editor.state().clipIndex === 1")
+
+
+@pytest.mark.parametrize("step", ["table", "vx"])
+def test_a_click_on_a_card_opens_it_even_with_an_unsteady_hand(page, studio, project, step):
+    """The mouse that moves a little between press and release is a click, and so is a press during which the cards are redrawn."""
+    for i in (1, 2, 3):
+        db.update_clip_fields(PROJECT_ID, i, review_status="keep")
+    open_editor(page, studio)
+    page.click("#edShelves [data-f='keep']")
+    if step == "vx":
+        page.click("#edMode button[data-m='vx']")
+        page.wait_for_function("Vertical.state().layout", timeout=20000)
+    rows = page.locator("#edList .ed-row")
+    assert rows.count() == 3
+    for n, (fx, fy, redraw) in enumerate(((0.1, 0.2, False), (0.5, 0.5, False), (0.9, 0.9, True), (0.3, 0.9, True), (0.8, 0.2, False), (0.5, 0.1, True))):
+        row = rows.nth(n % 3)
+        want, box = row.locator(".ed-num").inner_text(), row.bounding_box()
+        x, y = box["x"] + box["width"] * fx, box["y"] + box["height"] * fy
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + (9 if fx < 0.5 else -9), y, steps=3)
+        if redraw:
+            page.evaluate("(u) => document.dispatchEvent(new CustomEvent('studio:downloaded', { detail: u }))", f"/api/projects/{PROJECT_ID}/clips/1/vertical")
+        page.mouse.up()
+        page.wait_for_function("(num) => `№${Editor.state().num}` === num", arg=want, timeout=4000)
+    assert not page.errors
 
 
 # ─── Player ──────────────────────────────────────────────────────────────────
@@ -562,22 +584,24 @@ def test_edit_post_texts(page, studio, project):
     """The post lives on step 2, folded in the tab «Перевірка»; step 1 keeps only the clip's text."""
     keep_first_clip()
     open_editor(page, studio)
-    assert page.locator("#edTabText").is_visible() and page.locator("#edTitle").is_hidden()
+    assert page.locator("#edTabText").is_visible() and page.locator("#edCaption").is_hidden()
     page.click("#edMode button[data-m='vx']")
     page.wait_for_function("Vertical.state().layout", timeout=20000)
     idx = page.evaluate("Editor.state().clipIndex")
     page.click("#vxTabs button[data-t='post']")
-    assert page.locator("#edTitle").is_hidden() and page.locator("#edCopyPost").is_visible()
+    assert page.locator("#edCaption").is_hidden() and page.locator("#vxNets").is_visible()
     page.click("#vxPostFold")
-    assert any(w in page.locator("#vxPostHook").inner_text() for w in ("На відео", "вимкнено", "немає"))
-    page.fill("#edTitle", "Новий заголовок")
-    page.press("#edTitle", "Tab")
+    page.fill("#edCaption", "Новий опис")
+    page.press("#edCaption", "Tab")
     page.fill("#edTags", "шорти, подкаст")
     page.press("#edTags", "Tab")
-    assert wait_for(page, lambda: clip(idx)["title"] == "Новий заголовок" and clip(idx)["hashtags"] == ["#шорти", "#подкаст"])
-    assert "Новий заголовок" in page.locator("#edList .ed-row").nth(0).text_content()
-    page.click("#vxPostHook button")  # «змінити» / «додати» opens the «Заголовок» tab
-    assert page.locator("#vxTabs button[data-t='hook']").get_attribute("aria-selected") == "true"
+    assert wait_for(page, lambda: clip(idx)["caption"] == "Новий опис" and clip(idx)["hashtags"] == ["#шорти", "#подкаст"])
+    # every app takes its own part: Shorts has only a name, the others the description with hashtags
+    page.evaluate("Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (t) => { window.copied = t; } } })")
+    for app, want in (("tiktok", "Новий опис\n\n#шорти #подкаст"), ("facebook", "Новий опис\n\n#шорти #подкаст"),
+                      ("youtube", "Новий опис\n\n#шорти #подкаст"), ("shorts", f"{clip(idx)['title']} #shorts")):
+        page.click(f"#vxNets button[data-n='{app}']")
+        page.wait_for_function("(t) => window.copied === t", arg=want)
     assert not page.errors
 
 

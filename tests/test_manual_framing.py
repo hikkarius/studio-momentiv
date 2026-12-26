@@ -18,7 +18,8 @@ def test_halves_are_cleaned_and_stored_only_when_used():
 
 def test_bg_is_cleaned():
     assert "bg" not in vr.normalize_opts({})
-    assert "bg" not in vr.normalize_opts({"bg": {"mode": "blur"}})
+    assert vr.normalize_opts({"bg": {"mode": "blur"}})["bg"] == {"mode": "blur", "dim": 0}  # picked, so not the black of new clips
+    assert vr.normalize_opts({"bg": {"mode": "none", "dim": 50}})["bg"] == {"mode": "none", "dim": 0}
     assert vr.normalize_opts({"bg": {"mode": "blur", "dim": 25}})["bg"] == {"mode": "blur", "dim": 25}
     assert vr.normalize_opts({"bg": {"mode": "gradient", "c1": "#ff0000", "c2": "zz", "dim": 40}})["bg"] == \
         {"mode": "gradient", "dim": 0, "c1": "FF0000", "c2": "000000"}
@@ -44,6 +45,8 @@ def test_bg_applies_only_to_the_whole_frame_mode(tmp_path):
     lay = vr.finish_layout(vr.Layout("blur"), opts)
     assert lay.bg["mode"] == "color" and "bg" in lay.to_dict() and "path" not in lay.to_dict()["bg"]
     assert vr.finish_layout(vr.Layout("blur"), {**opts, "frame": "auto"}).bg == {}
+    assert vr.finish_layout(vr.Layout("blur"), {"frame": "blur", "bg": {"mode": "none", "dim": 0}}).bg == {"mode": "color", "c1": "000000", "dim": 0}
+    assert vr.finish_layout(vr.Layout("blur"), {"frame": "blur"}).bg == {}  # clips made before the switch keep their blur
     # a picture that is gone falls back to the blur
     gone = {"frame": "blur", "bg": {"mode": "image", "image": "0123456789.png", "dim": 0}}
     assert vr.finish_layout(vr.Layout("blur"), gone, tmp_path).bg == {}

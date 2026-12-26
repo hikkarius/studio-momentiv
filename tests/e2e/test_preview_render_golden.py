@@ -87,6 +87,18 @@ LOOKS = [
                    "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),
     ("quick-whole-duo", {"style": "one", "frame": "blur", "size": 0.75, "pos": 78, "hook": True, "hook_text": "Він усе втратив за один день",
                          "hook_style": "duo", "hook_font": "oswald", "hook_size": 1.65, "hook_color": "FF9F1C", "hook_round": True, "hook_pos": 13}),
+    ("ready-sun", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "white", "hook_preset": "yel", "hook_font": "montserrat", "hook_size": 1.1}),
+    ("ready-paper", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "white", "hook_preset": "wbk", "hook_font": "oswald", "hook_size": 1.35, "hook_round": True}),
+    ("ready-night", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "white", "hook_preset": "blk", "hook_font": "russo", "hook_size": 1.15, "hook_fg": "FFE14D"}),
+    ("ready-red", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "duo", "hook_font": "fira", "hook_size": 1.6, "hook_color": "FF3B30"}),
+    ("ready-lime", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "duo", "hook_font": "montserrat", "hook_size": 1.15, "hook_color": "B6FF2E"}),
+    ("ready-hand", {"style": "one", "frame": "blur", "hook": True, "hook_text": "Він усе втратив за один день", "hook_pos": 14,
+                   "hook_style": "outline", "hook_preset": "ow", "hook_font": "caveat", "hook_size": 1.5}),
 ]
 if os.environ.get("GOLDEN_LOOKS"):  # to try other looks: GOLDEN_LOOKS='[["name", {...}]]'
     LOOKS = json.loads(os.environ["GOLDEN_LOOKS"])

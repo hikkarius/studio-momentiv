@@ -1046,7 +1046,7 @@ def finish_layout(layout: Layout, opts: Dict[str, Any], bg_dir: Optional[Path] =
                 bg = {}  # the picture is gone: fall back to the blur
             else:
                 bg["path"] = str(path)
-        layout.bg = bg
+        layout.bg = {"mode": "color", "c1": "000000", "dim": 0} if bg.get("mode") == "none" else bg
     if opts.get("frame") == "blur" and layout.kind == "blur":
         layout.fit = normalize_fit(opts.get("fit"))
     return layout
@@ -1976,7 +1976,7 @@ def _split_chain(split: Sequence[Tuple[float, float, float]], src_w: int, src_h:
     return f"split=2[{tag}ti][{tag}bi];" + ";".join(parts) + f";[{tag}t][{tag}b]vstack=2"
 
 
-BG_MODES = ("blur", "color", "gradient", "image")
+BG_MODES = ("none", "blur", "color", "gradient", "image")
 BG_DIMS = (0, 25, 50, 75)
 BG_IMAGE_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 
@@ -1987,7 +1987,8 @@ def _hex6(v: Any) -> Optional[str]:
 
 
 def normalize_bg(raw: Any) -> Dict[str, Any]:
-    """«Весь кадр» background: {"mode": blur|color|gradient|image, "c1", "c2", "image", "dim"}. {} = the default blur."""
+    """«Весь кадр» background: {"mode": none|blur|color|gradient|image, "c1", "c2", "image", "dim"}. none = black (what new clips
+    get), {} = the blur of the clips made before the switch «Фон»."""
     if not isinstance(raw, dict):
         return {}
     mode = raw.get("mode")
@@ -1997,7 +1998,7 @@ def normalize_bg(raw: Any) -> Dict[str, Any]:
         dim = int(raw.get("dim") or 0)
     except (TypeError, ValueError):
         dim = 0
-    out: Dict[str, Any] = {"mode": mode, "dim": dim if dim in BG_DIMS else 0}
+    out: Dict[str, Any] = {"mode": mode, "dim": dim if dim in BG_DIMS and mode != "none" else 0}
     if mode in ("color", "gradient"):
         out["c1"] = _hex6(raw.get("c1")) or "000000"
     if mode == "gradient":
@@ -2007,8 +2008,6 @@ def normalize_bg(raw: Any) -> Dict[str, Any]:
         if not re.fullmatch(r"[0-9a-f]{10}\.(jpg|jpeg|png|webp)", name):
             return {}
         out["image"] = name
-    if mode == "blur" and not out["dim"]:
-        return {}
     return out
 
 
@@ -2734,6 +2733,8 @@ def apply_template(opts: Optional[Dict[str, Any]], template: Dict[str, Any], fra
     merged = dict(normalize_opts(opts))
     if frame in FRAME_MODES and not (opts or {}).get("frame"):
         merged["frame"] = frame
+        if frame == "blur":
+            merged.setdefault("bg", {"mode": "none", "dim": 0})  # as the phone shows it for a clip nobody touched
     look = template_of(template)
     look.pop("mode", None)
     if not isinstance((template or {}).get("fx"), dict):

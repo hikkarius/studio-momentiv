@@ -235,7 +235,7 @@ const Editor = (() => {
   }
   function redrawPieces(c) {
     if (clip() !== c) return;
-    renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
+    renderDetails(); renderTrack(); renderList(); renderWords(); renderPauses();
     renderTc();
   }
   /** Del: the picked piece leaves the clip and its neighbours close up. At the clip's own edge the edge simply moves. */
@@ -536,32 +536,6 @@ const Editor = (() => {
     else if (rr.right > lr.right) L.scrollLeft += rr.right - lr.right + 8;
   }
 
-  /** Clips the map shows: those of the open shelf, plus the open clip (it may have just left the shelf). */
-  const mapClips = () => [...st.clips.keys()].filter((i) => matches(st.clips[i]) || i === st.cur);
-
-  /** Thin map of the whole video under the shelf tabs: the clips of the open shelf, numbered by their place in the video. */
-  function renderOverview() {
-    const el = $("edOv");
-    const dur = st.project.duration || 1;
-    const W = el.clientWidth || 600;
-    let h = "";
-    let free = -Infinity; // where the last number ends: a number is shown only where it fits and does not overlap
-    mapClips().sort((a, b) => st.clips[a].start_sec - st.clips[b].start_sec).forEach((i) => {
-      const c = st.clips[i];
-      const w = Math.max(0.4, (len(c) / dur) * 100);
-      const x = (c.start_sec / dur) * W, px = (w / 100) * W;
-      const need = String(c.num).length * 7.5 + 6;
-      const fits = px >= need && x >= free;
-      if (fits) free = x + px + 1;
-      const pt = partOf(c);
-      h += `<div class="c${c.review_status ? " " + c.review_status : c.reserve ? " reserve" : ""}${i === st.cur ? " sel" : ""}${fits ? "" : " slim"}${pt ? " grp" + (pt.k === 1 ? " g1" : "") + (pt.k === pt.n ? " gn" : "") : ""}" data-i="${i}"
-        style="left:${(c.start_sec / dur) * 100}%;width:${w}%" title="№${c.num} · ${esc(c.title)} (${fmtS(c.start_sec)})">${fits ? `<span class="lab">${c.num}</span>` : ""}</div>`;
-    });
-    h += `<div class="pl" id="edPh"></div>`;
-    el.innerHTML = h;
-    placePlayhead(video().currentTime || 0);
-  }
-
   function renderDetails() {
     const c = clip();
     if (!c) return;
@@ -593,10 +567,8 @@ const Editor = (() => {
     $("edStartTc").textContent = fmt(c.start_sec);
     $("edEndTc").textContent = fmt(c.end_sec);
     renderPauses();
-    if (document.activeElement !== $("edTitle")) $("edTitle").value = c.title || "";
     if (document.activeElement !== $("edCaption")) $("edCaption").value = c.caption || "";
     if (document.activeElement !== $("edTags")) $("edTags").value = (c.hashtags || []).join(" ");
-    if (!document.querySelector('#edVx .vx-pane[data-t="post"]').hidden) renderPostHook();
 
     renderTc();
   }
@@ -782,23 +754,6 @@ const Editor = (() => {
   // the clip's text is the only tab left on step 1: the post moved to step 2, tab «Перевірка»
   function renderTabs() { $("edTabText").hidden = false; }
 
-  /** The post on step 2 shows the title that is on the video, with a way to change it. */
-  function renderPostHook() {
-    const c = clip();
-    const o = (typeof Vertical !== "undefined" && Vertical.state().opts) || (c && c.vertical_opts) || {};
-    const t = String(o.hook_text || (c && c.title) || "").replace(/\s+/g, " ").trim();
-    const el = $("vxPostHook");
-    el.textContent = "";
-    // the title may exist (the clip's own title) while it is switched off on the video: say which
-    if (!t) { el.append("Заголовка на відео немає. "); }
-    else if (!o.hook) { el.append("Заголовок вимкнено на відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
-    else { el.append("На відео: "); const b = document.createElement("b"); b.textContent = t; el.append(b, " "); }
-    const go = document.createElement("button");
-    go.type = "button"; go.className = "link"; go.textContent = o.hook && t ? "змінити" : t ? "увімкнути" : "додати";
-    go.addEventListener("click", () => document.querySelector('#vxTabs button[data-t="hook"]').click());
-    el.append(go);
-  }
-
   /** List order: best score first, or as the clips go in the video. Remembered. */
   function setSort(v) {
     st.sort = v === "time" ? "time" : "score";
@@ -850,7 +805,7 @@ const Editor = (() => {
       if (list.length && (!c || c.review_status !== "keep") && st.clips[list[0]].review_status === "keep") select(list[0]);
       if (typeof Vertical !== "undefined") Vertical.onShow();
     }
-    else if (st.project && clip()) { renderOverview(); renderTrack(); }
+    else if (st.project && clip()) { renderTrack(); }
     writeHash();
   }
 
@@ -1284,8 +1239,6 @@ const Editor = (() => {
   function placePlayhead(t) {
     const mp = $("edMap")?.querySelector(".ph");
     if (mp) { const { lo, hi } = mapRange(); mp.style.left = `${((tv(t) - lo) / (hi - lo)) * 100}%`; }
-    const ph = $("edPh");
-    if (ph) ph.style.left = `${(t / (st.project.duration || 1)) * 100}%`;
     const T = $("edTrack");
     if (T) T.querySelectorAll(".phr").forEach((el) => el.classList.toggle("now", t >= Number(el.dataset.a) - 0.05 && t < Number(el.dataset.b) + 0.15));
     const z = $("edZph");
@@ -1316,7 +1269,7 @@ const Editor = (() => {
     closePop();
     histOf(clip()); // the starting point of this clip for Ctrl+Z
     renderList();
-    renderOverview();
+   
     renderDetails();
     renderTrack();
     scrollToCurrent();
@@ -1589,7 +1542,7 @@ const Editor = (() => {
     st.piece = null;
     showTrace(c, was, [s0, e0, cuts, co, mutes, mo, splits, removed], label, back);
     seek(clamp(video().currentTime));
-    renderDetails(); renderTrack(); renderOverview(); renderList(); renderWords(); renderPauses();
+    renderDetails(); renderTrack(); renderList(); renderWords(); renderPauses();
     ensureText();
     // saves go one after another, so quick repeated Ctrl+Z reach the server in order
     st.histSave = (st.histSave || Promise.resolve()).then(async () => {
@@ -1627,7 +1580,7 @@ const Editor = (() => {
     ensureText();
     if (!save) return true;
     commit(c, label || "межі кліпу");
-    renderOverview();
+   
     renderList();
     renderWords();
     clearTimeout(st.saveTimer);
@@ -2248,7 +2201,7 @@ const Editor = (() => {
     const vis = stripClips();
     if (c === clip() && vis.includes(st.cur)) st.anchor = vis.indexOf(st.cur);
     c.reserve = 0;
-    renderList(); renderOverview(); renderDetails();
+    renderList(); renderDetails();
     try {
       await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reserve: false }),
@@ -2256,7 +2209,7 @@ const Editor = (() => {
       toast("⬆ Перенесено у «Вірусні»");
     } catch (e) {
       c.reserve = 1;
-      renderList(); renderOverview(); renderDetails();
+      renderList(); renderDetails();
       toast("Не вдалося перенести: " + e.message, true);
     }
   }
@@ -2309,7 +2262,7 @@ const Editor = (() => {
     c.review_status = status;
     c.drop_reason = status === "drop" ? reason : "";
     if (status) c.reserve = 0; // a reviewed clip leaves «Запас» (the server does the same)
-    renderList(); renderOverview(); renderDetails();
+    renderList(); renderDetails();
     // step 1: the clip left the open shelf; step 2: it is no longer «В роботі». Either way the next clip of the strip opens
     const left = move && c === clip() && (st.mode === "vx" ? shelfOf(c) !== st.vxFilter : !matches(c));
     if (left) {
@@ -2334,7 +2287,7 @@ const Editor = (() => {
       c.review_status = prev;
       c.drop_reason = prevWhy;
       c.reserve = prevReserve;
-      renderList(); renderOverview(); renderDetails();
+      renderList(); renderDetails();
       toast("Не вдалося змінити статус: " + e.message, true);
     }
     renderList();
@@ -2345,7 +2298,7 @@ const Editor = (() => {
   function putStates(rows) {
     const by = new Map(rows.map((r) => [r.clip_index, r]));
     st.clips.forEach((c) => { const r = by.get(c.clip_index); if (r) { c.review_status = r.review_status; c.drop_reason = r.drop_reason; c.reserve = r.reserve ? 1 : 0; } });
-    renderList(); renderOverview(); renderDetails();
+    renderList(); renderDetails();
   }
   const sendStates = (rows) => api(`/api/projects/${pid()}/clip-states`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ clips: rows }) });
   /** «Вибрати кілька»: one state for all these clips, undone together (each clip gets its own old state back). */
@@ -2988,17 +2941,17 @@ const Editor = (() => {
     return !!await download(`${url}?part=1`) && !!await download(`${url}?part=2`);
   }
 
-  function postText() { return `${$("edTitle").value}\n\n${$("edCaption").value}\n\n${$("edTags").value}`; }
+  const postText = () => [$("edCaption").value, $("edTags").value].map((x) => x.trim()).filter(Boolean).join("\n\n");
   /** Shorts shows only the title (up to 100 characters): the 9:16 hook title, else the clip title, plus #shorts when it fits. */
   function shortsTitle() {
     const c = clip();
-    const hook = ((c && c.vertical_opts && c.vertical_opts.hook_text) || $("edTitle").value || "").replace(/\s+/g, " ").trim();
+    const hook = ((c && c.vertical_opts && c.vertical_opts.hook_text) || (c && c.title) || "").replace(/\s+/g, " ").trim();
     const base = hook.length > 100 ? `${hook.slice(0, 99).trimEnd()}…` : hook;
     return base.length + 8 <= 100 ? `${base} #shorts` : base;
   }
 
-  function copy(text) {
-    const done = () => toast("Скопійовано");
+  function copy(text, said = "Скопійовано") {
+    const done = () => toast(said);
     if (navigator.clipboard && window.isSecureContext) {
       navigator.clipboard.writeText(text).then(done, () => fallbackCopy(text, done));
     } else fallbackCopy(text, done);
@@ -3022,7 +2975,7 @@ const Editor = (() => {
     $("edFold").title = mini ? "Розгорнути меню" : "Згорнути меню";
     $("edFold").querySelector(".ed-fold-ic").textContent = mini ? "»" : "«";
     if (remember) { try { localStorage.setItem("studio-rail", mini ? "mini" : "full"); } catch (_) { /* no storage */ } }
-    if (st.project) { renderProgress(); renderOverview(); renderTrack(); updateScroll(); }
+    if (st.project) { renderProgress(); renderTrack(); updateScroll(); }
   }
 
   // ─── Keyboard ──────────────────────────────────────────────────────────────
@@ -3247,31 +3200,35 @@ const Editor = (() => {
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
-    window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderOverview(); renderTrack(); updateScroll(); } });
+    window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
-    // Grab the strip with the mouse and drag it left or right. A real drag does not open the clip under the cursor.
-    const L0 = $("edList");
+    // Grab the strip with the mouse and drag it left or right. A real drag does not open the clip under the cursor;
+    // a click with a hand that moved a little does, and so does one during which the cards were drawn anew.
+    const L0 = $("edList"), DRAG_PX = 12;
     let drag = null;
     L0.addEventListener("pointerdown", (e) => {
       if (e.pointerType !== "mouse" || e.button !== 0) return;
-      drag = { x: e.clientX, left: L0.scrollLeft, moved: false, id: e.pointerId };
+      drag = { x: e.clientX, left: L0.scrollLeft, moved: false, id: e.pointerId, row: e.target.closest(".ed-row"), can: L0.scrollWidth > L0.clientWidth + 4 };
     });
     L0.addEventListener("pointermove", (e) => {
-      if (!drag || e.pointerId !== drag.id) return;
+      if (!drag || e.pointerId !== drag.id || !drag.can) return;
       const dx = e.clientX - drag.x;
-      if (!drag.moved && Math.abs(dx) < 6) return;
+      if (!drag.moved && Math.abs(dx) < DRAG_PX) return;
       if (!drag.moved) { drag.moved = true; L0.setPointerCapture(e.pointerId); L0.classList.add("dragging"); }
       L0.scrollLeft = drag.left - dx;
     });
     const endDrag = (e) => {
       if (!drag || e.pointerId !== drag.id) return;
-      const moved = drag.moved;
+      const { moved, row } = drag;
       drag = null;
       L0.classList.remove("dragging");
       if (moved) {
         const stop = (ev) => { ev.stopPropagation(); ev.preventDefault(); };
         window.addEventListener("click", stop, { capture: true, once: true });
         setTimeout(() => window.removeEventListener("click", stop, { capture: true }), 0);
+      } else if (e.type === "pointerup" && row && !row.isConnected) { // the pressed card is gone: the browser gives no click
+        const now = [...L0.querySelectorAll(".ed-row")].find((x) => x.dataset.i === row.dataset.i && x.dataset.piece === row.dataset.piece);
+        if (now) now.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, ctrlKey: e.ctrlKey, metaKey: e.metaKey, shiftKey: e.shiftKey }));
       }
     };
     L0.addEventListener("pointerup", endDrag);
@@ -3423,7 +3380,6 @@ const Editor = (() => {
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
     Check.init();
-    document.addEventListener("studio:vxclip", () => { if (!document.querySelector('#edVx .vx-pane[data-t="post"]').hidden) renderPostHook(); });
     $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead
     const onWheel = (e) => {
@@ -3452,41 +3408,31 @@ const Editor = (() => {
     T.addEventListener("pointercancel", onTrackUp);
     T.addEventListener("mouseover", onTrackOver);
     T.addEventListener("mouseleave", () => hidePhraseCard());
-    $("edOv").addEventListener("click", (e) => {
-      const hit = e.target.closest("[data-i]");
-      if (hit) { select(Number(hit.dataset.i)); return; }
-      const r = e.currentTarget.getBoundingClientRect();
-      const t = ((e.clientX - r.left) / r.width) * (st.project.duration || 0);
-      let best = 0, bd = Infinity;
-      mapClips().forEach((i) => { const c = st.clips[i]; const d = Math.min(Math.abs(c.start_sec - t), Math.abs(c.end_sec - t)); if (d < bd) { bd = d; best = i; } });
-      select(best);
-    });
     document.querySelectorAll("#edShelves button").forEach((b) => b.addEventListener("click", () => {
       if (st.mode === "vx") st.vxFilter = b.dataset.f; else st.filter = b.dataset.f;
       const vis = stripClips();
       st.anchor = 0;
       renderList();
-      renderOverview();
+     
       $("edList").scrollLeft = 0;
       if (vis.length && !vis.includes(st.cur)) select(vis[0]); // open the first clip of the shelf
     }));
     $("edHome").addEventListener("click", () => $("edBack").click());
-    $("edTitle").addEventListener("change", (e) => {
-      const val = e.target.value.trim();
-      if (!val) { e.target.value = clip().title; toast("Заголовок не може бути порожнім", true); return; }
-      clip().title = val; renderList(); renderDetails(); patch({ title: val });
-    });
     $("edCaption").addEventListener("change", (e) => { clip().caption = e.target.value; patch({ caption: e.target.value }); });
     $("edTags").addEventListener("change", (e) => {
       const tags = e.target.value.split(/[\s,]+/).filter(Boolean).map((t) => (t.startsWith("#") ? t : "#" + t));
       e.target.value = tags.join(" ");
       clip().hashtags = tags; patch({ hashtags: tags });
     });
-    $("edCopyTitle").addEventListener("click", () => copy($("edTitle").value));
     $("edCopyCaption").addEventListener("click", () => copy($("edCaption").value));
     $("edCopyTags").addEventListener("click", () => copy($("edTags").value));
-    $("edCopyPost").addEventListener("click", () => copy(postText()));
-    $("edCopyShorts").addEventListener("click", () => copy(shortsTitle()));
+    $("vxNets").addEventListener("click", (e) => { // each app takes its own part of the post
+      const b = e.target.closest("button[data-n]");
+      if (!b) return;
+      const text = b.dataset.n === "shorts" ? shortsTitle() : postText();
+      if (!text) { toast("Опису й хештегів ще немає", true); return; }
+      copy(text, `${b.querySelector("b").textContent}: скопійовано, встав у допис`);
+    });
     $("edPostTxt").addEventListener("click", async () => {
       const url = `/api/projects/${pid()}/clips/${clip().clip_index}/post.txt`;
       await st.patching; // the field just left is still being saved
@@ -3534,7 +3480,7 @@ const Editor = (() => {
       bar.innerHTML = subs.map(([id, name, grp]) => `<button type="button" role="tab" data-t="${id}"${grp ? ` data-g="${grp}"` : ""} aria-selected="${id === t && (!grp || grp === cur)}"${id === "text" && $("vxTabText").classList.contains("dot") ? ' class="dot"' : ""}>${name}</button>`).join("");
       document.querySelectorAll("#edVx .vx-pane").forEach((p) => { p.hidden = p.dataset.t !== t; });
       if (t === "hook" && typeof Vertical !== "undefined") Vertical.onHookPane();
-      if (t === "post") { renderPostHook(); Check.render(); }
+      if (t === "post") Check.render();
       if (typeof Vertical !== "undefined" && Vertical.onTab) Vertical.onTab(t);
       const tp = document.querySelector("#edVx .vx-tp");
       if (tp) tp.scrollTop = 0;  // each tab starts at its top, not where the previous one was scrolled

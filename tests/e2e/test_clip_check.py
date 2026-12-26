@@ -78,19 +78,6 @@ def test_text_under_the_app_buttons(page, studio, project):
     assert not page.errors
 
 
-def test_the_title_on_the_video_is_of_the_open_clip(page, studio, project):
-    for c in db.get_candidate_clips(PROJECT_ID)[:3]:
-        db.update_clip_fields(PROJECT_ID, c["clip_index"], review_status="keep",
-                              vertical_opts={"frame": "auto", "hook": True, "hook_text": f"Гачок {c['clip_index']}"})
-    open_check(page, studio)
-    page.click("#vxPostFold")
-    for i in (1, 2, 0):
-        page.locator("#edList .ed-row").nth(i).click()
-        want = f"Гачок {page.evaluate('Editor.state().clipIndex')}"
-        page.wait_for_function("(t) => document.getElementById('vxPostHook').textContent.includes(t)", arg=want)
-    assert not page.errors
-
-
 def test_the_post_opens_with_the_arrow_and_is_saved_as_a_file(page, studio, project):
     idx = open_check(page, studio)
     fold = page.locator("#vxPostFold")
@@ -101,7 +88,7 @@ def test_the_post_opens_with_the_arrow_and_is_saved_as_a_file(page, studio, proj
     with expect_saved(page) as dl:
         page.click("#edPostTxt")  # leaves the field: the file must already have the new text
     text = Path(dl.value.path()).read_text(encoding="utf-8-sig")
-    assert text.startswith(clip(idx)["title"]) and "Опис, який щойно змінили 🥩" in text
+    assert clip(idx)["title"] not in text and "Опис, який щойно змінили 🥩" in text
     assert dl.value.suggested_filename.endswith(".txt")
     page.reload()  # remembered open
     page.locator("#editor").wait_for(state="visible")
