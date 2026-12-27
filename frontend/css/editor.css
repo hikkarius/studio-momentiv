@@ -1454,6 +1454,10 @@
 #editor .edp-undo svg.i { width: 14px; height: 14px; }
 .edp-rows { display: flex; flex-direction: column; margin: 0 -6px; }
 .edp-seg ~ .edp-rows, .edp-sum ~ .edp-rows { padding-top: 6px; border-top: 1px solid var(--ed-line2); }
+.edp-tags { display: flex; flex-wrap: wrap; gap: 4px 6px; padding: 0 6px 2px 32px; }
+#editor .edp-tags button { min-height: 26px; padding: 0 10px; border: 1px solid var(--ed-line); border-radius: var(--r-pill); background: none; color: var(--ed-muted); font: 600 var(--fs-sm) var(--ed-sans); cursor: pointer; }
+#editor .edp-tags button:hover { color: var(--ed-fg); border-color: var(--ed-muted); }
+#editor .edp-tags button[aria-pressed="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); color: var(--ed-accent-text); }
 .edp-sw { flex: none; position: relative; width: 34px; height: 20px; margin-left: auto; border-radius: var(--r-pill); background: var(--ed-line); }
 .edp-sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 14px; height: 14px; border-radius: 50%; background: var(--ed-muted); transition: left .15s; }
 .edp-sw.on { background: var(--ed-accent); }

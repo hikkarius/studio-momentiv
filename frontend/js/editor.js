@@ -944,7 +944,7 @@ const Editor = (() => {
     savedMutes(c).forEach(([a, b, kind], k) => { // muted words: a speaker mark above the wave and a band on it
       if (b < lo || a > hi) return;
       const mid = (p(a) + p(b)) / 2, wpx = Math.max(20, ((p(b) - p(a)) / 100) * W - 2);
-      const what = kind === "swear" ? "Мат" : kind === "risky" ? "Небезпечне слово" : "Заглушено вручну";
+      const what = kind === "swear" ? "Мат" : kind === "risky" ? "Делікатна тема" : "Заглушено вручну";
       h += `<div class="mu ${esc(kind || "own")}${moff ? " off" : ""}" data-k="${k}" style="left:calc(${mid}% - ${wpx / 2}px);width:${wpx}px" title="${moff ? "Заглушення вимкнено. Клік: увімкнути" : what + ". Клік: повернути звук"}">${icon("volume-x")}</div>`
         + `<div class="muw ${esc(kind || "own")}${moff ? " off" : ""}" style="left:${p(a)}%;width:${p(b) - p(a)}%"></div>`
         + `<div class="mh" data-k="${k}" data-s="0" style="left:calc(${p(a)}% - 4px)" title="Тягни: де починається тиша"></div>`
@@ -2707,7 +2707,25 @@ const Editor = (() => {
   const savedMutes = (c) => (c?.mutes || []).filter(([a, b]) => b > a && a >= c.start_sec - 0.01 && b <= c.end_sec + 0.01);
   /** The mutes that really apply: none while the user has switched them off (they stay saved). */
   const mutesOf = (c) => (c?.mutes_off ? [] : savedMutes(c));
+  /** The delicate topics (the same list as TOPICS in swear_lists.py): id, name, on from the start. */
+  const TOPICS = [["drugs", "Наркотики", true], ["violence", "Насильство", true], ["suicide", "Самогубство", true], ["sex", "Секс", true],
+    ["weapons", "Зброя", true], ["hate", "Ненависть", true], ["war", "Війна", false]];
+  const TOPICS_KEY = "studio-mute-topics";
+  /** The topics the author chose to look for, on both steps. */
+  const muteTopics = () => {
+    let off = null;
+    try { off = JSON.parse(localStorage.getItem(TOPICS_KEY)); } catch (_) { /* no storage */ }
+    return TOPICS.filter(([id, , on]) => (off && id in off ? off[id] : on)).map(([id]) => id);
+  };
+  function toggleTopic(id) {
+    const on = muteTopics();
+    const next = Object.fromEntries(TOPICS.map(([t]) => [t, on.includes(t) !== (t === id)]));
+    try { localStorage.setItem(TOPICS_KEY, JSON.stringify(next)); } catch (_) { /* no storage */ }
+  }
   const muteRisky = () => { try { return localStorage.getItem("studio-mute-risky") !== "0"; } catch (_) { return true; } };
+
+  const topicRow = () => { const on = muteTopics(); return `<div class="edp-tags" role="group" aria-label="Які теми глушити">${TOPICS.map(([id, name]) =>
+    `<button type="button" data-a="mtopic" data-t="${id}" aria-pressed="${on.includes(id)}">${name}</button>`).join("")}</div>`; };
 
   function renderMutes() {
     const c = clip();
@@ -2724,15 +2742,15 @@ const Editor = (() => {
     bar.hidden = false;
     if (off) { bar.innerHTML = `<div class="edp-rows">${tg}</div><p class="edp-note">Звук цілий, мітки збережено.</p>`; return; }
     const rows = popRow({ a: "mdetect", ic: icon("search"), title: saved.length ? "Знайти ще раз" : "Заглушити мат і заборонене",
-        tip: "ШІ не потрібен: слова беруться з транскрипції з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)" })
+        tip: "ШІ не потрібен: слова беруться з тексту відео з точним часом. Звук глушиться, картинка й субтитри йдуть як є (у субтитрах слово зірочками)" })
       + popRow({ a: "mown", ic: icon("plus"), title: "Слова вручну", go: true, tip: "Клікай по словах на доріжці: слово без звуку. Ще клік: звук повернеться" })
-      + popRow({ a: "mrisky", ic: icon("alert"), title: "Разом із небезпечними темами", sw: true, on: muteRisky(),
-        tip: "Окрім мату глушити й слова, за які карають TikTok і YouTube: наркотики, вбивство, самогубство, терор" })
-      + tg;
+      + popRow({ a: "mrisky", ic: icon("alert"), title: "Делікатні теми", sw: true, on: muteRisky(),
+        tip: "Окрім мату глушити й слова, за які карають TikTok і YouTube. Які саме теми, обери нижче. Правила платформ змінюються, тож це порада, не гарантія" })
+      + (muteRisky() ? topicRow() : "") + tg;
     const wd = saved.length === 1 ? "слово" : saved.length < 5 ? "слова" : "слів";
-    const kinds = [["мат", "swear"], ["небезпечних", "risky"], ["своїх", "own"]].filter(([, k]) => n(k)).map(([t, k]) => `${t} ${n(k)}`).join(", ");
+    const kinds = [["мат", "swear"], ["делікатних", "risky"], ["своїх", "own"]].filter(([, k]) => n(k)).map(([t, k]) => `${t} ${n(k)}`).join(", ");
     bar.innerHTML = (saved.length ? `<div class="edp-sum"><span>Без звуку <b>${saved.length} ${wd}</b>${kinds ? `: ${kinds}` : ""}</span>${undoLink("mall", "Прибрати все")}</div>` : "")
-      + `<div class="edp-rows">${rows}</div><p class="edp-note">${saved.length ? "Клік по мітці на доріжці повертає звук." : "У субтитрах слово буде зірочками."} Правила платформ змінюються, тож це порада, не гарантія.</p>`;
+      + `<div class="edp-rows">${rows}</div><p class="edp-note">${saved.length ? "Клік по мітці на доріжці повертає звук." : noList() ? "Мат цією мовою студія не знає: познач слова вручну." : "У субтитрах слово буде зірочками."}</p>`;
   }
 
   const MUTE_LABEL = "заглушення слів";
@@ -2776,6 +2794,9 @@ const Editor = (() => {
     if (clip() === c) { renderTrack(); renderPauses(); }
   }
 
+  /** Is the video in a language without a word list? */
+  const noList = () => !!(st.wordsLang && st.wordsLang.any && !st.wordsLang.known);
+
   async function detectMutes() {
     const c = clip();
     if (!c) return;
@@ -2783,11 +2804,12 @@ const Editor = (() => {
     if (btn) { btn.disabled = true; const t = btn.querySelector("b"); if (t) t.textContent = "Шукаю слова…"; }
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/mutes/detect`, {
-        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky() }),
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky(), topics: muteTopics() }),
       });
       c.mutes = d.clip.mutes;
       c.mutes_off = 0;
-      toast(d.swear + d.risky ? `Без звуку: мат ${d.swear}, небезпечних ${d.risky}. Перевір мітки на доріжці` : "Мату й небезпечних слів не знайдено");
+      toast(d.swear + d.risky ? `Без звуку: мат ${d.swear}, делікатних слів ${d.risky}. Перевір мітки на доріжці`
+        : d.known ? "Мату й делікатних слів не знайдено" : "Цією мовою студія мат не знає. Познач слова вручну", !d.known && !(d.swear + d.risky));
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
     } catch (e) { toast("Не вдалося: " + e.message, true); }
     if (clip() === c) { renderTrack(); renderPauses(); }
@@ -2810,7 +2832,7 @@ const Editor = (() => {
   }
 
   /** The tab «Перевірка» (clip_check.js): the ban risk and the clip's own checks. */
-  const Check = ClipCheck({ $, st, clip, pid, api, esc, toast, fmtS, fmt, durLabel, playLen, cutsOf, mutesOf, savedMutes, saveMutes, wordCore, setMode: (m) => setMode(m) });
+  const Check = ClipCheck({ $, st, clip, pid, api, esc, toast, fmtS, fmt, durLabel, playLen, cutsOf, mutesOf, savedMutes, saveMutes, wordCore, muteTopics, setMode: (m) => setMode(m) });
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
   const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}:${JSON.stringify(removedPieces(c))}`; // a deleted piece takes its pauses along
@@ -3391,6 +3413,12 @@ const Editor = (() => {
       else if (act === "mtoggle") setMutesOff(c, !c.mutes_off);
       else if (act === "mown") { st.muteMode = !st.muteMode; if (st.muteMode) closePops(); renderMutes(); }
       else if (act === "mrisky") { try { localStorage.setItem("studio-mute-risky", muteRisky() ? "0" : "1"); } catch (_) { /* no storage */ } renderMutes(); }
+      else if (act === "mtopic") {
+        const t = ev.target.closest("button").dataset.t;
+        toggleTopic(t);
+        renderMutes();
+        $("edMuteBar").querySelector(`[data-t="${t}"]`).focus({ preventScroll: true });
+      }
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
     Check.init();

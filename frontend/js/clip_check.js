@@ -1,6 +1,6 @@
 /**
  * clip_check.js — the tab «Перевірка» on step 2: is the clip ready to be published?
- * The AI's «Ризик бану», and four checks made here without the AI: swear and risky words with sound, text under the
+ * The AI's «Ризик бану», and the checks made here without the AI: swear and delicate words with sound and in the title, text under the
  * buttons of the social app, a silent start, the length. Nothing is changed without a click.
  */
 function ClipCheck(E) {
@@ -10,6 +10,7 @@ function ClipCheck(E) {
   const MAX_LEN = 180;    // Reels and Shorts take up to 3 minutes
   let more = null;        // are the reasons open: {key, open}, else by the level
   let zone = { key: "", hit: null }; // a frame with covered text stays noticed until the clip or its look changes
+  let title = { key: "", words: [], text: "" }; // what is wrong with the title on the video, and how it looks starred out
   let drawn = "";
 
   const shown = () => !document.querySelector('#edVx .vx-pane[data-t="post"]').hidden && !$("edVx").hidden;
@@ -55,7 +56,7 @@ function ClipCheck(E) {
   const words = (c) => { const cuts = E.cutsOf(c); return st.words.filter((w) => mid(w) >= c.start_sec && mid(w) <= c.end_sec && !inside(cuts, mid(w))); };
   /** A moment of the source video as a moment of the finished clip. */
   const at = (c, t) => Math.max(0, E.cutsOf(c).reduce((s, [a, b]) => s - Math.max(0, Math.min(t, b) - a), t - c.start_sec));
-  const loud = (c) => { const m = E.mutesOf(c); return words(c).filter((w) => w.flag && !inside(m, mid(w))); };
+  const loud = (c) => { const m = E.mutesOf(c), on = E.muteTopics(); return words(c).filter((w) => w.flag && (!w.topic || on.includes(w.topic)) && !inside(m, mid(w))); };
 
   function wordsRow(c) {
     const L = st.wordsLang;
@@ -71,6 +72,22 @@ function ClipCheck(E) {
     if (!L.known) return ["", "Слова цією мовою не перевіряю", "Мат і заборонене шукає «Ризик бану» вище"];
     const m = E.mutesOf(c).length;
     return ["ok", "Небезпечних слів зі звуком немає", m ? `Без звуку: ${m}` : "Мату й заборонених слів не знайдено"];
+  }
+
+  /** The title on the video is asked about once for every new text; no row while it has nothing to star out. */
+  function titleRow(c) {
+    const o = (typeof Vertical !== "undefined" && Vertical.state().opts) || {};
+    const text = o.hook ? o.hook_text || c.title || "" : "";
+    if (!text || !st.wordsLang) return null;
+    const ask = { text, lang: st.wordsLang.lang, topics: E.muteTopics() }, key = JSON.stringify(ask);
+    if (title.key !== key) {
+      title = { key, words: [], text };
+      api("/api/swear-text", { method: "POST", headers: { "Content-Type": "application/json" }, body: key })
+        .then((d) => { if (title.key === key) { title = { key, ...d }; renderChecks(); } })
+        .catch((e) => Api.note("The title was not checked", e));
+    }
+    if (!title.words.length) return null;
+    return ["bad", "Небезпечне в заголовку", title.words.slice(0, 3).map((w) => `«${esc(w)}»`).join(", "), btn("star", "Зірочками", `Стане: ${esc(title.text)}`)];
   }
 
   function zoneRow(c) {
@@ -100,7 +117,7 @@ function ClipCheck(E) {
   function renderChecks() {
     const c = clip(), el = $("vxChecks");
     if (!c || !el || !shown()) return;
-    const html = [wordsRow(c), zoneRow(c), startRow(c), lengthRow(c)].filter(Boolean).map(([s, t, d, b]) =>
+    const html = [wordsRow(c), titleRow(c), zoneRow(c), startRow(c), lengthRow(c)].filter(Boolean).map(([s, t, d, b]) =>
       `<div class="vx-ck ${s}" role="listitem"><i aria-hidden="true">${s === "ok" ? "✓" : s === "bad" ? "!" : "·"}</i><div><b>${t}</b>${d ? `<small>${d}</small>` : ""}</div>${b || ""}</div>`).join("");
     if (html === drawn && el.childElementCount) return; // a button under the mouse must not be replaced for nothing
     drawn = html;
@@ -130,6 +147,7 @@ function ClipCheck(E) {
       const b = ev.target.closest("button[data-a]");
       if (!b) return;
       if (b.dataset.a === "mute") mute();
+      if (b.dataset.a === "star") { Vertical.setTitle(title.text); renderChecks(); }
       if (b.dataset.a === "zone") { window.VxSafe.set("tiktok"); renderChecks(); }
       if (b.dataset.a === "cut") E.setMode("table");
     });

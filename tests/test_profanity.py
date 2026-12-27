@@ -1,16 +1,20 @@
 """Muting swear and risky words: finding them, the sound filter, starred captions, the endpoints, the AI ban-risk score."""
 import json
+import re
 import shutil
 import subprocess
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import ban_risk
+import languages
 import pauses
 import profanity
+import swear_lists
 from backend import db, server
 from backend.server import app
 
@@ -62,7 +66,7 @@ def test_find_flagged_pads_and_filters_by_kind():
     assert [(k) for _, _, k in found] == ["swear", "risky"]
     word = next(w for w in WORDS if profanity.classify(w["word"]) == "swear")
     assert word["start"] < found[0][0] and found[0][1] < word["end"]  # only the middle: start and end stay audible
-    only_swear = profanity.find_flagged(WORDS, 10.0, 30.0, include_risky=False)
+    only_swear = profanity.find_flagged(WORDS, 10.0, 30.0, topics=[])
     assert [k for _, _, k in only_swear] == ["swear"]
 
 
@@ -230,8 +234,70 @@ def test_core_span_keeps_the_edges_audible():
     assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.05) < 1e-9
 
 
-def test_spanish_words_are_only_for_the_check_tab():
-    for w, kind in (("¡Mierda!", "swear"), ("asesinó", "risky"), ("Matarlo,", "risky"), ("violación", "risky"), ("materia", None), ("cuánto", None), ("Cuéntame,", None), ("chingón", None), ("violín", None), ("computadora", None)):
-        assert profanity.classify_for_check(w, "es") == kind, w
-        assert profanity.classify(w) is None  # «Заглушити мат» and the subtitles are as before
-    assert profanity.classify_for_check("matar", "en") is None and profanity.classify_for_check("fuck", "es") == "swear"
+# language: (swearing, delicate words, ordinary words that look alike)
+BY_LANG = {
+    "uk": ("гівно йобаний довбойоб від'їбись дупа виблядок хєр", "зброя пістолет вибухівка терорист героїн зарізав вб'ють повісився", "треба хліб кохує питали минеться героїня педикюр дупло геройський"),
+    "ru": ("дерьмо долбоёб ёбаный выебываться выблядок", "взрывчатка террорист оружие зарезал героин повесился", "вебинар Себастьян учёба убыток убывать героиня наркоз повысилась педикюр вбивать требует"),
+    "en": ("fuck Bullshit asshole dick whore", "kill suicide cocaine rape gun Nazi", "who're class cocktail grape skill therapist Dickens"),
+    "pl": ("kurwa chuj spierdalaj jebany gówno skurwysyn", "zabić morderstwo narkotyki gwałt broń", "sukces sukienka gwałtowny zabawa obejrzeć morda masakra"),
+    "de": ("Scheiße Arschloch gefickt Hurensohn Wichser", "töten Mord Selbstmord Drogen Waffe Vergewaltigung", "war Toten kriegen Waffel Drogerie sechs gewehrt"),
+    "fr": ("putain merde connard d'enculé pédé", "tuer l'assassin suicide drogue viol armes", "violent violence violet armée content culotte concert nickel"),
+    "es": ("¡Mierda! puta pinche culo coño verga cabrón", "asesinó Matarlo, violación mató cocaína narco pistola", "materia cuánto Cuéntame, cono violín computadora vergüenza puñetazo chingón"),
+    "it": ("cazzo vaffanculo stronzo coglione merda", "uccidere omicidio droga stupro l'arma", "nazione sessione cogliere scopo cazzotto figata"),
+    "pt": ("caralho porra foder buceta cu", "matar assassinato drogas estupro suicídio arma", "sexta mato porque transação drogaria computador nação"),
+}
+
+
+@pytest.mark.parametrize("lang", list(BY_LANG))
+def test_every_language_of_the_menu_has_its_words(lang):
+    swear, delicate, ordinary = (words.split() for words in BY_LANG[lang])
+    assert [w for w in swear if profanity.classify(w, lang) != "swear"] == []
+    assert [w for w in delicate if profanity.classify(w, lang) != "risky"] == []
+    assert [w for w in ordinary if profanity.classify(w, lang)] == []
+
+
+def test_the_menu_and_the_lists_know_the_same_languages():
+    assert {profanity.short_lang(c) for c in languages.LANGUAGES} | {"ru"} == set(swear_lists.BY_LANGUAGE)  # Russian comes through «Авто»
+    assert profanity.knows("uk-ru") and not profanity.knows("nl") and not profanity.knows("")
+
+
+def test_a_word_is_dangerous_only_in_its_own_language():
+    assert profanity.classify("war", "en") == "risky" and profanity.classify("war", "de") is None  # German «was»
+    assert profanity.classify("cono", "es") is None and profanity.classify("matar", "en") is None
+    assert profanity.classify("fuck", "es") == "swear"  # said as it is everywhere
+
+
+def test_topics_can_be_chosen():
+    words = [{"start": float(i), "end": i + 0.5, "word": w} for i, w in enumerate(["сука", "кокаїн", "пістолет", "війна"])]
+
+    def kinds(topics):
+        return [int(a) for a, _, _ in profanity.find_flagged(words, 0.0, 10.0, "uk", topics)]
+    assert kinds(None) == [0, 1, 2]  # the war is off until it is asked for
+    assert kinds(["war"]) == [0, 3] and kinds([]) == [0]
+    assert profanity.find("пістолет", "uk") == ("risky", "weapons")
+
+
+def test_the_page_has_the_same_topics():
+    js = (Path(__file__).parent.parent / "frontend/js/editor.js").read_text(encoding="utf-8")
+    block = js[js.index("const TOPICS = ["):js.index("const TOPICS_KEY")]
+    rows = re.findall(r'\["(\w+)", "([^"]+)", (true|false)\]', block)
+    assert {i: name for i, name, _ in rows} == swear_lists.TOPICS
+    assert [i for i, _, on in rows if on == "true"] == swear_lists.DEFAULT_TOPICS
+
+
+def test_detect_tells_when_the_language_has_no_list(tmp_path, monkeypatch):
+    pid = _project(tmp_path)
+    url = f"/api/projects/{pid}/clips/1/mutes/detect"
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], [{"start": 11.0, "end": 11.5, "word": "kurwa"}], "pl"))
+    data = client.post(url, json={}).json()
+    assert data["swear"] == 1 and data["known"] is True
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], [{"start": 11.0, "end": 11.5, "word": "klootzak"}], "nl"))
+    data = client.post(url, json={}).json()
+    assert data["mutes"] == [] and data["known"] is False
+
+
+def test_title_text_is_starred_out():
+    r = client.post("/api/swear-text", json={"text": "Ця сука продала кокаїн!", "lang": "uk"}).json()
+    assert r == {"text": "Ця с**а продала к****н!", "words": ["сука", "кокаїн"]}
+    assert client.post("/api/swear-text", json={"text": "Продала кокаїн", "lang": "uk", "topics": []}).json()["words"] == []
+
