@@ -649,6 +649,10 @@
 .vx-mi[data-state="done"] .vx-mi-st { color: var(--ok); } .vx-mi[data-state="err"] .vx-mi-st { color: var(--danger-text); }
 .vx-mi[data-state="run"]::after { content: ""; position: absolute; left: 0; bottom: 0; height: 3px; width: var(--p, 0%); background: var(--ed-accent); transition: width .4s; }
 .vx-mi:disabled { opacity: .5; cursor: default; }
+/* «Скасувати»: only while the file is being made */
+#edVx #vxDlStop { flex: none; border-radius: 0; background: var(--ed-panel2); color: var(--ed-fg); font-size: var(--fs-md); box-shadow: inset 0 0 0 1px var(--ed-line); }
+#edVx #vxDlStop:is(:hover, :focus-visible) { color: var(--danger-text); }
+#edVx #vxDlStop[hidden] { display: none; }
 /* the big button is the progress bar of what it downloads */
 #edVx #vxDlSubs.busy { opacity: 1; color: var(--ed-fg); font-variant-numeric: tabular-nums; background: linear-gradient(var(--ed-accent-soft), var(--ed-accent-soft)) no-repeat 0 0 / var(--p, 0%) 100%, var(--ed-panel2); box-shadow: inset 0 0 0 1px var(--ed-accent), inset 0 -4px 0 var(--ed-line); position: relative; transition: background-size .4s; }
 #vxDlSubs.busy::after { content: ""; position: absolute; left: 0; bottom: 0; height: 4px; width: var(--p, 0%); background: var(--ed-accent-grad); transition: width .4s; }

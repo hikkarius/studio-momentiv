@@ -204,7 +204,7 @@ VxParts.pick = (K) => {
     const clips = chosen();
     if (!clips.length) return;
     if (run) { ctx.toast("Спершу докачаються кліпи з іншого відео", true); return; }
-    const r = run = { pid: ctx.pid(), clips, zip, wide: wide(), place, done: 0, percent: 0, text: "готую", now: null, got: new Set(), failed: [], files: 0, path: "", stopped: false, saving: false };
+    const r = run = { pid: ctx.pid(), clips, zip, wide: wide(), place, done: 0, percent: 0, text: "готую", now: null, got: new Set(), failed: [], files: 0, path: "", stopped: false, saving: false, id: Downloads.newJob() };
     paintPick();
     const tick = setInterval(() => { follow(r); if (run === r) paintPick(); }, 500);
     let error = "";
@@ -227,7 +227,7 @@ VxParts.pick = (K) => {
       r.now = c;
       try {
         for (const p of filesOf(c)) {
-          const url = `/api/projects/${r.pid}/clips/${c.clip_index}/${r.wide ? "download" : "vertical?subs=true"}${p ? `${r.wide ? "?" : "&"}part=${p}` : ""}`;
+          const url = `/api/projects/${r.pid}/clips/${c.clip_index}/${r.wide ? "download?" : "vertical?subs=true&"}job=${r.id}${p ? `&part=${p}` : ""}`;
           if (!r.wide) await ctx.api(url, { method: "POST" }); // 16:9 is cut while it is saved
           if (r.stopped) return;
           r.saving = true;
@@ -270,12 +270,13 @@ VxParts.pick = (K) => {
   }
   const cancelJob = (r) => ctx.api(`/api/vertical-jobs/${r.job}/cancel`, { method: "POST" }).catch((e) => Api.note("Archive not cancelled", e));
 
-  /** «Зупинити»: the page is free at once; the clip in work is finished in the background and stays ready. */
+  /** «Зупинити»: the page is free at once, the clip in work is stopped too; the ones already made stay. */
   function stop() {
     const r = run;
     if (!r || r.stopped) return;
     r.stopped = true;
     if (r.job) cancelJob(r);
+    else if (!r.zip) Downloads.stop(r.id);
     if (r.saving) paintPick(); // the file is being copied: a moment more
     else finish(r, "");
   }

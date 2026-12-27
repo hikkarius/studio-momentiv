@@ -88,7 +88,7 @@ def _wait(job_id):
 def _ensure_failing_on(bad: int, made: list):
     from fastapi import HTTPException
 
-    def fake_ensure(project_id, proj, clip, subs):
+    def fake_ensure(project_id, proj, clip, subs, job=None):
         if clip["clip_index"] == bad:
             raise HTTPException(status_code=500, detail="ffmpeg впав")
         path, name = server._vertical_target(project_id, clip, subs)
@@ -121,7 +121,7 @@ def test_zip_of_chosen_clips_can_be_stopped(monkeypatch):
     pid = _project()
     made = []
 
-    def stop_after_first(project_id, proj, clip, subs, title_only=False):
+    def stop_after_first(project_id, proj, clip, subs, title_only=False, job=None):
         made.append(clip["clip_index"])
         job_id = next(k for k, j in server._vjobs.items() if j["project_id"] == pid and j["status"] == "running")
         assert client.post(f"/api/vertical-jobs/{job_id}/cancel").status_code == 200

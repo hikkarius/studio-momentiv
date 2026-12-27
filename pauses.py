@@ -426,9 +426,9 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
 
 
 def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut], output_path: str,
-                     has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "", task: Any = None) -> str:
+                     has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "", task: Any = None, job: Any = None) -> str:
     """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline).
-    task: the backend.activity.Task that shows the percent."""
+    task: the backend.activity.Task that shows the percent. job: the backend.prepare.Job that can stop it."""
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
     filters = [concat_filter(segs, audio, fps=source_fps(source)), concat_filter(segs, audio, smooth=0)]
@@ -450,7 +450,7 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
                 "-t", f"{sum(b - a for a, b in segs):.3f}",
                 "-filter_complex", frames_to_cpu(hw, fc), "-map", "[cv]", *(["-map", "[cam]" if mute_filter else "[ca]", "-c:a", "aac", "-b:a", "192k"] if audio else []),
                 *enc, "-movflags", "+faststart", *clean_metadata_args(), str(tmp.resolve())]
-            proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=True, text=True, encoding="utf-8", errors="replace")
+            proc = run_decoding(cmd, timeout=timeout, source=source, gpu_scale=True, job=job, text=True, encoding="utf-8", errors="replace")
             if proc.returncode == 0 and tmp.exists() and tmp.stat().st_size > 1000:
                 os.replace(tmp, out)
                 return str(out)
