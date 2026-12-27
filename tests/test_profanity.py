@@ -84,7 +84,7 @@ def test_mutes_on_the_cut_timeline():
     assert profanity.on_output_timeline([(14.0, 15.0, "own")], 10.0, cuts_rel) == [(3.0, 4.0)]
     assert profanity.on_output_timeline([(11.2, 11.8, "own")], 10.0, cuts_rel) == []  # inside a cut: nothing left to mute
     assert profanity.volume_filter([]) == ""
-    assert profanity.volume_filter([(4.0, 5.0)]) == "volume=enable='between(t,4.000,5.000)':volume=0"
+    assert profanity.volume_filter([(4.0, 5.0)]) == "asetnsamples=n=64:p=0,volume=enable='between(t,4.000,5.000)':volume=0"
 
 
 def test_caption_words_are_starred_where_muted():
@@ -296,8 +296,34 @@ def test_detect_tells_when_the_language_has_no_list(tmp_path, monkeypatch):
     assert data["mutes"] == [] and data["known"] is False
 
 
+@pytest.mark.parametrize("word", ["бл**ть", "пи***", "х**ня,", "f*ck", "****", "еб***шим"])
+def test_words_whisper_censored_itself_are_swearing(word):
+    """The text has stars, but the voice says the word: it must be silenced in every language."""
+    assert profanity.classify(word, "uk") == profanity.classify(word, "nl") == "swear"
+
+
+def test_a_note_in_stars_is_not_a_word():
+    assert profanity.classify("*музика*", "uk") is None and profanity.classify("*", "uk") is None and profanity.classify("5*3", "uk") is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_silence_starts_and_ends_on_the_word(tmp_path):
+    """At 22 kHz an audio frame lasts 46 ms: the silence used to start and end that much too late."""
+    src, out = tmp_path / "v.mp4", tmp_path / "muted.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10",
+                    "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=22050", "-t", "5", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
+    pauses.render_with_cuts(str(src), 0.0, 4.0, [], str(out), mute_filter=profanity.volume_filter([(2.0, 2.5)]))
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                         capture_output=True, check=True, timeout=60).stdout
+    samples = memoryview(raw).cast("h")
+    quiet = [i for i in range(0, len(samples) - 80, 80) if 1.5 < i / 16000 < 3.0 and max(abs(x) for x in samples[i:i + 80]) < 400]
+    assert abs(quiet[0] / 16000 - 2.0) < 0.015 and abs(quiet[-1] / 16000 + 0.005 - 2.5) < 0.015
+
+
 def test_title_text_is_starred_out():
     r = client.post("/api/swear-text", json={"text": "Ця сука продала кокаїн!", "lang": "uk"}).json()
     assert r == {"text": "Ця с**а продала к****н!", "words": ["сука", "кокаїн"]}
+    assert client.post("/api/swear-text", json={"text": r["text"], "lang": "uk"}).json()["words"] == []  # not found again
     assert client.post("/api/swear-text", json={"text": "Продала кокаїн", "lang": "uk", "topics": []}).json()["words"] == []
 

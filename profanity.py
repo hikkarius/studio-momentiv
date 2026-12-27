@@ -72,6 +72,10 @@ def _lookup(word: str, lang: str) -> Optional[str]:
     return None
 
 
+# Whisper sometimes censors a word itself: «бл**ть», «пи***», «f*ck», «****». «*music*» is a note, not a word.
+_CENSORED = re.compile(r"[^\W\d_]\*+[^\W\d_]|\*{2,}")
+
+
 def short_lang(lang: Any) -> str:
     return str(lang or "").lower()[:2]
 
@@ -83,6 +87,8 @@ def knows(lang: Any) -> bool:
 
 def find(word: Any, lang: Any = "") -> Optional[Tuple[str, str]]:
     """(«swear», "") or («risky», topic) for one transcript word of a video in this language, None for an ordinary word."""
+    if _CENSORED.search(str(word or "")):
+        return "swear", ""
     name = _lookup(str(word or ""), short_lang(lang))
     return None if name is None else ("swear", "") if name == swear_lists.SWEAR else ("risky", name)
 
@@ -114,7 +120,7 @@ def mask_text(text: str, lang: Any = "", topics: Optional[Sequence[str]] = None)
     found: List[str] = []
 
     def star(m: "re.Match[str]") -> str:
-        hit = find(m.group(), lang)
+        hit = None if "*" in m.group() else find(m.group(), lang)  # already starred out
         if hit is None or (hit[0] == "risky" and hit[1] not in wanted):
             return m.group()
         found.append(_LETTERS.match(m.group()).group(2))
@@ -202,7 +208,8 @@ def volume_filter(spans: Sequence[Tuple[float, float]]) -> str:
     if not spans:
         return ""
     cond = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans[:300])
-    return f"volume=enable='{cond}':volume=0"
+    # «enable» is looked at once per audio frame (up to 1024 samples, 46 ms at 22 kHz): short frames keep the silence on the word
+    return f"asetnsamples=n=64:p=0,volume=enable='{cond}':volume=0"
 
 
 def mask_caption_words(words: Sequence[Dict[str, Any]], mutes: Sequence[Mute], start: float = 0.0) -> List[Dict[str, Any]]:
