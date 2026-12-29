@@ -467,7 +467,7 @@
 .ed-side { padding: 16px; gap: 10px; overflow: hidden; }
 .ed-cap { font: 800 var(--fs-xs) var(--ed-sans); letter-spacing: .09em; text-transform: uppercase; color: var(--ed-faint); }
 .ed-bigdl { display: flex; align-items: center; gap: 10px; border: 0; border-radius: var(--r-md); padding: 13px 16px; background: var(--ed-accent-grad); color: var(--ed-accent-ink); font-weight: 800; font-size: var(--fs-lg); cursor: pointer; text-align: left; }
-.ed-bigdl small { margin-left: auto; white-space: nowrap; font-weight: 600; font-size: var(--fs-sm); opacity: .8; }
+.ed-bigdl small { margin-left: auto; white-space: nowrap; font-weight: 600; font-size: var(--fs-sm); }
 .ed-bigdl:hover { filter: brightness(1.05); }
 .ed-dl2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .ed-dl2 .ed-btn { padding: 9px 8px; font-size: var(--fs-md); }
@@ -763,7 +763,7 @@
   #editor { overflow: auto; }
   .ed-main { overflow: visible; min-height: 100vh; height: auto; }
   .ed-cols { grid-template-columns: minmax(0, 1fr); flex: none; }
-  .ed-stage .ed-screen { aspect-ratio: 16 / 9; flex: none; }
+  .ed-stage .ed-screen { aspect-ratio: 16 / 9; flex: none; max-height: max(230px, 100vh - 385px); } /* the player and the track stay on the screen with it */
   .ed-stage, .ed-side { overflow: visible; }
   .ed-side { max-height: none; }
   .ed-side .ed-tabbody { max-height: 420px; }
@@ -844,7 +844,7 @@
   border: 1px solid rgb(255 255 255 / .16); background: rgb(255 255 255 / .1); white-space: nowrap; transition: background .12s, color .12s; }
 #editor .wn-tiles button:hover, #editor .wn-tiles button:focus-visible { background: var(--white); color: var(--black); }
 .wn-tiles svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
-.ed-whynot kbd { font: 600 var(--fs-xs) var(--ed-mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: var(--r-sm); background: none; color: inherit; opacity: .7; }
+.ed-whynot kbd { font: 600 var(--fs-xs) var(--ed-mono); padding: 1px 6px; border: 1px solid currentColor; border-radius: var(--r-sm); background: none; color: inherit; opacity: .9; }
 .wn-foot { display: flex; gap: 6px; }
 #editor .wn-foot button { padding: 6px 10px; border: 0; border-radius: var(--r-sm); background: none; font-weight: 500; font-size: var(--fs-sm); opacity: .8; }
 #editor .wn-foot button:hover, #editor .wn-foot button:focus-visible { opacity: 1; background: rgb(255 255 255 / .12); }
@@ -1178,6 +1178,16 @@
   .ed-th { min-height: 78px; }
   .ed-rb { padding: 5px 9px; }
 }
+
+/* a short window (a small laptop, Windows scale 125 %): the step rail fits whole, and what does not fit scrolls instead of being cut off */
+@media (min-width: 761px) and (max-height: 700px) {
+  #editor { overflow: auto; }
+  .ed-rail { position: sticky; top: 0; height: 100vh; box-sizing: border-box; }
+  .ed-mode small { display: none; }
+}
+@media (min-width: 761px) and (max-height: 640px) { .ed-mode .ed-ill { display: none; } .ed-mode button { padding: 10px; } }
+@media (min-width: 1101px) and (max-height: 670px) { .ed-main { min-height: 670px; box-sizing: border-box; } }
+@media (min-width: 761px) and (max-width: 1100px) { .ed-rail { position: sticky; top: 0; height: 100vh; box-sizing: border-box; } }
 
 /* «Унікалізація» */
 .fx-when input { width: 64px; font: inherit; color: var(--fg); background: var(--sunk); border: 1px solid var(--line); border-radius: var(--r-sm); padding: 5px 6px; }
@@ -2034,6 +2044,7 @@
 @container edstage (max-width: 720px) {
   .ed-controls { flex-wrap: wrap; }
   .ed-tbar, .ed-tbar .ed-opts { flex-wrap: wrap; }
+  #editor .ed-silence-s, #editor .ed-stage .ed-duo > .ed-silence svg.i { display: none; } /* the seconds are in the menu too: without them the zoom stays in this row */
 }
 @media (hover: none) { .ed-help { display: none; } }
 @media (max-width: 760px) {
