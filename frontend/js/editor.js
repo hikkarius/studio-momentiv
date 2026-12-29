@@ -314,11 +314,12 @@ const Editor = (() => {
     if (err && Api.isOffline()) return; // the «Студія не відповідає» bar already says it
     const t = $("edToast");
     t.textContent = msg;
+    delete t.dataset.job;
     t.classList.toggle("err", !!err);
     t.classList.remove("act"); // the layout of «… · Повернути»
     t.classList.add("on");
     clearTimeout(t._h);
-    t._h = setTimeout(() => t.classList.remove("on"), err ? 4000 : 1800);
+    t._h = setTimeout(() => { t.classList.remove("on"); showWide(); }, err ? 4000 : 1800);
   }
 
   const api = Api.json;
@@ -2414,14 +2415,21 @@ const Editor = (() => {
   }
 
   function toastUndo(msg, onUndo) {
+    const t = toastAct(msg, "↶ Повернути", onUndo);
+    t._h = setTimeout(() => { t.classList.remove("on", "act"); showWide(); }, 5000);
+  }
+  /** A note with a button; stays until something hides it. */
+  function toastAct(msg, label, onClick) {
     const t = $("edToast");
-    t.innerHTML = `<span></span><button type="button" class="ed-toast-undo">↶ Повернути</button>`;
+    t.innerHTML = `<span></span><button type="button" class="ed-toast-undo"></button>`;
     t.firstChild.textContent = msg;
+    t.lastChild.textContent = label;
+    delete t.dataset.job;
     t.classList.remove("err");
     t.classList.add("on", "act");
-    t.querySelector("button").addEventListener("click", () => { t.classList.remove("on", "act"); onUndo(); }, { once: true });
+    t.querySelector("button").addEventListener("click", () => { t.classList.remove("on", "act"); onClick(); }, { once: true });
     clearTimeout(t._h);
-    t._h = setTimeout(() => t.classList.remove("on", "act"), 5000);
+    return t;
   }
 
   // ─── Status menu (one drop-down shared by step 1 and step 2) ──────────────
@@ -2982,10 +2990,31 @@ const Editor = (() => {
   }
 
   /** The clip as 16:9 / as SRT; a story in «2 частини» gives two files. Used by both steps. True = everything is saved. */
-  async function downloadParts(path, c = clip()) {
-    const url = `/api/projects/${pid()}/clips/${c.clip_index}/${path}`;
-    if (!inParts(c)) return !!await download(url);
-    return !!await download(`${url}?part=1`) && !!await download(`${url}?part=2`);
+  async function downloadParts(path, c = clip(), job = "") {
+    const url = `/api/projects/${pid()}/clips/${c.clip_index}/${path}?${job ? `job=${job}&` : ""}`;
+    if (!inParts(c)) return !!await download(url.slice(0, -1));
+    return !!await download(`${url}part=1`) && !!await download(`${url}part=2`);
+  }
+
+  /** The 16:9 clip of step 1. Taking the pauses out may last a minute: the note stays all that time and can stop it. */
+  const wide = []; // names of such downloads going on now, the last one is on the note
+  async function downloadWide(query = "") {
+    const job = Downloads.newJob();
+    wide.push(job);
+    showWide();
+    await download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?job=${job}${query}`);
+    endWide(job);
+  }
+  function showWide() {
+    if (!wide.length) return;
+    const job = wide[wide.length - 1];
+    toastAct("Готуємо відео…", "✕ Скасувати", () => { endWide(job); Downloads.stop(job); toast("Збірку скасовано"); });
+    $("edToast").dataset.job = job;
+  }
+  function endWide(job) {
+    const k = wide.indexOf(job), t = $("edToast");
+    if (k >= 0) wide.splice(k, 1);
+    if (t.dataset.job === job) t.classList.remove("on", "act");
   }
 
   const postText = () => [$("edCaption").value, $("edTags").value].map((x) => x.trim()).filter(Boolean).join("\n\n");
@@ -3433,7 +3462,7 @@ const Editor = (() => {
       else if (act === "mall") saveMutes(c, [], "Усі слова з голосом");
     });
     Check.init();
-    $("edMp4Raw").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?raw=1`); });
+    $("edMp4Raw").addEventListener("click", () => downloadWide("&raw=1"));
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead
     const onWheel = (e) => {
       if (!clip()) return;
@@ -3491,13 +3520,12 @@ const Editor = (() => {
       await st.patching; // the field just left is still being saved
       download(url);
     });
-    $("edMp4").addEventListener("click", () => { toast("Готуємо відео…"); download(`/api/projects/${pid()}/clips/${clip().clip_index}/download`); });
+    $("edMp4").addEventListener("click", () => downloadWide());
     $("edMp4WholeBtn").addEventListener("click", () => $("edMp4").click());
     $("edMp4Parts").addEventListener("click", (e) => {
       const b = e.target.closest("button[data-part]");
       if (!b) return;
-      toast("Готуємо відео…");
-      download(`/api/projects/${pid()}/clips/${clip().clip_index}/download?part=${b.dataset.part}`);
+      downloadWide(`&part=${b.dataset.part}`);
     });
     ["edInStory", "edStoryNote"].forEach((id) => $(id).addEventListener("click", (e) => { // «№2 «…»»: open that clip
       const b = e.target.closest("[data-go]");

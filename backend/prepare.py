@@ -4,6 +4,9 @@ backend/prepare.py — 9:16 files made in advance, only for the clips the author
 The marked clips wait in a line and are rendered one at a time with a low priority, so «Скачати» gives them at once later.
 A download never waits for this: a render the author asked for stops the one made in advance (author), and it is made
 again when the download is over. Nothing starts by itself, and the line is not kept when the studio is closed.
+
+A render the author asked for can be stopped too (asked, stop_asked): the page gives it a name of its own and says it
+again with «Скасувати».
 """
 from __future__ import annotations
 
@@ -11,9 +14,10 @@ import logging
 import subprocess
 import threading
 import time
+from collections import deque
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, Callable, Dict, Iterator, List, Optional, Sequence
+from typing import Any, Callable, Deque, Dict, Iterator, List, Optional, Sequence
 
 from backend.preview_proxy import low_priority
 
@@ -22,13 +26,14 @@ RETRY_SEC = 0.5
 
 
 class Cancelled(Exception):
-    """The render made in advance was stopped."""
+    """The render was stopped."""
 
 
 class Job:
-    """One render made in advance: its ffmpeg runs with a low priority and can be stopped."""
+    """One render that can be stopped. ahead: it is made in advance, its ffmpeg runs with a low priority."""
 
-    def __init__(self, project_id: str, clip_index: int, paths: Sequence[Path]):
+    def __init__(self, project_id: str, clip_index: Optional[int], paths: Sequence[Path], ahead: bool = True):
+        self.ahead = ahead
         self.project_id, self.clip_index, self.paths = project_id, clip_index, [str(p) for p in paths]
         self.cancelled = False
         self._proc: Optional[subprocess.Popen] = None
@@ -48,7 +53,8 @@ class Job:
         """Like subprocess.run(capture_output=True)."""
         with self._lock:
             self.check()
-            self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **low_priority(), **kw)
+            self._proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                          **(low_priority() if self.ahead else {}), **kw)
         try:
             out, err = self._proc.communicate(timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -57,6 +63,17 @@ class Job:
             raise
         self.check()
         return subprocess.CompletedProcess(cmd, self._proc.returncode, out, err)
+
+    @contextmanager
+    def holding(self, lock: Any) -> Iterator[None]:
+        """`with lock`, but a job stopped while it waits for its turn does not wait any more."""
+        while not lock.acquire(timeout=0.2):
+            self.check()
+        try:
+            self.check()
+            yield
+        finally:
+            lock.release()
 
 
 class Line:
@@ -74,6 +91,38 @@ _lines: Dict[str, Line] = {}
 _job: Optional[Job] = None
 _author = 0  # renders the author waits for right now
 _working = False
+
+
+_asked: Dict[str, List[Job]] = {}  # the page's name of a download -> its renders going on right now
+_stopped: Deque[str] = deque(maxlen=200)  # one download is several requests: the ones after «Скасувати» do not start
+
+
+@contextmanager
+def asked(name: str, project_id: str, clip_index: int) -> Iterator[Job]:
+    """A render the author waits for; stop_asked(name) stops it. No name: nothing can stop it."""
+    job = Job(project_id, clip_index, [], ahead=False)
+    with _lock:
+        job.cancelled = bool(name) and name in _stopped
+        if name:
+            _asked.setdefault(name, []).append(job)
+    try:
+        job.check()
+        yield job
+        job.check()
+    finally:
+        with _lock:
+            if name:
+                _asked[name].remove(job)
+                if not _asked[name]:
+                    del _asked[name]
+
+
+def stop_asked(name: str) -> None:
+    with _lock:
+        _stopped.append(name)
+        jobs = list(_asked.get(name, []))
+    for job in jobs:
+        job.cancel()
 
 
 def current() -> Optional[Job]:

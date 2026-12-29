@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, contextmanager
 import hashlib
 import json
 import logging
@@ -23,7 +23,7 @@ from pathlib import Path
 from typing import Annotated, Any, Callable, Dict, List, Literal, Optional
 from urllib.parse import quote
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -928,8 +928,10 @@ def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
     return profanity.volume_filter(profanity.on_output_timeline(mutes, start, pauses.relative(cuts, start) or None))
 
 
-def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False) -> tuple[str, str]:
-    """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice."""
+def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False,
+                      job: Optional["prepare.Job"] = None) -> tuple[str, str]:
+    """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice.
+    job: «Скасувати» stops the re-encoding."""
     # raw = no pauses cut, no pieces deleted and no words muted; the seams of a glued clip are still cut (the video between its pieces is not the clip)
     cuts = pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"])) if raw else _clip_cuts(clip)
     mutes = [] if raw else _clip_mutes(clip)
@@ -943,7 +945,7 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
     stem = _clip_file_stem(clip)
     path = slices_dir / f"{stem}_cut{pauses.cuts_key(cuts) if cuts else 'x'}{profanity.mutes_key(mutes)}.mp4"
     lock = _get_slice_path_lock(str(path))
-    with lock:
+    with (job.holding(lock) if job else lock):
         if not path.exists():
             for old in slices_dir.glob(f"{_file_prefix(clip)}_*_cut*.mp4"):
                 try:
@@ -954,18 +956,39 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                                   clip_index=clip["clip_index"]) as task:
                 pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
                                         has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
-                                        mute_filter=_mute_filter(clip, cuts), task=task)
+                                        mute_filter=_mute_filter(clip, cuts), task=task, job=job)
     return str(path), _download_name(project_id, clip, "заглушено" if not cuts else "без пауз" if clip.get("cuts") and not clip.get("cuts_off") else "без вирізаного")
 
 
+JobName = Query(default="", pattern=r"^\w{0,40}$")  # how the page calls this download, to be able to stop it
+
+
+@contextmanager
+def _asked_render(job: str, project_id: str, clip_index: int):
+    """A render the author waits for. Stopped with «Скасувати»: 409, the page that stopped it knows why."""
+    try:
+        with prepare.asked(job, project_id, clip_index) as one:
+            yield one
+    except prepare.Cancelled:
+        raise HTTPException(status_code=409, detail="Збірку скасовано.")
+
+
+@app.post("/api/renders/{job}/cancel")
+def cancel_render(job: str):
+    """«Скасувати» while a clip is being made: ffmpeg stops at once, the half-made file is removed."""
+    prepare.stop_asked(job[:40])
+    return {"status": "cancelled"}
+
+
 @app.get("/api/projects/{project_id}/clips/{clip_index}/download")
-def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, part: int = 0):
+def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, part: int = 0, job: str = JobName):
     """The 16:9 clip: lossless stream copy, or without its cut pauses (raw=1 always gives the untouched cut).
     part=1/2: that part of a long story."""
     _safe_project_output_dir(project_id)
     proj, target_clip = _get_project_and_clip(project_id, clip_index)
     target_clip = _part_clip(proj, target_clip, part)
-    output_slice_path, slice_filename = _ensure_clip_file(project_id, proj, target_clip, raw=raw)
+    with _asked_render(job, project_id, clip_index) as one:
+        output_slice_path, slice_filename = _ensure_clip_file(project_id, proj, target_clip, raw=raw, job=one)
     db.mark_downloaded(project_id, [clip_index], "16x9")
     return FileResponse(
         output_slice_path,
@@ -1946,14 +1969,14 @@ def _face_layout(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], fa
 def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool = False,
                      job: Optional["prepare.Job"] = None) -> tuple[str, str]:
     """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename).
-    job: this render is made in advance (backend/prepare.py), a download stops it."""
+    job: this render can be stopped (backend/prepare.py); one made in advance is stopped by any download."""
     path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
     if path.exists():
         return str(path), filename
-    if job:
+    if job and job.ahead:
         return _make_vertical(project_id, proj, clip, subs, title_only, job)
     with prepare.author(path):
-        return _make_vertical(project_id, proj, clip, subs, title_only, None)
+        return _make_vertical(project_id, proj, clip, subs, title_only, job)
 
 
 def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool,
@@ -2039,15 +2062,14 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
         music_now = {**opts["music"], "path": str(track)}
     caps = app_state.get_gpu_capabilities()
     t_wait = time.perf_counter()
-    with vertical_render.RENDER_LOCK:
-        if job:
-            job.check()
+    ahead = bool(job and job.ahead)
+    with (job.holding(vertical_render.RENDER_LOCK) if job else vertical_render.RENDER_LOCK):
         if not path.exists():
             waited = time.perf_counter() - t_wait
             detail = (f"clip {idx}, {layout.kind}, {float(clip['end_sec']) - float(clip['start_sec']):.0f} s, "
                       f"{'NVENC' if caps.has_nvenc else 'CPU'}" + (f", waited {waited:.0f} s for another render" if waited >= 1 else ""))
             with timings.step("render_9x16", detail), activity.running(
-                    "ahead" if job else "render", f"{'Готую наперед' if job else 'Збираю 9:16'} «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
+                    "ahead" if ahead else "render", f"{'Готую наперед' if ahead else 'Збираю 9:16'} «{clip.get('title') or 'кліп'}»", project_id=project_id, clip_index=idx) as task:
                 vertical_render.render_vertical(proj["source_path"], clip["start_sec"], clip["end_sec"], str(path), layout, ass,
                                                 has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                                 mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
@@ -2391,12 +2413,13 @@ async def upload_plate_image(project_id: str, file: UploadFile = File(...)):
 
 
 @app.post("/api/projects/{project_id}/clips/{clip_index}/vertical")
-def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False):
+def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False, job: str = JobName):
     """Renders the vertical clip (waits until done) so the download afterwards is instant."""
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
     try:
-        _, filename = _ensure_vertical(project_id, proj, clip, subs, title)
+        with _asked_render(job, project_id, clip_index) as one:
+            _, filename = _ensure_vertical(project_id, proj, clip, subs, title, job=one)
     except HTTPException:
         raise
     except Exception as e:
@@ -2406,11 +2429,12 @@ def render_vertical_clip(project_id: str, clip_index: int, subs: bool = True, pa
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical")
-def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False):
+def download_vertical_clip(project_id: str, clip_index: int, subs: bool = True, part: int = 0, title: bool = False, job: str = JobName):
     proj, clip = _get_project_and_clip(project_id, clip_index)
     clip = _part_clip(proj, clip, part)
     try:
-        path, filename = _ensure_vertical(project_id, proj, clip, subs, title)
+        with _asked_render(job, project_id, clip_index) as one:
+            path, filename = _ensure_vertical(project_id, proj, clip, subs, title, job=one)
     except HTTPException:
         raise
     except Exception as e:
@@ -2436,7 +2460,7 @@ def _job_view(job: Dict[str, Any]) -> Dict[str, Any]:
         part = next((t["percent"] or 0 for t in activity.snapshot() if t["kind"] in ("render", "ahead", "cut")
                      and t.get("project_id") == job["project_id"] and t.get("clip_index") == job["current_index"]), 0)
     percent = 100 if job["status"] == "completed" else min(99, int((job["done"] * 100 + part) / max(1, job["total"])))
-    return {**{k: v for k, v in job.items() if k != "file"}, "percent": percent}
+    return {**{k: v for k, v in job.items() if k not in ("file", "render")}, "percent": percent}
 
 
 def _clip_failure(c: Dict[str, Any], e: BaseException) -> Dict[str, Any]:
@@ -2451,14 +2475,14 @@ def _batch_error(failed: List[Dict[str, Any]]) -> str:
     return failed[0]["error"] if failed else ""
 
 
-def _vertical_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any], subs: bool) -> List[tuple]:
+def _vertical_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any], subs: bool, job: "prepare.Job") -> List[tuple]:
     """What one clip puts into the 9:16 archive: (name, file path)."""
-    return [(name, Path(path)) for path, name in (_ensure_vertical(project_id, proj, one, subs) for one in _story_parts(proj, c))]
+    return [(name, Path(path)) for path, name in (_ensure_vertical(project_id, proj, one, subs, job=job) for one in _story_parts(proj, c))]
 
 
-def _clean_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any]) -> List[tuple]:
+def _clean_zip_entries(project_id: str, proj: Dict[str, Any], c: Dict[str, Any], job: "prepare.Job") -> List[tuple]:
     """What one clip puts into the clean 16:9 archive: the video (a path) and its SRT (text)."""
-    path, name = _ensure_clip_file(project_id, proj, c)
+    path, name = _ensure_clip_file(project_id, proj, c, job=job)
     srt = subtitles_generator.generate_srt_for_clip(
         video_path=proj["source_path"], start_sec=c["start_sec"], end_sec=c["end_sec"], target_words_per_cue=3,
         cuts=_clip_cuts(c), mutes=_clip_mutes(c), star_ids=_star_ids(c),
@@ -2506,6 +2530,8 @@ def _run_zip(job_id: str, project_id: str, chosen: List[Dict[str, Any]], kind: s
                 job["current_index"] = c["clip_index"]
                 try:
                     items = entries(c)
+                except prepare.Cancelled:
+                    break
                 except Exception as e:  # noqa: BLE001 - the archive goes on without this clip
                     job["failed"].append(_clip_failure(c, e))
                 else:
@@ -2557,10 +2583,11 @@ def _start_zip(project_id: str, clips: List[int], kind: str, name_end: str, entr
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "project_id": project_id, "status": "running", "done": 0, "total": len(chosen),
                           "current": "", "current_index": None, "error": "", "file": "", "failed": [],
+                          "render": prepare.Job(project_id, None, [], ahead=False),
                           "filename": f"{(safe[:40].replace(' ', '_') or 'video')}_{len(chosen)}_{name_end}.zip"}
     threading.Thread(target=_run_zip, daemon=True, kwargs={
         "job_id": job_id, "project_id": project_id, "chosen": chosen, "kind": kind,
-        "entries": lambda c: entries(proj, c), "closing": (lambda made: closing(proj, made)) if closing else None}).start()
+        "entries": lambda c: entries(proj, c, _vjobs[job_id]["render"]), "closing": (lambda made: closing(proj, made)) if closing else None}).start()
     return _job_view(_vjobs[job_id])
 
 
@@ -2568,7 +2595,7 @@ def _start_zip(project_id: str, clips: List[int], kind: str, name_end: str, entr
 def start_vertical_zip(project_id: str, payload: VerticalZipRequest):
     """One archive of 9:16 videos, rendered when they are not ready yet."""
     return _start_zip(project_id, payload.clips, "vertical", "vertical",
-                      lambda proj, c: _vertical_zip_entries(project_id, proj, c, payload.subs))
+                      lambda proj, c, job: _vertical_zip_entries(project_id, proj, c, payload.subs, job))
 
 
 class CleanZipRequest(BaseModel):
@@ -2579,7 +2606,7 @@ class CleanZipRequest(BaseModel):
 def start_clean_zip(project_id: str, payload: CleanZipRequest):
     """One archive for editing: a clean 16:9 MP4 + SRT per clip and posts.txt with titles, captions and hashtags."""
     return _start_zip(project_id, payload.clips, "selected", "clips",
-                      lambda proj, c: _clean_zip_entries(project_id, proj, c),
+                      lambda proj, c, job: _clean_zip_entries(project_id, proj, c, job),
                       lambda proj, made: [("posts.txt", _posts_text(project_id, proj, made))])
 
 
@@ -2672,11 +2699,12 @@ def get_vertical_job(job_id: str):
 
 @app.post("/api/vertical-jobs/{job_id}/cancel")
 def cancel_vertical_job(job_id: str):
-    """«Зупинити» while an archive is being made: the clip in work is finished (it stays ready), the archive is dropped."""
+    """«Зупинити» while an archive is being made: the clip in work stops at once, the ones already made stay ready, the archive is dropped."""
     job = _vjobs.get(job_id)
     if not job:
         raise HTTPException(status_code=404, detail="Задачу не знайдено (сервер перезапускався?).")
     job["cancel"] = True
+    job["render"].cancel()
     return _job_view(job)
 
 

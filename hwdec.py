@@ -221,7 +221,7 @@ def run_decoding(build: Callable[[List[str]], List[str]], timeout: int, source: 
                  gpu_scale: bool = False, job: Any = None, **kw) -> subprocess.CompletedProcess:
     """Runs the ffmpeg command build(dec_args) (dec_args go right before the source's -i), with the best way to
     decode source first, then the next one if that run fails. Output is captured; kw goes to subprocess.run.
-    job (backend.prepare.Job): a render made in advance, runs with a low priority and can be stopped."""
+    job (backend.prepare.Job): a render that can be stopped."""
     proc = None
     gpu_failed_here = False
     cuda_failed_here = False

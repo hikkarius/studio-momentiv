@@ -79,7 +79,7 @@ def test_archive_download_marks_only_the_clips_inside(monkeypatch, tmp_path):
     made = tmp_path / "a.mp4"
     made.write_bytes(b"x")
 
-    def entries(pid, proj, c):
+    def entries(pid, proj, c, job):
         if c["clip_index"] == 2:
             raise RuntimeError("no")
         return [("a.mp4", made)]
