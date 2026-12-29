@@ -6,6 +6,7 @@
   --disk-vert: #c77dd6;
   --disk-tr: #4fb3a9;
   --disk-junk: #e0675a;
+  --disk-other: #a39a8c;
 }
 
 /* ── Hero additions ─────────────────────────────────────────────────────── */
@@ -47,6 +48,7 @@ textarea.hero-input { resize: none; line-height: 1.45; min-height: 46px; max-hei
 .settings-body[hidden] { display: none; }
 
 .set-grp { display: flex; flex-direction: column; gap: 10px; }
+.set-grp[hidden], .set-models[hidden] { display: none; }
 .set-grp > h4 { font-size: var(--fs-sm); letter-spacing: .08em; text-transform: uppercase; color: var(--text-muted); font-weight: 800; }
 .set-box { background: var(--bg-card-alt); border: 1px solid var(--border-color); border-radius: var(--r-lg); padding: 16px 18px; display: flex; flex-direction: column; gap: 14px; }
 .set-line { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
@@ -99,9 +101,9 @@ textarea.hero-input { resize: none; line-height: 1.45; min-height: 46px; max-hei
 .set-key-ic { width: 40px; height: 40px; border-radius: var(--r-md); display: grid; place-items: center; font-size: var(--fs-xl); font-weight: 800; background: rgb(var(--tint) / .1); color: var(--text-main); flex-shrink: 0; }
 .set-key-status .set-l b { font-size: var(--fs-lg); }
 .set-key-status[data-state="ok"] { border-color: var(--accent-emerald); background: rgb(var(--ok-rgb) / .10); }
-.set-key-status[data-state="ok"] .set-key-ic { background: var(--accent-emerald); color: var(--white); }
+.set-key-status[data-state="ok"] .set-key-ic { background: var(--ok-solid); color: var(--white); }
 .set-key-status[data-state="bad"], .set-key-status[data-state="none"] { border-color: var(--danger-text); background: rgb(var(--danger-rgb) / .10); }
-.set-key-status[data-state="bad"] .set-key-ic, .set-key-status[data-state="none"] .set-key-ic { background: var(--danger-text); color: var(--white); }
+.set-key-status[data-state="bad"] .set-key-ic, .set-key-status[data-state="none"] .set-key-ic { background: var(--danger-solid); color: var(--white); }
 .set-key-status[data-state="checking"] .set-key-ic { animation: set-pulse 1s ease-in-out infinite alternate; }
 @keyframes set-pulse { to { opacity: .4; } }
 .set-key { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -164,7 +166,7 @@ a.linkish { color: var(--orange-text); font-weight: 700; text-decoration: none; 
 .disk-done .dd-l b span { font-weight: 500; color: var(--text-muted); }
 .disk-done small { color: var(--text-muted); font-size: var(--fs-sm); }
 .dp-chip { align-self: flex-start; font-size: var(--fs-xs); font-weight: 700; border-radius: var(--r-pill); padding: 1px 8px; margin-top: 2px; }
-.dp-chip.done { color: var(--accent-emerald); background: rgb(var(--ok-rgb) / .12); }
+.dp-chip.done { color: var(--white); background: var(--ok-solid); }
 .dp-chip.left { color: var(--accent-amber); background: rgb(var(--accent-rgb) / .08); }
 .rm-dialog .modal-card { max-width: 560px; }
 .rm-lead { margin: 0; color: var(--text-muted); }

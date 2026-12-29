@@ -73,7 +73,7 @@ const Folders = (() => {
     const v = currentView();
     const unfiled = all.filter((p) => !folderOf(p)).length;
     const row = (key, label, count) =>
-      `<button type="button" class="fn-item${v === key ? " on" : ""}" data-v="${escapeHtml(key)}">${key === "ALL" || key === "NONE" ? "" : icon("folder")}<span class="fn-name">${escapeHtml(label)}</span><em>${count}</em></button>`;
+      `<button type="button" class="fn-item${v === key ? " on" : ""}" data-v="${escapeHtml(key)}" title="${escapeHtml(label)}">${key === "ALL" || key === "NONE" ? "" : icon("folder")}<span class="fn-name">${escapeHtml(label)}</span><em>${count}</em></button>`;
     let html = row("ALL", "Усі відео", all.length);
     if (list.length && unfiled) html += row("NONE", "Без папки", unfiled); // hidden while empty
     html += `<hr>`;
@@ -113,7 +113,13 @@ const Folders = (() => {
       if (b.dataset.a === "rename") startRename(f.id);
       else deleteFolder(f.id);
     });
-    m.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); closeFolderMenu(); dotsBtn.focus(); } });
+    m.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") { e.stopPropagation(); closeFolderMenu(); dotsBtn.focus(); return; }
+      if (e.key !== "ArrowDown" && e.key !== "ArrowUp") return;
+      e.preventDefault();
+      const items = [...m.querySelectorAll("button")]; // two items: both arrows go to the other one
+      items[(items.indexOf(e.target) + 1) % items.length].focus();
+    });
   }
 
   function startRename(id) {
@@ -328,6 +334,7 @@ const Folders = (() => {
     menu.innerHTML = `<button type="button" role="menuitem" data-m="__back">${icon("left")}Назад</button>${items}` +
       `<button type="button" role="menuitem" data-m="__new">${icon("plus")}Нова папка…</button>` +
       (cur ? `<button type="button" role="menuitem" data-m="__out">Прибрати з папки «${escapeHtml(nameOf(cur))}»</button>` : "");
+    Home.fitMenu(menu); // the list of folders is longer than the menu it replaced
     menu.querySelectorAll("button")[1]?.focus();
     menu.onclick = (e) => {
       const b = e.target.closest("button[data-m]");
