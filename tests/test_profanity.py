@@ -172,9 +172,9 @@ def _client(*answers):
 def test_ban_risk_parsed_and_prompt_has_what_was_found(monkeypatch):
     monkeypatch.setattr(ban_risk, "CANDIDATE_MODELS", ["m1", "m2"])
     fc = _client(RuntimeError("503 UNAVAILABLE"), GOOD)
-    r = ban_risk.assess("текст кліпу", "Заголовок", "Опис", ["#a"], "uk", {"swear": 2, "risky": 1, "words": ["сука"], "muted": True}, client=fc)
+    r = ban_risk.assess("текст кліпу", "Заголовок", "Опис", ["#a"], "uk", {"swear": 2, "risky": 1, "words": ["сука"], "muted": 3}, client=fc)
     assert r["score"] == 72 and r["level"] == "high" and r["label"] == "Високий" and r["reasons"][0]["topic"] == "Наркотики"
-    assert "сука" in fc.models.prompts[1] and "мат: 2" in fc.models.prompts[1]
+    assert "сука" in fc.models.prompts[1] and "мат: 2" in fc.models.prompts[1] and "заглушив слів: 3" in fc.models.prompts[1]
 
 
 def test_ban_risk_score_is_clamped_and_level_derived():

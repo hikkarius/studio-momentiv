@@ -97,6 +97,47 @@ def test_topics_are_chosen_on_step_1_and_count_on_step_2(page, studio, project, 
     assert not page.errors
 
 
+def test_a_changed_clip_asks_for_a_new_score(page, studio, project, transcript, monkeypatch):
+    """The score is about the clip as it was: after silencing a word or a new title the card says so, and the new request reads the new clip."""
+    import ban_risk
+    asked, scores = [], [80, 20, 25]
+
+    def assess(text, title, caption, tags, lang, found, subtitles=""):
+        asked.append((text, title))
+        s = scores.pop(0)
+        return {"score": s, "level": "high" if s > 60 else "low", "label": "Високий" if s > 60 else "Низький", "summary": "", "reasons": [], "advice": ""}
+    monkeypatch.setattr(ban_risk, "assess", assess)
+    a = kept_start()
+    transcript([(a + 0.2, a + 0.6, "Добре"), (a + 3, a + 3.5, "кокаїн")])
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], ban_risk={}, vertical_opts={"frame": "auto", "hook": True, "hook_text": "Було"})
+    open_check(page, studio)
+    risk = page.locator("#vxRisk")
+    risk.locator("[data-a='risk']").click()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.high')")
+    page.wait_for_timeout(800)  # the saved clip comes back from the server: still the same clip
+    assert "Кліп змінено" not in risk.inner_text()
+
+    row(page, 0).locator("button").click()
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('Кліп змінено')")
+    risk.locator("[data-a='risk']").click()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.low')")
+    assert "було 80" in risk.inner_text()
+
+    page.click("#vxTabs button[data-t='hook']")
+    page.evaluate("Vertical.setTitle('Стало')")
+    page.click("#vxTabs button[data-t='post']")
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('Кліп змінено')")
+    risk.locator("[data-a='risk']").click()  # at once: the title may still be on its way to the server
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('було 20')")
+    assert asked == [("Добре кокаїн", "Було"), ("Добре [без звуку]", "Було"), ("Добре [без звуку]", "Стало")]
+    page.reload()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.low')")
+    page.wait_for_timeout(800)
+    assert "Кліп змінено" not in risk.inner_text()
+    assert not page.errors
+
+
 def test_text_under_the_app_buttons(page, studio, project):
     first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
     db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"frame": "auto", "hook": True, "hook_text": "Заголовок", "hook_full": True, "hook_pos": 4})

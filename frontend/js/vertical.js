@@ -2411,5 +2411,5 @@ const Vertical = (() => {
   /** A new text of the title on the video (the tab «Перевірка» stars it out); Ctrl+Z brings the old one back. */
   function setTitle(text) { if (st.opts) setOpt("hook_text", text); }
 
-  return { setTitle, paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => { paintPick(); paintReady(); }, pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, tplPrev: (...a) => tplPrev(...a) };
+  return { setTitle, flush, paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => { paintPick(); paintReady(); }, pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, tplPrev: (...a) => tplPrev(...a) };
 })();

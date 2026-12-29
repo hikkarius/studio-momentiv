@@ -19,21 +19,42 @@ function ClipCheck(E) {
   const icon = (id) => `<svg class="i" aria-hidden="true"><use href="#${id}"/></svg>`;
 
   // ─── «Ризик бану» ───
+  const vxOpts = (c) => (typeof Vertical !== "undefined" && Vertical.state().opts) || c.vertical_opts || {};
+  /** The title the viewer sees on the video, "" when it is switched off. */
+  const shownTitle = (c) => { const o = vxOpts(c); return o.hook ? o.hook_text || c.title || "" : ""; };
+  /** A fingerprint of everything the AI reads: with another one the saved score is about an older clip. */
+  function stateOf(c) {
+    const r = (list) => list.map(([a, b]) => [Number(a).toFixed(2), Number(b).toFixed(2)]);
+    const text = JSON.stringify([r([[c.start_sec, c.end_sec]]), r(E.cutsOf(c)), r(E.mutesOf(c)), shownTitle(c), c.caption || "", c.hashtags || [],
+      Object.entries(vxOpts(c).edits || {}).filter(([, e]) => e && ("w" in e || e.s)).map(([id, e]) => [id, e.w, !!e.s]).sort()]);
+    let h = 5381;
+    for (let i = 0; i < text.length; i++) h = ((h * 33) ^ text.charCodeAt(i)) >>> 0;
+    return `${h.toString(36)}-${text.length}`;
+  }
+  const outdated = (c) => !!(c.ban_risk && c.ban_risk.score != null && c.ban_risk.state && c.ban_risk.state !== stateOf(c));
+  const WHERE = { subtitles: "у субтитрах", title: "у заголовку", post: "в описі" };
+  let riskDrawn = "";   // the clip and whether its score is outdated, as drawn
   function renderRisk() {
     const c = clip(), el = $("vxRisk");
     if (!c || !el) return;
     const r = c.ban_risk && c.ban_risk.score != null ? c.ban_risk : null;
-    const again = icon("i-refresh") + (r ? "Ще раз" : "Оцінити");
+    const old = outdated(c), again = icon("i-refresh") + (r && !old ? "Ще раз" : "Оцінити");
+    riskDrawn = `${c.clip_index}:${old}`;
+    if (old) {
+      const s = Math.max(0, Math.min(100, Number(r.score) || 0));
+      el.innerHTML = `<div class="vx-risk-h"><div class="vx-dial old" style="--v:${Math.max(3, s)}" role="img" aria-label="Стара оцінка ${s} зі 100"><span>${s}</span></div><div><b>Кліп змінено</b><p>Ця оцінка була до змін. Натисни «Оцінити», щоб побачити нову.</p></div>${btn("risk", again)}</div>`;
+      return;
+    }
     if (!r) {
       el.innerHTML = `<div class="vx-risk-h"><div class="vx-dial">${icon("i-shield")}</div><div><b>Ризик бану</b><p>ШІ прочитає текст кліпу, заголовок і хештеги та скаже, чи не різатимуть охоплення.</p></div>${btn("risk", again)}</div>`;
       return;
     }
     const score = Math.max(0, Math.min(100, Number(r.score) || 0));
-    const reasons = (r.reasons || []).map((x) => `<li><b>${esc(x.topic)}</b>${x.quote ? ` «${esc(x.quote)}»` : ""}: ${esc(x.why)}${x.fix ? ` <i>→ ${esc(x.fix)}</i>` : ""}</li>`).join("");
+    const reasons = (r.reasons || []).map((x) => `<li><b>${esc(x.topic)}</b>${WHERE[x.where] ? ` ${WHERE[x.where]}` : ""}${x.quote ? ` «${esc(x.quote)}»` : ""}: ${esc(x.why)}${x.fix ? ` <i>→ ${esc(x.fix)}</i>` : ""}</li>`).join("");
     const key = `${c.clip_index}:${score}`, open = more && more.key === key ? more.open : r.level !== "low";
     const has = reasons || r.advice;
     el.innerHTML = `<div class="vx-risk-h"><div class="vx-dial ${esc(r.level)}" style="--v:${Math.max(3, score)}" role="img" aria-label="Ризик ${score} зі 100"><span>${score}</span></div>
-        <div><b>Ризик бану ${esc(String(r.label || r.level).toLowerCase())}</b>${r.summary ? `<p>${esc(r.summary)}</p>` : ""}</div>${btn("risk", again)}</div>`
+        <div><b>Ризик бану ${esc(String(r.label || r.level).toLowerCase())}</b>${r.before != null && r.before !== r.score ? `<small>було ${esc(String(r.before))}</small>` : ""}${r.summary ? `<p>${esc(r.summary)}</p>` : ""}</div>${btn("risk", again)}</div>`
       + (has ? `<button type="button" class="vx-fold-b" data-a="more" aria-expanded="${open}"><span class="vx-chev" aria-hidden="true">${icon("i-chev")}</span><span><b>Чому і що зробити</b></span></button>` : "")
       + (has && open ? `${reasons ? `<ul>${reasons}</ul>` : ""}${r.advice ? `<p class="adv"><b>Що зробити:</b> ${esc(r.advice)}</p>` : ""}<div class="ed-small">Це порада, не гарантія: правила платформ змінюються.</div>` : "");
   }
@@ -43,7 +64,11 @@ function ClipCheck(E) {
     if (!c) return;
     if (b) { b.disabled = true; b.textContent = "ШІ читає…"; }
     try {
-      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/ban-risk`, { method: "POST" });
+      await E.settled(); // the server must already have the last edits
+      const state = stateOf(c);
+      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/ban-risk`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ title: shownTitle(c), state }),
+      });
       c.ban_risk = d.risk;
     } catch (e) { toast(e.message, true); }
     if (clip() === c) renderRisk();
@@ -76,8 +101,7 @@ function ClipCheck(E) {
 
   /** The title on the video is asked about once for every new text; no row while it has nothing to star out. */
   function titleRow(c) {
-    const o = (typeof Vertical !== "undefined" && Vertical.state().opts) || {};
-    const text = o.hook ? o.hook_text || c.title || "" : "";
+    const text = shownTitle(c);
     if (!text || !st.wordsLang) return null;
     const ask = { text, lang: st.wordsLang.lang, topics: E.muteTopics() }, key = JSON.stringify(ask);
     if (title.key !== key) {
@@ -117,6 +141,7 @@ function ClipCheck(E) {
   function renderChecks() {
     const c = clip(), el = $("vxChecks");
     if (!c || !el || !shown()) return;
+    if (riskDrawn && riskDrawn !== `${c.clip_index}:${outdated(c)}` && !$("vxRisk").querySelector("button:disabled")) renderRisk();
     const html = [wordsRow(c), titleRow(c), zoneRow(c), startRow(c), lengthRow(c)].filter(Boolean).map(([s, t, d, b]) =>
       `<div class="vx-ck ${s}" role="listitem"><i aria-hidden="true">${s === "ok" ? "✓" : s === "bad" ? "!" : "·"}</i><div><b>${t}</b>${d ? `<small>${d}</small>` : ""}</div>${b || ""}</div>`).join("");
     if (html === drawn && el.childElementCount) return; // a button under the mouse must not be replaced for nothing

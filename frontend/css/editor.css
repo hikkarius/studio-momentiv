@@ -2188,6 +2188,8 @@
 .vx-dial { --c: var(--ed-line); position: relative; flex: none; width: 76px; height: 76px; border-radius: 50%; display: grid; place-items: center; background: conic-gradient(var(--c) calc(var(--v, 0) * 1%), var(--ed-line) 0); }
 .vx-dial::before { content: ""; position: absolute; inset: 7px; border-radius: 50%; background: var(--ed-panel2); }
 .vx-dial > * { position: relative; font: 800 var(--fs-2xl)/1 var(--ed-sans); color: var(--ed-fg); }
+.vx-dial.old > * { color: var(--ed-muted); }
+.vx-risk-h small { display: block; margin: -1px 0 3px; font: 600 var(--fs-sm) var(--ed-sans); color: var(--ed-muted); }
 .vx-dial .i { width: 28px; height: 28px; color: var(--ed-muted); }
 .vx-dial.low { --c: var(--ok); } .vx-dial.medium { --c: var(--warn); } .vx-dial.high { --c: var(--danger); }
 .vx-fold-b { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; }

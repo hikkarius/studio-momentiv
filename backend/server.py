@@ -35,7 +35,6 @@ import name_fixer
 import active_speaker
 import pauses
 import profanity
-import swear_lists
 import subtitles_generator
 import reactions
 import streamer
@@ -1223,26 +1222,55 @@ def star_out_text(payload: SwearTextRequest):
     return {"text": text, "words": words}
 
 
-@app.post("/api/projects/{project_id}/clips/{clip_index}/ban-risk")
-def clip_ban_risk(project_id: str, clip_index: int):
-    """AI score (0–100) of how likely the clip is to be limited or banned, with short reasons; stored on the clip."""
-    proj, clip = _get_project_and_clip(project_id, clip_index)
+class BanRiskRequest(BaseModel):
+    title: Optional[str] = Field(default=None, max_length=300)  # the title on the video now, "" = not shown; None = what is saved
+    state: str = Field(default="", max_length=64)  # the page's fingerprint of the clip: it tells an old score from a current one
+
+
+def _clip_as_published(proj: Dict[str, Any], clip: Dict[str, Any], words: List[Dict[str, Any]], lang: str) -> Dict[str, Any]:
+    """What the viewer hears and reads in the clip now: without the cut pieces, silenced words marked, subtitles with the edits."""
     start, end = float(clip["start_sec"]), float(clip["end_sec"])
+    cuts, mutes = _clip_cuts(clip), _clip_mutes(clip)
+
+    def stays(a: float, b: float) -> bool:
+        mid = (a + b) / 2
+        return start <= mid <= end and not any(x <= mid <= y for x, y in cuts)
+    kept = [w for w in words if str(w.get("word", "")).strip() and stays(float(w.get("start", -1)), float(w.get("end", -1)))]
+    heard, loud, silent = [], [], 0
+    for w in profanity.mask_caption_words(kept, mutes):
+        text = str(w["word"]).strip()
+        if w.get("muted"):
+            silent += 1
+            heard.append(ban_risk.SILENT)
+            continue
+        heard.append(text)
+        hit = profanity.find(text, lang)
+        if hit:
+            loud.append((text, hit[0]))
+    shown = [str(w["word"]) for w in _clip_caption_words(proj, clip, clip.get("vertical_opts") or {}) if stays(start + w["start"], start + w["end"])]
+    kinds = [kind for _, kind in loud]
+    return {"heard": " ".join(heard), "subtitles": "" if shown == heard else " ".join(shown),
+            "found": {"swear": kinds.count("swear"), "risky": kinds.count("risky"), "words": [t for t, _ in loud][:20], "muted": silent}}
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/ban-risk")
+def clip_ban_risk(project_id: str, clip_index: int, payload: BanRiskRequest = BanRiskRequest()):
+    """AI score (0–100) of how likely the clip, as it is now, is to be limited or banned, with short reasons; stored on the clip."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
     cached = load_transcript_cache(proj["source_path"], any_model=True)
-    words = cached[1] if cached else []
     lang = (cached[2] if cached else "") or "uk"
-    text = title_ideas.clip_text_from_words(words, start, end)
-    flagged = profanity.find_flagged(words, start, end, lang, list(swear_lists.TOPICS))
-    labels = [str(w.get("word", "")).strip() for w in words
-              if start <= float(w.get("start", -1)) <= end and profanity.classify(w.get("word"), lang)]
-    found = {"swear": sum(1 for m in flagged if m[2] == "swear"), "risky": sum(1 for m in flagged if m[2] == "risky"),
-             "words": labels[:20], "muted": bool(_clip_mutes(clip))}
+    now = _clip_as_published(proj, clip, cached[1] if cached else [], lang)
+    title = payload.title
+    if title is None:
+        opts = clip.get("vertical_opts") or {}
+        title = str(opts.get("hook_text") or clip.get("title") or "") if opts.get("hook") else ""
     try:
-        result = ban_risk.assess(text, str(clip.get("title") or ""), str(clip.get("caption") or ""),
-                                 clip.get("hashtags") or [], lang, found)
+        result = ban_risk.assess(now["heard"], title, str(clip.get("caption") or ""), clip.get("hashtags") or [], lang, now["found"],
+                                 subtitles=now["subtitles"])
     except ban_risk.BanRiskError as e:
         raise HTTPException(status_code=503, detail=str(e))
-    result["found"] = found
+    before = (clip.get("ban_risk") or {}).get("score")
+    result.update(found=now["found"], state=payload.state, **({"before": before} if before is not None else {}))
     updated = db.update_clip_fields(project_id, clip_index, ban_risk=result)
     return {"risk": result, "clip": updated}
 

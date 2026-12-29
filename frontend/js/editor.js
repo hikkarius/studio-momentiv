@@ -2761,9 +2761,11 @@ const Editor = (() => {
     commit(c, MUTE_LABEL);
     if (clip() === c) { renderTrack(); renderPauses(); }
     try {
-      const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
+      const sent = api(`/api/projects/${pid()}/clips/${c.clip_index}`, {
         method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mutes, mutes_off: false }),
       });
+      st.muteSave = sent.catch(() => null);
+      const d = await sent;
       c.mutes = d.clip.mutes;
       if (msg) toast(msg);
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -2831,8 +2833,14 @@ const Editor = (() => {
     else saveMutes(c, [...cur, [Math.max(c.start_sec, wordCore(w)[0]), Math.min(c.end_sec, wordCore(w)[1]), "own"]].sort((x, y) => x[0] - y[0]), "");
   }
 
+  /** Everything changed a moment ago has reached the server. */
+  async function settled() {
+    if (typeof Vertical !== "undefined") await Vertical.flush();
+    await Promise.all([st.patching, st.histSave, st.muteSave]);
+  }
+
   /** The tab «Перевірка» (clip_check.js): the ban risk and the clip's own checks. */
-  const Check = ClipCheck({ $, st, clip, pid, api, esc, toast, fmtS, fmt, durLabel, playLen, cutsOf, mutesOf, savedMutes, saveMutes, wordCore, muteTopics, setMode: (m) => setMode(m) });
+  const Check = ClipCheck({ $, st, clip, pid, api, esc, toast, fmtS, fmt, durLabel, playLen, cutsOf, mutesOf, savedMutes, saveMutes, wordCore, muteTopics, settled, setMode: (m) => setMode(m) });
 
   /** What each tempo would cut in this clip (one request, nothing saved): shown on the tempo buttons. */
   const previewKey = (c) => `${pid()}:${c.clip_index}:${c.start_sec}:${c.end_sec}:${JSON.stringify(removedPieces(c))}`; // a deleted piece takes its pauses along
