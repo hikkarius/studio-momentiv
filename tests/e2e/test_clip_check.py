@@ -8,7 +8,7 @@ from backend import db
 
 from .conftest import PROJECT_ID, expect_saved
 from .test_step2_layout import open_step2
-from .test_ui import clip, wait_for
+from .test_ui import clip, open_editor, pop_click, wait_for
 
 
 @pytest.fixture
@@ -58,12 +58,133 @@ def test_dangerous_words_are_found_and_silenced(page, studio, project, transcrip
 
 def test_silent_start_and_a_language_the_list_does_not_know(page, studio, project, transcript):
     a = kept_start()
-    transcript([(a + 4, a + 4.5, "Guten"), (a + 5, a + 5.5, "Tag")], "de")
+    transcript([(a + 4, a + 4.5, "Goede"), (a + 5, a + 5.5, "dag")], "nl")
     open_check(page, studio)
     assert "Слова цією мовою не перевіряю" in row(page, 0).inner_text() and "ok" not in row(page, 0).get_attribute("class")
     assert "Тиша на початку 4,0 с" in row(page, 2).inner_text()
     row(page, 2).locator("button").click()
     assert page.locator("#edTrack").is_visible()
+    assert not page.errors
+
+
+def test_the_title_on_the_video_is_starred_out_by_a_button(page, studio, project, transcript):
+    a = kept_start()
+    transcript([(a + 0.2, a + 0.6, "Dobrze")], "pl")
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"frame": "auto", "hook": True, "hook_text": "Kurwa, co za dzień"})
+    idx = open_check(page, studio)
+    page.wait_for_function("document.querySelector('#vxChecks').textContent.includes('Небезпечне в заголовку')")
+    page.click("#vxChecks button[data-a='star']")
+    assert wait_for(page, lambda: clip(idx)["vertical_opts"].get("hook_text") == "K***a, co za dzień")
+    page.wait_for_function("!document.querySelector('#vxChecks').textContent.includes('Небезпечне в заголовку')")
+    page.keyboard.press("Control+z")
+    assert wait_for(page, lambda: clip(idx)["vertical_opts"].get("hook_text") == "Kurwa, co za dzień")
+    assert not page.errors
+
+
+def test_undo_and_redo_go_through_silence_and_title_in_order(page, studio, project, transcript):
+    """«Заглушити», then «Зірочками»: Ctrl+Z twice and Ctrl+Shift+Z twice bring back both, whichever came first."""
+    a = kept_start()
+    transcript([(a + 0.2, a + 0.6, "Добре"), (a + 3, a + 3.5, "сука")])
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    was, starred = "Сука, що це", "С**а, що це"
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], vertical_opts={"frame": "auto", "hook": True, "hook_text": was})
+    idx = open_check(page, studio)
+
+    def is_now(mutes, title):
+        assert wait_for(page, lambda: (len(clip(idx)["mutes"] or []), clip(idx)["vertical_opts"].get("hook_text")) == (mutes, title)), (mutes, title)
+        page.wait_for_timeout(500)  # the clip that comes back from the server is on the screen
+    mute, star = "#vxChecks button[data-a='mute']", "#vxChecks button[data-a='star']"
+    for one, other, half in ((mute, star, (1, was)), (star, mute, (0, starred))):
+        page.wait_for_selector(star)
+        page.click(one)
+        is_now(*half)
+        page.click(other)
+        is_now(1, starred)
+        page.keyboard.press("Control+z")
+        is_now(*half)
+        page.keyboard.press("Control+z")
+        is_now(0, was)
+        page.keyboard.press("Control+Shift+z")
+        is_now(*half)
+        page.keyboard.press("Control+Shift+z")
+        is_now(1, starred)
+        page.keyboard.press("Control+z")
+        is_now(*half)
+        page.keyboard.press("Control+z")
+        is_now(0, was)
+    assert not page.errors
+
+
+def test_undo_after_the_search_for_swearing_on_step_1(page, studio, project, transcript):
+    """One mark taken off after «Заглушити мат»: Ctrl+Z brings back that mark, not the time before the search."""
+    a = min(c["start_sec"] for c in db.get_candidate_clips(PROJECT_ID) if c["clip_index"] == 2)
+    transcript([(a + 1, a + 1.5, "сука"), (a + 3, a + 3.5, "блять"), (a + 5, a + 5.5, "нахуй")])
+    open_editor(page, studio)
+    pop_click(page, "#edMuteBar button[data-a='mdetect']")
+    assert wait_for(page, lambda: len(clip(2)["mutes"]) == 3)
+    page.keyboard.press("Escape")
+    page.locator("#edTrack .mu[data-k='1']").click(force=True)
+    assert wait_for(page, lambda: len(clip(2)["mutes"]) == 2)
+    for keys, left in (("Control+z", 3), ("Control+z", 0), ("Control+Shift+z", 3), ("Control+Shift+z", 2)):
+        page.keyboard.press(keys)
+        assert wait_for(page, lambda: len(clip(2)["mutes"] or []) == left), (keys, left)
+    assert not page.errors
+
+
+def test_topics_are_chosen_on_step_1_and_count_on_step_2(page, studio, project, transcript):
+    """The chips under «Делікатні теми»: a topic switched off is neither silenced on step 1 nor reported in «Перевірка»."""
+    a = min(c["start_sec"] for c in db.get_candidate_clips(PROJECT_ID) if c["clip_index"] == 2)
+    transcript([(a + 1, a + 1.5, "Mierda"), (a + 3, a + 3.5, "cocaína"), (a + 5, a + 5.5, "pistola")], "es")
+    open_editor(page, studio)
+    pop_click(page, "#edMuteBar button[data-t='weapons']")
+    assert page.get_attribute("#edMuteBar button[data-t='weapons']", "aria-pressed") == "false"
+    assert page.get_attribute("#edMuteBar button[data-t='war']", "aria-pressed") == "false"
+    pop_click(page, "#edMuteBar button[data-a='mdetect']")
+    assert wait_for(page, lambda: [m[2] for m in clip(2)["mutes"]] == ["swear", "risky"])
+    pop_click(page, "#edMuteBar button[data-a='mrisky']")
+    assert page.locator("#edMuteBar .edp-tags").count() == 0  # no topics to choose while they are off
+    assert not page.errors
+
+
+def test_a_changed_clip_asks_for_a_new_score(page, studio, project, transcript, monkeypatch):
+    """The score is about the clip as it was: after silencing a word or a new title the card says so, and the new request reads the new clip."""
+    import ban_risk
+    asked, scores = [], [80, 20, 25]
+
+    def assess(text, title, caption, tags, lang, found, subtitles=""):
+        asked.append((text, title))
+        s = scores.pop(0)
+        return {"score": s, "level": "high" if s > 60 else "low", "label": "Високий" if s > 60 else "Низький", "summary": "", "reasons": [], "advice": ""}
+    monkeypatch.setattr(ban_risk, "assess", assess)
+    a = kept_start()
+    transcript([(a + 0.2, a + 0.6, "Добре"), (a + 3, a + 3.5, "кокаїн")])
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], ban_risk={}, vertical_opts={"frame": "auto", "hook": True, "hook_text": "Було"})
+    open_check(page, studio)
+    risk = page.locator("#vxRisk")
+    risk.locator("[data-a='risk']").click()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.high')")
+    page.wait_for_timeout(800)  # the saved clip comes back from the server: still the same clip
+    assert "Кліп змінено" not in risk.inner_text()
+
+    row(page, 0).locator("button").click()
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('Кліп змінено')")
+    risk.locator("[data-a='risk']").click()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.low')")
+    assert "було 80" in risk.inner_text()
+
+    page.click("#vxTabs button[data-t='hook']")
+    page.evaluate("Vertical.setTitle('Стало')")
+    page.click("#vxTabs button[data-t='post']")
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('Кліп змінено')")
+    risk.locator("[data-a='risk']").click()  # at once: the title may still be on its way to the server
+    page.wait_for_function("document.querySelector('#vxRisk').textContent.includes('було 20')")
+    assert asked == [("Добре кокаїн", "Було"), ("Добре [приховано]", "Було"), ("Добре [приховано]", "Стало")]
+    page.reload()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.low')")
+    page.wait_for_timeout(800)
+    assert "Кліп змінено" not in risk.inner_text()
     assert not page.errors
 
 

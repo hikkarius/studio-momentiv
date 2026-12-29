@@ -1360,8 +1360,11 @@ const Vertical = (() => {
   const uh = { undo: [], redo: [], last: null, t: 0, timer: null };
   const clone = (x) => JSON.parse(JSON.stringify(x));
   const uhSnap = () => ({ o: clone(st.opts), c: clone(secCuts()), l: null });
-  function uhReset() {
+  function uhReset(keep) {
     clearTimeout(uh.timer); uh.timer = null;
+    const key = `${ctx.pid()}:${ctx.clip()?.clip_index}`, same = keep && uh.key === key && !!st.opts;
+    uh.key = key;
+    if (same) { uh.last = JSON.stringify(uhSnap()); return; }
     uh.undo = []; uh.redo = []; uh.t = 0;
     uh.last = st.opts ? JSON.stringify(uhSnap()) : null;
     renderHist();
@@ -1378,7 +1381,7 @@ const Vertical = (() => {
     const keys = Object.keys(next.o).filter((k) => JSON.stringify(next.o[k]) !== JSON.stringify(prev.o[k])).sort().join() + (JSON.stringify(next.c) !== JSON.stringify(prev.c) ? ",cuts" : "");
     // only a drag in progress (button held) joins the previous step; separate clicks are always separate steps
     if (!uh.undo.length || !uh.down || now - uh.t > 500 || uh.keys !== keys) {
-      uh.undo.push(JSON.parse(uh.last));
+      uh.undo.push({ ...JSON.parse(uh.last), at: now });
       if (uh.undo.length > 100) uh.undo.shift();
     }
     uh.t = now;
@@ -1394,8 +1397,8 @@ const Vertical = (() => {
     uhNote();
     const from = back ? uh.undo : uh.redo, to = back ? uh.redo : uh.undo;
     if (!from.length || !st.opts) return false;
-    to.push(JSON.parse(uh.last));
     const s = from.pop(), wasFrame = st.opts.frame;
+    to.push({ ...JSON.parse(uh.last), at: s.at });
     st.opts = s.o;
     st.secCuts = s.c;
     st.half = {}; st.live = null; st.secKey = ""; st.focusKey = "";
@@ -1420,6 +1423,13 @@ const Vertical = (() => {
     renderHist();
     ctx.toast(back ? "↶ Скасовано" : "↷ Повернуто");
     return true;
+  }
+  /** Ctrl+Z / Ctrl+Y goes through the look of the clip and the words silenced in «Перевірка» in the order they were made. */
+  function stepGo(back) {
+    uhNote();
+    const top = (back ? uh.undo : uh.redo).slice(-1)[0], mute = Editor.muteStep(back);
+    if (mute !== null && (!top || (back ? mute >= top.at : mute <= top.at))) return Editor.muteKey(back);
+    return uhGo(back);
   }
   // (more of «Кадр по секундах»: who is shown, second by second: frontend/js/vx/seconds.js)
   const fmtT = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); const x = s - m * 60; return `${m}:${x < 10 ? "0" : ""}${x.toFixed(1).replace(".", ",")}`; }; // Ukrainian decimal comma
@@ -1890,7 +1900,8 @@ const Vertical = (() => {
   }
   // ─── Public ────────────────────────────────────────────────────────────────
   /** Called when the selected clip changes or its bounds change. */
-  function onClip() {
+  /** sound: only the silenced words of the open clip changed, so the steps of Ctrl+Z stay. */
+  function onClip(sound = false) {
     const c = ctx && ctx.clip();
     if (!c) return;
     flush();
@@ -1907,7 +1918,7 @@ const Vertical = (() => {
     laneClose();
     if (st.streamPid !== ctx.pid()) { st.stream = null; st.streamPid = ""; }
     st.live = null;
-    uhReset();
+    uhReset(sound === true);
     autoStream();
     if (resetClean) resetClean();
     $("vxWedit").hidden = true;
@@ -2135,7 +2146,7 @@ const Vertical = (() => {
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       const redo = e.code === "KeyY" || e.shiftKey;
-      if (uhGo(!redo) || Editor.shapeKey(!redo) || Editor.muteKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
+      if (stepGo(!redo) || Editor.shapeKey(!redo)) { e.preventDefault(); e.stopImmediatePropagation(); }
     }, true);
     // «Скинути до початкового»: everything the user tuned on top of the chosen style goes back to how the style looks by default
     const RESET_KEYS = {
@@ -2408,5 +2419,8 @@ const Vertical = (() => {
   function onTab(t) { if (st.tsel && TEXT_EL[st.tsel][3] !== t) selectText(null); }
 
   // parts of tabs exist only after attach(): reach them through wrappers
-  return { paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => { paintPick(); paintReady(); }, pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, tplPrev: (...a) => tplPrev(...a) };
+  /** A new text of the title on the video (the tab «Перевірка» stars it out); Ctrl+Z brings the old one back. */
+  function setTitle(text) { if (st.opts) setOpt("hook_text", text); }
+
+  return { setTitle, flush, paintRange: (...a) => paintRange(...a), normMarks: (...a) => normMarks(...a), secSegs: (...a) => secSegs(...a), attach, onClip, onShow, onHookPane: (...a) => onHookPane(...a), onTab, paintPick: () => { paintPick(); paintReady(); }, pickState: (s) => pickState(s), pickMenu: (e, c) => pickMenu(e, c), state, tabKeys: TAB_KEYS, plan: () => st.plan && st.plan.layout, twin, tplPrev: (...a) => tplPrev(...a) };
 })();

@@ -2,16 +2,20 @@
 profanity.py — swear words and platform-risky words in a clip: find them, mute them, mask them in captions.
 
 Whisper gives every word its own time. A flagged word becomes a «mute»: [start, end, kind] in absolute video
-seconds, kind = "swear" (мат) | "risky" (drugs, killing… the things TikTok and YouTube punish) | "own"
+seconds, kind = "swear" (мат) | "risky" (a delicate topic: drugs, killing… what TikTok and YouTube punish) | "own"
 (marked by hand). The mutes live on the clip like the pause cuts do, with an on/off switch, and the sound is
 silenced (not cut) on the final timeline, so the picture and the subtitles stay in step.
+The words themselves, by language and topic, are in swear_lists.py.
 """
 from __future__ import annotations
 
 import hashlib
 import re
 import unicodedata
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from functools import lru_cache
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
+
+import swear_lists
 
 Mute = Tuple[float, float, str]
 KINDS = ("swear", "risky", "own")
@@ -20,85 +24,79 @@ PAD_AFTER = 0.08
 MIN_LEN = 0.12
 KEEP_EDGE = 0.13  # a muted word keeps only a hint of its start and end (13% each): the middle goes, the word is still guessable
 
-# Words are matched whole, in a flattened alphabet (see _norm): і ї ы → и, є э ё → е, ґ → г, no apostrophes.
-_SWEAR = [
-    r"(?:на|по|до|за|о|от|вы|ни|пере|под|при|роз|раз|разъ|ху)?ху(?:й|я|е|ю|и|ев|ил|ил)\w*",  # хуй, нахуй, хуйня, хуєсос
-    r"\w{0,3}пизд\w*",
-    r"(?:за|по|на|от|вы|объ|у|до|про|раз|рас|под|при|пере|об|ото|с)?(?:е|йи)б(?:а|о|у|и|л|н|т|ш)\w*",  # ебать, заїбав, ебаный, ебу
-    r"бля(?:д\w*|т|ха|х)?",
-    r"су(?:ка|ки|ку|ко|ке|кой|чка|чки|чку|чий|чье|чьи|чара|чары)", r"сучар\w*",
-    r"муда(?:к|ки|ка|ков|кам|ком|ку|чь\w*)", r"мудил\w*", r"мудоз\w*",
-    r"залуп\w*", r"гандон\w*", r"гондон\w*", r"шлюх\w*", r"курв\w*", r"шалав\w*",
-    r"пидор\w*", r"пидар\w*", r"педик\w*", r"пидрил\w*",
-    r"говн\w*", r"гавн\w*", r"дерьм\w*", r"срат\w*", r"срак\w*", r"сран\w*",
-    r"жоп\w*", r"дроч\w*", r"ублюд\w*", r"мраз\w*", r"сволоч\w*", r"сволот\w*", r"падл\w*",
-    r"(?:на|по|за|ни|о|от)?хер(?:ня\w*|ов\w*|а|у|ом|ачи\w*|ить|ит|ну\w*)?", r"трах(?:ать|аю\w*|нул\w*|нуть|ну\w*)",
-    r"чмо", r"чмош\w*",
-    # English
-    r"f+u+c+k\w*", r"motherf\w*", r"shit(?:s|ty|ting|head|hole|ter|ted)?", r"bullshit\w*", r"bitch\w*", r"cunt\w*",
-    r"asshole\w*", r"dickhead\w*", r"whore\w*", r"slut\w*", r"nigg(?:er|a)\w*", r"fag(?:got)?s?", r"bastards?",
-    r"pussy", r"wanker\w*",
-]
-_RISKY = [
-    r"вбив\w*", r"вбил\w*", r"убил\w*", r"вбит\w*", r"вбий\w*", r"вбиств\w*", r"убий\w*", r"убит\w*", r"убив\w*", r"убиват\w*", r"убью", r"убьют",
-    r"самогубств\w*", r"самоубийств\w*", r"су(?:й)?ицид\w*",
-    r"наркот\w*", r"наркоман\w*", r"геро(?:й)?ин\w*", r"кокаин\w*", r"амфетамин\w*", r"метамфетамин\w*", r"фентанил\w*",
-    r"марихуан\w*", r"каннабис\w*", r"канабис\w*", r"гашиш\w*", r"спайс\w*", r"мефедрон\w*", r"метадон\w*",
-    r"терорист\w*", r"теракт\w*", r"терроризм\w*", r"тероризм\w*", r"вибухов\w*", r"взрывчат\w*", r"бомб\w*",
-    r"згвалт\w*", r"гвалтув\w*", r"изнасилов\w*", r"порно\w*", r"порн\w*",
-    # English
-    r"kill(?:s|ed|ing|er|ers)?", r"murder\w*", r"suicid\w*", r"rap(?:e|ed|es|ing|ist|ists)", r"cocaine", r"heroin",
-    r"meth", r"methamphetamine", r"fentanyl", r"marijuana", r"overdos\w*", r"terroris\w*", r"bombs?", r"porn\w*",
-    r"drugs?", r"weed",
-]
-_SWEAR_RE = re.compile("|".join(f"(?:{p})" for p in _SWEAR))
-_RISKY_RE = re.compile("|".join(f"(?:{p})" for p in _RISKY))
-# real words that look like a swear word to the patterns above
-_SAFE = {"ебола", "ебол", "ебони", "ебон"}
-
-_TR = str.maketrans({"і": "и", "ы": "и", "є": "е", "э": "е", "ё": "е", "ґ": "г", "ъ": "", "ь": "", "’": "", "'": "", "ʼ": ""})
+_TR = str.maketrans({"і": "и", "ы": "и", "є": "е", "э": "е", "ё": "е", "ґ": "г", "ъ": "", "ь": "", "ł": "l", "ß": "ss", "œ": "oe", "æ": "ae"})
+_APOSTROPHES = re.compile("[’'ʼ`´]")
 _LETTERS = re.compile(r"^(\W*)(.*?)(\W*)$", re.S)
+_SAFE = re.compile("|".join(swear_lists.SAFE))
+_ACCENT = re.compile("[\u00df-\u024f]")
 
 
-def _norm(word: Any, yi: str = "и") -> str:
-    """Flattened word; «ї» is read as «и» (хуї) or as «йи» (їбати), the caller tries both."""
-    core = _LETTERS.match(str(word or "").strip())
-    s = (core.group(2) if core else str(word or "")).lower().replace("ї", yi).translate(_TR)
-    s = re.sub(r"[\u00c0-\u024f]", lambda m: unicodedata.normalize("NFD", m.group())[0], s)  # «cuánto» is «cuanto», not «cunto»
-    return re.sub(r"[^a-zа-я0-9]", "", s)
+def _flat(s: str, yi: str = "и") -> str:
+    """One spelling for a word and for a pattern: і ї ы → и, є э ё → е, ґ → г, no ь ъ, «cuánto» → «cuanto».
+    «ї» is read as «и» (хуї) or as «йи» (їбати), the caller tries both."""
+    s = s.lower().replace("ї", yi).translate(_TR)
+    return re.sub("[\u00c0-\u024f]", lambda m: unicodedata.normalize("NFD", m.group())[0], s)
 
 
-def classify(word: Any) -> Optional[str]:
-    """«swear», «risky» or None for one transcript word."""
-    forms = {_norm(word, "и"), _norm(word, "йи")}
-    forms = {w for w in forms if (len(w) >= 3 or w == "чмо") and w not in _SAFE}
-    if any(_SWEAR_RE.fullmatch(w) for w in forms):
-        return "swear"
-    if any(_RISKY_RE.fullmatch(w) for w in forms):
-        return "risky"
+def _forms(word: Any) -> Tuple[Set[str], Set[str]]:
+    """The spellings of one transcript word to look up: (flattened, as written). «l'assassin» and «піф-паф» are looked up by parts too."""
+    core = str(word or "").strip().lower()
+    if re.search("[а-я]", core):
+        core = _APOSTROPHES.sub("", core)  # «заї'бав» is one word, «who're» is two
+    parts = {re.sub(r"\W+", "", core) if not _APOSTROPHES.search(core) else "", *re.split("[-’'ʼ`´]", core)}
+    parts = {re.sub(r"[\W\d_]+", "", p) for p in parts} - {""}
+    return {_flat(p, yi) for p in parts for yi in ("и", "йи")}, parts
+
+
+@lru_cache(maxsize=None)
+def _patterns(lang: str) -> List[Tuple[str, Any, Any]]:
+    """[(kind of list, regex for flattened words, regex for words as written)] of a language; the swear words go first."""
+    lists = swear_lists.BY_LANGUAGE.get(lang or "uk", swear_lists.OTHER)
+    out = []
+    for name in (swear_lists.SWEAR, *swear_lists.TOPICS):
+        found = [p for part in lists for p in part.get(name, [])]
+        exact = [p for p in found if _ACCENT.search(p)]
+        flat = [_flat(_APOSTROPHES.sub("", p), yi) for p in found if p not in exact for yi in ("и", "йи")]
+        out.append((name, *(re.compile("|".join(f"(?:{p})" for p in dict.fromkeys(ps)) or r"(?!)") for ps in (flat, exact))))
+    return out
+
+
+@lru_cache(maxsize=20000)
+def _lookup(word: str, lang: str) -> Optional[str]:
+    flat, exact = _forms(word)
+    if any(_SAFE.fullmatch(w) for w in exact):
+        return None
+    for name, flat_re, exact_re in _patterns(lang):
+        if any(flat_re.fullmatch(w) for w in flat) or any(exact_re.fullmatch(w) for w in exact):
+            return name
     return None
 
 
-# Spanish, only for the tab «Перевірка»: it points at the words, the author decides. Search, subtitles and «Заглушити мат» do not use it.
-_ES_SWEAR = re.compile("|".join(f"(?:{p})" for p in [
-    r"put[ao]s?", r"mierdas?", r"pendej\w*", r"vergas?", r"ching(?:a|ar|ad[ao]s?|as|o|ue|uen|ues)", r"cabron(?:es|a|as)?",
-    r"culer[ao]s?", r"joder", r"jodid[ao]s?", r"follar\w*", r"cojones", r"marico?n(?:es)?",
-]))
-_ES_RISKY = re.compile("|".join(f"(?:{p})" for p in [
-    r"mat(?:ar|arl[aeo]s?|arme|arte|arse|aron|ado|ados|ando|aste|are|aria)", r"asesin\w*", r"suicid\w*", r"homicid\w*",
-    r"drog(?:as?|ad[ao]s?|adict\w*|arse|arme)", r"narco\w*", r"cocaina", r"heroina", r"marihuana", r"mota", r"metanfetamina\w*", r"fentanilo",
-    r"viol(?:ar|arl[ao]s?|aron|acion|aciones|ador|adores|ad[ao]s?)", r"porno\w*", r"terroris\w*", r"bombas?",
-]))
-CHECK_LANGS = ("uk", "ru", "en", "es")  # the languages these lists know
+# Whisper sometimes censors a word itself: «бл**ть», «пи***», «f*ck», «****». «*music*» is a note, not a word.
+_CENSORED = re.compile(r"[^\W\d_]\*+[^\W\d_]|\*{2,}")
 
 
-def classify_for_check(word: Any, lang: str = "") -> Optional[str]:
-    """Like classify(), and also Spanish when the video is in Spanish."""
-    kind = classify(word)
-    if kind or lang != "es":
-        return kind
-    s = _norm(word)
-    return "swear" if _ES_SWEAR.fullmatch(s) else "risky" if _ES_RISKY.fullmatch(s) else None
+def short_lang(lang: Any) -> str:
+    return str(lang or "").lower()[:2]
+
+
+def knows(lang: Any) -> bool:
+    """Is there a word list for this language? («uk-ru» counts as «uk».)"""
+    return short_lang(lang) in swear_lists.BY_LANGUAGE
+
+
+def find(word: Any, lang: Any = "") -> Optional[Tuple[str, str]]:
+    """(«swear», "") or («risky», topic) for one transcript word of a video in this language, None for an ordinary word."""
+    if _CENSORED.search(str(word or "")):
+        return "swear", ""
+    name = _lookup(str(word or ""), short_lang(lang))
+    return None if name is None else ("swear", "") if name == swear_lists.SWEAR else ("risky", name)
+
+
+def classify(word: Any, lang: Any = "") -> Optional[str]:
+    """«swear», «risky» or None for one transcript word."""
+    hit = find(word, lang)
+    return hit[0] if hit else None
 
 
 def mask_word(word: Any) -> str:
@@ -116,6 +114,20 @@ def mask_word(word: Any) -> str:
     return lead + masked + tail
 
 
+def mask_text(text: str, lang: Any = "", topics: Optional[Sequence[str]] = None) -> Tuple[str, List[str]]:
+    """A line of text with its swear and delicate words starred out, and those words. topics: as in find_flagged."""
+    wanted = set(swear_lists.DEFAULT_TOPICS if topics is None else topics)
+    found: List[str] = []
+
+    def star(m: "re.Match[str]") -> str:
+        hit = None if "*" in m.group() else find(m.group(), lang)  # already starred out
+        if hit is None or (hit[0] == "risky" and hit[1] not in wanted):
+            return m.group()
+        found.append(_LETTERS.match(m.group()).group(2))
+        return mask_word(m.group())
+    return re.sub(r"\S+", star, str(text or "")), found
+
+
 def core_span(a: float, b: float) -> Tuple[float, float]:
     """The middle of a word [a, b]: its start and end stay audible (the listener guesses the word), the core is silenced.
     A short word still gets at least MIN_LEN of silence, centred."""
@@ -127,8 +139,10 @@ def core_span(a: float, b: float) -> Tuple[float, float]:
     return ca, cb
 
 
-def find_flagged(words: Sequence[Dict[str, Any]], start: float, end: float, include_risky: bool = True) -> List[Mute]:
-    """Muted spans for every flagged word inside [start, end] (absolute seconds), merged and padded."""
+def find_flagged(words: Sequence[Dict[str, Any]], start: float, end: float, lang: Any = "", topics: Optional[Sequence[str]] = None) -> List[Mute]:
+    """Muted spans for every flagged word inside [start, end] (absolute seconds), merged and padded.
+    topics: the delicate topics to look for (None = all but the war, [] = swearing only)."""
+    wanted = set(swear_lists.DEFAULT_TOPICS if topics is None else topics)
     out: List[Mute] = []
     for w in words or []:
         try:
@@ -137,11 +151,11 @@ def find_flagged(words: Sequence[Dict[str, Any]], start: float, end: float, incl
             continue
         if b <= start or a >= end:
             continue
-        kind = classify(w.get("word"))
-        if kind is None or (kind == "risky" and not include_risky):
+        hit = find(w.get("word"), lang)
+        if hit is None or (hit[0] == "risky" and hit[1] not in wanted):
             continue
         ca, cb = core_span(a, b)
-        out.append((ca, cb, kind))
+        out.append((ca, cb, hit[0]))
     return normalize_mutes(out, start, end)
 
 
@@ -194,7 +208,8 @@ def volume_filter(spans: Sequence[Tuple[float, float]]) -> str:
     if not spans:
         return ""
     cond = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in spans[:300])
-    return f"volume=enable='{cond}':volume=0"
+    # «enable» is looked at once per audio frame (up to 1024 samples, 46 ms at 22 kHz): short frames keep the silence on the word
+    return f"asetnsamples=n=64:p=0,volume=enable='{cond}':volume=0"
 
 
 def mask_caption_words(words: Sequence[Dict[str, Any]], mutes: Sequence[Mute], start: float = 0.0) -> List[Dict[str, Any]]:
