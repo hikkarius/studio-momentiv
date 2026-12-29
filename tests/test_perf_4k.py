@@ -384,13 +384,16 @@ def test_a_render_does_not_read_the_video_past_the_clip(tmp_path, monkeypatch):
             return real(cmd, **kw)
         text = {**kw, "text": True, "encoding": "utf-8", "errors": "replace"}
         proc = real([c if c != "error" else "verbose" for c in cmd], **text)
-        read.extend(int(n) for n in re.findall(r"Input stream #0:0 \(video\): (\d+) packets read", proc.stderr))
+        read.extend((int(p), int(d)) for p, d in re.findall(
+            r"Input stream #0:0 \(video\): (\d+) packets read \(\d+ bytes\); (\d+) frames decoded", proc.stderr))
         return proc
     monkeypatch.setattr(subprocess, "run", spy)
     cuts = [(2.0, 2.6), (4.0, 4.5)]
     vr.render_vertical(str(src), 1.0, 7.0, str(tmp_path / "v.mp4"), vr.Layout(kind="blur"), None, cuts_rel=cuts)
     pauses.render_with_cuts(str(src), 1.0, 7.0, [(a + 1, b + 1) for a, b in cuts], str(tmp_path / "c.mp4"))
-    assert len(read) == 2 and max(read) < 24 * 15, read  # 8 s and the frames up to the next keyframe, not 120 s
+    # Decoding is what costs time: 1 s before the clip, the clip and READ_MARGIN are 8 s of the 120.
+    # Newer ffmpeg also reads some 200-250 packets ahead without decoding them, the same number for a video of any length.
+    assert len(read) == 2 and all(d < 24 * 10 and p < 24 * 30 for p, d in read), read
     for name in ("v.mp4", "c.mp4"):
         v, a = (float(real(["ffprobe", "-v", "error", "-select_streams", s, "-show_entries", "stream=duration", "-of", "csv=p=0",
                             str(tmp_path / name)], capture_output=True, text=True, timeout=20).stdout) for s in ("v", "a"))
