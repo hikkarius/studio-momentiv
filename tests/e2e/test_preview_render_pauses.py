@@ -8,8 +8,9 @@ from pathlib import Path
 
 import pytest
 
+import pauses
 import vertical_render as vr
-from backend import db
+from backend import db, server
 from tests.e2e.conftest import VIDEO_SEC
 
 Image = pytest.importorskip("PIL.Image")
@@ -66,5 +67,44 @@ def test_the_crop_is_the_same_on_the_phone_and_in_the_file(page, studio, monkeyp
             file.append(im.getpixel((im.width // 2, im.height // 2))[1])
         assert max(phone) - min(phone) > 40, phone  # the camera did move
         assert all(abs(a - b) <= 8 for a, b in zip(phone, file)), (phone, file)  # 8 of 200 levels = 4 % of the width
+    finally:
+        db.delete_project(PID)
+
+
+def test_the_lines_break_as_in_the_file(page, studio):
+    """Around a removed pause the words stand side by side: the phone once broke the line at the pause that is not there
+    («НИХ.» on the phone, «НИХ. НАВІТЬ НЕ» in the file). The title too counts its seconds without the pauses."""
+    db.create_project(PID, TITLE, studio["video"], VIDEO_SEC)
+    try:
+        db.save_candidate_clips(PID, [{"start": START, "end": END, "score": 90, "title": "Кадр", "reason": "", "caption": "", "hashtags": []}])
+        db.update_project_status(PID, "ready")
+        idx = db.get_candidate_clips(PID)[0]["clip_index"]
+        cuts = [[10.95, 12.45], [15.45, 16.95]]
+        db.update_clip_fields(PID, idx, review_status="keep", cuts=cuts, vertical_opts={"frame": "blur", "style": "box", "hook": True})
+        clip = db.get_candidate_clips(PID)[0]
+        rel = pauses.relative([tuple(c) for c in cuts], START)
+        words = server._clip_caption_words(db.get_project(PID), clip, vr.normalize_opts(clip["vertical_opts"]))
+        st = vr.CAPTION_STYLES["box"]
+        lines = vr.chunk_words(pauses.remap_words(words, rel), st.max_words, st.max_chars)
+        joins = [pauses.map_time_clamped(a, rel) for a, _ in rel]
+        assert all(any(ln[0]["start"] < j - 0.1 and ln[-1]["end"] > j + 0.1 for ln in lines) for j in joins), lines  # lines run over the joins
+
+        page.goto(studio["url"] + "/")
+        page.locator(".history-item-left", has_text=TITLE).click()
+        page.click("#edMode button[data-m='vx']")
+        page.wait_for_function("Vertical.state().layout && Vertical.state().words > 0", timeout=20000)
+        for t in (0.3, 0.7, 2.7, 3.6, 4.3, 4.7, 5.2, 7.2, 9.1):
+            cut = pauses.map_time_clamped(t, rel)
+            want = [ln for ln in lines if ln[0]["start"] <= cut][-1]
+            seen = page.evaluate("""async (at) => {
+                const v = document.getElementById('edVideo');
+                v.pause();
+                v.currentTime = at;
+                await new Promise((r) => v.addEventListener('seeked', r, { once: true }));
+                await new Promise((r) => setTimeout(r, 250));
+                return [document.getElementById('vxCap').textContent, !document.getElementById('vxHook').hidden];
+            }""", START + t)
+            assert seen[0].lower().split() == " ".join(w["word"] for w in want).lower().split(), t
+            assert seen[1] == (cut < 3), t
     finally:
         db.delete_project(PID)
