@@ -930,12 +930,14 @@ def _mute_filter(clip: Dict[str, Any], cuts: List[tuple]) -> str:
 
 def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], raw: bool = False,
                       job: Optional["prepare.Job"] = None) -> tuple[str, str]:
-    """The 16:9 clip to hand out: without its cut pauses and muted words when it has any (re-encoded), else the lossless slice.
+    """The 16:9 clip to hand out: exactly from its start to its end, without its cut pauses and muted words when it has any.
+    Re-encoded: a stream copy can only begin at a key frame, up to several seconds before the chosen start, and the SRT would
+    run ahead of the voice. Copied as it is: a clip from the very start of the video, and raw («Без вирізів · оригінал»).
     job: «Скасувати» stops the re-encoding."""
     # raw = no pauses cut, no pieces deleted and no words muted; the seams of a glued clip are still cut (the video between its pieces is not the clip)
     cuts = pauses.normalize_cuts(db.seam_cuts(clip), float(clip["start_sec"]), float(clip["end_sec"])) if raw else _clip_cuts(clip)
     mutes = [] if raw else _clip_mutes(clip)
-    if not cuts and not mutes:
+    if not cuts and not mutes and (raw or float(clip["start_sec"]) < 0.02):
         return _ensure_clip_slice(project_id, proj, clip)
     source_path = proj["source_path"]
     if not os.path.exists(source_path):
@@ -957,7 +959,9 @@ def _ensure_clip_file(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any
                 pauses.render_with_cuts(source_path, float(clip["start_sec"]), float(clip["end_sec"]), cuts, str(path),
                                         has_nvenc=app_state.get_gpu_capabilities().has_nvenc,
                                         mute_filter=_mute_filter(clip, cuts), task=task, job=job)
-    return str(path), _download_name(project_id, clip, "заглушено" if not cuts else "без пауз" if clip.get("cuts") and not clip.get("cuts_off") else "без вирізаного")
+    if not cuts:
+        return str(path), _download_name(project_id, clip, "заглушено" if mutes else "")
+    return str(path), _download_name(project_id, clip, "без пауз" if clip.get("cuts") and not clip.get("cuts_off") else "без вирізаного")
 
 
 JobName = Query(default="", pattern=r"^\w{0,40}$")  # how the page calls this download, to be able to stop it
@@ -982,7 +986,7 @@ def cancel_render(job: str):
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/download")
 def download_clip_slice(project_id: str, clip_index: int, raw: bool = False, part: int = 0, job: str = JobName):
-    """The 16:9 clip: lossless stream copy, or without its cut pauses (raw=1 always gives the untouched cut).
+    """The 16:9 clip, exactly within its bounds, without its cut pauses (raw=1: with them, a stream copy).
     part=1/2: that part of a long story."""
     _safe_project_output_dir(project_id)
     proj, target_clip = _get_project_and_clip(project_id, clip_index)
@@ -2579,7 +2583,8 @@ def _start_zip(project_id: str, clips: List[int], kind: str, name_end: str, entr
         raise HTTPException(status_code=400, detail="Жодного кліпу «В роботі». Познач їх на кроці 1.")
     chosen.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
     job_id = uuid.uuid4().hex[:12]
-    safe = "".join(ch for ch in proj.get("title", "video") if ch.isalnum() or ch in (" ", "_", "-")).strip()
+    title = re.sub(r"\.(mp4|mov|mkv|webm|avi|m4v)$", "", proj.get("title") or "video", flags=re.I)  # own file: «відео 1.mp4»
+    safe = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "_", "-")).strip()
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "project_id": project_id, "status": "running", "done": 0, "total": len(chosen),
                           "current": "", "current_index": None, "error": "", "file": "", "failed": [],

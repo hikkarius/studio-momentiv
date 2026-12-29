@@ -427,7 +427,7 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
 
 def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut], output_path: str,
                      has_nvenc: bool = False, timeout: int = 600, mute_filter: str = "", task: Any = None, job: Any = None) -> str:
-    """The plain 16:9 clip with the pauses taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline).
+    """The plain 16:9 clip exactly from start to end, with the pauses (if any) taken out (re-encoded, high quality). mute_filter: ffmpeg audio filter that silences words (output timeline).
     task: the backend.activity.Task that shows the percent. job: the backend.prepare.Job that can stop it."""
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
@@ -456,7 +456,7 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
                 return str(out)
             last = (proc.stderr or "")[-400:]
             log.warning(f"Cut render with {enc[1]} failed: {last}")
-        raise RuntimeError("Не вдалося зібрати кліп без пауз: " + last.strip()[-300:])
+        raise RuntimeError("Не вдалося зібрати кліп: " + last.strip()[-300:])
     finally:
         for f in (tmp, prog):
             if f.exists():
