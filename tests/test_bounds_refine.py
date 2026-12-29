@@ -95,7 +95,7 @@ def _gemini(monkeypatch, *results):
 def test_a_busy_model_is_asked_again_and_never_replaced_by_a_light_one(monkeypatch):
     calls = _gemini(monkeypatch, RuntimeError("503 UNAVAILABLE"), [])
     assert bounds_refine._ask_strong("p", sleep=lambda s: None) == []
-    assert calls == [("gemini-4-helium", "HIGH")] * 2
+    assert calls == [("gemini-helium", "HIGH")] * 2
     calls = _gemini(monkeypatch, *[RuntimeError("503 UNAVAILABLE")] * 9)
     monkeypatch.setattr(bounds_refine.time, "sleep", lambda s: None)
     with pytest.raises(RuntimeError):
@@ -110,7 +110,7 @@ def test_daily_limit_is_remembered_and_not_asked_again(monkeypatch):
     monkeypatch.setattr(ai_selector, "_exhausted_today", lambda *a: gone)
     with pytest.raises(RuntimeError):
         bounds_refine._ask_strong("p", sleep=lambda s: None)
-    assert len(calls) == 1 and gone == {"gemini-4-helium"}
+    assert len(calls) == 1 and gone == {"gemini-helium"}
 
 
 def test_no_new_try_when_the_time_is_up(monkeypatch):

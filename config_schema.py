@@ -65,7 +65,7 @@ class GeminiConfig(BaseModel):
     check_start: bool = True
     # interviews and podcasts: a stronger model picks again where the 15 best clips start and end (bounds_refine.py)
     refine_bounds: bool = False
-    bounds_models: List[str] = Field(default_factory=lambda: ["gemini-4-helium"])
+    bounds_models: List[str] = Field(default_factory=lambda: ["gemini-helium"])
     parallel_windows: int = Field(default=3, ge=1, le=8)
     thinking_level: str = Field(default="minimal", pattern=r"^(|minimal|low|medium|high)$")
     max_rpm_per_model: int = Field(default=12, ge=0, le=1000)
