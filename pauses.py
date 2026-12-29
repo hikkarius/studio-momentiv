@@ -305,6 +305,88 @@ def source_fps(source: str) -> str:
     return "30"
 
 
+def _timeline(segments_rel: Sequence[Cut], starts: Sequence[float], edge: Sequence[float], fps: str) -> str:
+    """Filter that turns the source into the finished timeline. edge[k]: how much later than join k it changes the piece
+    (starts: where each piece starts on the finished timeline, and its end)."""
+    n = len(segments_rel)
+    keep, shift, before = [], "", 0.0
+    for k, (a, b) in enumerate(segments_rel):
+        lo = a + edge[k - 1] if k else a
+        hi = b + edge[k] if k < n - 1 else b
+        # half a millisecond early: a frame exactly on the edge must fall on one side in select and in setpts alike
+        lo, hi = lo - 0.0005, hi - 0.0005 if k < n - 1 else hi
+        keep.append(f"gte(t,{lo:.4f})*lt(t,{hi:.4f})")
+        step = a - starts[k] - before
+        before += step
+        shift += f"+{step:.3f}*gte(T,{lo:.4f})"
+    return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
+
+
+def _framed_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, vin: str,
+                  frame: Callable[[int, float, str], str], marks: Sequence[float]) -> str:
+    """
+    [vin] → [cv] like _smooth_joins, for a picture framed differently along the clip («Авто»): frame(k, at, tag) is the
+    filter (unlabelled input and output, yuv420p of one size) for frames of piece k around the finished-timeline moment
+    at; the frames carry their finished-timeline time. marks: the moments inside the pieces where that filter changes.
+    The finished timeline is cut into stretches with one framing each, and joined again. The late and the early copy are
+    both framed only in the few frames of a crossfade, everything else is framed once and never mixed.
+    """
+    n = len(segments_rel)
+    starts = [0.0]
+    for a, b in segments_rel:
+        starts.append(starts[-1] + b - a)
+    num, _, den = fps.partition("/")
+    rate = float(num) / float(den or 1)
+
+    def between(t: float) -> float:
+        """t moved to the middle between two frames (a frame right at t comes after it): the fps filter then can't
+        carry a frame over the edge."""
+        return (math.ceil(t * rate - 1e-6) - 0.5) / rate
+
+    spans: List[Tuple[float, float, int, int]] = []  # from, to, piece, frames of the crossfade into the next piece (0: none)
+    late, early, pos = [], [], 0.0
+    for k in range(n):
+        last = k == n - 1
+        end = starts[k + 1]
+        steps = 0 if last or ext[k] < 0.02 else max(1, round(2 * ext[k] * rate))
+        t0 = end + 1.0 if last else between(end - (ext[k] if steps else 0.0))
+        t1 = t0 + steps / rate
+        for m in [*sorted({between(m) for m in marks if pos + 0.5 / rate < between(m) < t0 - 0.5 / rate}), t0]:
+            if m > pos:
+                spans.append((pos, m, k, 0))
+                pos = m
+        if steps:
+            spans.append((t0, t1, k, steps))
+            pos = t1
+        if not last:
+            late.append(t1 - end)
+            early.append(t0 - end)
+    fades = [j for j, s in enumerate(spans) if s[3]]
+    src = f"[{vin}]" if not fades else "[pl]"
+    parts = [f"[{vin}]split=2[pl][pe]"] if fades else []
+    parts.append(f"{src}{_timeline(segments_rel, starts, late, fps)},split={len(spans)}" + "".join(f"[l{j}]" for j in range(len(spans))))
+    if fades:
+        parts.append(f"[pe]{_timeline(segments_rel, starts, early, fps)},split={len(fades)}" + "".join(f"[e{j}]" for j in fades))
+    for j, (t0, t1, k, steps) in enumerate(spans):
+        # trim rounds its times to whole frames: give it the first frame after each edge, not the edge between two frames
+        first = 0.0 if j == 0 else t0 + 0.5 / rate
+        cut = f"trim=start={first:.6f}:end={t1 + 0.5 / rate:.6f},"
+        if not steps:
+            # the first stretch keeps its times: a clip that starts between two frames has its first one a little later
+            # than 0, and moved to 0 it would carry the whole picture a frame ahead of the sound
+            zero = "null" if j == 0 else "setpts=PTS-STARTPTS"
+            parts.append(f"[l{j}]{cut}{frame(k, (t0 + min(t1, starts[-1])) / 2, f's{j}')},{zero}[o{j}]")
+            continue
+        parts.append(f"[l{j}]{cut}{frame(k, t0, f's{j}')},setpts=PTS-STARTPTS[b{j}x0]")
+        parts.append(f"[e{j}]{cut}{frame(k + 1, t1, f'n{j}')},setpts=PTS-STARTPTS,split={steps}" + "".join(f"[n{j}x{i}]" for i in range(steps)))
+        for i in range(steps):  # frame i of the crossfade: a fixed mix, see _smooth_joins
+            out = f"o{j}" if i == steps - 1 else f"b{j}x{i + 1}"
+            parts.append(f"[b{j}x{i}][n{j}x{i}]blend=all_mode=normal:all_opacity={1 - (i + 0.5) / steps:.4f}:"
+                         f"enable='gte(t,{(i - 0.5) / rate:.5f})*lt(t,{(i + 0.5) / rate:.5f})'[{out}]")
+    parts.append("".join(f"[o{j}]" for j in range(len(spans))) + f"concat=n={len(spans)}:v=1:a=0[cv]")
+    return ";".join(parts)
+
+
 def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, vin: str) -> str:
     """
     [vin] → [cv]: the kept pieces with a crossfade of 2 * ext[k] seconds at join k; the same picture as an xfade chain.
@@ -327,18 +409,8 @@ def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
     late = [max(0.0, e - 0.5 / rate) for e in ext]
     early = [-e for e in ext]
 
-    def timeline(edge: Sequence[float]) -> str:  # edge[k]: how much later than join k this copy changes the piece
-        keep, shift, before = [], "", 0.0
-        for k, (a, b) in enumerate(segments_rel):
-            lo = a + edge[k - 1] if k else a
-            hi = b + edge[k] if k < n - 1 else b
-            # half a millisecond early: a frame exactly on the edge must fall on one side in select and in setpts alike
-            lo, hi = lo - 0.0005, hi - 0.0005 if k < n - 1 else hi
-            keep.append(f"gte(t,{lo:.4f})*lt(t,{hi:.4f})")
-            step = a - starts[k] - before
-            before += step
-            shift += f"+{step:.3f}*gte(T,{lo:.4f})"
-        return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
+    def timeline(edge: Sequence[float]) -> str:
+        return _timeline(segments_rel, starts, edge, fps)
 
     joins = [(starts[k + 1] - ext[k], 2 * ext[k]) for k in range(n - 1) if ext[k] >= 0.02]
     steps = max(2, math.ceil(max(d for _t0, d in joins) * rate))  # one per frame of a crossfade
@@ -352,21 +424,19 @@ def _smooth_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
 
 
 def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ain: str = "0:a",
-                  smooth: float = SMOOTH, vpost: Optional[Callable[[int, float], str]] = None,
-                  fps: Optional[str] = None) -> str:
+                  smooth: float = SMOOTH, frame: Optional[Callable[[int, float, str], str]] = None,
+                  marks: Sequence[float] = (), fps: Optional[str] = None) -> str:
     """
     filter_complex part that keeps only segments_rel of the input and joins them into [cv] (+ [ca]).
     smooth > 0: each join is a short crossfade (picture and sound) instead of a hard jump. Both sides
     borrow half of it from the removed pause, so the speech lands at exactly the same moments as with
     a hard cut and the subtitles stay in sync. smooth = 0: plain concat.
-    vpost(k, lead): extra video filter for piece k, whose first frame is lead seconds before its kept start
-    (the 9:16 crop per piece, see vertical_render.segment_crops).
+    frame, marks: the 9:16 framing of «Авто», done on the way (see _framed_joins, vertical_render.segment_frames); needs fps.
     The input is split explicitly (split/asplit): naming [0:v] once per piece makes ffmpeg queue every decoded
     frame for each piece, which on a 4K source fills gigabytes of memory in seconds.
-    fps: the source's frame rate ("30000/1001"). With it (and without vpost) the picture is joined by _smooth_joins
+    fps: the source's frame rate ("30000/1001"). With it the picture is joined by _smooth_joins
     instead of xfade, several times cheaper.
     """
-    post = (lambda k, lead: "," + vpost(k, lead)) if vpost else (lambda k, lead: "")
     n = len(segments_rel)
     head = []
     if n > 1:
@@ -381,10 +451,11 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
         for k in range(n - 1):
             gap = segments_rel[k + 1][0] - segments_rel[k][1]
             ext[k] = round(max(0.0, min(smooth / 2, gap / 2 - 0.01)), 3)
-    if n < 2 or not any(e >= 0.02 for e in ext):
+    framed = _framed_joins(segments_rel, ext, fps or "30", vin, frame, marks) if frame else ""
+    if not framed and (n < 2 or not any(e >= 0.02 for e in ext)):
         parts, ins = list(head), []
         for k, (a, b) in enumerate(segments_rel):
-            parts.append(f"[{vsrc(k)}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS{post(k, 0.0)}[v{k}]")
+            parts.append(f"[{vsrc(k)}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{k}]")
             ins.append(f"[v{k}]")
             if audio:
                 parts.append(f"[{asrc(k)}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{k}]")
@@ -392,18 +463,20 @@ def concat_filter(segments_rel: Sequence[Cut], audio: bool, vin: str = "0:v", ai
         parts.append("".join(ins) + f"concat=n={n}:v=1:a={1 if audio else 0}[cv]" + ("[ca]" if audio else ""))
         return ";".join(parts)
 
-    fast = fps is not None and vpost is None
+    fast = bool(framed) or fps is not None
     if fast:
-        head = [_smooth_joins(segments_rel, ext, fps, vin), *head[1:]]
+        head = [framed or _smooth_joins(segments_rel, ext, fps, vin), *head[1:]]
     parts, lens = list(head), []
     for k, (a, b) in enumerate(segments_rel):
         a2 = a - (ext[k - 1] if k > 0 else 0.0)
         b2 = b + (ext[k] if k < n - 1 else 0.0)
         lens.append(b2 - a2)
         if not fast:
-            parts.append(f"[{vsrc(k)}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB{post(k, a - a2)}[v{k}]")
+            parts.append(f"[{vsrc(k)}]trim=start={a2:.3f}:end={b2:.3f},setpts=PTS-STARTPTS,settb=AVTB[v{k}]")
         if audio:
             parts.append(f"[{asrc(k)}]atrim=start={a2:.3f}:end={b2:.3f},asetpts=PTS-STARTPTS[a{k}]")
+    if n == 1 and audio:
+        parts.append("[a0]anull[ca]")
     vprev, aprev, total = "v0", "a0", lens[0]
     for k in range(1, n):
         d = 2 * ext[k - 1]

@@ -1906,7 +1906,7 @@ JUMP_SPAN = 0.0255  # s; keyframes this close are one instant switch (the previe
 
 def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int, tvar: str = "t") -> str:
     """ffmpeg expression for the crop's left edge: eased moves between keyframes, as a flat sum (no nesting).
-    tvar: the time it follows (an expression of t when the frames are a piece of the clip, see segment_crops)."""
+    tvar: the time it follows (an expression of t when the frames are a piece of the clip, see segment_frames)."""
     def px(cx: float) -> float:
         return max(0.0, min(src_w - crop_px, cx * src_w - crop_px / 2))
     base = px(keys[0][1])
@@ -1925,29 +1925,6 @@ def _x_expr(keys: Sequence[Tuple[float, float]], src_w: int, crop_px: int, tvar:
 
 def _even(v: float) -> int:
     return max(2, int(v) // 2 * 2)
-
-
-def segment_crops(keys: Sequence[Tuple[float, float]], segments_rel: Sequence[Tuple[float, float]],
-                  src_w: int, src_h: int, one: Optional[Sequence[float]] = None):
-    """
-    «Прибрати паузи» + «Авто» framing: one crop per kept piece, applied before the pieces are joined.
-    keys are on the cut timeline. Each piece follows the camera only over its own stretch of that timeline
-    and holds the edge value in the bit it lends to a crossfade, so a switch at a join never lands on the
-    wrong piece, and a frame of rounding at each join can't pile up and shift the camera later on.
-    Returns crop(k, lead) for pauses.concat_filter: the filter for piece k whose first frame is lead
-    seconds before its kept start.
-    """
-    spans, pos = [], 0.0
-    for a, b in segments_rel:
-        spans.append((pos, pos + (b - a)))
-        pos += b - a
-    keys = list(keys) or [(0.0, 0.5)]
-
-    def crop(k: int, lead: float) -> str:
-        lo, hi = spans[k]
-        tvar = f"clip(t+{lo - lead:.3f},{lo:.3f},{max(lo, hi - 0.03):.3f})"
-        return _one_crop(_key_window(keys, lo, hi), src_w, src_h, one, tvar)
-    return crop
 
 
 def _one_crop(keys: Sequence[Tuple[float, float]], src_w: int, src_h: int, one: Optional[Sequence[float]] = None,
@@ -2205,51 +2182,82 @@ def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w
 PART_EDGE = 0.025  # s; see mix_graph
 
 
-def mix_graph(layout: Layout, src_w: int, src_h: int, lo: float = 0.0, hi: float = 1e9, lead: float = 0.0,
-              tag: str = "m") -> str:
+def mix_graph(layout: Layout, src_w: int, src_h: int) -> str:
     """
-    A «mix» plan (one person / split screen / whole frame changing along the clip) for the stretch [lo, hi] of
-    the timeline, whose first frame is lead seconds before lo (the bit lent to a crossfade, it keeps the edge
-    part). Each part gets its own crop over its own frames (trim) and the pieces are joined again (concat).
-    Unlabelled input and output, 1080×1920.
+    A «mix» plan (one person / split screen / whole frame changing along the clip) of a clip without cut pauses (with
+    them: segment_frames). Each part gets its own crop over its own frames (trim) and the pieces are joined again
+    (concat). Unlabelled input and output, 1080×1920.
     """
-    ps = [p for p in layout.parts if p["t1"] > lo + 1e-3 and p["t0"] < hi - 1e-3] or layout.parts[:1]
-    base = lo - lead  # timeline time of the input's first frame
+    ps = layout.parts
 
-    def tv(start_local: float, p: Dict[str, Any]) -> Tuple[str, float, float]:
-        a, b = max(lo, p["t0"]), min(hi, p["t1"])
-        return f"clip(t+{base + start_local:.3f},{a:.3f},{max(a, b - 0.03):.3f})", a, b
+    def chain(p: Dict[str, Any], tag: str) -> str:
+        a, b = max(0.0, p["t0"]), p["t1"]
+        return _part_chain(p, layout.keyframes, src_w, src_h, a, b, f"clip(t,{a:.3f},{max(a, b - 0.03):.3f})", tag, layout.bg, layout.one)
 
     if len(ps) == 1:
-        tvar, a, b = tv(0.0, ps[0])
-        return _part_chain(ps[0], layout.keyframes, src_w, src_h, a, b, tvar, tag, layout.bg, layout.one)
+        return chain(ps[0], "m")
     # a part starts PART_EDGE before its time, like the crop's switch at a cut, so the cut frame itself
     # (whose time may come out a hair late) already gets the new part's framing
-    starts = [0.0] + [max(0.0, p["t0"] - base - PART_EDGE) for p in ps[1:]]
-    out = [f"split={len(ps)}" + "".join(f"[{tag}i{j}]" for j in range(len(ps)))]
+    starts = [0.0] + [max(0.0, p["t0"] - PART_EDGE) for p in ps[1:]]
+    out = [f"split={len(ps)}" + "".join(f"[mi{j}]" for j in range(len(ps)))]
     for j, p in enumerate(ps):
         rng = (f"start={starts[j]:.3f}" if j else "") + (":" if j and j < len(ps) - 1 else "") + \
               (f"end={starts[j + 1]:.3f}" if j < len(ps) - 1 else "")
         # trim keeps each frame's own time, so the crop follows the real time of every frame; the part's clock is
         # reset only after it (resetting before made the crop run up to a frame late: the new shot showed the old crop)
-        tvar, a, b = tv(0.0, p)
-        out.append(f"[{tag}i{j}]trim={rng},"
-                   + _part_chain(p, layout.keyframes, src_w, src_h, a, b, tvar, f"{tag}{j}", layout.bg, layout.one)
-                   + f",setpts=PTS-STARTPTS[{tag}o{j}]")
-    return ";".join(out) + ";" + "".join(f"[{tag}o{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
+        out.append(f"[mi{j}]trim={rng},{chain(p, f'm{j}')},setpts=PTS-STARTPTS[mo{j}]")
+    return ";".join(out) + ";" + "".join(f"[mo{j}]" for j in range(len(ps))) + f"concat=n={len(ps)}:v=1:a=0"
 
 
-def segment_mix(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src_w: int, src_h: int):
-    """Like segment_crops for a «mix» plan: piece k of «Прибрати паузи» gets its parts as 1080×1920."""
+def _snap_jumps(keys: Sequence[Tuple[float, float]], spans: Sequence[Tuple[float, float]], rate: float) -> List[Tuple[float, float]]:
+    """The instant switches of a camera path moved between two frames of a steady rate. There a frame stands up to half a
+    frame off its own time, so a switch at the time of a camera cut could come one frame early or late.
+    A switch at a join of the pieces (spans) stays: there every piece holds its own framing anyway."""
+    out = [tuple(k) for k in keys]
+    for i in range(len(out) - 1):
+        (t0, x0), (t1, x1) = out[i], out[i + 1]
+        cut = t1 + 0.005  # see _track_keyframes: the switch is done 5 ms before the cut
+        if t1 - t0 > JUMP_SPAN or abs(x1 - x0) < 1e-9 or not any(lo + 0.5 / rate < cut < hi - 0.5 / rate for lo, hi in spans):
+            continue
+        edge = frame_edge(cut, rate)
+        if i + 2 < len(out):
+            edge = min(edge, out[i + 2][0])
+        out[i + 1] = (edge, x1)
+        out[i] = (max(out[i - 1][0] if i else 0.0, edge - 0.02), x0)
+    return out
+
+
+def frame_edge(t: float, rate: float) -> float:
+    """The moment between two frames of a steady rate after which the source frame of time t is shown (fps rounds to the nearest)."""
+    return (math.floor(t * rate + 0.5 + 1e-3) - 0.5) / rate
+
+
+def segment_frames(layout: Layout, segments_rel: Sequence[Tuple[float, float]], src_w: int, src_h: int, fps: str = "30"):
+    """
+    «Прибрати паузи» + «Авто» framing («track» or «mix»): every kept piece is framed before the pieces are joined.
+    The plan is on the cut timeline. Each piece follows the camera only over its own stretch of that timeline and holds
+    the edge value in the bit it lends to a crossfade, so a switch at a join never lands on the wrong piece.
+    Returns (frame, marks) for pauses.concat_filter: frame(k, at, tag) makes 1080×1920 of piece k's frames around the
+    moment at, marks are the moments where the framing changes. fps: the source's frame rate, as for concat_filter.
+    """
+    num, _, den = fps.partition("/")
+    rate = float(num) / float(den or 1)
     spans, pos = [], 0.0
     for a, b in segments_rel:
         spans.append((pos, pos + (b - a)))
         pos += b - a
+    parts = layout.parts if layout.kind == "mix" else []
+    edges = [frame_edge(p["t0"], rate) for p in parts]
+    keys = _snap_jumps(layout.keyframes, spans, rate)
 
-    def chain(k: int, lead: float) -> str:
+    def frame(k: int, at: float, tag: str) -> str:
         lo, hi = spans[k]
-        return mix_graph(layout, src_w, src_h, lo, hi, lead, tag=f"p{k}") + f",fps={OUT_FPS}"
-    return chain
+        at = min(max(at, lo), hi - 0.001)
+        p = next((p for p, edge in zip(reversed(parts), reversed(edges)) if min(edge, p["t0"]) <= at and p["t0"] < hi - 1e-3),
+                 parts[0] if parts else {"kind": "one", "t0": lo, "t1": hi})
+        a, b = max(lo, p["t0"]), min(hi, p["t1"])
+        return _part_chain(p, keys, src_w, src_h, a, b, f"clip(t,{a:.3f},{max(a, b - 0.03):.3f})", tag, layout.bg, layout.one)
+    return frame, edges[1:]
 
 
 # A still picture is laid over the video in the video's own format. With overlay=format=auto and an RGBA picture ffmpeg
@@ -2258,15 +2266,13 @@ STILL_FORMAT = "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"
 
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
-                 precropped: bool = False, fx: Optional[Dict[str, Any]] = None,
+                 framed: bool = False, fx: Optional[Dict[str, Any]] = None,
                  plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None) -> str:
     """emoji: {"t0", "t1", "fade"} of the title's emoji layer (input #1, see emoji_plate); the plate picture is then input #2.
     filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
-    precropped: the 9:16 crop of a «track» layout is already done on each piece (segment_crops)."""
+    framed: the 9:16 picture of a «track» or «mix» layout is already made, piece by piece (segment_frames)."""
     even = _even
-    if layout.kind == "track" and precropped:
-        chain = f"[0:v]scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
-    elif layout.kind == "mix" and precropped:
+    if framed:
         chain = f"[0:v]setsar=1,fps={OUT_FPS}[base]"
     elif layout.kind == "mix":
         chain = "[0:v]" + mix_graph(layout, src_w, src_h) + f",fps={OUT_FPS}[base]"
@@ -2620,15 +2626,14 @@ def render_vertical(
             audio = pauses.has_audio(source)
             segs = pauses.relative(pauses.kept_segments(0.0, dur, cuts_rel), 0.0)
             final_dur = max(0.5, sum(b - a for a, b in segs))
-            vpost = None
+            frame, marks = None, []
+            fps = pauses.source_fps(source)
             if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
-                vpost = (segment_crops(layout.keyframes, segs, src_w, src_h, layout.one) if layout.kind == "track"
-                         else segment_mix(layout, segs, src_w, src_h))
-                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, precropped=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
-            fps = pauses.source_fps(source)
+                frame, marks = segment_frames(layout, segs, src_w, src_h, fps)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, framed=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them
-            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, vpost=vpost, fps=fps) + ";"
+            filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, frame=frame, marks=marks, fps=fps) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
             amap = ["-map", "[ca]"] if audio else []
         if pre:
