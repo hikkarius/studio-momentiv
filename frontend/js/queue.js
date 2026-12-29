@@ -514,7 +514,7 @@ const Queue = (() => {
           <span class="vc-badge${u.error ? " bad" : ""}">${u.error ? (u.noSpace ? "Немає місця" : "Не вдалося") : "📁 Файл"}</span>
           <div class="history-details">
             <span class="history-item-title" title="${escapeHtml(u.name)}">${escapeHtml(u.name)}</span>
-            <span class="video-card-meta">${u.error ? (u.noSpace ? errorSummaryHtml(u.error) : escapeHtml(u.error)) : "Не закривай вкладку, поки файл передається"}</span>
+            <span class="video-card-meta">${u.error ? (u.noSpace ? errorSummaryHtml(u.error) : escapeHtml(u.error)) : "Не закривай студію, поки файл передається"}</span>
             ${u.error ? `<div class="q-actions">${u.noSpace ? FREE_BTN : ""}<button type="button" class="btn btn-secondary btn-sm" data-dismiss="${u.key}">Прибрати</button></div>` : ""}
           </div>
         </li>`);
@@ -545,7 +545,9 @@ const Queue = (() => {
         meta = "Зупиняю на найближчому кроці, це до хвилини";
       } else if (busy) {
         const left = /лишилось ([^·]+)/.exec(it.message || "");
-        meta = left ? `Лишилось ${left[1].trim()} · можна закрити вкладку` : "Можна закрити вкладку";
+        // closing the studio's own window stops the work, closing a browser tab does not
+        const free = Zoom.inWindow() ? "вікно можна згорнути" : "можна закрити вкладку";
+        meta = left ? `Лишилось ${left[1].trim()} · ${free}` : free[0].toUpperCase() + free.slice(1);
       } else if (it.status === "cancelled") {
         meta = it.project_id ? "Відео збережено, його можна обробити ще раз" : "Можна почати ще раз";
       } else if (it.status === "failed") {
@@ -589,7 +591,7 @@ const Queue = (() => {
               <button type="button" class="btn btn-secondary btn-sm" data-remove="${it.id}">Прибрати</button>
             </div>` : "";
       cards.push(`
-        <li class="q-item video-card ${it.status}">
+        <li class="q-item video-card ${it.status}" data-pid="${escapeHtml(it.project_id || "")}">
           <div class="history-thumb-wrap q-thumb">${over ? "" : `<span class="q-ico">${icon(it.status === "failed" ? "alert" : it.source_url && !it.project_id ? "link" : "play")}</span>`}${thumb}${over}</div>
           <span class="vc-badge${it.status === "failed" ? " bad" : it.status === "limit" ? " warn" : busy ? " info" : " plain"}">${escapeHtml(badge)}</span>${menu}
           <div class="history-details">

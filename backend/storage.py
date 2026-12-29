@@ -168,7 +168,7 @@ def scan(uploads: Path, output: Path) -> Dict[str, Any]:
     """Sizes by category plus a per-video list (biggest first)."""
     projects = db.list_all_projects()
     by_project: List[Dict[str, Any]] = []
-    totals = {"sources": 0, "clips": 0, "vertical": 0, "transcripts": 0, "junk": 0}
+    totals = {"sources": 0, "clips": 0, "vertical": 0, "transcripts": 0, "other": 0, "junk": 0}
     seen_sources: Set[str] = set()
 
     for p in projects:
@@ -186,6 +186,7 @@ def scan(uploads: Path, output: Path) -> Dict[str, Any]:
         totals["sources"] += src_size
         totals["clips"] += clips
         totals["vertical"] += vertical
+        totals["other"] += other  # mostly the light copy of a 4K video for the preview
         finished = is_finished(p)
         by_project.append({
             "id": p["id"],
@@ -210,7 +211,8 @@ def scan(uploads: Path, output: Path) -> Dict[str, Any]:
     totals["transcripts"] = _size(cache_dir) if cache_dir.is_dir() else 0
     junk = _junk(uploads, output, projects)
     totals["junk"] = sum(_size(j) for j in junk)
-    # transcripts of deleted videos are counted as junk, not twice
+    # unfinished files in the project folder itself and transcripts of deleted videos are counted as junk, not twice
+    totals["other"] = max(0, totals["other"] - sum(_size(j) for j in junk if j.parent.parent == output))
     totals["transcripts"] -= sum(_size(j) for j in junk if j.parent == cache_dir)
 
     try:

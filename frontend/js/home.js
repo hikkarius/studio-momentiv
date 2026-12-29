@@ -10,6 +10,7 @@ const Home = (() => {
   let loaded = false;
   let sort = "new";
   try { sort = localStorage.getItem("studio-home-sort") === "old" ? "old" : "new"; } catch (_) { /* no storage */ }
+  const find = (id) => projects.find((p) => p.id === id) || null;
   const defaults = { lang: "автоматично", min: 15, max: 60 };
 
   // ── state of a video ────────────────────────────────────────────────────────
@@ -91,10 +92,6 @@ const Home = (() => {
     list.innerHTML = "";
     shown.forEach((p) => list.appendChild(card(p)));
     $("homeNothing").hidden = !(q && !shown.length);
-    // videos in a folder: only that folder's cards; the queue (work in progress) stays on «Усі відео» / «Без папки»
-    const v = Folders.currentView();
-    $("queueList").style.display = v === "ALL" || v === "NONE" ? "" : "none";
-    $("folderEmpty").hidden = !(v !== "ALL" && v !== "NONE" && !q && !shown.length);
     Folders.renderNav();
     document.querySelectorAll("#homeSort button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.s === sort)));
     sync();
@@ -165,7 +162,7 @@ const Home = (() => {
       if (!b) return;
       if (b.dataset.act === "move") { // the same menu turns into the list of folders (and back)
         e.stopPropagation();
-        Folders.showMoveMenu(menuEl, p, () => { menuEl.onclick = null; menuEl.innerHTML = mainMenu; menuEl.querySelector("button")?.focus(); });
+        Folders.showMoveMenu(menuEl, p, () => { menuEl.onclick = null; menuEl.innerHTML = mainMenu; fitMenu(menuEl); menuEl.querySelector("button")?.focus(); });
         return;
       }
       closeMenus();
@@ -210,7 +207,15 @@ const Home = (() => {
     }
     cardEl.querySelector(".vc-dots").setAttribute("aria-expanded", String(on));
     cardEl.classList.toggle("menu-open", on);
+    if (on) fitMenu(menu);
     if (on) menu.querySelector("button")?.focus();
+  }
+  /** A menu that would end below the window moves up, but not under the page header. */
+  function fitMenu(menu) {
+    const r = menu.getBoundingClientRect();
+    const top = document.querySelector(".app-header").getBoundingClientRect().bottom + 8;
+    const up = Math.min(r.bottom - (window.innerHeight - 8), r.top - top);
+    if (up > 0) menu.style.top = `${menu.offsetTop - up}px`;
   }
   function closeMenus() {
     // the keyboard was inside a menu (Esc or a pick): it goes back to that card's «⋯»
@@ -222,10 +227,24 @@ const Home = (() => {
     document.querySelectorAll(".menu-open").forEach((c) => c.classList.remove("menu-open"));
   }
 
+  /** An open folder shows only its own videos, also while the queue works on them; elsewhere the whole queue is seen.
+   * Returns how many queue cards are left on the page. */
+  function filterQueue() {
+    const v = Folders.currentView();
+    const cards = [...$("queueList").children];
+    const seen = cards.filter((li) => {
+      const p = li.dataset.pid ? find(li.dataset.pid) : null;
+      const on = v === "ALL" || v === "NONE" || !!(p && Folders.matches(p));
+      li.style.display = on ? "" : "none";
+      return on;
+    });
+    return seen.length;
+  }
+
   /** First run (no videos, empty queue): the big hero with three steps. Otherwise the compact block. */
   function sync() {
-    const queueCount = $("queueList") ? $("queueList").children.length : 0;
-    const any = projects.length + queueCount > 0;
+    const any = projects.length + $("queueList").children.length > 0;
+    const queueCount = filterQueue();
     // «Твої відео 3 · у черзі 2»: every card in the grid is counted once
     const hide = queuedIds();
     const own = projects.filter((p) => !hide.has(p.id) && Folders.matches(p)).length;
@@ -234,6 +253,9 @@ const Home = (() => {
     $("historyCount").textContent = `${own} відео`;
     $("historyQueue").textContent = `${queueCount} у черзі`;
     $("historyQueue").hidden = !queueCount;
+    const v = Folders.currentView();
+    $("folderEmpty").hidden = v === "ALL" || v === "NONE" || own + queueCount > 0;
+    if (!$("folderEmpty").hidden) $("homeNothing").hidden = true; // an empty folder is empty whatever is typed in the search
     document.body.classList.toggle("home-empty", loaded && !any);
     fitDropHint();
     $("historyCard").hidden = !any;
@@ -373,6 +395,5 @@ const Home = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", init);
-  const find = (id) => projects.find((p) => p.id === id) || null;
-  return { load, render, sync, setDefaults, renderOpts, toggleMenu, closeMenus, find };
+  return { load, render, sync, setDefaults, renderOpts, toggleMenu, fitMenu, closeMenus, find };
 })();
