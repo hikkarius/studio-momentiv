@@ -4,7 +4,7 @@ bounds_refine.py — «Точніші межі для інтерв'ю»: a stron
 One extra request per interview or podcast, off by default (gemini.refine_bounds). The model sees the best clips as
 numbered phrases with a minute of talk around each one and names the first and the last phrase.
 
-Bench of 2026-12-23/24 (gemini-4-helium, 2 runs, the author's own bounds as the reference): on 4 interviews (34 clips)
+Bench of 2026-12-23/24 (gemini-helium, 2 runs, the author's own bounds as the reference): on 4 interviews (34 clips)
 both edges within 2 s of his went from 5 to 12 and 11; on dating, quiz and prank shows the bounds got worse, so this
 runs for ordinary talks only (see job_runner). A light model changed nothing, so there is no fallback to one:
 when the strong model is busy or out of today's limit, the clips keep the bounds they had.

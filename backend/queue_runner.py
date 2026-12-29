@@ -41,12 +41,13 @@ _cancel_lock = threading.Lock()
 def request_cancel(item_id: str) -> bool:
     """Asks the worker to stop the item at its next progress report (download line, Whisper
     segment or analysis step). False when the item is not being processed."""
-    item = db.get_queue_item(item_id)
-    if not item or item["status"] not in db.QUEUE_ACTIVE:
-        return False
+    # «Скасовую…» is written before the worker can see the request: written after it, the text could land
+    # on top of the worker's «Скасовано» and stay there. The job is read under the same lock (see _process_item).
     with _cancel_lock:
+        if not db.mark_queue_cancelling(item_id):
+            return False
         _cancel_items.add(item_id)
-    db.update_queue_item(item_id, message=db.CANCEL_MSG)
+        item = db.get_queue_item(item_id) or {}
     if item.get("job_id"):
         job_runner.cancel_job(item["job_id"])
     log.info(f"Черга: {item_id} скасовується на прохання користувача.")
