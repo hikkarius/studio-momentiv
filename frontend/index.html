@@ -785,7 +785,7 @@
         <li>Скопіюй ключ і встав нижче.</li>
         <li class="welcome-open"><a class="btn btn-secondary btn-sm" href="https://aistudio.google.com/app/apikey" target="_blank" rel="noopener"><svg class="i" aria-hidden="true"><use href="#i-ext"/></svg>Відкрити AI Studio</a></li>
       </ol>
-      <label class="welcome-field" for="welcomeKey"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><input type="password" id="welcomeKey" placeholder="Встав ключ Gemini (починається з AIza…)" autocomplete="off" spellcheck="false" aria-label="Ключ Gemini"></label>
+      <label class="welcome-field" for="welcomeKey"><svg class="i" aria-hidden="true"><use href="#i-key"/></svg><input type="password" id="welcomeKey" placeholder="Встав ключ Gemini" autocomplete="off" spellcheck="false" aria-label="Ключ Gemini"></label>
       <div class="welcome-msg" id="welcomeMsg" role="status" aria-live="polite"></div>
       <button type="button" class="btn btn-primary welcome-save" id="welcomeSave" onclick="Welcome.saveKey()"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>Перевірити й зберегти</button>
       <div class="welcome-row">
@@ -862,6 +862,7 @@
             <span id="edUnclearWhy"></span>
             <button type="button" id="edEarlier" title="Пересунути початок туди, звідки все зрозуміло. Ctrl+Z поверне"></button>
           </div>
+          <div class="ed-unchecked" id="edUnchecked" title="Google Gemini був перевантажений і не відповів про цей кліп. Сам кліп готовий, лише послухай, чи зрозумілий початок" hidden>Початок не перевірено: Gemini не відповів</div>
           <div class="ed-sub">
             <div class="ed-tr" id="edTr" hidden></div>
             <div class="ed-why" id="edWhy"></div>
@@ -960,7 +961,7 @@
           <div class="ed-cap ed-textcap"><span>Текст кліпу</span></div>
           <div class="ed-tabbody" id="edTabText" tabindex="0" aria-label="Текст кліпу">
             <div class="ed-words" id="edWords"></div>
-            <div class="ed-small">Клік по слову: слухати з цього місця. Сірі слова поза кліпом.</div>
+            <div class="ed-small">Клік по слову: меню. Подвійний клік: слухати звідси. Сірі слова поза кліпом.</div>
             <div class="ed-trtext" id="edTrText" hidden></div>
           </div>
         </section>

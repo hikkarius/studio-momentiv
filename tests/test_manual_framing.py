@@ -85,6 +85,13 @@ def test_whole_frame_background_really_renders(tmp_path, bg, cuts):
             assert all(abs(px[k] - want[k]) < 10 for k in range(3)), (y, tuple(px[:3]), want)
 
 
+def test_a_plain_background_does_not_stretch_the_clip_under_it():
+    """The copy of the clip under a colour is painted black: at full size it doubled the render time for nothing."""
+    chain = vr._blur_chain("v", {"mode": "color", "c1": "000000", "dim": 0})
+    under = chain.split("[vbga]")[-1].split("[vbgz]")[0]
+    assert under.index("scale=16:16") < under.index("drawbox") < under.index("scale=1080:1920")
+
+
 def test_fit_is_stored_only_when_moved_and_clamped():
     assert "fit" not in vr.normalize_opts({"fit": [0, 0, 1]})
     assert "fit" not in vr.normalize_opts({"fit": "x"})

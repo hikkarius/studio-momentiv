@@ -672,3 +672,26 @@ def test_default_subtitles_leave_a_webcam_window_moved_down():
     sp = streamer.plan(cam, None, 1920, 1080, {"layout": "pip", "pip_y": 0.75})
     win = next(p for p in sp["parts"] if p["role"] == "cam")["dst"]
     assert sp["pos"] == pytest.approx(100 * win[1] / 1920 - 6, abs=0.1)
+
+
+def test_webcam_search_runs_ahead_and_its_answer_is_used(monkeypatch):
+    """It looks at the video while Whisper listens; the search for clips takes that answer and does not look again."""
+    from backend import job_runner
+    looks = []
+    monkeypatch.setattr(job_runner, "_find_webcam_once", lambda *a: looks.append(a) or True)
+    monkeypatch.setattr(job_runner, "_reaction_hints", lambda *a: looks.append("hints") or {})
+    monkeypatch.setattr(job_runner, "analyze_and_find_clips", lambda **k: [])
+    ahead = job_runner._webcam_ahead("p", "v.mp4")
+    with pytest.raises(RuntimeError):  # no clips from Gemini here
+        job_runner.find_clips_for("p", {"source_path": "v.mp4", "duration": 100.0}, [], [], "uk", 1, "Viral Hooks", webcam=ahead)
+    assert looks == [("p", "v.mp4"), "hints"]
+
+
+def test_webcam_search_does_not_bring_back_a_deleted_video(monkeypatch, tmp_path):
+    from backend import job_runner
+    src = tmp_path / "v.mp4"
+    src.write_bytes(b"x")
+    monkeypatch.setattr(job_runner, "OUTPUT_DIR", str(tmp_path / "out"))
+    monkeypatch.setattr(streamer, "detect_webcam", lambda p: {"cam": None, "face": None, "w": 1, "h": 1, "note": ""})
+    assert job_runner._find_webcam_once("deleted_video", str(src)) is False
+    assert not (tmp_path / "out").exists()

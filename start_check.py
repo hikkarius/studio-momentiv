@@ -8,13 +8,14 @@ the clip would be clear. The studio only shows the label and the «Почати 
 Bench of 2026-12-23 (104 random clips, 8 videos, 2 runs): in interviews 10–13 of 18 unclear clips found and 2–3
 of 52 labels plainly wrong; on dating, quiz and prank shows the author did not agree with the labels, so the check
 runs for ordinary talks only (see job_runner). thinking_level minimal found far fewer clips, so this pass asks
-for «high». Any failure leaves the clips without a label.
+for «high». A failure never stops the analysis: those clips only say «Початок не перевірено».
 """
 from __future__ import annotations
 
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional
 
@@ -25,6 +26,7 @@ log = logging.getLogger("shorts_core")
 BATCH = 14               # clips per request
 CONTEXT_SEC = 45.0       # talk before the clip shown to the model
 MAX_EARLIER_SEC = 30.0   # a suggested start further back was usually wrong: the label stays, without the button
+RETRY_AFTER_SEC = 4.0    # Gemini answered 503: such a spike often passes in seconds, so the batch gets one more try
 REQUEST_TIMEOUT_MS = 30_000  # an answer takes 5–14 s; a stuck request must not hold the analysis
 LOST_FROM = 2            # 0 clear, 1 clears up by itself, 2 the viewer is lost, 3 makes no sense
 MAX_PHRASE_CHARS = 400
@@ -124,9 +126,26 @@ def _ask_gemini(prompt: str) -> Any:
     raise last or RuntimeError("no Gemini model available")
 
 
+def _is_overload(e: Exception) -> bool:
+    return any(m in str(e).lower() for m in ("503", "unavailable", "overloaded", "high demand"))
+
+
+def _ask_twice(ask: Callable[[str], Any], prompt: str) -> Any:
+    """A second try only after an overload: repeating a quota error (429) would just eat the free quota."""
+    try:
+        return ask(prompt)
+    except Exception as e:
+        if not _is_overload(e):
+            raise
+        log.info(f"Clip start check: Gemini is overloaded, asking again in {RETRY_AFTER_SEC:.0f} s")
+        time.sleep(RETRY_AFTER_SEC)
+        return ask(prompt)
+
+
 def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
                  ask: Callable[[str], Any] = _ask_gemini) -> list[dict]:
-    """The same clips; the unclear ones get "unclear" (see read_answer). Never raises."""
+    """The same clips; the unclear ones get "unclear" (see read_answer). Never raises.
+    Clips Gemini did not answer about get {"skipped": their start}: the editor says so instead of looking fine."""
     try:
         phrases = split_phrases(words, segments)
         order = sorted(range(len(clips)), key=lambda i: float(clips[i]["start"]))
@@ -137,16 +156,17 @@ def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
         def one(batch: list[int]) -> dict[int, dict]:
             part = [clips[i] for i in batch]
             try:
-                return {batch[k]: v for k, v in read_answer(ask(build_prompt(part, phrases)), part, phrases).items()}
+                return {batch[k]: v for k, v in read_answer(_ask_twice(ask, build_prompt(part, phrases)), part, phrases).items()}
             except Exception as e:
                 log.warning(f"Clip start check: {len(batch)} clips skipped ({e})")
-                return {}
+                return {i: {"skipped": round(float(clips[i]["start"]), 2)} for i in batch}
 
         notes: dict[int, dict] = {}
         with ThreadPoolExecutor(max_workers=max(1, min(workers, len(batches))), thread_name_prefix="start") as pool:
             for r in pool.map(one, batches):
                 notes.update(r)
-        log.info(f"Clip start check: {len(notes)} of {len(clips)} clips are unclear without the talk before them")
+        unclear = sum("at" in n for n in notes.values())
+        log.info(f"Clip start check: {unclear} of {len(clips)} clips are unclear without the talk before them")
         return [{**c, "unclear": notes[i]} if i in notes else c for i, c in enumerate(clips)]
     except Exception as e:
         log.warning(f"Clip start check skipped ({e})")

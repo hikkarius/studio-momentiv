@@ -226,3 +226,25 @@ def test_focus_script_handles_the_foreground_lock():
     # the pure script text: restore + raise + the ALT tap / thread attach that beat the foreground lock
     for needle in ("keybd_event", "AttachThreadInput", "BringWindowToTop", "SetForegroundWindow", "ShowWindow", "exit 3"):
         assert needle in downloads.FOCUS_SCRIPT
+
+
+@pytest.mark.parametrize("busy, saved", [(2, True), (5, False)])
+def test_a_file_held_for_a_moment_is_still_saved(tmp_path, monkeypatch, busy, saved):
+    """Something looking at the fresh .part made «Скачати» fail with WinError 32."""
+    part, target, real, tries = tmp_path / "a.mp4.part", tmp_path / "a.mp4", os.replace, []
+    part.write_bytes(b"x")
+
+    def held(a, b):
+        tries.append(1)
+        if len(tries) <= busy:
+            raise PermissionError(32, "being used by another process")
+        real(a, b)
+
+    monkeypatch.setattr(downloads.os, "replace", held)
+    monkeypatch.setattr(downloads.time, "sleep", lambda s: None)
+    if saved:
+        downloads._replace_patiently(part, target)
+    else:
+        with pytest.raises(PermissionError):
+            downloads._replace_patiently(part, target)
+    assert target.exists() == saved and len(tries) == (3 if saved else 5)

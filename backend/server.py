@@ -1142,8 +1142,13 @@ def _levels(project_id: str, proj: Dict[str, Any], lo: float, hi: float) -> List
         raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
     levels = pauses.audio_levels(proj["source_path"], lo, hi)
     if levels:
-        olds = sorted(adir.glob("levels_*.json"), key=lambda f: f.stat().st_mtime)
-        for old in olds[:-40]:  # keep the cache small
+        aged = []
+        for f in adir.glob("levels_*.json"):
+            try:
+                aged.append((f.stat().st_mtime, f))
+            except OSError:  # a request running beside this one has just removed it
+                pass
+        for _, old in sorted(aged)[:-40]:  # keep the cache small
             try:
                 old.unlink()
             except OSError:
