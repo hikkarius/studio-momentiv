@@ -1,4 +1,4 @@
-"""New clips come with their pauses already cut («щільно» by default); reviewed clips and stories stay as they are."""
+"""With studio.auto_pauses on (off by default) new clips come with their pauses already cut; reviewed clips and stories stay as they are."""
 import pytest
 from fastapi.testclient import TestClient
 
@@ -21,8 +21,8 @@ def _words(a, b):
     return [{"start": t, "end": t + 0.4, "word": "слово"} for t in (x * 0.5 for x in range(int(a * 2), int(b * 2)))]
 
 
-def test_default_is_dense_and_validated():
-    assert StudioConfig().auto_pauses == "dense"
+def test_default_is_off_and_validated():
+    assert StudioConfig().auto_pauses == "off"
     with pytest.raises(ValueError):
         StudioConfig(auto_pauses="crazy")
 
