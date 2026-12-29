@@ -154,6 +154,7 @@ const Downloads = (() => {
     }
     try {
       const res = await postJson("/api/downloads/save", { url });
+      if (res.status === 409) return null; // stopped with «Скасувати»: who stopped it has said so
       if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();
       setFresh(fresh + 1);
@@ -186,5 +187,9 @@ const Downloads = (() => {
     try { el.textContent = (await info()).folder; } catch (e) { el.textContent = "не вдалося дізнатися"; Api.note("Download folder unknown", e); }
   }
 
-  return { save, toast, openFolder, changeFolder, paintSettings };
+  /** The name of one download («&job=…» in its links): stop(name) ends the making of the file at once. */
+  const newJob = () => `d${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;
+  const stop = (job) => Api.json(`/api/renders/${job}/cancel`, { method: "POST" }).catch((e) => Api.note("Render not cancelled", e));
+
+  return { save, newJob, stop, toast, openFolder, changeFolder, paintSettings };
 })();
