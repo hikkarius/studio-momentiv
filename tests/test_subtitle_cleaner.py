@@ -190,7 +190,7 @@ def test_all_models_out_of_today_is_a_limit_not_busy(monkeypatch):
     _, ask = _ask(monkeypatch, [], models=())
     with pytest.raises(sc.CleanError) as e:
         ask()
-    assert str(e.value) == sc.QUOTA_MESSAGE
+    assert str(e.value) == sc.QUOTA_DAY_MESSAGE
 
 
 def test_used_up_minute_is_not_waited_for(monkeypatch):

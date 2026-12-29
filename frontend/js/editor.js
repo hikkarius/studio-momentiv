@@ -701,7 +701,7 @@ const Editor = (() => {
     }
   }
 
-  async function runTranslate(clipIndex, auto = false) {
+  async function runTranslate(clipIndex, auto = false, force = false) {
     const key = st.project.id;
     if (trBusy.has(key)) return;
     trBusy.add(key);
@@ -711,7 +711,7 @@ const Editor = (() => {
     try {
       const r = await api(`/api/projects/${key}/translate`, {
         method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex }),
+        body: JSON.stringify(clipIndex == null ? {} : { clip_index: clipIndex, force }),
       });
       if (here()) st.tr = { foreign: true, titles: r.titles || {}, clips: r.clips || {} };
     } catch (e) {
@@ -3193,7 +3193,7 @@ const Editor = (() => {
     const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, .ed-trt");
     if (!b) return;
     if (b.id === "edTrTitles") runTranslate(null);
-    else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index); }
+    else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index, false, !!st.tr.clips[String(c.clip_index)]); } // «↻ Перекласти ще раз» asks anew
     else seek(Number(b.dataset.t));
   });
   document.addEventListener("change", (e) => {

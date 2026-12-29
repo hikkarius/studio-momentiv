@@ -557,7 +557,7 @@ const Queue = (() => {
             <div class="q-over">
               <b>Продовжимо самі ${escapeHtml(whenText(it.resume_at))}</b>
               <span class="q-count" data-count-to="${it.resume_at}">${countdown(it.resume_at)}</span>
-              <div class="q-steps"><span class="ok">✓ Скачано</span><span class="ok">✓ Розпізнано</span><span class="now">⏸ Пошук</span></div>
+              <div class="q-steps"><span class="ok">✓ ${it.source_url ? "Скачано" : "Файл є"}</span><span class="ok">✓ Розпізнано</span><span class="now">⏸ Пошук</span></div>
             </div>` : "";
       const over = !busy ? limitOver : `
             <div class="q-over">
@@ -590,13 +590,16 @@ const Queue = (() => {
               <button type="button" class="btn ${it.no_space ? "btn-secondary" : "btn-primary"} btn-sm" data-retry="${it.id}">${icon("refresh")}Ще раз</button>
               <button type="button" class="btn btn-secondary btn-sm" data-remove="${it.id}">Прибрати</button>
             </div>` : "";
+      // searched again: the clips found before stay within reach while the new search waits or after it failed
+      const old = it.clips_found && !busy && it.status !== "waiting" ? `
+            <button type="button" class="q-unqueue q-open" data-open="${escapeHtml(it.project_id)}">${icon("play")}Відкрити наявні кліпи (${it.clips_found})</button>` : "";
       cards.push(`
         <li class="q-item video-card ${it.status}" data-pid="${escapeHtml(it.project_id || "")}">
           <div class="history-thumb-wrap q-thumb">${over ? "" : `<span class="q-ico">${icon(it.status === "failed" ? "alert" : it.source_url && !it.project_id ? "link" : "play")}</span>`}${thumb}${over}</div>
           <span class="vc-badge${it.status === "failed" ? " bad" : it.status === "limit" ? " warn" : busy ? " info" : " plain"}">${escapeHtml(badge)}</span>${menu}
           <div class="history-details">
             <span class="history-item-title" title="${escapeHtml(title)}">${escapeHtml(title)}</span>
-            <span class="video-card-meta">${it.status === "failed" ? errorSummaryHtml(meta) : escapeHtml(meta)}</span>${actions}
+            <span class="video-card-meta">${it.status === "failed" ? errorSummaryHtml(meta) : escapeHtml(meta)}</span>${old}${actions}
           </div>
         </li>`);
     }

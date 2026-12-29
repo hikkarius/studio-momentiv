@@ -1311,6 +1311,8 @@ svg.i { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentCo
 .q-item.failed .q-ico { color: var(--danger-text); opacity: 1; }
 .q-unqueue { display: inline-flex; align-items: center; gap: 6px; border: 0; background: none; padding: 4px 0; font: inherit; font-size: var(--fs-sm); font-weight: 700; color: var(--text-muted); cursor: pointer; }
 .q-unqueue:hover { color: var(--danger-text); }
+.q-open { align-self: flex-start; }
+.q-open:hover { color: var(--text-strong); }
 
 /* ── Window «Налаштування для цього відео» (queue.js: askAdd) ── */
 .add-dialog .modal-card { max-width: 560px; }

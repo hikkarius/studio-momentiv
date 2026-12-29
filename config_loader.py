@@ -197,5 +197,8 @@ def save_gemini_api_key(key: str) -> None:
         lines = [ln for ln in ENV_PATH.read_text(encoding="utf-8").splitlines()
                  if not ln.strip().startswith("GEMINI_API_KEY=")]
     lines.append(f"GEMINI_API_KEY={key}")
+    if key != os.environ.get("GEMINI_API_KEY", ""):  # the used-up limit belonged to the old key
+        from ai_selector import forget_exhausted  # late import: ai_selector imports this module
+        forget_exhausted()
     ENV_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
     os.environ["GEMINI_API_KEY"] = key

@@ -44,12 +44,16 @@ SCHEMA = {
 }
 
 QUOTA_MESSAGE = "Ліміт безкоштовного ключа Gemini на зараз вичерпано. Спробуй почистити субтитри пізніше."
+QUOTA_DAY_MESSAGE = (
+    "Ліміт безкоштовного ключа Gemini на сьогодні вичерпано. Субтитри не змінено, "
+    "спробуй після 10:00 за Києвом, коли він оновиться."
+)
 BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
 BUSY_MESSAGE = "Сервери Gemini зараз перевантажені. Субтитри не змінено, спробуй ще раз за хвилину."
 SLOW_MESSAGE = "Gemini не відповів вчасно. Субтитри не змінено, спробуй ще раз."
 OFFLINE_MESSAGE = "Немає зв'язку з Gemini. Перевір інтернет і спробуй ще раз."
 BAD_ANSWER_MESSAGE = "Gemini відповів не так, як треба. Субтитри не змінено, спробуй ще раз."
-MINUTE_MESSAGE = "Студія вже надіслала до Gemini всі дозволені на хвилину запити. Спробуй ще раз за хвилину."
+MINUTE_MESSAGE = "Забагато запитів до Gemini за хвилину. Субтитри не змінено. Спробуй ще раз за хвилину."
 FAILED_MESSAGE = "Gemini не зміг почистити субтитри. Нічого не змінено, спробуй ще раз."
 
 _OFFLINE_MARKERS = ("getaddrinfo", "name or service", "name resolution", "connecterror", "connection refused",
@@ -82,10 +86,13 @@ def _failure_kind(e: Exception) -> str:
     return "busy" if any(m in text for m in _BUSY_MARKERS) else "other"
 
 
-def _failure_message(kinds: Sequence[str]) -> str:
-    """What to tell the author when no model helped (kinds: one per model asked)."""
-    if not kinds or all(k == "quota" for k in kinds):
-        return QUOTA_MESSAGE  # no models at all = every one is out of today's limit
+def _failure_message(kinds: Sequence[str], refusals: Sequence[str] = ()) -> str:
+    """What to tell the author when no model helped (kinds: one per model asked, refusals: texts of the limit errors)."""
+    if not kinds:
+        return QUOTA_DAY_MESSAGE  # no models at all = every one is out of today's limit
+    if all(k == "quota" for k in kinds):
+        from ai_selector import quota_text
+        return quota_text(list(refusals), QUOTA_DAY_MESSAGE, MINUTE_MESSAGE, QUOTA_MESSAGE)
     for kind, message in (("bad_key", BAD_KEY_MESSAGE), ("offline", OFFLINE_MESSAGE), ("slow", SLOW_MESSAGE),
                           ("busy", BUSY_MESSAGE), ("minute", MINUTE_MESSAGE), ("bad_answer", BAD_ANSWER_MESSAGE)):
         if kind in kinds:
@@ -276,6 +283,7 @@ def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None
             raise CleanError(BAD_KEY_MESSAGE) from e
     contents = [types.Part.from_bytes(data=audio, mime_type="audio/mp3"), prompt]
     kinds: List[str] = []
+    refusals: List[str] = []  # texts of the limit errors
     for model_name in (models if models is not None else ai.available_models()):
         if ai._rate_limiter.wait_time(model_name, ai._max_rpm()) > MAX_RPM_WAIT:
             kinds.append("minute")
@@ -295,11 +303,13 @@ def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None
             kind = _failure_kind(e)
             kinds.append(kind)
             log.warning(f"Subtitle clean: {model_name} failed after {time.monotonic() - t0:.1f} s: {kind} ({e})")
+            if kind == "quota":
+                refusals.append(str(e))
             if kind == "quota" and ai._is_daily_quota(str(e)):
                 ai.mark_exhausted_today(model_name)
             if kind == "bad_key":
                 break
-    raise CleanError(_failure_message(kinds))
+    raise CleanError(_failure_message(kinds, refusals))
 
 
 def kept_spans(clip_start: float, clip_end: float, cuts: Optional[Sequence[Sequence[float]]]) -> List[tuple[float, float]]:

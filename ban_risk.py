@@ -12,7 +12,7 @@ import logging
 import re
 from typing import Any, Dict, List, Optional, Sequence
 
-from ai_selector import _gemini_error_kind, _strip_fences
+from ai_selector import _gemini_error_kind, _strip_fences, quota_text
 from config_loader import CANDIDATE_MODELS, get_gemini_client
 from languages import language_name
 
@@ -25,6 +25,13 @@ LEVELS = ("low", "medium", "high")
 LEVEL_LABELS = {"low": "Низький", "medium": "Середній", "high": "Високий"}
 
 QUOTA_MESSAGE = "Ліміт безкоштовного ключа Gemini на зараз вичерпано, тож оцінки ризику немає. Спробуй за годину."
+QUOTA_DAY_MESSAGE = (
+    "Ліміт безкоштовного ключа Gemini на сьогодні вичерпано, тож оцінки ризику немає. Він оновиться "
+    "після 10:00 за Києвом."
+)
+QUOTA_MINUTE_MESSAGE = (
+    "Забагато запитів до Gemini за хвилину, тож оцінки ризику немає. Спробуй за хвилину."
+)
 BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
 BUSY_MESSAGE = "Gemini зараз не відповідає. Спробуй ще раз за хвилину."
 
@@ -120,6 +127,7 @@ def assess(clip_text: str, title: str, caption: str, hashtags: Sequence[str], la
             raise BanRiskError(BAD_KEY_MESSAGE) from e
     prompt = build_prompt(clip_text, title, caption, hashtags, lang_code, found, subtitles)
     kinds: List[str] = []
+    refusals: List[str] = []  # texts of the limit errors
     for model_name in CANDIDATE_MODELS:
         try:
             response = client.models.generate_content(
@@ -136,11 +144,13 @@ def assess(clip_text: str, title: str, caption: str, hashtags: Sequence[str], la
         except Exception as e:
             kind = _gemini_error_kind(str(e))
             kinds.append(kind)
+            if kind == "quota":
+                refusals.append(str(e))
             log.warning(f"Ban risk: {model_name} failed ({e})")
             if kind == "bad_key":
                 break
     if kinds and all(k == "bad_key" for k in kinds):
         raise BanRiskError(BAD_KEY_MESSAGE)
     if kinds and all(k == "quota" for k in kinds):
-        raise BanRiskError(QUOTA_MESSAGE)
+        raise BanRiskError(quota_text(refusals, QUOTA_DAY_MESSAGE, QUOTA_MINUTE_MESSAGE, QUOTA_MESSAGE))
     raise BanRiskError(BUSY_MESSAGE)

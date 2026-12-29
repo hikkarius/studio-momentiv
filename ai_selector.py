@@ -216,6 +216,16 @@ def quota_error_from(errors: list[str]) -> GeminiQuotaError:
     return GeminiQuotaError(GEMINI_QUOTA_MESSAGE, daily=daily, retry_after=max(delays) if delays else None)
 
 
+def quota_text(errors: list[str], day: str, minute: str, other: str) -> str:
+    """The message that fits a limit refusal on the buttons of one clip: `day` when every model is out until
+    tomorrow, `minute` when one of them only asked to slow down, `other` when Google did not say which limit."""
+    if errors and all(_is_daily_quota(e) for e in errors):
+        return day
+    if any("perminute" in e.lower() or "per minute" in e.lower() for e in errors):
+        return minute
+    return other
+
+
 GEMINI_UNAVAILABLE_MESSAGE = (
     "Google Gemini зараз перевантажений і не відповідає. "
     "Транскрипцію збережено, спробуйте ще раз через кілька хвилин."
@@ -240,6 +250,8 @@ def _gemini_error_kind(err_str: str) -> str:
     low = err_str.lower()
     if any(m in low for m in _BAD_KEY_MARKERS):
         return "bad_key"
+    if "deadline" in low and "429" not in low:
+        return "other"  # «504 DEADLINE_EXCEEDED» is a slow Google, not a used-up limit
     if any(m in low for m in _QUOTA_MARKERS):
         return "quota"
     return "other"
@@ -367,6 +379,18 @@ def mark_exhausted_today(model_name: str, now: Optional[float] = None) -> None:
         data[model_name] = until
         _write_quota_state(data, "daily-limit")
     log.warning(f"{model_name}: денний ліміт безкоштовного ключа вичерпано, не чіпаємо її до оновлення ліміту")
+
+
+def forget_exhausted() -> None:
+    """Forgets the daily limits: a new key may have its own, and «Спробувати зараз» must really ask Google.
+    Costs a few refused requests when the limit is still used up."""
+    with _quota_state_lock:
+        try:
+            data = json.loads(QUOTA_STATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and any(not m.startswith("_") for m in data):
+            _write_quota_state({m: u for m, u in data.items() if m.startswith("_")}, "daily-limit")
 
 
 def _write_quota_state(data: dict, what: str) -> None:
@@ -697,7 +721,7 @@ def _call_gemini_single_window(
 """
     last_err = ""
     error_kinds: list[str] = []
-    quota_errors: list[str] = []
+    quota_errors: dict[str, str] = {}  # the last refusal of each model
 
     models = available_models()
     if not models:
@@ -764,7 +788,7 @@ def _call_gemini_single_window(
             if kind == "overload":
                 overload.failed(fallback)
             if error_kinds[-1] == "quota":
-                quota_errors.append(str(e))
+                quota_errors[model_name] = str(e)
                 if _is_daily_quota(str(e)):
                     mark_exhausted_today(model_name)
             if _is_transient_error(str(e)):
@@ -791,7 +815,9 @@ def _call_gemini_single_window(
     if error_kinds and all(k == "bad_key" for k in error_kinds):
         raise GeminiUnavailableError(GEMINI_BAD_KEY_MESSAGE)
     if error_kinds and all(k == "quota" for k in error_kinds):
-        raise quota_error_from(quota_errors)
+        # one model out until tomorrow, another only for this minute: come back in a minute, not tomorrow
+        soon = [e for e in quota_errors.values() if not _is_daily_quota(e)]
+        raise quota_error_from(soon or list(quota_errors.values()))
     raise GeminiUnavailableError(GEMINI_UNAVAILABLE_MESSAGE)
 
 

@@ -593,6 +593,17 @@ def _clip_row(row: Any) -> Dict[str, Any]:
     return d
 
 
+def candidate_clip_counts(project_ids: List[str]) -> Dict[str, int]:
+    """How many clips each of these videos has now (videos without clips are left out)."""
+    if not project_ids:
+        return {}
+    with get_db() as conn:
+        rows = conn.execute(
+            f"SELECT project_id, COUNT(*) AS n FROM candidate_clips WHERE project_id IN ({', '.join('?' * len(project_ids))}) "
+            "GROUP BY project_id", project_ids).fetchall()
+    return {r["project_id"]: r["n"] for r in rows}
+
+
 def get_candidate_clips(project_id: str) -> List[Dict[str, Any]]:
     with get_db() as conn:
         rows = conn.execute(

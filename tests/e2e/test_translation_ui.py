@@ -66,6 +66,10 @@ def test_line_is_marked_kept_in_sight_and_shown_over_the_video(page, studio, for
     assert page.evaluate("""() => { const p = document.getElementById('edTabText').getBoundingClientRect();
         const r = document.querySelector('.ed-trl.now').getBoundingClientRect(); return r.top >= p.top - 1 && r.bottom <= p.bottom + 1; }""")
     page.evaluate("document.getElementById('edVideo').pause()")
+    before = len(foreign)
+    page.click("#edTrLines")  # «↻ Перекласти ще раз» asks again although a translation is saved
+    expect(page.locator("#edTrLines")).to_have_text("↻ Перекласти ще раз")
+    assert len(foreign) == before + 1
     page.uncheck("#edTrShow")
     expect(over).to_be_hidden()
     assert page.errors == []
