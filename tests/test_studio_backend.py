@@ -476,7 +476,8 @@ def test_download_clip_slice(tmp_path, monkeypatch):
             f.write(b"sliced_mp4_content")
         return output_path
 
-    monkeypatch.setattr("backend.server.extract_clip_slice", mock_extract_slice)
+    monkeypatch.setattr("backend.server.pauses.render_with_cuts",
+                        lambda source, start, end, cuts, out, **kw: mock_extract_slice(source, start, end, out))
 
     res = client.get(f"/api/projects/{pid}/clips/1/download")
     assert res.status_code == 200
@@ -905,7 +906,8 @@ def test_export_zip_of_kept_clips(tmp_path, monkeypatch):
         Path(output_path).write_bytes(b"mp4")
         return output_path
 
-    monkeypatch.setattr("backend.server.extract_clip_slice", fake_slice)
+    monkeypatch.setattr("backend.server.pauses.render_with_cuts",
+                        lambda source, start, end, cuts, out, **kw: fake_slice(source, start, end, out))
     monkeypatch.setattr("backend.server.subtitles_generator.generate_srt_for_clip", lambda **kw: "1\n00:00:00,000 --> 00:00:01,000\nпривіт\n")
 
     def archive(clips=()):
@@ -1006,7 +1008,8 @@ def test_download_names_use_the_studio_clip_number(tmp_path, monkeypatch):
         Path(output_path).write_bytes(b"x")
         return output_path
 
-    monkeypatch.setattr("backend.server.extract_clip_slice", fake_slice)
+    monkeypatch.setattr("backend.server.pauses.render_with_cuts",
+                        lambda source, start, end, cuts, out, **kw: fake_slice(source, start, end, out))
     late = next(c for c in db.get_candidate_clips(pid) if c["start_sec"] == 200.0)
 
     def name(res):

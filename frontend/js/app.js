@@ -575,7 +575,7 @@ function renderMomentsList(clips) {
       ${tagsHtml ? `<div class="moment-tags">${tagsHtml}</div>` : ""}
 
       <div class="moment-actions">
-        <button class="btn btn-primary btn-sm btn-slice-download" type="button" title="Миттєво вирізати та скачати цей фрагмент у вихідній якості (lossless MP4)">
+        <button class="btn btn-primary btn-sm btn-slice-download" type="button" title="Вирізати й скачати цей фрагмент 16:9 (MP4)">
           ⬇️ Скачати MP4
         </button>
         <button class="btn btn-secondary btn-sm btn-srt-download" type="button" title="Скачати субтитри .SRT (динамічний стиль Shorts/CapCut)">
@@ -631,7 +631,7 @@ async function downloadClipSlice(btn, projectId, clipIndex) {
   btn.style.opacity = "0.7";
   btn.style.pointerEvents = "none";
   btn.innerHTML = `⏳ Нарізка MP4...`;
-  showToast("⏳ Миттєва нарізка фрагмента без втрати якості...", "info");
+  showToast("⏳ Вирізаю фрагмент 16:9…", "info");
 
   try {
     await Downloads.save(`/api/projects/${projectId}/clips/${clipIndex}/download`);
