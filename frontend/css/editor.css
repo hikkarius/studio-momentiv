@@ -1789,7 +1789,7 @@
 .vx-cropb.fixed i[data-h="n"], .vx-cropb.fixed i[data-h="s"], .vx-cropb.fixed i[data-h="w"], .vx-cropb.fixed i[data-h="e"] { display: none; }
 .vx-cropb output { position: absolute; left: 6px; bottom: 6px; font-size: var(--fs-xs); background: rgb(0 0 0 / .6); color: var(--white); padding: 2px 7px; border-radius: 5px; pointer-events: none; }
 .vx-cropt { display: flex; align-items: center; gap: 12px; font-size: var(--fs-sm); color: var(--ed-muted); }
-.vx-cropt input { flex: 1; }
+.vx-cropt input { flex: 1; accent-color: var(--ed-accent); }
 .vx-cropbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; }
 .vx-cropr { display: flex; align-items: center; gap: 10px; font-size: var(--fs-sm); color: var(--ed-muted); }
 .vx-cropr .vx-seg button { padding: 6px 11px; font-size: var(--fs-sm); }
@@ -2271,7 +2271,12 @@
 @container vxpane (max-width: 356px) { .vx-nets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 /* ─── Step 2 in a narrow window ─── */
-@media (min-width: 1101px) and (max-width: 1360px) { .vx-frameacts .vx-fa-lbl { display: none; } } /* «⇅ Поміняти місцями» was cut to «⇅ Помі…» */
+#vxTmMine > .vx-lead:only-child { grid-column: 1 / -1; } /* «шаблонів ще немає» stood in one narrow column */
+@media (min-width: 1101px) and (max-width: 1360px) {
+  .vx-frameacts .vx-fa-lbl { display: none; } /* «⇅ Поміняти місцями» was cut to «⇅ Помі…» */
+  .vx-arrow { width: 32px; height: 32px; } /* «‹» went under the safe zone buttons */
+  .vx-arrow.prev { left: calc(50% - 100cqh * 9 / 32 - 40px); } .vx-arrow.next { right: calc(50% - 100cqh * 9 / 32 - 40px); }
+}
 @media (max-width: 560px) { /* a phone-wide window: rows wrap instead of running off the edge */
   .vx-playrow { grid-template-columns: auto 1fr auto; row-gap: 12px; }
   .vx-playrow .vx-strip { grid-column: 1 / -1; order: 5; }
@@ -2281,4 +2286,20 @@
   .vx-secfoot .vx-big { flex: 1 1 100%; }
   #edVx .vx-dlbar .vx-big { padding-inline: 10px; font-size: var(--fs-md); }
   .vx-risk-h { flex-wrap: wrap; } .vx-risk-h > div:not(.vx-dial) { flex: 1 1 150px; } .vx-risk-h > .ed-btn { flex: 1 1 100%; }
+}
+
+/* 1085–1100 px (a 1366 laptop at 125 %): the phone stays beside the settings, as on wider screens; in one column it scrolled away while a style was being picked */
+@media (min-width: 1085px) and (max-width: 1100px) {
+  .vx-studio { grid-template-columns: minmax(0, 1fr) 400px; grid-template-rows: auto minmax(0, 1fr); align-items: start; }
+  .vx-stage { position: sticky; top: 0; grid-column: 1; grid-row: 1 / span 2; box-sizing: border-box; height: clamp(480px, 100vh - 66px, 570px); padding: 12px 14px 8px; gap: 8px; border-radius: var(--r-lg) 0 0 var(--r-lg); }
+  .vx-shead { flex-wrap: nowrap; }
+  .vx-screen { flex: 1 1 auto; height: auto; min-height: 200px; }
+  .vx-tabs { grid-column: 2; grid-row: 1; padding: 8px; border-top: 0; border-left: 1px solid var(--ed-line2); }
+  #vxTabs button { flex: 1 1 0; min-width: 0; padding: 9px 0; }
+  .vx-tp { grid-column: 2; grid-row: 2; }
+  .vx-frameacts :is(.vx-fa-lbl, .vx-fa-chip), #vxSecOpen .i { display: none; }
+  .vx-secfoot { gap: 6px; } .vx-secfoot .vx-big { padding-inline: 8px; font-size: var(--fs-md); } .vx-secfoot .ed-btn { padding-inline: 9px; }
+  .vx-arrow { width: 28px; height: 28px; }
+  .vx-screen > .vx-safebar { left: 0; width: 80px; }
+  .vx-arrow.prev { left: calc(50% - 100cqh * 9 / 32 - 36px); } .vx-arrow.next { right: calc(50% - 100cqh * 9 / 32 - 36px); }
 }

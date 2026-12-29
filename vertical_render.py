@@ -3010,5 +3010,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"plate2": 2} if _text_plate(opts) else {}),
                           # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
                           **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
+                          # a ready plate under «Неон» and «Подкаст» is in the clip now: only clips with one get a new file
+                          **({"lp": True} if subs and opts.get("style") in ("neon", "pod") and opts.get("preset") else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

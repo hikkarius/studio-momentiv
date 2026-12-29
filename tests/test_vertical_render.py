@@ -1071,6 +1071,21 @@ def test_picked_plate_is_drawn_under_the_whole_phrase_styles(style):
     plated = vr.build_ass(words, 2.0, style, preset="pur")
     assert "\\p1" not in plain and "\\p1" in plated
     assert "\\blur" not in plated
+    # clips made before get a new file, and no other clip does
+    keys = [json.loads(p) for p in _key_payloads([{"style": style, "preset": "pur"}, {"style": style}, {"style": "hl", "preset": "pur"}])]
+    assert ["lp" in k for k in keys] == [True, False, False]
+
+
+def _key_payloads(looks):
+    seen = []
+    real = vr.hashlib.sha1
+    vr.hashlib.sha1 = lambda b: (seen.append(b.decode("utf-8")), real(b))[1]
+    try:
+        for o in looks:
+            vr.cache_key(0, 5, vr.normalize_opts(o), True)
+    finally:
+        vr.hashlib.sha1 = real
+    return seen
 
 
 def test_hook_fit_tells_how_high_the_plate_is():
