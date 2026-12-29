@@ -331,7 +331,7 @@
 .vx-s-box .vx-cap .boxed { background: rgba(0, 0, 0, .72); padding: .19em .34em; box-decoration-break: clone; -webkit-box-decoration-break: clone; }
 .vx-s-gold .vx-cap { --lh: 1.2; --sp: .3em; font: 400 calc(7.38cqw * var(--vx-s)) "VX Russo", sans-serif; color: var(--vx-txt); -webkit-text-stroke: calc(.9cqw * var(--vx-s)) #000; paint-order: stroke fill; text-shadow: 0 .4cqw .4cqw rgba(0, 0, 0, .8); }
 .vx-s-gold .w.on { color: var(--vx-acc); }
-.vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); text-shadow: 0 .3cqw .9cqw rgba(0, 0, 0, .9); }
+.vx-s-min .vx-cap { --lh: 1.7; --sp: .25em; font: 600 calc(3.81cqw * var(--vx-s)) "VX Oswald", sans-serif; color: var(--vx-txt); -webkit-text-stroke: calc(.46cqw * var(--vx-s)) #000; paint-order: stroke fill; text-shadow: calc(.19cqw * var(--vx-s)) calc(.19cqw * var(--vx-s)) 0 rgb(0 0 0 / .5); }
 .vx-s-none .vx-cap { display: none; }
 .vx-s-yellow .vx-cap { --lh: 1.532; --sp: .22em; font: 900 calc(7.37cqw * var(--vx-s)) "VX Rubik Black", sans-serif; color: var(--vx-txt); -webkit-text-stroke: calc(.93cqw * var(--vx-s)) var(--vx-stroke, #000); paint-order: stroke fill; text-shadow: 0 .2cqw .2cqw rgb(0 0 0 / .5); }
 .vx-s-yellow .w.on { color: var(--vx-acc); }
@@ -346,18 +346,26 @@
 .vx-phone.vx-s-classic[data-preset="text"] .vx-cap { -webkit-text-stroke: calc(.74cqw * var(--vx-s)) #000; paint-order: stroke fill; }
 .vx-phone[data-light="1"] .vx-cap { font-family: var(--vx-lf), sans-serif !important; font-weight: 400 !important; }
 .vx-phone[data-ital="1"] .vx-cap { font-style: italic; }
-.vx-phone[data-under="1"] .vx-cap .w, .vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
+.vx-phone[data-under="1"] .vx-cap { text-decoration: underline; text-decoration-thickness: .08em; }
+/* under separate words the line is drawn by hand: the letters' dark edge used to cover a browser underline */
+.vx-phone[data-under="1"] .vx-cap:has(.w) { text-decoration: none; }
+.vx-phone[data-under="1"] .vx-cap .w { position: relative; }
+.vx-phone[data-under="1"] .vx-cap .w::before, .vx-phone[data-under="1"] .vx-cap .w::after { content: ""; position: absolute; left: var(--uw, 0); right: var(--uw, 0); top: calc(50% + .47em); height: .07em; background: currentColor; }
+.vx-phone[data-under="1"] .vx-cap .w::before { z-index: -1; background: none; box-shadow: 0 0 0 calc(var(--ue, .5cqw) * var(--vx-s)) var(--vx-stroke); }
+.vx-phone[data-under="1"][data-preset="plate"] .vx-cap .w::before, .vx-phone[data-under="1"].vx-s-hl .w.on::before, .vx-phone[data-under="1"] .vx-cap .halo .w::before, .vx-phone[data-under="1"] .vx-cap .halo .w::after { display: none; }
+.vx-phone[data-under="1"].vx-s-hl .w.on { --uw: .2em; }
 /* «Неон» and «Подкаст»: the whole phrase at once in two lines; the first line (and key words) in the accent colour */
 /* --lh 1.562: libass puts the next line one font size lower, and these letters are drawn at size / 1.562 (Montserrat) */
 .vx-s-neon .vx-cap, .vx-s-pod .vx-cap, .vx-s-pop .vx-cap { --lh: 1.562; flex-direction: column; align-items: center; font: 900 calc(7.4cqw * var(--vx-s)) "VX Montserrat", sans-serif; color: var(--vx-txt); }
 .vx-s-neon .ln, .vx-s-pod .ln, .vx-s-pop .ln { display: block; white-space: nowrap; }
 .vx-s-neon .vx-cap .hot, .vx-s-pod .vx-cap .hot { color: var(--vx-acc); }
-.vx-s-pop .vx-cap { font-size: calc(6.4cqw * var(--vx-s)); -webkit-text-stroke: calc(1.3cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: 0 .4cqw .6cqw rgb(0 0 0 / .5); }
+.vx-s-pop .vx-cap { font-size: calc(5.93cqw * var(--vx-s)); -webkit-text-stroke: calc(1.3cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: 0 .4cqw .6cqw rgb(0 0 0 / .5); }
 .vx-s-pop .vx-cap .w.on { color: var(--vx-acc); } .vx-s-pop .vx-cap[data-alt="1"] .w.on { color: #2de6d6; }
-/* the clip's glow: two halos (wide, tight) in a deep shade of the accent, as in vertical_render (st.glow);
-   text-shadow has no spread, so the same blur is stacked to get the wide halo's body */
-.vx-s-neon .vx-cap { --g1: color-mix(in srgb, color-mix(in srgb, var(--vx-acc) 45%, #00f) 80%, transparent);
-  text-shadow: 0 0 .1em var(--g1), 0 0 .2em var(--g1), 0 0 .3em var(--g1), 0 0 .45em var(--g1), 0 0 .45em var(--g1), 0 0 .6em var(--g1), 0 0 .6em var(--g1), 0 0 .8em var(--g1), 0 0 .8em var(--g1); }
+/* the clip's glow: two halos (wide, tight) in a deep shade of the accent, as in vertical_render (st.glow): a thick edge, blurred */
+.vx-s-neon .vx-cap .halo { position: absolute; inset: 0; z-index: -1; display: flex; flex-direction: column; align-items: center; font: inherit; line-height: inherit; color: transparent;
+  -webkit-text-stroke: .437em var(--vx-halo); filter: blur(.16em); }
+.vx-s-neon .vx-cap .halo.wide { z-index: -2; -webkit-text-stroke: 1.125em var(--vx-halow); filter: blur(.45em); }
+.vx-s-neon .vx-cap .halo .hot { color: transparent; }
 .vx-s-pod .vx-cap { font-size: calc(5.9cqw * var(--vx-s)); -webkit-text-stroke: calc(1.1cqw * var(--vx-s)) var(--vx-stroke); paint-order: stroke fill; text-shadow: .4cqw .6cqw .8cqw rgb(0 0 0 / .6); }
 
 /* «Беру / Не беру» → after a choice the pair turns into the clip's status with a «Змінити» button. */
@@ -1545,14 +1553,24 @@
 .vx-screen.fs .vx-fsbar > * { pointer-events: auto; }
 .vx-phone[data-hcase="1"] .vx-hook { text-transform: none; }
 .vx-phone[data-hital="1"] .vx-hook { font-style: italic; }
-.vx-phone[data-hunder="1"] .vx-hook span { text-decoration: underline; }
+.vx-phone[data-hunder="1"] .vx-hook[data-t] span { text-decoration: underline; }
+/* no plate: drawn by hand (paintHookUnder), the letters' dark edge used to cover a browser underline */
+.vx-phone[data-hunder="1"] .vx-hook:not([data-t]) { isolation: isolate; }
+.vx-hook .vx-hu, .vx-hook .vx-hue { position: absolute; background: var(--vx-hfg, var(--vx-hpfg, var(--vx-txt))); }
+.vx-hook .vx-hue { z-index: -1; background: none; box-shadow: 0 0 0 calc(.55cqw * var(--vx-hs)) var(--vx-hstroke, #000); }
+.vx-hook.h-duo .vx-hue { box-shadow: 0 0 0 calc(.35cqw * var(--vx-hs)) #000; }
+.vx-hook.h-duo .vx-hu.first { background: var(--vx-acc); }
 .vx-phone[data-hlight="1"] .vx-hook, .vx-phone[data-hlight="1"] .vx-hook span { font-family: var(--vx-hlf), sans-serif !important; font-weight: 400 !important; }
 /* «Aa» look presets: a row of swatches (two rows of four), a plate or coloured letters over any style */
 .vx-aa { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .vx-aa button { height: 44px; border-radius: var(--r-md); border: 1.5px solid var(--ed-line2); background: var(--ed-panel2); color: var(--ed-fg); font: 900 var(--fs-lg) "VX Montserrat", sans-serif; cursor: pointer; }
 .vx-aa button[aria-pressed="true"] { border-color: var(--ed-accent); box-shadow: 0 0 0 2px var(--ed-accent); }
 .vx-phone[data-preset] .vx-cap { color: var(--vx-pfg); }
-.vx-phone[data-preset="plate"] .vx-cap { left: 50%; right: auto; transform: translate(-50%, -50%); width: max-content; max-width: 83%; background: var(--vx-pbg); padding: .12em .3em; -webkit-text-stroke: 0; text-shadow: none; }
+.vx-phone[data-preset="plate"] .vx-cap { -webkit-text-stroke: 0; text-shadow: none; }
+/* one plate per line, under all the letters (paintCapPlates in vertical.js) */
+.vx-cap .vx-cp, .vx-cap .vx-cpe { position: absolute; z-index: -3; background: var(--vx-pbg); }
+.vx-cap .vx-cpe { z-index: -4; background: var(--vx-edge); box-shadow: 0 0 0 calc(.55cqw * var(--vx-s)) var(--vx-edge); }
+.vx-phone[data-preset="plate"] .vx-cap .boxed { background: transparent; box-shadow: none; }
 .vx-phone[data-preset="plate"] .vx-cap .ln { background: transparent; }
 .vx-phone[data-preset="text"] .vx-cap { -webkit-text-stroke-color: #000; }
 .vx-hook.h-preset span { background: var(--vx-hpbg); color: var(--vx-hpfg); }
@@ -2251,3 +2269,16 @@
 .vx-nets b { font: 700 var(--fs-md)/1.1 var(--ed-sans); }
 .vx-nets small { font: 500 var(--fs-xs)/1.2 var(--ed-sans); color: var(--ed-muted); text-align: center; }
 @container vxpane (max-width: 356px) { .vx-nets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ─── Step 2 in a narrow window ─── */
+@media (min-width: 1101px) and (max-width: 1360px) { .vx-frameacts .vx-fa-lbl { display: none; } } /* «⇅ Поміняти місцями» was cut to «⇅ Помі…» */
+@media (max-width: 560px) { /* a phone-wide window: rows wrap instead of running off the edge */
+  .vx-playrow { grid-template-columns: auto 1fr auto; row-gap: 12px; }
+  .vx-playrow .vx-strip { grid-column: 1 / -1; order: 5; }
+  #edVx .vx-frameacts { flex-wrap: wrap; }
+  .vx-secfoot, .vx-sectiles { flex-wrap: wrap; }
+  .vx-sectiles button { flex: 0 0 auto; width: auto; min-width: 58px; padding-inline: 6px; }
+  .vx-secfoot .vx-big { flex: 1 1 100%; }
+  #edVx .vx-dlbar .vx-big { padding-inline: 10px; font-size: var(--fs-md); }
+  .vx-risk-h { flex-wrap: wrap; } .vx-risk-h > div:not(.vx-dial) { flex: 1 1 150px; } .vx-risk-h > .ed-btn { flex: 1 1 100%; }
+}

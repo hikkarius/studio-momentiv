@@ -82,6 +82,12 @@ LOOKS = [
                      "hook_font": "anton", "hook_size": 1.95, "hook_pos": 17}),
     ("title-bangers", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Le dio todo su dinero a un extraño", "hook_style": "outline",
                        "hook_font": "bangers", "hook_preset": "oy", "hook_size": 1.95, "hook_pos": 17, "hook_lh": 0.75}),
+    # ready plates under every kind of subtitles: one round plate per line, on the phone and in the clip
+    *[(f"plate-under-{st}", {"style": st, "frame": "blur", "preset": pr, "round": True})
+      for st, pr in (("hl", "yel"), ("box", "pur"), ("neon", "pur"), ("pod", "pur"), ("pop", "wbk"), ("min", "blk"))],
+    ("title-plates-touch", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Перший рядок\nдругий", "hook_size": 1.4}),
+    ("title-underlined", {"style": "one", "frame": "blur", "hook": True, "hook_full": True, "hook_text": "Він усе втратив", "hook_style": "outline",
+                          "hook_size": 1.6, "hook_under": True}),
     ("quick-clean", {"style": "min", "frame": "blur"}),
     ("quick-low", {"style": "ylow", "frame": "blur", "size": 0.75, "pos": 82, "hook": True, "hook_text": "Він усе втратив за один день", "hook_style": "outline",
                    "hook_preset": "oy", "hook_font": "fira", "hook_size": 1.5, "hook_ital": True, "hook_round": True, "hook_pos": 46}),
@@ -129,12 +135,12 @@ def golden(studio):
     db.delete_project(PID)
 
 
-def _preview_shot(page, studio, idx, safe=None):
+def _preview_shot(page, studio, idx, safe=None, title=TITLE):
     # the safe zone is remembered by the browser and applies to every clip opened (safe_zone.js)
     js = f"localStorage.setItem('studio-vx-safe', '{safe}')" if safe else "localStorage.removeItem('studio-vx-safe')"
     page.add_init_script(js)
     page.goto(studio["url"] + "/")
-    page.locator(".history-item-left", has_text=TITLE).click()
+    page.locator(".history-item-left", has_text=title).click()
     page.locator("#editor").wait_for(state="visible")
     page.wait_for_function("Editor.state().words > 0")
     page.click("#edMode button[data-m='vx']")
@@ -156,8 +162,8 @@ def _preview_shot(page, studio, idx, safe=None):
     return Image.open(io.BytesIO(page.locator("#vxPhone").screenshot())).convert("RGB")
 
 
-def _render_frame(page, studio, idx, size):
-    base = f"{studio['url']}/api/projects/{PID}/clips/{idx}/vertical?subs=true"
+def _render_frame(page, studio, idx, size, pid=None):
+    base = f"{studio['url']}/api/projects/{pid or PID}/clips/{idx}/vertical?subs=true"
     r = page.request.post(base, timeout=180000)
     assert r.ok, r.text()
     data = page.request.get(base, timeout=180000).body()
@@ -263,3 +269,31 @@ def test_title_duration_in_preview(page, studio, golden, opts, at, shown):
     if isinstance(vo, str):
         vo = json.loads(vo)
     assert ("hook_sec" in vo) == ("hook_sec" in opts)
+
+
+@pytest.mark.parametrize("fx", [{}, {"color": {"on": True, "preset": "warm", "powers": {"warm": 100}}},
+                                {"color": {"on": True, "preset": "cinema", "powers": {"cinema": 100}}}], ids=["plain", "warm", "cinema"])
+def test_colours_and_blurred_background_match(page, studio, golden, fx):
+    """The picture itself on a coloured video: the «Колір» looks and the darkened blurred background are the clip's."""
+    # softer than the pure TV bars: those leave the video's colour range, are cut off a little differently and are not found in footage
+    pid, title = "e2e_golden_col", "Кольоровий кадр"
+    video = Path(studio["video"]).with_name("colour.mp4")
+    if not video.exists():
+        subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "smptehdbars=size=1280x720:rate=25,hue=s=0.55", "-f", "lavfi", "-i", "sine=frequency=300",
+                        "-t", str(VIDEO_SEC), "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-colorspace", "bt709", "-color_primaries", "bt709",
+                        "-color_trc", "bt709", "-c:a", "aac", "-b:a", "32k", str(video)], check=True, timeout=120)
+    db.create_project(pid, title, str(video), VIDEO_SEC)
+    try:
+        db.save_candidate_clips(pid, [{"start": CLIP_START, "end": CLIP_END, "score": 90, "title": "Кадр", "reason": "", "caption": "", "hashtags": []}])
+        db.update_project_status(pid, "ready")
+        idx = db.get_candidate_clips(pid)[0]["clip_index"]
+        db.update_clip_fields(pid, idx, review_status="keep", vertical_opts={"style": "one", "frame": "blur", "fx": fx})
+        preview = _preview_shot(page, studio, idx, title=title)
+        page.wait_for_timeout(800)
+        rendered = _render_frame(page, studio, idx, preview.size, pid)
+        small = [i.resize((9, 16), Image.BOX) for i in (preview, rendered)]
+        cells = [(x, y) for y in range(16) for x in range(9) if y not in (12, 13)]  # the subtitles stand there
+        diffs = [max(abs(a - b) for a, b in zip(small[0].getpixel(c), small[1].getpixel(c))) for c in cells]
+        assert sum(diffs) / len(diffs) < 8, f"mean {sum(diffs) / len(diffs):.1f}, worst {max(diffs)} at {cells[diffs.index(max(diffs))]}"
+    finally:
+        db.delete_project(pid)

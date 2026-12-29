@@ -47,14 +47,16 @@ VxParts.bg = (K) => {
       // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
       const s = Math.max(W / vw, H / vh);
       const sm = st.blurCv || (st.blurCv = document.createElement("canvas"));
-      const sw = Math.max(8, Math.round(W / 24)), sh = Math.max(8, Math.round(H / 24));
+      const sw = Math.max(8, Math.round(W / 14.4)), sh = Math.max(8, Math.round(H / 14.4));  // 25 columns: as soft as the clip's blur
       if (sm.width !== sw || sm.height !== sh) { sm.width = sw; sm.height = sh; }
       const sg = sm.getContext("2d");
-      const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not 1/24 of it
+      const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not exactly 1/14.4 of it
       sg.drawImage(v, (sw - kw) / 2, (sh - kh) / 2, kw, kh);
+      // the clip takes 24 of 255 off every channel (vertical_render.blurred_fill(-0.08)), black stays black: inverted, 24 added, inverted
+      for (const [op, c] of [["difference", "#fff"], ["lighter", "rgb(24,24,24)"], ["difference", "#fff"]]) { sg.globalCompositeOperation = op; sg.fillStyle = c; sg.fillRect(0, 0, sw, sh); }
+      sg.globalCompositeOperation = "source-over";
       g.imageSmoothingEnabled = true;
       g.drawImage(sm, 0, 0, W, H);
-      g.fillStyle = "rgba(0,0,0,0.15)"; g.fillRect(0, 0, W, H);
     }
     if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
   }

@@ -1061,3 +1061,19 @@ def test_safe_zones_are_the_same_in_the_preview():
         row = re.search(rf"\b{name}: \{{ (top: [^}}]*)\}}", js)[1]
         shown = {k: float(v) for k, v in re.findall(r"(\w+): ([\d.]+)", row)}
         assert {k: shown[k] for k in z} == z, name
+
+
+@pytest.mark.parametrize("style", ["neon", "pod"])
+def test_picked_plate_is_drawn_under_the_whole_phrase_styles(style):
+    """«Неон» and «Подкаст» with a ready plate had it on the phone but not in the clip; on a plate there is no glow."""
+    words = vr.clip_words(WORDS, 10.0, 12.5)
+    plain = vr.build_ass(words, 2.0, style)
+    plated = vr.build_ass(words, 2.0, style, preset="pur")
+    assert "\\p1" not in plain and "\\p1" in plated
+    assert "\\blur" not in plated
+
+
+def test_hook_fit_tells_how_high_the_plate_is():
+    """The phone draws the title's plate as high as the clip does: two lines' plates touch there."""
+    o = {"hook": True, "hook_font": "montserrat"}
+    assert vr.hook_fit("Два рядки", o)["plate_h"] == pytest.approx(vr.line_ratio("Montserrat Black", False), abs=1e-3)

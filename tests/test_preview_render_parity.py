@@ -161,3 +161,50 @@ def test_clean_look_is_the_same_in_preview_and_render():
             if not same:
                 failures.append(f"{k}: render {a!r} ≠ preview {b!r} (look={case[4]})")
     assert not failures, f"{len(failures)} differences; first ones:\n" + "\n".join(failures[:8])
+
+
+# ─── «Колір»: the phone's SVG filter against the renderer's own ffmpeg filters ───
+PATCHES = [(200, 170, 40), (40, 90, 200), (190, 40, 50), (60, 140, 70), (220, 180, 150), (128, 128, 128), (40, 40, 45), (225, 225, 220), (120, 60, 130)]
+
+
+def _phone_color(rgb, spec):
+    """What an SVG filter with these numbers does to one pixel (feComponentTransfer table by luma, then feColorMatrix)."""
+    c = [v / 255 for v in rgb]
+    y = 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+
+    def table(text):
+        t = [float(v) for v in text.split()]
+        i = min(int(y * (len(t) - 1)), len(t) - 2)
+        return t[i] + (y * (len(t) - 1) - i) * (t[i + 1] - t[i]) - 0.5
+    c = [min(1, max(0, v)) for v in (c[0] + table(spec["r"]), c[1], c[2] + table(spec["b"]))]
+    m = [float(v) for v in spec["m"].split()]
+    return [255 * min(1, max(0, sum(m[5 * r + j] * c[j] for j in range(3)) + m[5 * r + 4])) for r in range(3)]
+
+
+@needs_node
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="ffmpeg is not installed")
+@pytest.mark.parametrize("preset", ["warm", "cold", "cinema", "vivid"])
+def test_color_look_on_the_phone_is_the_one_in_the_clip(preset, tmp_path):
+    """The preview once used CSS sepia and hue-rotate: a yellow shirt went orange on the phone and stayed yellow in the clip."""
+    Image = pytest.importorskip("PIL.Image")
+    import vertical_render as vr
+    r = subprocess.run([NODE, str(Path(__file__).with_name("js_color_runner.js"))], input=json.dumps([[preset, 1.0]]),
+                       capture_output=True, text=True, encoding="utf-8", timeout=60)
+    assert r.returncode == 0, r.stderr
+    spec = json.loads(r.stdout)[0]
+    src, out = tmp_path / "in.png", tmp_path / "out.png"
+    img = Image.new("RGB", (64 * len(PATCHES), 64))
+    for i, p in enumerate(PATCHES):
+        img.paste(p, (64 * i, 0, 64 * i + 64, 64))
+    img.save(src)
+    bal, eq = vr._COLOR_LOOKS[preset]
+    graph = "[0:v]scale=out_color_matrix=bt709:out_range=tv,format=yuv420p[a];"
+    graph += (vr._balance_graph(bal(1.0), "a", "b") + ";[b]") if bal(1.0) else "[a]"
+    graph += eq(1.0) + ",scale=in_color_matrix=bt709:in_range=tv,format=rgb24[o]"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-i", str(src), "-filter_complex", graph, "-map", "[o]", "-frames:v", "1", str(out)],
+                   check=True, timeout=60)
+    clip = Image.open(out).convert("RGB")
+    for i, p in enumerate(PATCHES):
+        # the clip's 8-bit YUV alone moves strong colours by up to 5; CSS sepia was off by 40
+        a, b = _phone_color(p, spec), clip.getpixel((64 * i + 32, 32))
+        assert max(abs(x - y) for x, y in zip(a, b)) <= 10, f"{preset} on {p}: phone {[round(v) for v in a]} vs clip {b}"

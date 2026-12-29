@@ -2,19 +2,56 @@
  * Part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() and passes the kit K
  * (shared state and helpers). It changes only what belongs to its tab. */
 window.VxParts = window.VxParts || {};
+/** «Колір» on the phone: the same maths as vertical_render._COLOR_LOOKS and _balance_graph, so the clip gets the colours
+ *  of the preview. A look = a shift of red and blue that depends on how bright the pixel is (shadows / middle / lights),
+ *  then contrast and saturation. (CSS hue-rotate, used before, turned a yellow shirt orange; the clip kept it yellow.)
+ *  Checked against the renderer by tests/test_preview_render_parity.py. */
+window.VxColor = (() => {
+  const LOOKS = {  // k = strength 0..1; [shadows, middle, lights]
+    warm: (k) => ({ r: [0.06 * k, 0.05 * k, 0], b: [-0.07 * k, -0.05 * k, 0], c: 1, s: 1 + 0.12 * k }),
+    cold: (k) => ({ r: [-0.05 * k, -0.03 * k, 0], b: [0.08 * k, 0.05 * k, 0], c: 1 + 0.04 * k, s: 1 - 0.05 * k }),
+    cinema: (k) => ({ r: [-0.08 * k, 0, 0.1 * k], b: [0.1 * k, 0, -0.08 * k], c: 1 + 0.1 * k, s: 1 - 0.08 * k }),
+    vivid: (k) => ({ r: [0, 0, 0], b: [0, 0, 0], c: 1 + 0.08 * k, s: 1 + 0.45 * k }),
+  };
+  const Y = [0.2126, 0.7152, 0.0722];  // BT.709
+  const clip = (v) => Math.max(0, Math.min(1, v));
+  /** The shift of one channel at luma y (0..1). */
+  const shift = ([lo, mid, hi], y) => 0.7 * (lo * clip((0.333 - 2 * y) * 4 + 0.5)
+    + mid * clip((2 * y - 0.333) * 4 + 0.5) * clip((1 - 2 * y - 0.333) * 4 + 0.5) + hi * clip((2 * y + 0.333 - 1) * 4 + 0.5));
+  /** Contrast (luma around the middle of the 16..235 range) and saturation as one colour matrix. */
+  function matrix({ c, s }) {
+    const rows = [0, 1, 2].map((i) => [...Y.map((w, j) => (c - s) * w + (i === j ? s : 0)), 0, ((1 - c) * 111.5) / 219]);
+    return [...rows, [0, 0, 0, 1, 0]].map((r) => r.map((v) => v.toFixed(5)).join(" ")).join(" ");
+  }
+  const STEPS = 48;
+  const table = (w) => Array.from({ length: STEPS + 1 }, (_, i) => (0.5 + shift(w, i / STEPS)).toFixed(4)).join(" ");
+  const has = (preset) => Object.prototype.hasOwnProperty.call(LOOKS, preset);
+  /** What the SVG filter needs for a look: the red and blue shift by luma (+0.5) and the matrix. */
+  const spec = (preset, k) => { const l = LOOKS[preset](k); return { r: table(l.r), b: table(l.b), m: matrix(l) }; };
+  const inner = (p) => `<feColorMatrix in="SourceGraphic" result="y" values="${[0, 1, 2].map(() => `${Y.join(" ")} 0 0`).join(" ")} 0 0 0 1 0"/>` +
+    `<feComponentTransfer in="y" result="d"><feFuncR type="table" tableValues="${p.r}"/><feFuncG type="table" tableValues="0.5 0.5"/><feFuncB type="table" tableValues="${p.b}"/></feComponentTransfer>` +
+    `<feComposite in="SourceGraphic" in2="d" operator="arithmetic" k1="0" k2="1" k3="1" k4="-0.5"/><feColorMatrix values="${p.m}"/>`;
+  /** Puts the look into the page's filter #id (made once) and gives the CSS value for it. */
+  function filter(id, preset, k) {
+    let box = document.getElementById("vxColorDefs");
+    if (!box) {
+      document.body.insertAdjacentHTML("beforeend", '<svg id="vxColorDefs" width="0" height="0" style="position:absolute" aria-hidden="true"></svg>');
+      box = document.getElementById("vxColorDefs");
+    }
+    const key = `${preset}/${k}`;
+    let f = document.getElementById(id);
+    if (!f) { box.insertAdjacentHTML("beforeend", `<filter id="${id}" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"></filter>`); f = document.getElementById(id); }
+    if (f.dataset.k !== key) { f.innerHTML = inner(spec(preset, k)); f.dataset.k = key; }
+    return `url(#${id})`;
+  }
+  return { has, shift, spec, filter, LOOKS };
+})();
 VxParts.fx = (K) => {
   const ctx = K.ctx;
   const { st, writeTemplate, save, $ } = K;
   // ─── «Унікалізація»: mirror, 4K HDR, vignette, plate ───────────────────────
   const HDR_DEF = { sharp: 30 }, VIG_DEF = 100, GRAIN_DEF = 25, COLOR_DEF = 60;
   const COLOR_PRESETS = [["warm", "Тепле"], ["cold", "Холодне"], ["cinema", "Кіно"], ["vivid", "Яскраве"]];
-  // CSS look of every preset for strength k = 0..1 (same looks as COLOR_PRESETS in vertical_render.py)
-  const COLOR_PREVIEW = {
-    warm: (k) => `sepia(${(0.25 * k).toFixed(2)}) hue-rotate(${(-6 * k).toFixed(1)}deg) saturate(${(1 + 0.1 * k).toFixed(2)})`,
-    cold: (k) => `hue-rotate(${(14 * k).toFixed(1)}deg) saturate(${(1 - 0.05 * k).toFixed(2)}) contrast(${(1 + 0.04 * k).toFixed(2)})`,
-    cinema: (k) => `sepia(${(0.15 * k).toFixed(2)}) hue-rotate(${(-12 * k).toFixed(1)}deg) contrast(${(1 + 0.1 * k).toFixed(2)}) saturate(${(1 - 0.05 * k).toFixed(2)})`,
-    vivid: (k) => `saturate(${(1 + 0.45 * k).toFixed(2)}) contrast(${(1 + 0.08 * k).toFixed(2)})`,
-  };
   // same points as vertical_render.VIG_CURVE: [distance from the centre (1 = middle of an edge), alpha 0..255 at 100 %]
   const VIG_CURVE = [[0.56, 0], [0.65, 11.5], [0.75, 27.1], [0.85, 47.2], [0.95, 72.5], [1.05, 99.3], [1.15, 125.9], [1.25, 155.3], [1.35, 186.7], [1.414, 203.3]];
   const vigGradient = (power) => `radial-gradient(ellipse closest-side, ${VIG_CURVE.map(([r, a]) => `rgb(0 0 0 / ${((a / 255) * power / 100).toFixed(4)}) ${(r * 100).toFixed(1)}%`).join(", ")})`;
@@ -56,7 +93,7 @@ VxParts.fx = (K) => {
     $("fxColorSet").innerHTML = slider("Сила", "color.power");
     $("fxPlateSl").innerHTML = slider("Розмір", "plate.size") + slider("Кути", "plate.round");
     $("fxKeySl").innerHTML = slider("Чутливість", "plate.keysens");
-    $("fxColorPreset").innerHTML = COLOR_PRESETS.map(([k, n]) => `<button type="button" data-v="${k}"><i class="vx-fxs" style="filter:${COLOR_PREVIEW[k](1)}"></i>${n}</button>`).join("");
+    $("fxColorPreset").innerHTML = COLOR_PRESETS.map(([k, n]) => `<button type="button" data-v="${k}"><i class="vx-fxs" style="filter:${VxColor.filter(`fxCol-${k}`, k, 1)}"></i>${n}</button>`).join("");
     // the chosen colour again = off
     $("fxColorPreset").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setFx((f) => { f.color.on = !(f.color.on && f.color.preset === b.dataset.v); f.color.preset = b.dataset.v; }); });
     $("fxColorReset").addEventListener("click", () => setFx((f) => { f.color.powers[f.color.preset] = COLOR_DEF; }));
@@ -245,7 +282,7 @@ VxParts.fx = (K) => {
       }
       if (t > 0) bits.push("url(#fxSharp)");
     }
-    if (f.color.on && COLOR_PREVIEW[f.color.preset]) bits.push(COLOR_PREVIEW[f.color.preset](f.color.powers[f.color.preset] / 100));
+    if (f.color.on && VxColor.has(f.color.preset) && f.color.powers[f.color.preset] > 0) bits.push(VxColor.filter("fxCol", f.color.preset, f.color.powers[f.color.preset] / 100));
     cv.style.filter = bits.join(" ");
     const gn = $("vxGrain");
     gn.hidden = !f.grain.on;
