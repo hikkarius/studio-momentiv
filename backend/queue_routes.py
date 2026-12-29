@@ -10,6 +10,7 @@ from typing import List, Optional
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field, field_validator
 
+from ai_selector import forget_exhausted
 from backend import activity, db, keep_awake, queue_runner, storage
 from backend.lazy_server import server
 from constants import resolve_filter_mode
@@ -60,6 +61,10 @@ class StorageCleanupRequest(BaseModel):
 @router.get("/api/queue")
 def get_queue():
     items = [queue_runner.public_item(i) for i in db.list_queue_items()]
+    # clips of an earlier search: the card opens them while the new one is paused or after it failed
+    found = db.candidate_clip_counts([i["project_id"] for i in items if i["project_id"]])
+    for i in items:
+        i["clips_found"] = found.get(i["project_id"], 0)
     active = any(i["status"] in db.QUEUE_ACTIVE or i["status"] in db.QUEUE_PENDING for i in items)
     paused = [i for i in items if i["status"] == "limit"]
     return {
@@ -153,6 +158,7 @@ def retry_queue_item(item_id: str):
                             language="",  # «Ще раз» uses the language set now, not the one of the failed try
                             stories=item.get("stories") or "", framing=item.get("framing") or "",
                             quality=item.get("quality") or "")
+    forget_exhausted()
     queue_runner.notify()
     return {"item": new}
 
@@ -162,6 +168,7 @@ def resume_queue_item(item_id: str):
     """«Спробувати зараз» on an item paused by the Gemini limit."""
     if not db.resume_queue_item_now(item_id):
         raise HTTPException(status_code=409, detail="Це відео не чекає ліміт Gemini.")
+    forget_exhausted()  # the person asked to try, so ask Google and not our note
     queue_runner.notify()
     return {"item": db.get_queue_item(item_id)}
 

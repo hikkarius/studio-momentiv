@@ -4,6 +4,7 @@ The queue worker is not running in e2e (lifespan off), so tests drive it with qu
 """
 import shutil
 import pytest
+from playwright.sync_api import expect
 
 import config_loader
 from backend import db, job_runner, queue_runner, server
@@ -350,3 +351,18 @@ def test_interview_bounds_switch_is_off_at_first_and_saves(page, studio):
     with page.expect_response(lambda r: "/api/settings" in r.url and r.request.method != "GET" and r.ok):
         page.click("[data-key='gemini.refine_bounds']")
     assert config_loader.app_config.gemini.refine_bounds is True
+
+
+@pytest.mark.parametrize("status", ["limit", "failed"])
+def test_old_clips_open_while_a_new_search_waits(page, studio, project, status):
+    db.add_queue_item("q_again", project_id=project, title="Подкаст")
+    if status == "limit":
+        db.pause_queue_item("q_again", 4e9, True, "Безкоштовний ліміт Gemini на сьогодні закінчився.")
+    else:
+        db.update_queue_item("q_again", status="failed", error="Ліміт безкоштовного ключа Gemini на зараз вичерпано.")
+    page.goto(studio["url"])
+    button = page.locator(f"#queueList .q-item.{status} .q-open")
+    expect(button).to_have_text("Відкрити наявні кліпи (4)")
+    button.click()
+    expect(page.locator("#editor")).to_be_visible()
+    assert page.errors == []

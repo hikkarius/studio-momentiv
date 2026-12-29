@@ -2,12 +2,15 @@
 from types import SimpleNamespace
 
 import pytest
+from fastapi.testclient import TestClient
 
 import ai_selector
 import ban_risk
+import config_loader
 import subtitle_cleaner
 import title_ideas
 import translation
+from backend import db, server
 
 DAY = "429 RESOURCE_EXHAUSTED. {'quotaId': 'GenerateRequestsPerDayPerProjectPerModel-FreeTier'}"
 MINUTE = "429 RESOURCE_EXHAUSTED. {'quotaId': 'GenerateRequestsPerMinutePerProjectPerModel-FreeTier', 'retryDelay': '27s'}"
@@ -71,3 +74,31 @@ def test_search_says_overloaded_when_google_is_slow():
     with pytest.raises(ai_selector.GeminiUnavailableError) as e:
         _search({"m1": SLOW, "m2": SLOW})
     assert not isinstance(e.value, ai_selector.GeminiQuotaError)
+
+
+# ─── The remembered daily limit ───────────────────────────────────────────────
+
+def test_a_new_key_does_not_inherit_the_limit_of_the_old_one(monkeypatch, tmp_path):
+    monkeypatch.setattr(config_loader, "ENV_PATH", tmp_path / ".env")
+    monkeypatch.setenv("GEMINI_API_KEY", "a" * 39)
+    ai_selector.mark_exhausted_today("m1")
+    ai_selector._save_no_thinking("m2")
+    config_loader.save_gemini_api_key("a" * 39)
+    assert ai_selector._exhausted_today() == {"m1"}  # the same key saved again: the limit is still used up
+    config_loader.save_gemini_api_key("b" * 39)
+    assert ai_selector._exhausted_today() == set() and ai_selector._load_no_thinking() == {"m2"}
+
+
+def test_try_now_really_asks_google(monkeypatch):
+    client = TestClient(server.app)
+    ai_selector.mark_exhausted_today("m1")
+    assert client.post("/api/queue/nope/resume").status_code == 409
+    assert ai_selector._exhausted_today() == {"m1"}
+    db.add_queue_item("q1", source_url="https://youtu.be/x", title="x")
+    db.pause_queue_item("q1", 9e9, True, "ліміт")
+    assert client.post("/api/queue/q1/resume").status_code == 200
+    assert ai_selector._exhausted_today() == set()
+    ai_selector.mark_exhausted_today("m1")
+    db.update_queue_item("q1", status="failed", error="ліміт")
+    assert client.post("/api/queue/q1/retry").status_code == 200
+    assert ai_selector._exhausted_today() == set()

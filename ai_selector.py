@@ -381,6 +381,18 @@ def mark_exhausted_today(model_name: str, now: Optional[float] = None) -> None:
     log.warning(f"{model_name}: денний ліміт безкоштовного ключа вичерпано, не чіпаємо її до оновлення ліміту")
 
 
+def forget_exhausted() -> None:
+    """Forgets the daily limits: a new key may have its own, and «Спробувати зараз» must really ask Google.
+    Worst case it costs one refused request per model."""
+    with _quota_state_lock:
+        try:
+            data = json.loads(QUOTA_STATE_PATH.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return
+        if isinstance(data, dict) and any(not m.startswith("_") for m in data):
+            _write_quota_state({m: u for m, u in data.items() if m.startswith("_")}, "daily-limit")
+
+
 def _write_quota_state(data: dict, what: str) -> None:
     """Atomic write of gemini_quota_state.json (caller holds _quota_state_lock)."""
     try:
