@@ -151,6 +151,18 @@ def _free_path(folder: Path, name: str) -> Path:
     return target
 
 
+def _replace_patiently(part: Path, target: Path) -> None:
+    """os.replace, but whatever still holds the fresh file on Windows (an antivirus, a cloud disk) gets a few seconds to let go."""
+    for pause in (0.2, 0.5, 1.0, 2.0, None):
+        try:
+            os.replace(part, target)
+            return
+        except PermissionError:
+            if pause is None:
+                raise
+            time.sleep(pause)
+
+
 def save_from_studio(host: str, link: str, folder: Path) -> Path:
     """Fetches the studio's own `link` (a path starting with /api/) and saves the answer into `folder`."""
     if not link.startswith("/api/") or "\\" in link or link.startswith("//"):
@@ -164,7 +176,7 @@ def save_from_studio(host: str, link: str, folder: Path) -> Path:
         try:
             with open(part, "wb") as out:
                 shutil.copyfileobj(resp, out, 1024 * 1024)
-            os.replace(part, target)
+            _replace_patiently(part, target)
         finally:
             if part.exists():
                 try:

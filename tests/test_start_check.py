@@ -144,3 +144,20 @@ def test_clips_gemini_did_not_answer_about_say_so():
         raise RuntimeError("503 UNAVAILABLE")
     out = start_check.mark_unclear([CLIP], *_talk(), ask=ask)
     assert out == [{**CLIP, "unclear": {"skipped": 25.9}}]  # neither «unclear» nor silently fine
+
+
+@pytest.mark.parametrize("errors, asked, note", [
+    (["503 UNAVAILABLE"], 2, "missing"), (["503 UNAVAILABLE"] * 2, 2, "skipped"),
+    (["429 RESOURCE_EXHAUSTED"], 1, "skipped"), (["400 bad request"], 1, "skipped")])
+def test_only_an_overloaded_gemini_is_asked_once_more(monkeypatch, errors, asked, note):
+    monkeypatch.setattr(start_check, "RETRY_AFTER_SEC", 0)
+    calls = []
+
+    def ask(prompt):
+        calls.append(prompt)
+        if len(calls) <= len(errors):
+            raise RuntimeError(errors[len(calls) - 1])
+        return [{"n": 1, "lost": 2, "missing": "питання", "first": 1}]
+
+    out = start_check.mark_unclear([CLIP], *_talk(), ask=ask)
+    assert len(calls) == asked and note in out[0]["unclear"]

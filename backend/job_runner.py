@@ -635,6 +635,9 @@ def _clip_levels(project_id: str, source_path: str, lo: float, hi: float) -> Lis
     return levels
 
 
+LEVEL_WORKERS = 4
+
+
 def apply_auto_pauses(project_id: str, proj: Dict[str, Any], words: List[Dict[str, Any]], mode: str) -> int:
     """Cuts the long pauses out of the NEW clips (studio.auto_pauses = tempo, "off" = nothing).
     Clips the user already reviewed keep what they have; stories are left whole. Never fails the analysis.
@@ -644,13 +647,24 @@ def apply_auto_pauses(project_id: str, proj: Dict[str, Any], words: List[Dict[st
         return 0
     gap, keep = pauses.TEMPOS[mode]
     done = 0
+
+    def levels_of(c: Dict[str, Any]) -> Any:
+        try:
+            return _clip_levels(project_id, proj["source_path"], round(float(c["start_sec"]), 2), round(float(c["end_sec"]), 2))
+        except Exception as e:  # one unreadable clip must not cost the others their cuts
+            return e
+
     try:
-        for c in db.get_candidate_clips(project_id):
-            if c.get("review_status") or c.get("kind") == "story" or c.get("cuts"):
-                continue
+        clips = [c for c in db.get_candidate_clips(project_id)
+                 if not (c.get("review_status") or c.get("kind") == "story" or c.get("cuts"))]
+        # reading the sound of a clip is a small ffmpeg run of its own: a few at a time (it took up to 50 s on an hour of video)
+        with ThreadPoolExecutor(max_workers=LEVEL_WORKERS, thread_name_prefix="levels") as pool:
+            read = list(pool.map(levels_of, clips))
+        for c, levels in zip(clips, read):
             try:
+                if isinstance(levels, Exception):
+                    raise levels
                 start, end = float(c["start_sec"]), float(c["end_sec"])
-                levels = _clip_levels(project_id, proj["source_path"], round(start, 2), round(end, 2))
                 cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=gap, keep=min(keep, gap - 0.1))
                 if cuts:
                     db.update_clip_fields(project_id, c["clip_index"], cuts=cuts, cuts_off=False)

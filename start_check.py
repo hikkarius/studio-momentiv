@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+import time
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Optional
 
@@ -25,6 +26,7 @@ log = logging.getLogger("shorts_core")
 BATCH = 14               # clips per request
 CONTEXT_SEC = 45.0       # talk before the clip shown to the model
 MAX_EARLIER_SEC = 30.0   # a suggested start further back was usually wrong: the label stays, without the button
+RETRY_AFTER_SEC = 4.0    # Gemini answered 503: such a spike often passes in seconds, so the batch gets one more try
 REQUEST_TIMEOUT_MS = 30_000  # an answer takes 5–14 s; a stuck request must not hold the analysis
 LOST_FROM = 2            # 0 clear, 1 clears up by itself, 2 the viewer is lost, 3 makes no sense
 MAX_PHRASE_CHARS = 400
@@ -124,6 +126,22 @@ def _ask_gemini(prompt: str) -> Any:
     raise last or RuntimeError("no Gemini model available")
 
 
+def _is_overload(e: Exception) -> bool:
+    return any(m in str(e).lower() for m in ("503", "unavailable", "overloaded", "high demand"))
+
+
+def _ask_twice(ask: Callable[[str], Any], prompt: str) -> Any:
+    """A second try only after an overload: repeating a quota error (429) would just eat the free quota."""
+    try:
+        return ask(prompt)
+    except Exception as e:
+        if not _is_overload(e):
+            raise
+        log.info(f"Clip start check: Gemini is overloaded, asking again in {RETRY_AFTER_SEC:.0f} s")
+        time.sleep(RETRY_AFTER_SEC)
+        return ask(prompt)
+
+
 def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
                  ask: Callable[[str], Any] = _ask_gemini) -> list[dict]:
     """The same clips; the unclear ones get "unclear" (see read_answer). Never raises.
@@ -138,7 +156,7 @@ def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
         def one(batch: list[int]) -> dict[int, dict]:
             part = [clips[i] for i in batch]
             try:
-                return {batch[k]: v for k, v in read_answer(ask(build_prompt(part, phrases)), part, phrases).items()}
+                return {batch[k]: v for k, v in read_answer(_ask_twice(ask, build_prompt(part, phrases)), part, phrases).items()}
             except Exception as e:
                 log.warning(f"Clip start check: {len(batch)} clips skipped ({e})")
                 return {i: {"skipped": round(float(clips[i]["start"]), 2)} for i in batch}

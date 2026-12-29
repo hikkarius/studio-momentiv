@@ -79,3 +79,17 @@ def test_setting_is_editable_from_settings_screen():
     assert c.post("/api/settings", json={"studio": {"auto_pauses": "calm"}}).status_code == 200
     assert c.get("/api/settings").json()["values"]["studio"]["auto_pauses"] == "calm"
     assert c.post("/api/settings", json={"studio": {"auto_pauses": "wild"}}).status_code == 400
+
+
+def test_one_unreadable_clip_does_not_cost_the_others_their_cuts(project, monkeypatch):
+    good = job_runner._clip_levels
+
+    def levels(pid, src, lo, hi):
+        if lo == 100.0:
+            raise OSError("no sound")
+        return good(pid, src, lo, hi)
+
+    monkeypatch.setattr(job_runner, "_clip_levels", levels)
+    assert job_runner.apply_auto_pauses("p_auto", project, [], "dense") == 1
+    clips = {c["title"]: c for c in db.get_candidate_clips("p_auto")}
+    assert clips["b"]["cuts"] and not clips["a"]["cuts"]
