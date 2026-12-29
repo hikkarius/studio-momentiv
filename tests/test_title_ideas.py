@@ -246,3 +246,9 @@ def test_repeated_titles_go_to_the_next_model(monkeypatch):
     with pytest.raises(title_ideas.TitleIdeasError) as e:
         title_ideas.suggest_titles("слова", "НАЗВА", client=fake_client(same, same), chat=chat)
     assert str(e.value) == title_ideas.REPEAT_MESSAGE
+
+
+def test_a_ukrainian_translation_has_no_spanish_marks():
+    raw = json.dumps([{"kind": "питання", "text": "¿Y tú?", "uk": "¿А ти? ¡Ого!"}], ensure_ascii=False)
+    v = title_ideas.parse_variants(raw, "es")[0]
+    assert v["text"] == "¿Y tú?" and v["uk"] == "А ти? Ого!"

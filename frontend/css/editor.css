@@ -2283,6 +2283,12 @@
 @media (min-width: 901px) and (max-width: 1360px) { /* no room for the arrows between the phone and the buttons beside it (menu unfolded): they step down, under those buttons */
   .vx-screen:not(.fs) > .vx-arrow { top: calc(50% + clamp(0px, (134px - var(--vx-room, (50cqw - 100cqh * 9 / 32))) * 999, min(140px, 50cqh - 18px))); }
 }
+@media (min-width: 1101px) and (max-width: 1200px) { /* the rows over and under the phone were wider than their column: «⋯» was cut and a scrollbar appeared */
+  .vx-frameacts .vx-fa-chip, #vxSecOpen .i { display: none; }
+  #edVx .vx-dlbar .vx-big { padding-inline: 10px; font-size: var(--fs-md); }
+  .vx-shead { gap: 6px; } .vx-shead .vx-decide { gap: 5px; } .vx-tplbtn .i { display: none; }
+  #editor .vx-shead .vx-decide :is(.ed-btn, .ed-sbtn) { padding-inline: 8px; }
+}
 @media (min-width: 1101px) and (max-width: 1200px) { /* the phone is low here: its buttons go up to leave the arrow a place */
   .vx-screen > .vx-safebar { top: calc(50% - clamp(0px, (134px - var(--vx-room, (50cqw - 100cqh * 9 / 32))) * 999, 50cqh - 125px)); }
   @container (max-height: 330px) {

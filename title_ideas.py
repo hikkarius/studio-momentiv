@@ -207,6 +207,7 @@ def parse_variants(raw: str, lang_code: Optional[str] = None, any_kinds: bool = 
         if is_spanish(lang_code):
             text = re.sub(r"\s+", " ", emoji_plate.clean(text)).strip()  # only emoji the title can draw
         uk = re.sub(r"\s+", " ", str(item.get("uk", ""))).strip().strip("\"«»'").strip()
+        uk = re.sub(r"[¿¡]", "", uk).strip()  # Spanish marks have no place in a Ukrainian translation
         if any_kinds:
             text = text[:limit].rstrip()
             if text and text not in [v["text"] for v in free]:

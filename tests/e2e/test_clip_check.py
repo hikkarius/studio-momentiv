@@ -215,3 +215,32 @@ def test_the_post_opens_with_the_arrow_and_is_saved_as_a_file(page, studio, proj
     page.locator("#editor").wait_for(state="visible")
     assert page.locator("#vxPostFold").get_attribute("aria-expanded") == "true"
     assert not page.errors
+
+
+def test_the_ai_button_stays_busy_after_leaving_the_tab(page, studio, project, transcript, monkeypatch):
+    """Coming back to the tab offered the button again, and a second click spent another request of the free key."""
+    import threading
+
+    import ban_risk
+    go, asked = threading.Event(), []
+
+    def assess(*a, **k):
+        asked.append(1)
+        go.wait(15)
+        return {"score": 20, "level": "low", "label": "Низький", "summary": "", "reasons": [], "advice": ""}
+    monkeypatch.setattr(ban_risk, "assess", assess)
+    transcript([(kept_start() + 0.2, kept_start() + 0.6, "Добре")])
+    first = min(db.get_candidate_clips(PROJECT_ID), key=lambda c: c["start_sec"])
+    db.update_clip_fields(PROJECT_ID, first["clip_index"], ban_risk={})
+    open_check(page, studio)
+    button = page.locator("#vxRisk [data-a='risk']")
+    try:
+        button.click()
+        page.click("#vxTabs button[data-t='hook']")
+        page.click("#vxTabs button[data-t='post']")
+        assert button.is_disabled() and "ШІ читає" in button.inner_text()
+        assert wait_for(page, lambda: asked == [1])
+    finally:
+        go.set()
+    page.wait_for_function("document.querySelector('#vxRisk .vx-dial.low')")
+    assert button.is_enabled() and asked == [1] and not page.errors

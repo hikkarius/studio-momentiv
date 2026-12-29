@@ -248,9 +248,11 @@ def test_arrows_stay_clear_of_the_buttons_beside_the_phone(page, studio, project
         }
         if (r('#vxPhone').left < r('#vxSafeBar').right) out.push('the buttons cover the phone');
         if (r('.vx-arrow.next').right > r('.vx-screen').right) out.push('the arrow is cut off');
+        const stage = document.querySelector('.vx-stage');
+        if (stage.scrollWidth > stage.clientWidth) out.push('a scrollbar under the phone');
         if (r('#vxSafeBar').top < r('.vx-screen').top - 1) out.push('the buttons stand on the clip number');
         return out; }"""
-    for width, height in ((1086, 614), (1093, 614), (1105, 614), (1105, 700), (1150, 700), (1150, 750), (1150, 800), (1150, 950), (1200, 700), (1200, 1000), (1280, 800), (1280, 1000), (1360, 1000)):
+    for width, height in ((1086, 614), (1093, 614), (1101, 700), (1105, 614), (1105, 700), (1150, 700), (1150, 750), (1150, 800), (1150, 950), (1200, 700), (1200, 1000), (1280, 800), (1280, 1000), (1360, 1000)):
         page.set_viewport_size({"width": width, "height": height})
         for mini in (False, True):
             page.evaluate("m => document.getElementById('editor').classList.toggle('rail-mini', m)", mini)
