@@ -243,3 +243,14 @@ def test_the_wave_changes_with_the_theme(page, studio, project):
     page.click("#editor .theme-switch button[data-theme='light']")
     page.wait_for_timeout(200)
     assert page.evaluate(ink) != dark
+
+
+def test_the_theme_changes_on_the_home_screen_without_an_error(page, studio, project):
+    """The wave is redrawn with the theme; with no clip open there is nothing to draw."""
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.goto(studio["url"])
+    page.wait_for_timeout(500)
+    page.evaluate("['light', 'dark'].forEach((t) => document.documentElement.setAttribute('data-theme', t))")
+    page.wait_for_timeout(200)
+    assert not errors

@@ -3564,8 +3564,9 @@ const Editor = (() => {
       else if (act === "mall") saveMutes(c, [], "Звук усіх слів повернуто");
     });
     // the wave is a picture: a new theme has to draw it again
-    new MutationObserver(drawWave).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    matchMedia("(prefers-color-scheme: light)").addEventListener("change", drawWave);
+    const repaint = () => { if (clip()) drawWave(); }; // on the home screen no clip is open
+    new MutationObserver(repaint).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+    matchMedia("(prefers-color-scheme: light)").addEventListener("change", repaint);
     Check.init();
     $("edMp4Raw").addEventListener("click", () => downloadWide("&raw=1"));
     // mouse wheel over the track scrolls it sideways; Ctrl+wheel (or a trackpad pinch) zooms around the playhead

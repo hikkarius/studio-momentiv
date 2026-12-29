@@ -763,7 +763,7 @@
   #editor { overflow: auto; }
   .ed-main { overflow: visible; min-height: 100vh; height: auto; }
   .ed-cols { grid-template-columns: minmax(0, 1fr); flex: none; }
-  .ed-stage .ed-screen { aspect-ratio: 16 / 9; flex: none; max-height: max(230px, 100vh - 385px); } /* the player and the track stay on the screen with it */
+  .ed-stage .ed-screen { aspect-ratio: 16 / 9; flex: none; max-height: max(150px, 100vh - 390px); } /* the player and the track stay on the screen with it */
   .ed-stage, .ed-side { overflow: visible; }
   .ed-side { max-height: none; }
   .ed-side .ed-tabbody { max-height: 420px; }
