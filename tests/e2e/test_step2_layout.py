@@ -222,3 +222,52 @@ def test_safe_zone_and_quick_stand_evenly_around_the_phone(page, studio, project
     page.click("#vxSafeBar button[data-n='tiktok']")
     assert page.locator("#vxSafe").is_visible() and page.get_attribute("#vxSafeBar button[data-n='tiktok']", "aria-pressed") == "true"
     assert not page.errors
+
+
+def test_phone_stays_beside_the_settings_on_a_small_laptop(page, studio, project):
+    """1366×768 at 125 % is 1093×614: the settings stood under the phone, and it scrolled away while a style was being picked."""
+    page.set_viewport_size({"width": 1093, "height": 614})
+    open_step2(page, studio)
+    page.click("#vxTabs button[data-t='style']")
+    box = lambda sel: page.locator(sel).bounding_box()  # noqa: E731
+    phone, pane, dl = box("#vxPhone"), box(".vx-tp"), box("#vxDlSubs")
+    assert phone["x"] + phone["width"] < pane["x"] and phone["y"] >= 0 and phone["height"] > 250
+    assert dl["y"] + dl["height"] <= 614  # the big button is on the screen too
+    assert box(".vx-arrow.prev")["x"] >= box("#vxSafeBar")["x"] + box("#vxSafeBar")["width"] - 1
+    assert not page.errors
+
+
+def test_arrows_stay_clear_of_the_buttons_beside_the_phone(page, studio, project):
+    """With the left menu unfolded there is no room beside the phone: «‹» went under «Reels» (seen in the studio window)."""
+    page.set_viewport_size({"width": 1093, "height": 614})
+    open_step2(page, studio)
+    hits = """() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), out = [];
+        for (const a of ['.vx-arrow.prev', '.vx-arrow.next']) for (const b of ['#vxSafeBar', '.vx-quick', '#vxPhone']) {
+          const x = r(a), y = r(b);
+          if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) out.push(a + b);
+        }
+        if (r('#vxPhone').left < r('#vxSafeBar').right) out.push('the buttons cover the phone');
+        if (r('.vx-arrow.next').right > r('.vx-screen').right) out.push('the arrow is cut off');
+        const stage = document.querySelector('.vx-stage');
+        if (stage.scrollWidth > stage.clientWidth) out.push('a scrollbar under the phone');
+        if (r('#vxSafeBar').top < r('.vx-screen').top - 1) out.push('the buttons stand on the clip number');
+        return out; }"""
+    for width, height in ((1086, 614), (1093, 614), (1101, 700), (1105, 614), (1105, 700), (1150, 700), (1150, 750), (1150, 800), (1150, 950), (1200, 700), (1200, 1000), (1280, 800), (1280, 1000), (1360, 1000)):
+        page.set_viewport_size({"width": width, "height": height})
+        for mini in (False, True):
+            page.evaluate("m => document.getElementById('editor').classList.toggle('rail-mini', m)", mini)
+            page.wait_for_timeout(300)
+            assert page.evaluate(hits) == [], f"{width}x{height}, folded menu: {mini}"
+    assert not page.errors
+
+
+def test_nothing_runs_off_a_phone_wide_window(page, studio, project):
+    page.set_viewport_size({"width": 390, "height": 844})
+    open_step2(page, studio)
+    out = """() => [...document.querySelectorAll('#edVx .vx-frameacts > *, #edVx .vx-playrow > *, #edVx .vx-risk-h > *')]
+        .filter((e) => { const r = e.getBoundingClientRect(); return r.width && (r.right > innerWidth || r.left < 0); }).map((e) => e.id || e.className)"""
+    assert page.evaluate(out) == []
+    page.click("#vxTabs button[data-t='post']")
+    assert page.evaluate(out) == []
+    assert page.locator("#vxRisk .vx-risk-h > div:not(.vx-dial)").bounding_box()["width"] > 140
+    assert not page.errors

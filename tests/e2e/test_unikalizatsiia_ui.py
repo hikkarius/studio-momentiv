@@ -37,7 +37,7 @@ def test_fx_tab_controls_and_live_phone(page, studio, project):
     page.click("#fxColorPreset button[data-v='cinema']")
     assert page.locator("[data-r='color.power'] span").inner_text() == "Кіно"
     page.locator("[data-r='color.power'] input[type=range]").evaluate("(e) => { e.value = 90; e.dispatchEvent(new Event('input', {bubbles: true})); }")
-    assert "sepia" in page.evaluate("document.getElementById('vxCanvas').style.filter")
+    assert "#fxCol" in page.evaluate("document.getElementById('vxCanvas').style.filter")
     page.click("#fxColorPreset button[data-v='vivid']")  # every colour keeps its own strength
     assert page.input_value("[data-r='color.power'] .vx-num") == "60"
     # everything on still fits one screen

@@ -1946,12 +1946,20 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
     return opts
 
 
+def _text_kind(opts: Dict[str, Any], subs: bool, title_only: bool) -> tuple[bool, bool]:
+    """(subs, title_only) of a 9:16 file. «Без субтитрів» has no subtitles to draw, but the title and the plate seen on the
+    phone stay: «Вибрати кілька», the archive and «Підготувати» always ask for the clip with subtitles, and the title was lost."""
+    if subs and opts["style"] == "none":
+        plate = opts["fx"].get("plate") or {}
+        return False, bool(opts["hook"] or plate.get("on"))
+    return subs, title_only and not subs  # «лише заголовок»: the title and the plate stay, the subtitles go
+
+
 def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
                      proj: Optional[Dict[str, Any]] = None, title_only: bool = False) -> tuple[Path, str]:
     """Where the 9:16 file for the clip's current settings lives (it may not be rendered yet), and its download name."""
     opts = _clip_vertical_opts(project_id, clip)
-    subs = subs and opts["style"] != "none"
-    title_only = title_only and not subs  # «лише заголовок»: the title and the plate stay, the subtitles go
+    subs, title_only = _text_kind(opts, subs, title_only)
     cuts = _clip_cuts(clip)
     key = vertical_render.cache_key(clip["start_sec"], clip["end_sec"], opts, subs, clip.get("title", ""), title_only) + pauses.cuts_key(cuts)
     key += profanity.mutes_key(_clip_mutes(clip))
@@ -1991,8 +1999,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
 def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], subs: bool, title_only: bool,
                    job: Optional["prepare.Job"]) -> tuple[str, str]:
     opts = _clip_vertical_opts(project_id, clip)
-    subs = subs and opts["style"] != "none"
-    title_only = title_only and not subs
+    subs, title_only = _text_kind(opts, subs, title_only)
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
     mutes_now = _clip_mutes(clip)
@@ -2324,7 +2331,7 @@ class HookLinesRequest(BaseModel):
 @app.post("/api/vertical-hook-lines")
 def post_hook_lines(payload: HookLinesRequest):
     """Where the render breaks the title into lines (words per line); the phone preview breaks it in the same places."""
-    return vertical_render.hook_fit(payload.text, payload.opts, payload.hook_pos)  # {"lines": [...], "scale": size at which the title fits}
+    return vertical_render.hook_fit(payload.text, payload.opts, payload.hook_pos)  # {"lines": [...], "scale": size at which the title fits, "plate_h"}
 
 
 @app.get("/api/projects/{project_id}/clips/{clip_index}/vertical-plan")

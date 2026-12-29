@@ -662,13 +662,17 @@ def build_ass(
             return out
 
         if st.mode == "lines":
+            if plated_line:  # a picked plate goes under these styles too (it was on the phone but not in the clip)
+                bp = st.outline
+                plates(0, c_start, c_end, [(b[0] - bp, b[1] - bp * 0.55, b[2] + bp, b[3] + bp * 0.55) for b in line_boxes],
+                       st.back_box[:6], 0, (lh + bp * 1.1) * radius_k, stroke, edge_w)
             # the whole chunk at once: first line in the accent colour, the rest in the text colour; a key word
             # (the user's «підсвітити») of a later line takes the accent too
             parts = []
             for wi, t in enumerate(texts):
                 hot = line_of[wi] == 0 or ch[wi]["key"]
                 parts.append("{\\c" + _ass_color(st.active if hot else st.primary) + "}" + t)
-            if st.glow:  # two soft halos (wide, tight) under the letters
+            if st.glow and not plated_line:  # two soft halos (wide, tight) under the letters
                 for bord, blur, col, alpha in ((0.36, 0.34, _deep(st.active, 0.5), 0x70), (0.14, 0.12, _deep(st.active, 0.6), 0x40)):
                     ev(1, c_start, c_end, "Txt", "{" + pos + f"\\1a&HFF&\\bord{bord * st.size:.1f}\\blur{blur * st.size:.1f}\\shad0"
                        + f"\\3c{_ass_color(col)}\\3a&H{alpha:02X}&" + "}" + joined(texts))
@@ -781,6 +785,7 @@ def build_ass(
         if info is not None:
             info["hook_lines"] = [len(ln) for ln in hlines]
             info["hook_scale"] = round(hs, 4)  # size after shrinking to the frame: the preview draws the title the same
+            info["hook_plate_h"] = round(_ratio, 4)  # height of a line's plate in letter sizes, without the padding
         hlh = float(hst.size)
         # the preview's line step is CSS line-height 1.56 × the letter size × «Міжрядковий інтервал» whatever the font; libass's own line
         # height (hlh) depends on the font (Fira Condensed 1.2 of the letter, Montserrat 1.56), so the step is computed from the letter size
@@ -2310,7 +2315,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
 # ─── «Унікалізація»: mirror, 4K HDR, vignette, plate picture ─────────────────
 
 # «Колір»: CapCut-style looks; every preset is (colour balance, eq filter text) for strength k = 0..1
-# (same looks as COLOR_PREVIEW in vertical.js). The balance is {rs, rm, rh, bs, bm, bh} for ffmpeg's colorbalance.
+# (same looks as VxColor in frontend/js/vx/fx.js). The balance is {rs, rm, rh, bs, bm, bh} for ffmpeg's colorbalance.
 _COLOR_LOOKS = {
     "warm": (lambda k: dict(rs=0.06 * k, rm=0.05 * k, bs=-0.07 * k, bm=-0.05 * k),
              lambda k: f"eq=saturation={1 + 0.12 * k:.3f}"),
@@ -2964,7 +2969,8 @@ def hook_fit(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[f
     """How the render breaks this title into lines: the number of words on each line (all paragraphs, in order).
     The phone preview asks for it and breaks the title in the same places, so the clip and the preview never wrap differently
     (the browser and libass measure letters a little differently, and a line of 900-945 px fits in one and not in the other).
-    Also «scale»: the title size after the render shrank it so the longest word fits between the margins; the preview draws that size."""
+    Also «scale»: the title size after the render shrank it so the longest word fits between the margins; the preview draws that size.
+    «plate_h»: how high the render makes a line's plate, in letter sizes (it depends on the font; the browser's own line box is lower)."""
     o = normalize_opts(raw_opts)
     pos = o["hook_pos"] if hook_pos is None else max(3.0, min(80.0, float(hook_pos)))
     info: Dict[str, Any] = {}
@@ -2976,7 +2982,7 @@ def hook_fit(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[f
         preset=o.get("preset"), hook_preset=o.get("hook_preset"), hook_light=bool(o.get("hook_light")),
         hook_italic=bool(o.get("hook_ital")), hook_underline=bool(o.get("hook_under")), safe=o.get("safe"), info=info,
     )
-    return {"lines": list(info.get("hook_lines") or []), "scale": info.get("hook_scale")}
+    return {"lines": list(info.get("hook_lines") or []), "scale": info.get("hook_scale"), "plate_h": info.get("hook_plate_h")}
 
 
 def hook_lines(text: str, raw_opts: Optional[Dict[str, Any]], hook_pos: Optional[float] = None) -> List[int]:
@@ -3004,5 +3010,7 @@ def cache_key(start: float, end: float, opts: Dict[str, Any], subs: bool, title:
                           **({"plate2": 2} if _text_plate(opts) else {}),
                           # a gradient shows whole and a darkened background keeps its colour now: only clips with these get a new file
                           **({"bg2": True} if opts.get("frame") == "blur" and ((opts.get("bg") or {}).get("mode") == "gradient" or (opts.get("bg") or {}).get("dim")) else {}),
+                          # a ready plate under «Неон» and «Подкаст» is in the clip now: only clips with one get a new file
+                          **({"lp": True} if subs and opts.get("style") in ("neon", "pod") and opts.get("preset") else {}),
                           **({"to": True} if title_only else {})}, sort_keys=True, ensure_ascii=False)
     return hashlib.sha1(payload.encode("utf-8")).hexdigest()[:10]

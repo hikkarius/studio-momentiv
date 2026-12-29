@@ -34,7 +34,14 @@ function ClipCheck(E) {
   const outdated = (c) => !!(c.ban_risk && c.ban_risk.score != null && c.ban_risk.state && c.ban_risk.state !== stateOf(c));
   const WHERE = { subtitles: "у субтитрах", title: "у заголовку", post: "в описі" };
   let riskDrawn = "";   // the clip and whether its score is outdated, as drawn
+  const asking = new Set(); // clips the AI is reading now: the button stays busy after leaving the tab and coming back
+  const askKey = (c) => `${pid()}:${c.clip_index}`;
   function renderRisk() {
+    drawRisk();
+    const c = clip(), b = c && asking.has(askKey(c)) && $("vxRisk") && $("vxRisk").querySelector("[data-a='risk']");
+    if (b) { b.disabled = true; b.textContent = "ШІ читає…"; }
+  }
+  function drawRisk() {
     const c = clip(), el = $("vxRisk");
     if (!c || !el) return;
     const r = c.ban_risk && c.ban_risk.score != null ? c.ban_risk : null;
@@ -60,9 +67,10 @@ function ClipCheck(E) {
   }
 
   async function assess() {
-    const c = clip(), b = $("vxRisk").querySelector("[data-a='risk']");
-    if (!c) return;
-    if (b) { b.disabled = true; b.textContent = "ШІ читає…"; }
+    const c = clip(), key = c && askKey(c);
+    if (!c || asking.has(key)) return;
+    asking.add(key);
+    renderRisk();
     try {
       await E.settled(); // the server must already have the last edits
       const state = stateOf(c);
@@ -71,6 +79,7 @@ function ClipCheck(E) {
       });
       c.ban_risk = d.risk;
     } catch (e) { toast(e.message, true); }
+    asking.delete(key);
     if (clip() === c) renderRisk();
   }
 

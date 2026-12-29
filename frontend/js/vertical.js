@@ -23,7 +23,7 @@ const Vertical = (() => {
     { id: "min", name: "Мінімал", chunk: 7, chars: 34, mode: "none", pos: 80 },
     { id: "pop", name: "Двоколір", chunk: 4, chars: 22, mode: "lines", pos: 80, cycle: true },
     { id: "neon", name: "Неон", chunk: 4, chars: 22, mode: "lines", pos: 80 },
-    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 80, fill: 18 },
+    { id: "pod", name: "Подкаст", chunk: 7, chars: 40, mode: "lines", pos: 80, full: true },
     { id: "classic", name: "Classic", chunk: 4, chars: 22, mode: "reveal", pos: 80 },
     { id: "yellow", name: "Жовте слово", chunk: 3, chars: 20, mode: "word", pos: 80 },
     { id: "ylow", name: "Жовті малі", chunk: 3, chars: 18, mode: "word", pos: 80 },
@@ -590,6 +590,10 @@ const Vertical = (() => {
     ph.style.setProperty("--vx-lf", `"VXL ${fontIdOf(o)}"`);
     ph.dataset.under = o.under ? "1" : "";
     ph.style.setProperty("--vx-acc", `#${acc}`);
+    // «Неон»: the two halos of the clip (vertical_render._deep and st.glow): colour and see-through
+    const deep = (k, a) => { const n = parseInt(acc, 16); return `rgb(${Math.floor((n >> 16) * k * 0.8)} ${Math.floor(((n >> 8) & 255) * k * 0.9)} ${Math.min(255, Math.floor((n & 255) * (k + 0.5)))} / ${a})`; };
+    ph.style.setProperty("--vx-halo", deep(0.6, 0.75));
+    ph.style.setProperty("--vx-halow", deep(0.5, 0.56));
     ph.style.setProperty("--vx-txt", `#${o.text || "FFFFFF"}`);
     ph.style.setProperty("--vx-hs", o.hook_size || 1);
     ph.style.setProperty("--vx-r", o.round ? ".62em" : "0");
@@ -621,12 +625,13 @@ const Vertical = (() => {
   /** The title text. On a plate it is also drawn by ::after on top (data-t), so a plate of the next line never hides the text of the previous one. */
   function paintHookPlates() {
     const hook = $("vxHook");
-    hook.querySelectorAll(".vx-hp, .vx-hpe").forEach((n) => n.remove());
+    hook.querySelectorAll(".vx-hp, .vx-hpe, .vx-hu, .vx-hue").forEach((n) => n.remove());
     const span = hook.querySelector("span");
+    if (span && !("t" in hook.dataset) && $("vxPhone").dataset.hunder) paintHookUnder(hook, span);
     if (!span || !("t" in hook.dataset) || !span.firstChild) return;
     const range = document.createRange();
     range.selectNodeContents(span);
-    const host = hook.getBoundingClientRect(), pad = parseFloat(getComputedStyle(span).fontSize) * 0.47;
+    const host = hook.getBoundingClientRect(), em = parseFloat(getComputedStyle(span).fontSize), pad = em * 0.47;
     // one plate per LINE: a line with an emoji comes as several pieces, and each piece's own round corners left a notch between them
     const lines = [];
     for (const r of range.getClientRects()) {
@@ -636,6 +641,8 @@ const Vertical = (() => {
       else lines.push({ left: r.left, right: r.right, top: r.top, bottom: r.bottom });
     }
     for (const r of lines) {
+      const h = Number(hook.dataset.ph) * em || r.bottom - r.top; // as high as in the clip (hook_fit): there the plates of two lines touch
+      [r.top, r.bottom] = [(r.top + r.bottom - h) / 2, (r.top + r.bottom + h) / 2];
       // two layers, as in the render: all edges first, all fills over them, so neighbouring lines merge into one plate with one outline
       for (const kind of ["vx-hpe", "vx-hp"]) {
         const p = document.createElement("i");
@@ -643,6 +650,23 @@ const Vertical = (() => {
         p.style.cssText = `left:${r.left - host.left - pad}px;top:${r.top - host.top - pad}px;width:${r.right - r.left + 2 * pad}px;height:${r.bottom - r.top + 2 * pad}px`;
         hook.insertBefore(p, span);
       }
+    }
+  }
+  /** «Підкреслений» for a title without a plate: the letters' dark edge covered the browser's own underline, so it was in the clip but not here. */
+  function paintHookUnder(hook, span) {
+    const host = hook.getBoundingClientRect(), em = parseFloat(getComputedStyle(span).fontSize), range = document.createRange(), lines = [];
+    const walk = document.createTreeWalker(span, NodeFilter.SHOW_TEXT); // letters only: the clip draws no line under an emoji
+    while (walk.nextNode()) {
+      if (!walk.currentNode.data.trim()) continue;
+      range.selectNodeContents(walk.currentNode);
+      for (const r of range.getClientRects()) if (r.width > 1) lines.push(r);
+    }
+    const first = Math.min(...lines.map((r) => r.top)) + em / 2;
+    for (const kind of ["vx-hue", "vx-hu"]) for (const r of lines) {
+      const u = document.createElement("i");
+      u.className = r.top < first ? `${kind} first` : kind;
+      u.style.cssText = `left:${r.left - host.left}px;top:${(r.top + r.bottom) / 2 - host.top + em * 0.42}px;width:${r.width}px;height:${em * 0.07}px`;
+      hook.appendChild(u);
     }
   }
   function setHookText(hook, text, plated) {
@@ -695,7 +719,7 @@ const Vertical = (() => {
     for (const k of HOOK_WRAP_KEYS) if (o[k] != null && o[k] !== false) sub[k] = o[k];
     const body = { text: String(text), opts: sub, hook_pos: Number.isFinite(pos) ? pos : null };
     const key = JSON.stringify(body);
-    const fit = (r) => { if (Number(r.scale) > 0) $("vxPhone").style.setProperty("--vx-hs", r.scale); breakHookLines(hook, r.lines); };  // the render shrinks a big title to the frame: so does the preview
+    const fit = (r) => { if (Number(r.scale) > 0) $("vxPhone").style.setProperty("--vx-hs", r.scale); hook.dataset.ph = r.plate_h || ""; breakHookLines(hook, r.lines); };  // the render shrinks a big title to the frame: so does the preview
     if (hookWrapCache.has(key)) { fit(hookWrapCache.get(key)); return; }
     const seq = ++hookWrapSeq;
     ctx.api("/api/vertical-hook-lines", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
@@ -1482,15 +1506,66 @@ const Vertical = (() => {
     const key = `${ci}:${reveal ? "" : wi}:${s.id}`;
     if (key === st.capKey) { if (reveal) said(); return; }
     st.capKey = key;
-    const co = st.opts.caps;
+    buildCaption(el, s, ch, ci, wi, words);
+    if (reveal) {
+      void el.offsetWidth;  // the dim state is applied first, so the first word fades in too
+      said();
+    }
+    paintCapPlates(el, s);
+  }
+  /** Width of words in the caption's own font, in shares of the longest line the clip allows (vertical_render.MAX_LINE_W). */
+  let capMeter = null;
+  function capWidths(el, texts) {
+    const cs = getComputedStyle(el), max = el.clientWidth || 1;
+    capMeter = capMeter || document.createElement("canvas").getContext("2d");
+    capMeter.font = `${cs.fontWeight} 100px ${cs.fontFamily}`;
+    const k = parseFloat(cs.fontSize) / 100 / max;
+    return { w: texts.map((x) => capMeter.measureText(x).width * k), space: capMeter.measureText(" ").width * k };
+  }
+  /** Lines of a phrase as the clip breaks them (vertical_render.wrap_lines / balanced_lines): how many words each line holds. */
+  function capRows(widths, space, balance) {
+    const sum = (a) => a.reduce((x, y) => x + y, 0) + space * (a.length - 1);
+    if (balance) {
+      let k = 0, best = 1;
+      for (let n = 1; n < widths.length; n++) { const m = Math.max(sum(widths.slice(0, n)), sum(widths.slice(n))); if (m <= 1 && (!k || m < best)) { best = m; k = n; } }
+      if (k) return [k, widths.length - k];
+    }
+    const rows = [];
+    let cur = [];
+    for (const w of widths) { if (cur.length && sum([...cur, w]) > 1) { rows.push(cur.length); cur = []; } cur.push(w); }
+    return [...rows, cur.length];
+  }
+  /** A plate of a picked colour: one per line, square or round, as in the clip (`plates` in vertical_render.build_ass).
+   *  In em, so they grow with the phone. «Блок» and «Classic» without a picked colour draw their own plates in CSS. */
+  function paintCapPlates(el, s) {
+    if ($("vxPhone").dataset.preset !== "plate") return;
+    // the letters' own boxes only: a word's yellow plate or the padding of «Блок» must not widen the plate
+    const range = document.createRange(), rects = [], walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    while (walk.nextNode()) { if (walk.currentNode.data.trim()) { range.selectNodeContents(walk.currentNode); rects.push(...range.getClientRects()); } }
+    const host = el.getBoundingClientRect(), cs = getComputedStyle(el), em = parseFloat(cs.fontSize), lh = parseFloat(cs.lineHeight) / em;
+    const lines = [];
+    for (const r of rects.filter((x) => x.width > 1)) {
+      const mid = (r.top + r.bottom) / 2, l = lines.find((x) => Math.abs(x.mid - mid) < (lh * em) / 2);
+      if (l) { l.left = Math.min(l.left, r.left); l.right = Math.max(l.right, r.right); } else lines.push({ mid, left: r.left, right: r.right });
+    }
+    const pad = s.id === "box" ? (16 / 72) * lh : 0.16 * lh;
+    const px = s.id === "classic" ? 0.44 : pad, py = s.id === "classic" ? Math.max(0.12, (1.96 - lh) / 2) : pad * 0.55;
+    const radius = Math.max(s.id === "classic" ? 0.1 : 0, st.opts.round ? (lh + 2 * py) * 0.32 : 0), e = (v) => `${v.toFixed(3)}em`;
+    for (const r of lines) for (const kind of ["vx-cpe", "vx-cp"]) {  // all edges under all fills: neighbouring lines are one shape
+      const p = document.createElement("i");
+      p.className = kind;
+      p.style.cssText = `left:${e((r.left - host.left) / em - px)};top:${e((r.mid - host.top) / em - lh / 2 - py)};width:${e((r.right - r.left) / em + 2 * px)};height:${e(lh + 2 * py)};border-radius:${e(radius)}`;
+      el.append(p);
+    }
+  }
+  function buildCaption(el, s, ch, ci, wi, words) {
+    const reveal = s.mode === "reveal", co = st.opts.caps;
     const starts = new Set();  // «З великої»: a capital only for the first word of a sentence
     words.forEach((x, n) => { if (!n || /[.!?…]$/.test(words[n - 1].word)) starts.add(x); });
     const up = (x, w) => (co === "up" ? x.toUpperCase() : co === "low" ? x.toLowerCase() : co === "cap" ? (starts.has(w) ? x.charAt(0).toUpperCase() + x.slice(1).toLowerCase() : x.toLowerCase())
       : ["hl", "one", "gold", "neon", "pod", "pop", "yellow"].includes(s.id) ? x.toUpperCase() : x);
     if (reveal) {
       el.innerHTML = `<span class="boxed">${ch.map((w) => `<span class="w">${escapeText(up(w.word, w))}</span>`).join(" ")}</span>`;
-      void el.offsetWidth;  // the dim state is applied first, so the first word fades in too
-      said();
       return;
     }
     if (s.mode === "none") {
@@ -1498,22 +1573,17 @@ const Vertical = (() => {
       return;
     }
     if (s.mode === "lines") {
-      // «Неон»: two lines of about equal length; «Подкаст»: lines filled up to `fill` letters. The first line is
-      // in the accent colour, a key word of a later line too (the renderer breaks lines by real widths)
-      const len = (ws) => ws.reduce((n, w) => n + w.word.length + 1, 0);
-      const rows = [];
-      if (s.fill) {
-        let cur = [];
-        ch.forEach((w) => { if (cur.length && len(cur) + w.word.length > s.fill) { rows.push(cur); cur = []; } cur.push(w); });
-        if (cur.length) rows.push(cur);
-      } else {
-        let k = 1, best = 1e9;
-        for (let n = 1; n < ch.length; n++) { const m = Math.max(len(ch.slice(0, n)), len(ch.slice(n))); if (m < best) { best = m; k = n; } }
-        rows.push(ch.slice(0, k));
-        if (ch.length > 1) rows.push(ch.slice(k));
-      }
+      // «Неон», «Двоколір»: two lines of about equal width; «Подкаст»: lines filled up. The first line is in the
+      // accent colour, a key word of a later line too. Lines break by real letter widths, as in the renderer.
+      const m = capWidths(el, ch.map((w) => up(w.word, w))), rows = [];
+      let at = 0;
+      for (const n of capRows(m.w, m.space, !s.full)) { rows.push(ch.slice(at, at + n)); at += n; }
       el.dataset.alt = s.cycle && ci % 2 ? "1" : "";
       el.innerHTML = rows.map((ws, r) => `<span class="ln">${ws.map((w) => `<span class="w${s.cycle ? (ch.indexOf(w) === wi ? " on" : "") : r === 0 || w.key ? " hot" : ""}">${escapeText(up(w.word, w))}</span>`).join(" ")}</span>`).join("");
+      if (s.id === "neon" && $("vxPhone").dataset.preset !== "plate") {  // the clip's two halos under the letters: thick blurred edges of the same words
+        const lines = el.innerHTML;
+        el.insertAdjacentHTML("beforeend", `<b class="halo wide" aria-hidden="true">${lines}</b><b class="halo" aria-hidden="true">${lines}</b>`);
+      }
       return;
     }
     el.innerHTML = ch.map((w, i) => {
@@ -2197,6 +2267,7 @@ const Vertical = (() => {
     $("vxHookLh").addEventListener("input", () => requestAnimationFrame(paintHookPlates));
     if (window.ResizeObserver) { const ro = new ResizeObserver(() => paintHookPlates()); ro.observe($("vxPhone")); ro.observe($("vxHook")); } // the phone is scaled with the window
     if (document.fonts && document.fonts.ready) document.fonts.ready.then(paintHookPlates);
+    if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener("loadingdone", () => { st.capKey = ""; paintHookPlates(); }); // lines are measured in the real font
     $("vxHookPos").addEventListener("input", (e) => { $("vxHook").style.top = `${e.target.value}%`; if (st.opts) syncHookWrap(st.opts, st.opts.hook_text || ctx.clip().title || "", Number(e.target.value)); });
     $("vxHookPos").addEventListener("change", (e) => setOpt("hook_pos", Number(e.target.value)));
     $("vxHookSize").addEventListener("change", (e) => setOpt("hook_size", Number(e.target.value) / 100));

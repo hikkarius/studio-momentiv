@@ -263,3 +263,16 @@ def test_a_download_stops_the_render_made_in_advance(tmp_path):
         prepare._job = None
     out = prepare.Job("p", 1, []).run([sys.executable, "-c", "print('ok')"], timeout=60, text=True)
     assert out.returncode == 0 and out.stdout.strip() == "ok"
+
+
+@pytest.mark.parametrize("opts,want", [
+    ({"style": "hl", "hook": True}, (True, False)),
+    ({"style": "none", "hook": True}, (False, True)),
+    ({"style": "none", "fx": {"plate": {"on": True, "text": "Пісня", "color": "111111"}}}, (False, True)),
+    ({"style": "none"}, (False, False)),
+])
+def test_no_subtitles_look_keeps_the_title_in_the_clip(opts, want):
+    """«Вибрати кілька», the ZIP and «Підготувати» ask for the clip with subtitles; with «Без субтитрів» the title vanished from it."""
+    import vertical_render
+    assert server._text_kind(vertical_render.normalize_opts(opts), True, False) == want
+    assert server._text_kind(vertical_render.normalize_opts(opts), False, False) == (False, False)  # «Чисте» stays clean

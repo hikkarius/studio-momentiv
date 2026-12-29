@@ -40,7 +40,8 @@
 `crop.js` («Обрізати краї»: рядок в «Кадр» і вікно з рамкою; `opts.crop` = частки кадру; `pix(video)` віддає прев'ю лише збережену частину).
 Обрізка діє до будь-якого режиму кадрування: рендер ріже першим (`render_vertical(crop=)`), сервер планує на обрізаному кадрі (`crop_faces`, `crop_box`).
 
-Подвійники (прев'ю на JS ↔ рендер на Python): `streamPlan()` в `vertical_geometry.js` ↔ `streamer.plan()`; `cropPx/cropBox/cropPoint` ↔ `vertical_render.crop_px/crop_box/crop_point` (`tests/test_source_crop.py`, e2e `test_source_crop_golden.py`); стиль, розмір, HDR,
+Подвійники (прев'ю на JS ↔ рендер на Python): `streamPlan()` в `vertical_geometry.js` ↔ `streamer.plan()`; `cropPx/cropBox/cropPoint` ↔ `vertical_render.crop_px/crop_box/crop_point` (`tests/test_source_crop.py`, e2e `test_source_crop_golden.py`);
+«Колір» `VxColor` у `js/vx/fx.js` ↔ `_COLOR_LOOKS` (`tests/test_preview_render_parity.py`); плашки по рядках `paintCapPlates()`/`paintHookPlates()` у `vertical.js` ↔ `plates()` у `build_ass` (e2e `test_preview_render_golden.py`); стиль, розмір, HDR,
 заголовок у прев'ю ↔ `vertical_render.py` (тест `tests/test_preview_render_parity.py`, e2e `test_preview_render_golden.py`). Міняєш одне — міняй і друге.
 Перенос рядків заголовка: прев'ю не переносить сам, а питає рендер (`POST /api/vertical-hook-lines` → `vertical_render.hook_lines()`, у JS `syncHookWrap()` у `vertical.js`) і ставить розриви там, де їх поставить `build_ass`; крок між рядками — CSS 1.56 × розмір літер × «Міжрядковий інтервал» для будь-якого шрифту (`HOOK_CSS_LINE`).
 
