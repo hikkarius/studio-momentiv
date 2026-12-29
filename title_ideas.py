@@ -17,7 +17,7 @@ import re
 from typing import Any, Dict, List, Optional, Sequence
 
 import emoji_plate
-from ai_selector import _gemini_error_kind, _strip_fences, is_spanish
+from ai_selector import _gemini_error_kind, _strip_fences, is_spanish, quota_text
 from config_loader import CANDIDATE_MODELS, get_gemini_client
 from languages import language_name
 
@@ -33,6 +33,13 @@ MAX_STEPS = 12  # steps of the conversation kept on a clip
 QUOTA_MESSAGE = (
     "Ліміт безкоштовного ключа Gemini на зараз вичерпано, тому нових заголовків немає. "
     "Спробуй за годину або напиши свій заголовок."
+)
+QUOTA_DAY_MESSAGE = (
+    "Ліміт безкоштовного ключа Gemini на сьогодні вичерпано, тому нових заголовків немає. Він "
+    "оновиться після 10:00 за Києвом, а поки напиши свій заголовок."
+)
+QUOTA_MINUTE_MESSAGE = (
+    "Забагато запитів до Gemini за хвилину. Спробуй за хвилину або напиши свій заголовок."
 )
 BAD_KEY_MESSAGE = "Google не приймає ключ Gemini. Перевір його в «Налаштування → Ключ і розпізнавання»."
 REPEAT_MESSAGE = "ШІ повторив ті самі заголовки. Спробуй ще раз або напиши побажання точніше."
@@ -247,6 +254,7 @@ def suggest_titles(clip_text: str, current_title: str, lang_code: str = "uk",
     has_wish = any(step.get("wish") for step in chat)
     offered = {_same(v.get("text", "")) for step in chat for v in step.get("variants") or []}
     kinds: List[str] = []
+    refusals: List[str] = []  # texts of the limit errors
     for model_name in CANDIDATE_MODELS:
         try:
             response = client.models.generate_content(
@@ -268,11 +276,13 @@ def suggest_titles(clip_text: str, current_title: str, lang_code: str = "uk",
         except Exception as e:
             kind = _gemini_error_kind(str(e))
             kinds.append(kind)
+            if kind == "quota":
+                refusals.append(str(e))
             log.warning(f"Title ideas: {model_name} failed ({e})")
             if kind == "bad_key":
                 break
     if kinds and all(k == "bad_key" for k in kinds):
         raise TitleIdeasError(BAD_KEY_MESSAGE)
     if kinds and all(k == "quota" for k in kinds):
-        raise TitleIdeasError(QUOTA_MESSAGE)
+        raise TitleIdeasError(quota_text(refusals, QUOTA_DAY_MESSAGE, QUOTA_MINUTE_MESSAGE, QUOTA_MESSAGE))
     raise TitleIdeasError(REPEAT_MESSAGE if "repeat" in kinds else BUSY_MESSAGE)
