@@ -330,12 +330,15 @@ def test_pause_joins_keep_the_video_in_420():
 
 @needs_ffmpeg
 @pytest.mark.parametrize("fps", ["30", "24", "30000/1001", "50"])
-def test_pause_joins_play_the_right_moment(fps):
+@pytest.mark.parametrize("framed", [False, True])
+def test_pause_joins_play_the_right_moment(fps, framed):
     """The brightness of the source tells its time, so every joined frame shows which moment it plays: within one frame
     of the plan, crossfades included (uneven cuts, and a gap too short for a crossfade)."""
     segs = [(0.0, 1.013), (1.777, 2.9), (2.93, 4.05), (4.9, 6.0)]
     per_sec, rate = 36, eval(fps)
-    graph = pauses.concat_filter(segs, False, fps=fps) + ";[cv]scale=16:16,format=gray[v]"
+    # framed: the way of «Авто», every stretch gets its own filter (here it changes nothing) and joins are mixed on their own
+    how = {"frame": lambda k, at, tag: "null", "marks": [0.5, 1.02, 3.0]} if framed else {}
+    graph = pauses.concat_filter(segs, False, fps=fps, **how) + ";[cv]scale=16:16,format=gray[v]"
     raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"nullsrc=s=64x36:r={fps}:d=6,format=yuv420p,geq=lum='16+T*{per_sec}':cb=128:cr=128",
                           "-filter_complex", graph, "-map", "[v]", "-t", str(sum(b - a for a, b in segs)), "-f", "rawvideo", "-"], capture_output=True, timeout=60)
     assert raw.returncode == 0, raw.stderr[-600:]
@@ -358,6 +361,46 @@ def test_pause_joins_play_the_right_moment(fps):
     # at a crossfade the mix moves by up to the gap / its length per frame: the plan is met within one frame there too
     slack = [max(abs(planned((i + d) / rate) - planned(i / rate)) for d in (-1, 1)) + 0.03 for i in range(len(seen))]
     assert all(o <= s for o, s in zip(off, slack)), [(i, round(o, 3), round(s, 3)) for i, (o, s) in enumerate(zip(off, slack)) if o > s]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("late", [0.0, 0.3, 0.7])
+def test_framed_joins_keep_time_when_the_clip_starts_between_two_frames(late):
+    """The first frame then comes a part of a frame after 0. «Авто» once moved it to 0 and the whole picture ran a frame
+    ahead of the sound; it must show the same frames as the plain way."""
+    segs, seen = [(0.0, 1.0), (1.7, 3.0)], []
+    for how in ({}, {"frame": lambda k, at, tag: "null", "marks": [0.5]}):
+        graph = f"[0:v]settb=AVTB,setpts=PTS+{late}/25/TB[src];" + pauses.concat_filter(segs, False, vin="src", fps="25", **how) + ";[cv]fps=25,format=yuv420p[v]"
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "nullsrc=s=16x16:r=25:d=4,format=yuv420p,geq=lum='16+2*N':cb=128:cr=128",
+                              "-filter_complex", graph, "-map", "[v]", "-fps_mode", "passthrough", "-copyts", "-f", "framehash", "-"], capture_output=True, text=True, timeout=60)
+        assert raw.returncode == 0, raw.stderr[-600:]
+        seen.append([ln.split(",")[2].strip() + ln.split(",")[-1] for ln in raw.stdout.splitlines() if not ln.startswith("#")])
+    assert len(seen[1]) > 50 and seen[1][:20] == seen[0][:20] and seen[1][30:50] == seen[0][30:50]
+
+
+@needs_ffmpeg
+@pytest.mark.parametrize("fps", ["30", "24", "30000/1001", "60"])
+def test_framed_joins_switch_on_the_very_frame(fps):
+    """«Авто» with pauses cut out: no frame may show the framing of its neighbour, and every frame of a crossfade is mixed
+    (its last one once came out as the bare old piece)."""
+    segs, mark, rate = [(0.0, 1.0), (2.0, 4.0)], 1.7, eval(fps)
+    shade = {(0, False): 60, (1, False): 160, (1, True): 220}  # each framing paints the picture its own colour
+    graph = pauses.concat_filter(segs, False, fps=fps, marks=[mark],
+                                 frame=lambda k, at, tag: f"lutyuv=y={shade[(k, at >= mark)]}") + ";[cv]format=yuv420p[v]"
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"color=gray:s=16x16:r={fps}:d=5", "-filter_complex", graph,
+                          "-map", "[v]", "-t", "3", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+    assert raw.returncode == 0, raw.stderr[-600:]
+    seen = np.frombuffer(raw.stdout, np.uint8).reshape(-1, 384)[:, :256].mean(axis=1)
+    assert abs(len(seen) - 3 * rate) <= 1
+    half = pauses.SMOOTH / 2
+    for i, y in enumerate(seen):
+        t = i / rate
+        if abs(t - 1.0) <= half - 1 / rate:
+            assert 65 < y < 155, (i, t, y)
+        elif abs(t - 1.0) > half + 1 / rate:
+            assert abs(y - (60 if t < 1 else 160 if t < mark else 220)) <= 1, (i, t, y)
+    fade = [y for i, y in enumerate(seen) if abs(i / rate - 1.0) <= half + 1 / rate]
+    assert fade == sorted(fade)  # the old piece only ever fades out
 
 
 @needs_ffmpeg

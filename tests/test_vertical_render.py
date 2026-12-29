@@ -12,6 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+import pauses
 import vertical_render as vr
 from backend import db, server
 from backend.server import app
@@ -499,13 +500,22 @@ def test_without_pauses_the_faces_are_unchanged():
     assert vr.faces_on_cut_timeline(faces, []) is faces
 
 
-def test_segment_crops_hold_their_own_stretch():
-    keys = [(0.0, 0.7), (1.975, 0.7), (1.995, 0.25), (4.0, 0.25)]   # hard switch on the join at 2.0 s
-    crop = vr.segment_crops(keys, [(0.0, 2.0), (3.0, 5.0)], 1920, 1080)
-    first, second = crop(0, 0.0), crop(1, 0.08)
+def test_segment_frames_hold_their_own_stretch():
+    lay = vr.Layout("track", [(0.0, 0.7), (1.975, 0.7), (1.995, 0.25), (4.0, 0.25)])   # hard switch on the join at 2.0 s
+    frame, marks = vr.segment_frames(lay, [(0.0, 2.0), (3.0, 5.0)], 1920, 1080)
     # piece 1 never reaches the switch (it is clamped before 2.0 s), piece 2 starts on the new framing
-    assert "clip(t+0.000,0.000,1.970)" in first            # clamped before the switch keys at 1.975 s
-    assert second == "crop=606:1080:x='177.0':y=0"          # only the new framing (x=0.25), no move in it
+    assert "clip(t,0.000,1.970)" in frame(0, 1.0, "a")      # clamped before the switch keys at 1.975 s
+    assert frame(1, 1.92, "b").startswith("crop=606:1080:x='177.0':y=0,")   # only the new framing (x=0.25), no move in it
+    assert marks == []
+
+
+def test_segment_frames_pick_the_part_of_the_plan():
+    one, two = {"kind": "one", "split": []}, {"kind": "split", "split": [(0.2, 0.3, 0.6), (0.8, 0.3, 0.6)]}
+    lay = vr.Layout("mix", [(0.0, 0.5)], parts=[{"t0": 0.0, "t1": 2.0, **one}, {"t0": 2.0, "t1": 3.0, **two}, {"t0": 3.0, "t1": 4.0, **one}])
+    frame, marks = vr.segment_frames(lay, [(0.0, 2.0), (3.0, 5.0)], 1920, 1080)
+    assert marks == [pytest.approx(2.0 - 0.5 / 30), pytest.approx(3.0 - 0.5 / 30)]  # right before the frame of the cut
+    split = [("vstack" in frame(k, at, "x")) for k, at in ((0, 1.0), (0, 1.999), (1, 1.92), (1, 2.5), (1, 3.5))]
+    assert split == [False, False, True, True, False]       # a piece never shows its neighbour's part
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
@@ -537,6 +547,33 @@ def test_render_with_cuts_crops_each_piece_where_the_person_is(tmp_path):
             bad.append(i)
     # the crossfade at the join may blend two frames; nothing else may lose the person
     assert len(bad) <= 4, bad
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+@pytest.mark.parametrize("fps", ["25", "24000/1001", "30"])
+@pytest.mark.parametrize("kind", ["track", "mix"])
+def test_framing_switches_with_the_shot_whatever_was_cut_before(tmp_path, fps, kind):
+    """A pause cut out shifts the frames off the clip's own rate by a part of a frame. The framing must still change on the very
+    frame of the camera cut: once it came one frame early, a flash of the old shot in the new framing."""
+    import numpy as np
+    rate = eval(fps)
+    shot = round(3 * rate) / rate  # the camera cut is on this frame
+    src = tmp_path / "v.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"color=black:s=640x360:r={fps}:d=5", "-vf",
+                    f"drawbox=x=0:y=0:w=320:h=360:color=white:t=fill:enable='lt(t,{shot - 0.01})',"
+                    f"drawbox=x=320:y=0:w=320:h=360:color=white:t=fill:enable='gte(t,{shot - 0.01})'",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(src)], check=True, timeout=60)
+    for gap in (0.5, 0.507, 0.513, 0.527, 0.533):
+        t, total = shot - gap, 5 - gap
+        lay = (vr.Layout("track", [(0.0, 0.25), (t - 0.025, 0.25), (t - 0.005, 0.75), (total, 0.75)]) if kind == "track" else
+               vr.Layout("mix", [(0.0, 0.5)], parts=[{"t0": 0.0, "t1": t, "kind": "one", "split": [], "one": [-0.25, 0, 1]},
+                                                    {"t0": t, "t1": total, "kind": "one", "split": [], "one": [0.25, 0, 1]}]))
+        frame, marks = vr.segment_frames(lay, [(0.0, 1.0), (1.0 + gap, 5.0)], 640, 360, fps)
+        graph = pauses.concat_filter([(0.0, 1.0), (1.0 + gap, 5.0)], False, fps=fps, frame=frame, marks=marks) + ";[cv]scale=16:16,format=gray[v]"
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(src), "-filter_complex", graph, "-map", "[v]", "-t", str(total), "-f", "rawvideo", "-"],
+                             capture_output=True, timeout=60).stdout
+        light = np.frombuffer(raw, np.uint8).reshape(-1, 256).mean(axis=1)
+        assert len(light) > total * rate - 2 and light.min() > 230, (gap, int(light.argmin()), light.min())  # always the white half
 
 
 # ─── Picking a font for subtitles and the title ──────────────────────────────
