@@ -245,8 +245,10 @@ def test_arrows_stay_clear_of_the_buttons_beside_the_phone(page, studio, project
         for (const a of ['.vx-arrow.prev', '.vx-arrow.next']) for (const b of ['#vxSafeBar', '.vx-quick', '#vxPhone']) {
           const x = r(a), y = r(b);
           if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) out.push(a + b);
-        } return out; }"""
-    for width, height in ((1086, 614), (1093, 614), (1105, 614), (1105, 700), (1150, 700), (1200, 700), (1280, 800)):
+        }
+        if (r('#vxSafeBar').top < r('.vx-screen').top - 1) out.push('the buttons stand on the clip number');
+        return out; }"""
+    for width, height in ((1086, 614), (1093, 614), (1105, 614), (1105, 700), (1150, 700), (1150, 750), (1150, 800), (1150, 950), (1200, 700), (1280, 800)):
         page.set_viewport_size({"width": width, "height": height})
         for mini in (False, True):
             page.evaluate("m => document.getElementById('editor').classList.toggle('rail-mini', m)", mini)
