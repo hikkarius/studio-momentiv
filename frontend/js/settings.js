@@ -29,7 +29,10 @@ const Settings = (() => {
 
   function setTab(name) {
     tab = name;
-    sheet().querySelectorAll(".settings-tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+    sheet().querySelectorAll(".settings-tabs button").forEach((b) => {
+      b.setAttribute("aria-selected", String(b.dataset.tab === name));
+      if (b.dataset.tab === name) b.scrollIntoView({ block: "nearest", inline: "nearest" }); // narrow window: the tabs are one scrolled row
+    });
     sheet().querySelectorAll(".settings-body").forEach((p) => {
       p.hidden = p.dataset.panel !== name;
       if (!p.hidden) $("settingsSection").textContent = p.dataset.title;
@@ -563,12 +566,13 @@ const Settings = (() => {
     { key: "clips", label: "Нарізані кліпи 16:9", note: "робляться знову за потреби", color: "var(--disk-clips)" },
     { key: "vertical", label: "Вертикальні кліпи", note: "робляться знову за потреби", color: "var(--disk-vert)" },
     { key: "transcripts", label: "Розпізнаний текст", note: "щоб не розпізнавати вдруге", color: "var(--disk-tr)" },
+    { key: "other", label: "Легкі копії", note: "щоб відео не гальмувало під час перегляду", color: "var(--disk-other)", optional: true },
     { key: "junk", label: "Сміття", note: "можна прибрати", color: "var(--disk-junk)" },
   ];
 
   function fmtBytes(b) {
     if (!b) return "0 МБ";
-    if (b >= 1e9) return `${(b / 1e9).toFixed(b >= 1e10 ? 0 : 1)} ГБ`;
+    if (b >= 1e9) return `${(b / 1e9).toFixed(b >= 1e10 ? 0 : 1).replace(".", ",")} ГБ`;
     if (b >= 1e6) return `${Math.round(b / 1e6)} МБ`;
     return `${Math.max(1, Math.round(b / 1e3))} КБ`;
   }
@@ -592,7 +596,7 @@ const Settings = (() => {
     $("diskFree").textContent = disk.disk.total ? `Вільно на диску: ${fmtBytes(disk.disk.free)} з ${fmtBytes(disk.disk.total)}` : "";
     $("diskBar").innerHTML = CATS.filter((c) => t[c.key] > 0)
       .map((c) => `<i style="flex:${t[c.key] / all};background:${c.color}" title="${c.label}: ${fmtBytes(t[c.key])}"></i>`).join("");
-    $("diskLegend").innerHTML = CATS.map((c) => `
+    $("diskLegend").innerHTML = CATS.filter((c) => !c.optional || t[c.key] >= 1e6).map((c) => `
       <li title="${c.label}: ${c.note}"><i style="background:${c.color}"></i><span>${c.label}<small>${c.note}</small></span><b>${fmtBytes(t[c.key])}</b></li>`).join("");
     $("diskJunk").textContent = t.junk ? `· ${fmtBytes(t.junk)}` : "· чисто";
     $("btnCleanJunk").disabled = !t.junk;
@@ -697,7 +701,7 @@ const Settings = (() => {
     $("rmGo").disabled = !ids.length;
   }
   function closeRemoveDialog() { $("rmDialog").style.display = "none"; }
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("rmDialog")?.style.display === "flex") closeRemoveDialog(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("rmDialog")?.style.display === "flex") { e.stopImmediatePropagation(); closeRemoveDialog(); } }); // only the dialog, not the settings under it
   async function confirmRemove() {
     const ids = rmChosen();
     if (!ids.length) return;
@@ -749,7 +753,11 @@ const Settings = (() => {
     s.addEventListener("click", (e) => { if (e.target === s) close(); });
     s.querySelectorAll(".settings-tabs button").forEach((b) => b.addEventListener("click", () => setTab(b.dataset.tab)));
     $("tplMgr").addEventListener("click", onTplClick);
-    $("tplMgr").addEventListener("keydown", (e) => { if (e.target.tagName === "INPUT" && e.key === "Enter") $("tplMgr").querySelector("[data-act=ok]").click(); });
+    $("tplMgr").addEventListener("keydown", (e) => {
+      if (e.target.tagName !== "INPUT" || !["Enter", "Escape"].includes(e.key)) return;
+      e.stopPropagation(); // Escape cancels the new name, it does not close the settings
+      $("tplMgr").querySelector(e.key === "Enter" ? "[data-act=ok]" : "[data-act=cancel]").click();
+    });
     s.querySelectorAll("[data-key]").forEach((el) => {
       if (el.classList.contains("set-seg") || el.classList.contains("set-cards")) el.addEventListener("click", onChoice);
       else el.addEventListener("change", () => onFieldChange(el));

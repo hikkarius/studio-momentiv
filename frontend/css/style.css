@@ -168,13 +168,16 @@ body {
   transition: all 0.2s;
 }
 
+.btn[hidden] { display: none; }
+.btn:is(:disabled, :disabled:hover) { opacity: .5; cursor: default; filter: none; transform: none; }
+
 .btn-primary {
   background: var(--accent-orange);
   color: var(--accent-ink);
 }
 
 .btn-primary:hover {
-  background: #E05E00;
+  filter: brightness(1.08);
   transform: translateY(-1px);
 }
 
@@ -761,7 +764,7 @@ body {
   pointer-events: none;
   transform: translateY(10px);
   transition: all 0.25s ease;
-  z-index: 100;
+  z-index: 1100; /* over the settings (400) and the question windows (1000): their results are said here */
 }
 
 .toast.show {
@@ -1214,11 +1217,12 @@ body:not(.home-empty) .home-how { display: none !important; }
 .vc-menu button { border: 0; background: none; text-align: left; font: inherit; font-size: var(--fs-md); color: var(--text-main); padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
 .vc-menu button:hover:not(:disabled), .vc-menu button:focus-visible { background: var(--bg-card-alt); outline: 0; }
 .vc-menu button:disabled { opacity: .4; cursor: default; }
-.vc-menu .danger { color: var(--danger); }
+.vc-menu .danger { color: var(--danger-text); }
 .video-card.menu-open { transform: none; z-index: 5; }
 
 /* Queue cards: the thumbnail is dimmed and carries the progress */
 .q-item .q-thumb { display: grid; place-items: center; background: linear-gradient(135deg, rgb(var(--tint) / .10), rgb(var(--tint) / .03)); }
+.q-item:is(.downloading, .analyzing, .uploading, .limit) .q-thumb { background: var(--screen); } /* no picture yet: the white text needs a dark base in the light theme too */
 .q-item .q-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .q-item .q-ico { font-size: var(--fs-3xl); opacity: .6; }
 .q-item.downloading .q-thumb img, .q-item.analyzing .q-thumb img, .q-item.uploading .q-thumb img { filter: saturate(.3) brightness(.3) blur(3px); transform: scale(1.06); }
@@ -1268,7 +1272,7 @@ body:not(.home-empty) .home-how { display: none !important; }
 .video-card .vc-acts { padding: 0 14px 14px; margin-top: -4px; }
 
 /* Phone: the link field keeps its placeholder on one line */
-@media (max-width: 640px) { .hero-input { font-size: var(--fs-md); } }
+@media (max-width: 640px) { .hero-input { font-size: var(--fs-md); } .hero-input::placeholder { font-size: var(--fs-sm); white-space: nowrap; } }
 
 /* ═══ Як у макетах 2026-11-25 (вирівнювання 2026-11-26) ═══ */
 /* Лінійні іконки зі спрайта в index.html */
@@ -1337,7 +1341,7 @@ svg.i { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentCo
 /* ── Folders on the home page (folders.js): left panel + the list ────────────────────────────── */
 .videos-section { display: grid; grid-template-columns: 232px minmax(0, 1fr); column-gap: 22px; row-gap: 12px; align-items: start; }
 .videos-section > * { grid-column: 2; min-width: 0; }
-.videos-section > .folder-nav { grid-column: 1; grid-row: 1 / span 8; position: sticky; top: 12px; }
+.videos-section > .folder-nav { grid-column: 1; grid-row: 1 / span 8; position: sticky; top: 78px; /* below the sticky page header */ }
 .folder-nav { display: flex; flex-direction: column; gap: 2px; }
 .folder-nav hr { border: 0; border-top: 1px solid rgb(var(--tint) / .12); margin: 8px 0; }
 .fn-row { position: relative; display: flex; align-items: center; }
@@ -1357,7 +1361,7 @@ svg.i { width: 1.15em; height: 1.15em; flex: none; fill: none; stroke: currentCo
 .fn-menu { position: absolute; z-index: 20; left: 24px; top: 100%; min-width: 210px; padding: 5px; display: flex; flex-direction: column; gap: 2px; border-radius: var(--r-md); background: var(--bg-card); border: 1px solid rgb(var(--tint) / .16); box-shadow: 0 8px 24px rgb(var(--scrim-rgb) / .35); }
 .fn-menu button { display: flex; align-items: center; gap: 8px; border: 0; background: none; font: inherit; font-size: var(--fs-md); color: var(--text-main); text-align: left; padding: 8px 10px; border-radius: var(--r-sm); cursor: pointer; }
 .fn-menu button:hover, .fn-menu button:focus-visible { background: var(--bg-card-alt); outline: 0; }
-.fn-menu .danger { color: var(--danger); }
+.fn-menu .danger { color: var(--danger-text); }
 .fn-hint-empty { margin: 2px 4px; padding: 12px; border: 1.5px dashed rgb(var(--tint) / .2); border-radius: var(--r-md); color: var(--text-muted); font-size: var(--fs-sm); line-height: 1.45; text-align: center; }
 .fn-hint { position: fixed; z-index: 300; transform: translateY(-50%); padding: 7px 14px; border-radius: var(--r-pill); background: var(--bg-card); border: 1px solid var(--accent); color: var(--text-main); font-size: var(--fs-md); box-shadow: 0 6px 20px rgb(var(--scrim-rgb) / .4); pointer-events: none; white-space: nowrap; }
 .folder-empty { display: grid; gap: 8px; place-items: center; text-align: center; padding: 70px 20px; border: 2px dashed rgb(var(--tint) / .18); border-radius: var(--r-lg); color: var(--text-muted); }
@@ -1394,7 +1398,8 @@ body.vid-dragging .video-card:not(.dragging):not(.drop-target) { opacity: .45; }
   .videos-section > * { grid-column: 1; }
   .videos-section > .folder-nav { grid-row: auto; position: static; flex-direction: row; flex-wrap: wrap; gap: 6px; }
   .folder-nav hr, .fn-hint-empty { display: none; }
-  .fn-item { flex: none; padding: 7px 12px; }
+  .fn-row { max-width: 100%; }
+  .fn-item { flex: 0 1 auto; max-width: 100%; padding: 7px 12px; }
 }
 .video-card.menu-open { overflow: visible; }
 .video-card.menu-open .history-thumb-wrap { border-radius: var(--r-lg) var(--r-lg) 0 0; overflow: hidden; }
