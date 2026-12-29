@@ -63,5 +63,5 @@ const Zoom = (() => {
   }
 
   document.addEventListener("DOMContentLoaded", init);
-  return { set, step, reset: () => set(100) };
+  return { set, step, reset: () => set(100), inWindow: () => available };
 })();

@@ -1044,22 +1044,28 @@ const ERROR_SHORT = [
   ["перезапуском студії", "Перервано: студію перезапустили", "Натисни «Ще раз», і пошук піде знову."],
   // tip null: the rest of the message after its first sentence (it carries the sizes)
   ["Не вистачає місця на диску", "Не вистачає місця на диску", null],
+  // tip "": the reason that follows the mark. After the disk one: a download that ran out of space says both
+  ["Не вдалося завантажити відео", "Відео не скачалося", ""],
 ];
 function errorSummaryHtml(text) {
   const full = String(text || "").trim();
   const known = ERROR_SHORT.find(([mark]) => full.includes(mark));
   let head = "Не вдалося знайти кліпи";
   let tip = "Натисни «Ще раз».";
+  const firstSentence = (t) => {
+    const first = (t.match(/^.+?[.!?](\s|$)/) || [t])[0].trim();
+    return first.length > 140 ? first.slice(0, 137) + "…" : first;
+  };
   if (known) {
     [, head, tip] = known;
+    if (tip === "") tip = firstSentence(full.slice(full.indexOf(known[0]) + known[0].length).replace(/^[.:\s]+/, "")) || "Натисни «Ще раз».";
     if (tip === null) {
       tip = full.slice(full.indexOf(head) + head.length).replace(/^[.:]\s*/, "") || "Звільни місце і натисни «Ще раз».";
       return `<span class="err-sum"><b>${escapeHtml(head)}</b><span>${escapeHtml(tip)}</span></span>`; // already the whole message
     }
   }
   else if (full) {
-    const first = (full.match(/^.+?[.!?](\s|$)/) || [full])[0].trim();
-    tip = first.length > 140 ? first.slice(0, 137) + "…" : first;
+    tip = firstSentence(full);
   }
   const more = full && full !== tip ? `<details class="err-more"><summary>Детальніше</summary><span>${escapeHtml(full)}</span></details>` : "";
   return `<span class="err-sum"><b>${escapeHtml(head)}</b><span>${escapeHtml(tip)}</span>${more}</span>`;

@@ -409,3 +409,19 @@ def test_safe_cleanup_preview_and_protection():
     for pid in ("proj_old", "proj_busy", "proj_kept", "proj_new"):
         assert (server.OUTPUT_DIR / pid / "slices" / "c.mp4").exists()
     assert client.get("/api/storage/safe-cleanup?days=0").status_code == 422
+
+
+def test_light_copy_of_a_video_is_counted_in_the_studio_size():
+    src = server.UPLOADS_DIR / "big.mp4"
+    src.write_bytes(b"x" * 2048)
+    db.create_project("proj_light", "Відео 4K", str(src), 100)
+    out = server.OUTPUT_DIR / "proj_light"
+    out.mkdir(parents=True)
+    (out / "preview.mp4").write_bytes(b"x" * 9000)
+    half = out / "tmp_1_preview.mp4"  # cut short: junk, not counted twice
+    half.write_bytes(b"x" * 500)
+    _old(half)
+    r = client.get("/api/storage").json()
+    assert r["totals"]["other"] == 9000 and r["totals"]["junk"] == 500
+    assert r["studio_bytes"] == sum(r["totals"].values())
+    assert r["projects"][0]["total_bytes"] == 2048 + 9000 + 500
