@@ -96,7 +96,7 @@ class StudioConfig(BaseModel):
     download_ask_daily: bool = True   # on the first download of each day ask «Куди зберігати?» once
     download_asked_on: str = ""     # YYYY-MM-DD of the last such question
     ui_zoom: int = Field(default=100, ge=50, le=200)  # window zoom in %, like the browser Ctrl +/-
-    auto_pauses: str = Field(default="dense", pattern=r"^(off|calm|normal|dense)$")  # new clips come with their pauses already cut (tempo as in pauses.TEMPOS); off = leave them
+    auto_pauses: str = Field(default="off", pattern=r"^(off|calm|normal|dense)$")  # off = new clips keep their pauses (crying or a look has no words), the author cuts them by hand; else a tempo of pauses.TEMPOS
     find_stories: bool = True       # also look for 1–3 whole long stories (1–3 min) besides the short clips
 
 

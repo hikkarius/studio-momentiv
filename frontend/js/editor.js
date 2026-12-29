@@ -2657,7 +2657,7 @@ const Editor = (() => {
   function pauseMode() {
     let m = null;
     try { m = localStorage.getItem("studio-pause-mode"); } catch (_) { /* no storage */ }
-    return PAUSE_MODES[m] ? m : "dense"; // same tempo as the automatic cuts of new clips (studio.auto_pauses)
+    return PAUSE_MODES[m] ? m : "dense";
   }
 
   // Темп / Мат / «?»: buttons in the row of tools open small pop-ups
