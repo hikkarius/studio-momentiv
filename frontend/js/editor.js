@@ -1450,7 +1450,7 @@ const Editor = (() => {
   function commit(c, label) {
     const h = histOf(c), now = snapOf(c);
     if (now === h.base) return;
-    h.undo.push([h.base, label]);
+    h.undo.push([h.base, label, Date.now()]);
     if (h.undo.length > 100) h.undo.shift();
     h.redo = [];
     h.tick = ++tick;
@@ -1542,8 +1542,8 @@ const Editor = (() => {
     const h = histOf(c), from = back ? h.undo : h.redo, to = back ? h.redo : h.undo;
     if (!from.length) { toast(back ? "Нема що скасовувати" : "Нема що повертати"); return; }
     clearTimeout(st.saveTimer); // a pending bounds save must not overwrite the undo
-    const [snap, label] = from.pop();
-    to.push([h.base, label]);
+    const [snap, label, made] = from.pop();
+    to.push([h.base, label, made]);
     const was = JSON.parse(h.base), [s0, e0, cuts, co, mutes, mo, splits, removed] = JSON.parse(snap);
     h.base = snap;
     c.start_sec = s0; c.end_sec = e0; c.duration = e0 - s0;
@@ -1565,7 +1565,7 @@ const Editor = (() => {
           method: "PATCH", headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ cuts, cuts_off: !!co, mutes, mutes_off: !!mo, splits, removed }),
         });
-        if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+        if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip(label === MUTE_LABEL);
       } catch (e) { toast("Не вдалося зберегти: " + e.message, true); }
     });
   }
@@ -2767,8 +2767,9 @@ const Editor = (() => {
       st.muteSave = sent.catch(() => null);
       const d = await sent;
       c.mutes = d.clip.mutes;
+      histOf(c).base = snapOf(c); // the server may have joined marks
       if (msg) toast(msg);
-      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
+      if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip(true);
     } catch (e) {
       c.mutes = prev;
       c.mutes_off = prevOff;
@@ -2804,12 +2805,14 @@ const Editor = (() => {
     if (!c) return;
     const btn = $("edMuteBar").querySelector("[data-a='mdetect']");
     if (btn) { btn.disabled = true; const t = btn.querySelector("b"); if (t) t.textContent = "Шукаю слова…"; }
+    histOf(c); // the starting point for Ctrl+Z
     try {
       const d = await api(`/api/projects/${pid()}/clips/${c.clip_index}/mutes/detect`, {
         method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ include_risky: muteRisky(), topics: muteTopics() }),
       });
       c.mutes = d.clip.mutes;
       c.mutes_off = 0;
+      commit(c, MUTE_LABEL);
       toast(d.swear + d.risky ? `Без звуку: мат ${d.swear}, делікатних слів ${d.risky}. Перевір мітки на доріжці`
         : d.known ? "Мату й делікатних слів не знайдено" : "Цією мовою студія мат не знає. Познач слова вручну", !d.known && !(d.swear + d.risky));
       if (typeof Vertical !== "undefined" && clip() === c) Vertical.onClip();
@@ -3570,16 +3573,19 @@ const Editor = (() => {
   /** Step 2 asks: is the newest action a glue / split or a state of many clips (then Ctrl+Z / Ctrl+Y is ours)? */
   const shapeKey = (back) => { const top = (back ? sLog : sRedo)[(back ? sLog : sRedo).length - 1]; if (!top || !(top.shape || top.many)) return false; statusGo(back); return true; };
   /** Ctrl+Z on step 2 after «Заглушити» on the tab «Перевірка»: the words get their sound back. */
-  const muteKey = (back) => {
+  const muteStep = (back) => {
     const c = clip();
-    if (!c || st.mutedOn2 !== `${pid()}:${c.clip_index}`) return false;
-    const h = histOf(c), top = (back ? h.undo : h.redo).slice(-1)[0];
-    if (!top || top[1] !== MUTE_LABEL) return false;
+    if (!c || st.mutedOn2 !== `${pid()}:${c.clip_index}`) return null;
+    const top = (back ? histOf(c).undo : histOf(c).redo).slice(-1)[0];
+    return top && top[1] === MUTE_LABEL ? top[2] : null; // when it was made
+  };
+  const muteKey = (back) => {
+    if (muteStep(back) === null) return false;
     historyGo(back);
     toast(back ? "Звук слів повернуто" : "Слова знову без звуку");
     return true;
   };
-  return { init, open, close, state, shapeKey, muteKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  return { init, open, close, state, shapeKey, muteStep, muteKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());

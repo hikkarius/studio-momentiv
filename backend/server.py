@@ -1241,13 +1241,13 @@ def _clip_as_published(proj: Dict[str, Any], clip: Dict[str, Any], words: List[D
         text = str(w["word"]).strip()
         if w.get("muted"):
             silent += 1
-            heard.append(ban_risk.SILENT)
+            heard.append(ban_risk.HIDDEN)
             continue
         heard.append(text)
         hit = profanity.find(text, lang)
         if hit:
             loud.append((text, hit[0]))
-    shown = [str(w["word"]) for w in _clip_caption_words(proj, clip, clip.get("vertical_opts") or {}) if stays(start + w["start"], start + w["end"])]
+    shown = [ban_risk.hide_starred(w["word"]) if "*" in str(w["word"]) else str(w["word"]) for w in _clip_caption_words(proj, clip, clip.get("vertical_opts") or {}) if stays(start + w["start"], start + w["end"])]
     kinds = [kind for _, kind in loud]
     return {"heard": " ".join(heard), "subtitles": "" if shown == heard else " ".join(shown),
             "found": {"swear": kinds.count("swear"), "risky": kinds.count("risky"), "words": [t for t, _ in loud][:20], "muted": silent}}

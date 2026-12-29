@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 from typing import Any, Dict, List, Optional, Sequence
 
 from ai_selector import _gemini_error_kind, _strip_fences
@@ -18,7 +19,7 @@ from languages import language_name
 log = logging.getLogger("shorts_core")
 
 MAX_CLIP_TEXT = 4000
-SILENT = "[без звуку]"  # stands in the text for a silenced word
+HIDDEN = "[приховано]"  # stands in the text for a word the viewer neither hears nor can read
 WHERE = ("sound", "subtitles", "title", "post")
 LEVELS = ("low", "medium", "high")
 LEVEL_LABELS = {"low": "Низький", "medium": "Середній", "high": "Високий"}
@@ -32,11 +33,17 @@ class BanRiskError(RuntimeError):
     """No score: the message is shown to the user as is."""
 
 
+def hide_starred(text: str) -> str:
+    """«Повний п***ць» → «Повний [приховано]»: the AI took the stars themselves for a risk, whatever the prompt said."""
+    return re.sub(r"[^\W_]*\*[\w*]*", HIDDEN, str(text or ""))
+
+
 def build_prompt(clip_text: str, title: str, caption: str, hashtags: Sequence[str], lang_code: str,
                  found: Dict[str, Any], subtitles: str = "") -> str:
-    """clip_text: what is heard in the finished clip (silenced words are SILENT, cut pieces are not there).
-    subtitles: the text on the screen when it differs from the sound. title: the one on the video, empty = not shown."""
+    """clip_text: what is heard in the finished clip (silenced words are HIDDEN, cut pieces are not there).
+    subtitles: the text on the screen when it differs from the sound, starred out words are HIDDEN there too. title: the one on the video, empty = not shown."""
     lang = language_name(lang_code or "uk")
+    title = hide_starred(title)
     flagged = ", ".join(found.get("words") or []) or "немає"
     return "\n".join([
         "Ти — експерт з правил спільнот TikTok, YouTube Shorts та Instagram Reels і з того, за що ці платформи",
@@ -53,8 +60,8 @@ def build_prompt(clip_text: str, title: str, caption: str, hashtags: Sequence[st
         f"- зі звуком лишились: мат: {found.get('swear', 0)} слів, делікатні теми (наркотики, вбивства тощо): {found.get('risky', 0)} слів;",
         f"- ці слова: {flagged};",
         f"- автор заглушив слів: {int(found.get('muted') or 0)}.",
-        f"{SILENT} — тут слово заглушено: глядач його не чує. Зірочки («с**а») — слово закрито в тексті.",
-        "Заглушене й закрите зірочками не рахуй як мат чи заборонене слово і не радь заглушити його ще раз.",
+        f"{HIDDEN} — тут слово вже прибрано: глядач його не чує й не може прочитати. Це не ризик: не згадуй його",
+        "серед причин і не радь прибрати ще раз. Слово із зірочками у звуці («с**а») — навпаки, мат, який чути.",
         "Якщо небезпечною лишається сама тема, оцінюй лише те, що глядач справді почує й прочитає.",
         "",
         "Врахуй: мат, мову ворожнечі, насильство і вбивства, самогубство і самоушкодження, наркотики, сексуальний зміст,",
@@ -102,7 +109,7 @@ def parse_result(raw: str) -> Dict[str, Any]:
 def assess(clip_text: str, title: str, caption: str, hashtags: Sequence[str], lang_code: str,
            found: Dict[str, Any], client=None, subtitles: str = "") -> Dict[str, Any]:
     """Asks the candidate models in turn (one pass: the user is looking at the screen)."""
-    if not clip_text.replace(SILENT, "").strip():
+    if not clip_text.replace(HIDDEN, "").strip():
         raise BanRiskError("У кліпі немає тексту, тож ШІ нема що оцінювати.")
     from google.genai import types
     if client is None:

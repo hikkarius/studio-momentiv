@@ -229,12 +229,14 @@ def test_ban_risk_reads_the_clip_as_it_is_now(tmp_path, monkeypatch):
         "hook": True, "hook_text": "Новий заголовок", "edits": {"12.10": {"w": "тебе"}}}})
     assert changed.status_code == 200
     second = client.post(url + "/ban-risk", json={"state": "b"}).json()["risk"]
-    assert f"«Привіт, {ban_risk.SILENT} себе»" in prompts[1] and "субтитри: «Привіт, с**а тебе»" in prompts[1]
+    assert f"«Привіт, {ban_risk.HIDDEN} себе»" in prompts[1] and f"субтитри: «Привіт, {ban_risk.HIDDEN} тебе»" in prompts[1]
     assert "наркотики." not in prompts[1] and "сука" not in prompts[1] and "Заголовок на відео: Новий заголовок" in prompts[1]
     assert second["found"] == {"swear": 0, "risky": 0, "words": [], "muted": 1} and second["before"] == 72 and second["state"] == "b"
 
-    client.post(url + "/ban-risk", json={"title": "Щойно написаний"})
-    assert "Заголовок на відео: Щойно написаний" in prompts[2]
+    client.patch(url, json={"vertical_opts": {"edits": {}}})
+    client.post(url + "/ban-risk", json={"title": "Повний п***ць, друже"})
+    assert f"Заголовок на відео: Повний {ban_risk.HIDDEN}, друже" in prompts[2]
+    assert "На екрані субтитри" not in prompts[2]  # the same words are hidden in the sound and on the screen
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
