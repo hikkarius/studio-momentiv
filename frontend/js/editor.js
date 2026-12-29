@@ -2769,7 +2769,7 @@ const Editor = (() => {
     }
     const nMu = mutesOf(c).length;
     $("edMp4Lab").textContent = cuts.length ? "Кліп 16:9 · без пауз" + (nMu ? " · заглушено" : "") : nMu ? "Кліп 16:9 · заглушено" : "Кліп 16:9 · MP4";
-    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(base - rm)} с` : nMu ? `${durLabel(base)}<span class="q"> · слова без звуку</span>` : gone ? `${fmt1(base)} с` : `${durLabel(base)}<span class="q"> · оригінальна якість</span>`;
+    $("edMp4Info").innerHTML = cuts.length ? `${fmt1(base - rm)} с` : nMu ? `${durLabel(base)}<span class="q"> · слова без звуку</span>` : gone ? `${fmt1(base)} с` : `${durLabel(base)}<span class="q"> · весь кадр</span>`;
     $("edMp4Raw").hidden = !cuts.length && !nMu && !gone;
     // a story: «Ціла історія», or one button per part
     const parts = inParts(c);
