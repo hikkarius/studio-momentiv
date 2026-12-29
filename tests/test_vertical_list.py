@@ -91,7 +91,7 @@ def _ensure_failing_on(bad: int, made: list):
     def fake_ensure(project_id, proj, clip, subs, job=None):
         if clip["clip_index"] == bad:
             raise HTTPException(status_code=500, detail="ffmpeg впав")
-        path, name = server._vertical_target(project_id, clip, subs)
+        path, name = server._vertical_target(project_id, clip, subs), server._vertical_name(project_id, clip, subs)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"mp4")
         made.append(clip["clip_index"])
@@ -125,7 +125,7 @@ def test_zip_of_chosen_clips_can_be_stopped(monkeypatch):
         made.append(clip["clip_index"])
         job_id = next(k for k, j in server._vjobs.items() if j["project_id"] == pid and j["status"] == "running")
         assert client.post(f"/api/vertical-jobs/{job_id}/cancel").status_code == 200
-        path, name = server._vertical_target(project_id, clip, subs)
+        path, name = server._vertical_target(project_id, clip, subs), server._vertical_name(project_id, clip, subs)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"mp4")
         return str(path), name
@@ -182,7 +182,7 @@ def _fake(made, bad=(), hold=None):
         job.check()
         if clip["clip_index"] in bad:
             raise RuntimeError("ffmpeg впав")
-        path, name = server._vertical_target(project_id, clip, subs, proj, title_only)
+        path, name = server._vertical_target(project_id, clip, subs, proj, title_only), server._vertical_name(project_id, clip, subs, title_only)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"mp4")
         made.append(clip["clip_index"])

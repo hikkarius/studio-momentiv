@@ -28,11 +28,21 @@ VxParts.dl = (K) => {
     return j && (j.state === "run" || j.sig === sigOf(kind)) ? j : null;
   }
 
+  /** «Без субтитрів» is chosen: what the clip has instead, as _text_kind in backend/server.py. "" while subtitles are on. */
+  function noSubs() {
+    const o = st.opts;
+    if (!o || o.style !== "none") return "";
+    return o.hook || (o.fx && o.fx.plate && o.fx.plate.on) ? "title" : "clean";
+  }
+  /** The big button says what the file will really have. */
+  const nameOf = (kind) => DL[(kind === "subs" && noSubs()) || kind].name;
+
   function paintDl() {
     if (!ctx.clip()) return;
-    const noSubs = !!st.opts && st.opts.style === "none", n = kept().length;
-    $("vxDlFull").disabled = noSubs;
-    $("vxDlFullInfo").textContent = noSubs ? "спершу ввімкни субтитри" : "готове для TikTok, Reels і Shorts";
+    const without = noSubs(), n = kept().length;
+    $("vxDlFullInfo").textContent = !without ? "готове для TikTok, Reels і Shorts"
+      : without === "title" ? "субтитри вимкнені, буде із заголовком" : "субтитри вимкнені, буде без написів";
+    $("vxDlFull").title = without ? "MP4 1080×1920, як на телефоні" : "MP4 1080×1920 із субтитрами";
     $("vxZipCount").textContent = n;
     for (const [kind, d] of Object.entries(DL)) {
       const el = $(d.item), j = jobOf(kind), mark = el.querySelector(".vx-mi-st");
@@ -55,7 +65,7 @@ VxParts.dl = (K) => {
     btn.querySelector("svg").style.display = said ? "none" : "";
     btn.title = run ? "Можна працювати далі, студія скаже, коли файл буде готовий" : $(DL[dl].item).title;
     $("vxDlName").textContent = run ? `${j.text}${j.percent != null ? ` · ${j.percent}%` : "…"}`
-      : said ? "✓ Скачано" : DL[dl].name + (DL[dl].all ? ` · ${n} ${K.undoneWord(n)}` : K.isReady && K.isReady(ctx.clip(), dl) ? " · готове" : "");
+      : said ? "✓ Скачано" : nameOf(dl) + (DL[dl].all ? ` · ${n} ${K.undoneWord(n)}` : K.isReady && K.isReady(ctx.clip(), dl) ? " · готове" : "");
   }
 
   function pickDl(kind) {

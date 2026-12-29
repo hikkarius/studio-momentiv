@@ -128,6 +128,20 @@ def mask_text(text: str, lang: Any = "", topics: Optional[Sequence[str]] = None)
     return re.sub(r"\S+", star, str(text or "")), found
 
 
+_NAME_PART = re.compile(r"[^\s\\/:?\"<>|,.!;…—–]+")
+
+
+def mask_file_name(text: str, lang: Any = "") -> str:
+    """A title for a file name: swear words hidden with «_», «сука» → «с__а» (Windows forbids «*» in names, so a word
+    starred out before is hidden the same way). Delicate topics stay: only swearing is hidden here."""
+    def hide(m: "re.Match[str]") -> str:
+        word = m.group()
+        if _CENSORED.search(word):
+            return word.replace("*", "_")
+        return mask_word(word).replace("*", "_") if classify(word, lang) == "swear" else word
+    return _NAME_PART.sub(hide, str(text or ""))
+
+
 def core_span(a: float, b: float) -> Tuple[float, float]:
     """The middle of a word [a, b]: its start and end stay audible (the listener guesses the word), the core is silenced.
     A short word still gets at least MIN_LEN of silence, centred."""

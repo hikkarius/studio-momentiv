@@ -28,7 +28,7 @@ def picking(page, studio, project, monkeypatch):
             gate[idx].wait(20)
         if clip["title"] == "ламається":
             raise HTTPException(status_code=500, detail="ffmpeg впав")
-        path, name = server._vertical_target(project_id, clip, subs, proj, title_only)
+        path, name = server._vertical_target(project_id, clip, subs, proj, title_only), server._vertical_name(project_id, clip, subs, title_only)
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(b"mp4")
         made.append(idx)
