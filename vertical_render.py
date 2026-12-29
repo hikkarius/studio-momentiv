@@ -2162,8 +2162,11 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Seq
     if mode == "blur":
         back = f"[{tag}bga]{blurred_fill(-0.08)}"
     else:
-        # the picture sits on a copy of the clip (so it lasts as long as the clip), black underneath
-        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{tag}bgz];"
+        # the picture sits on a copy of the clip (so it lasts as long as the clip and keeps its frame times), black underneath.
+        # The copy is painted over anyway, so it is made tiny first: stretching every frame of the clip to the whole
+        # screen only to paint it black made these backgrounds render twice as long as the blurred one
+        back = (f"[{tag}bga]scale=16:16:flags=neighbor,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,"
+                f"scale={OUT_W}:{OUT_H}:flags=neighbor[{tag}bgz];"
                 f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
                 f"[{tag}bgz][{tag}bgi]overlay=0:0")
     if dim:
