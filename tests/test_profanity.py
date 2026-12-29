@@ -357,3 +357,16 @@ def test_title_text_is_starred_out():
     assert client.post("/api/swear-text", json={"text": r["text"], "lang": "uk"}).json()["words"] == []  # not found again
     assert client.post("/api/swear-text", json={"text": "Продала кокаїн", "lang": "uk", "topics": []}).json()["words"] == []
 
+
+
+@pytest.mark.parametrize("title,lang,want", [
+    ("Ця сука бреше", "uk", "Ця с__а бреше"),
+    ("Ця с**а бреше", "uk", "Ця с__а бреше"),  # starred out by the author: Windows would drop the stars, «са»
+    ("Сука/блядь, що це?", "uk", "С__а/б___ь, що це?"),
+    ("Він продав кокаїн", "uk", "Він продав кокаїн"),  # a delicate topic is not swearing
+    ("Скільки коштує 5*3", "uk", "Скільки коштує 5*3"),
+    ("What the fuck happened", "en", "What the f__k happened"),
+    ("Una perra vida", "xx", "Una perra vida"),
+])
+def test_swearing_in_a_file_name(title, lang, want):
+    assert profanity.mask_file_name(title, lang) == want

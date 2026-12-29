@@ -1021,3 +1021,57 @@ def test_download_names_use_the_studio_clip_number(tmp_path, monkeypatch):
     assert name(res) == "03 Пізній кліп.mp4"  # third by time; characters Windows forbids are dropped
     srt = client.get(f"/api/projects/{pid}/clips/{late['clip_index']}/export-srt")
     assert name(srt) == "03 Пізній кліп.srt"
+
+
+def test_no_swearing_in_the_names_of_downloaded_files(tmp_path, monkeypatch):
+    """Every way a clip is downloaded: 16:9, 9:16, SRT, the post, both archives, all subtitles."""
+    import time
+    import zipfile
+    from io import BytesIO
+    from urllib.parse import unquote
+    pid = f"test_swear_names_{uuid.uuid4().hex[:8]}"
+    src = tmp_path / "source.mp4"
+    src.write_bytes(b"dummy")
+    db.create_project(pid, "Сука відео.mp4", str(src), 300.0)
+    db.save_candidate_clips(pid, [{"start": 10.0, "end": 40.0, "title": "Яка ж ти сука", "score": 90}])
+    idx = db.get_candidate_clips(pid)[0]["clip_index"]
+    db.update_clip_fields(pid, idx, review_status="keep")
+
+    def fake(source, start, end, cuts, out, **kw):
+        Path(out).parent.mkdir(parents=True, exist_ok=True)
+        Path(out).write_bytes(b"x")
+        return out
+
+    def fake_vertical(project_id, proj, clip, subs, title_only=False, job=None):
+        path = server._vertical_target(project_id, clip, subs, proj, title_only)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(b"x")
+        return str(path), server._vertical_name(project_id, clip, subs, title_only)
+
+    from backend import server
+    monkeypatch.setattr("backend.server.pauses.render_with_cuts", fake)
+    monkeypatch.setattr("backend.server._ensure_vertical", fake_vertical)
+    names = []
+
+    def got(res):
+        assert res.status_code == 200, res.text
+        cd = res.headers["content-disposition"]
+        names.append(unquote(cd.split("''")[1]) if "filename*=" in cd else cd.split('filename="')[1].rstrip('"'))
+        if names[-1].endswith(".zip"):
+            names.extend(n for n in zipfile.ZipFile(BytesIO(res.content)).namelist() if n != "posts.txt")
+
+    clip = f"/api/projects/{pid}/clips/{idx}"
+    for path in ("download", "vertical?subs=true", "vertical?subs=false&title=true", "vertical?subs=false", "export-srt", "post.txt"):
+        got(client.get(f"{clip}/{path}"))
+    got(client.get(f"/api/projects/{pid}/export-all-subtitles"))
+    for kind in ("export-zip", "export-vertical-zip"):
+        job = client.post(f"/api/projects/{pid}/{kind}", json={}).json()
+        for _ in range(100):
+            if client.get(f"/api/vertical-jobs/{job['id']}").json()["status"] != "running":
+                break
+            time.sleep(0.05)
+        got(client.get(f"/api/vertical-jobs/{job['id']}/file"))
+    assert len(names) == 13, names
+    assert not [n for n in names if "сука" in n.lower()], names
+    assert not [n for n in names if "с__а" not in n.lower()], names
+    assert names[:2] == ["01 Яка ж ти с__а.mp4", "01 Яка ж ти с__а 9x16.mp4"]

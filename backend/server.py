@@ -849,9 +849,20 @@ def _clip_number(project_id: str, clip: Dict[str, Any]) -> int:
     return int(clip["clip_index"]) + 1
 
 
+def _file_title(project_id: str, title: Any) -> str:
+    """A title of the video or of its clip as it goes into the name of a downloaded file: without swearing."""
+    text = str(title or "")
+    proj = db.get_project(project_id) or {}
+    cached = load_transcript_cache(proj["source_path"], any_model=True) if proj.get("source_path") else None
+    lang = profanity.short_lang(cached[2]) if cached else ""
+    if re.search("[а-яіїєґ]", text, re.I) and lang not in ("uk", "ru"):
+        lang = "uk"  # a Ukrainian title over a video in another language
+    return profanity.mask_file_name(text, lang)
+
+
 def _download_name(project_id: str, clip: Dict[str, Any], tag: str = "", ext: str = "mp4") -> str:
     """Name of a file the user downloads: «06 Скільки грошей треба для щастя 9x16.mp4», number as in the studio."""
-    title = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "", clip.get("title") or "")
+    title = re.sub(r'[\x00-\x1f\\/:*?"<>|]', "", _file_title(project_id, clip.get("title")))
     title = re.sub(r"\s+", " ", title).strip(" .")[:60].rstrip(" .") or "кліп"
     return f"{_clip_number(project_id, clip):02d} {title}{' ' + tag if tag else ''}.{ext}"
 
@@ -1654,11 +1665,11 @@ def export_all_subtitles(project_id: str):
         project_id=project_id,
         project_title=proj.get("title", "video"),
         source_path=proj["source_path"],
-        clips=clips,
+        clips=[{**c, "title": _file_title(project_id, c.get("title"))} for c in clips],
         output_zip_path=zip_path,
     )
 
-    safe_proj_title = "".join(c for c in proj.get("title", "video") if c.isalnum() or c in (" ", "_", "-")).strip()
+    safe_proj_title = "".join(c for c in _file_title(project_id, proj.get("title") or "video") if c.isalnum() or c in (" ", "_", "-")).strip()
     safe_proj_title = safe_proj_title[:30].replace(" ", "_") or "video"
     download_filename = f"{safe_proj_title}_subtitles.zip"
 
@@ -1956,8 +1967,8 @@ def _text_kind(opts: Dict[str, Any], subs: bool, title_only: bool) -> tuple[bool
 
 
 def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
-                     proj: Optional[Dict[str, Any]] = None, title_only: bool = False) -> tuple[Path, str]:
-    """Where the 9:16 file for the clip's current settings lives (it may not be rendered yet), and its download name."""
+                     proj: Optional[Dict[str, Any]] = None, title_only: bool = False) -> Path:
+    """Where the 9:16 file for the clip's current settings lives (it may not be rendered yet)."""
     opts = _clip_vertical_opts(project_id, clip)
     subs, title_only = _text_kind(opts, subs, title_only)
     cuts = _clip_cuts(clip)
@@ -1967,8 +1978,13 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
         proj = proj or db.get_project(project_id)
         if proj:
             key += _stream_key(_stream_info(project_id, proj))
-    filename = _download_name(project_id, clip, "9x16" if subs else "9x16 із заголовком без субтитрів" if title_only else "9x16 без субтитрів")
-    return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4", filename
+    return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4"
+
+
+def _vertical_name(project_id: str, clip: Dict[str, Any], subs: bool, title_only: bool = False) -> str:
+    """The name the 9:16 file is downloaded with."""
+    subs, title_only = _text_kind(_clip_vertical_opts(project_id, clip), subs, title_only)
+    return _download_name(project_id, clip, "9x16" if subs else "9x16 із заголовком без субтитрів" if title_only else "9x16 без субтитрів")
 
 
 def _face_layout(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], faces: Dict[str, Any],
@@ -1987,7 +2003,7 @@ def _ensure_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]
                      job: Optional["prepare.Job"] = None) -> tuple[str, str]:
     """Renders (once, cached by settings) the vertical MP4 of a clip. Returns (path, filename).
     job: this render can be stopped (backend/prepare.py); one made in advance is stopped by any download."""
-    path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
+    path, filename = _vertical_target(project_id, clip, subs, proj, title_only), _vertical_name(project_id, clip, subs, title_only)
     if path.exists():
         return str(path), filename
     if job and job.ahead:
@@ -2006,7 +2022,7 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
     stream_info = _stream_info(project_id, proj) if opts["frame"] == "stream" else None
     idx = clip["clip_index"]
     vdir = _vertical_dir(project_id)
-    path, filename = _vertical_target(project_id, clip, subs, proj, title_only)
+    path, filename = _vertical_target(project_id, clip, subs, proj, title_only), _vertical_name(project_id, clip, subs, title_only)
     duration = clip["end_sec"] - clip["start_sec"]
     if stream_info:
         layout = _stream_layout(stream_info, opts, _stream_clip_faces(project_id, proj, clip, stream_info))
@@ -2596,7 +2612,7 @@ def _start_zip(project_id: str, clips: List[int], kind: str, name_end: str, entr
     chosen.sort(key=lambda c: c.get("virality_score", 0), reverse=True)
     job_id = uuid.uuid4().hex[:12]
     title = re.sub(r"\.(mp4|mov|mkv|webm|avi|m4v)$", "", proj.get("title") or "video", flags=re.I)  # own file: «відео 1.mp4»
-    safe = "".join(ch for ch in title if ch.isalnum() or ch in (" ", "_", "-")).strip()
+    safe = "".join(ch for ch in _file_title(project_id, title) if ch.isalnum() or ch in (" ", "_", "-")).strip()
     with _vjobs_lock:
         _vjobs[job_id] = {"id": job_id, "project_id": project_id, "status": "running", "done": 0, "total": len(chosen),
                           "current": "", "current_index": None, "error": "", "file": "", "failed": [],
@@ -2643,7 +2659,7 @@ class PrepareRequest(BaseModel):
 
 
 def _ready_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any]) -> bool:
-    return all(_vertical_target(project_id, one, True, proj)[0].exists() for one in _story_parts(proj, clip))
+    return all(_vertical_target(project_id, one, True, proj).exists() for one in _story_parts(proj, clip))
 
 
 @app.get("/api/projects/{project_id}/prepare")
@@ -2669,7 +2685,7 @@ def prepare_clips(project_id: str, payload: PrepareRequest):
         now, kept = _kept_clips(project_id, [idx])  # as it is at this moment: it may have been edited or put away
         for clip in kept:
             parts = _story_parts(now, clip)
-            job.paths = [str(_vertical_target(project_id, one, True, now)[0]) for one in parts]
+            job.paths = [str(_vertical_target(project_id, one, True, now)) for one in parts]
             for one in parts:
                 _ensure_vertical(project_id, now, one, True, job=job)
 
