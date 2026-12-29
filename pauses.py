@@ -348,9 +348,11 @@ def _framed_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
     for k in range(n):
         last = k == n - 1
         end = starts[k + 1]
-        steps = 0 if last or ext[k] < 0.02 else max(1, round(2 * ext[k] * rate))
-        t0 = end + 1.0 if last else between(end - (ext[k] if steps else 0.0))
-        t1 = t0 + steps / rate
+        # a crossfade takes at most half of a piece: two of them must not meet inside a very short one (its frames would be
+        # shown twice and the picture would fall behind the sound)
+        half = 0.0 if last or ext[k] < 0.02 else min(ext[k], *((b - a) / 2 for a, b in segments_rel[k:k + 2]))
+        t0, t1 = (end + 1.0,) * 2 if last else (between(end - half), between(end + half))
+        steps = round((t1 - t0) * rate)
         for m in [*sorted({between(m) for m in marks if pos + 0.5 / rate < between(m) < t0 - 0.5 / rate}), t0]:
             if m > pos:
                 spans.append((pos, m, k, 0))
@@ -383,7 +385,9 @@ def _framed_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, v
             out = f"o{j}" if i == steps - 1 else f"b{j}x{i + 1}"
             parts.append(f"[b{j}x{i}][n{j}x{i}]blend=all_mode=normal:all_opacity={1 - (i + 0.5) / steps:.4f}:"
                          f"enable='gte(t,{(i - 0.5) / rate:.5f})*lt(t,{(i + 0.5) / rate:.5f})'[{out}]")
-    parts.append("".join(f"[o{j}]" for j in range(len(spans))) + f"concat=n={len(spans)}:v=1:a=0[cv]")
+    # every stretch holds exactly its frames, so they are simply numbered: concat doesn't know how long a single frame lasts
+    parts.append("".join(f"[o{j}]" for j in range(len(spans)))
+                 + f"concat=n={len(spans)}:v=1:a=0,setpts='STARTPTS+round(N/({fps})/TB)'[cv]")
     return ";".join(parts)
 
 

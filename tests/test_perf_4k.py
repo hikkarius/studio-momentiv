@@ -364,6 +364,31 @@ def test_pause_joins_play_the_right_moment(fps, framed):
 
 
 @needs_ffmpeg
+@pytest.mark.parametrize("fps", ["24", "25", "30", "50"])
+@pytest.mark.parametrize("short", [0.03, 0.06, 0.1, 0.15])
+def test_a_tiny_piece_between_two_pauses_does_not_delay_the_picture(fps, short):
+    """Crossfades on both sides of a piece shorter than one of them overlapped: its frames were shown twice, and with every
+    such piece the picture fell 40-80 ms further behind the sound."""
+    segs, t = [(0.0, 1.0)], 1.0
+    for _ in range(3):
+        segs.append((t + 0.5, t + 0.5 + short))
+        t = segs[-1][1]
+    segs.append((t + 0.5, t + 2.0))
+    rate, total, graphs = eval(fps), sum(b - a for a, b in segs), []
+    for how in ({}, {"frame": lambda k, at, tag: "null", "marks": []}):
+        graph = "[0:v]null[src];" + pauses.concat_filter(segs, False, vin="src", fps=fps, **how) + f";[cv]trim=end={total:.4f},format=yuv420p[v]"
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", f"nullsrc=s=16x16:r={fps}:d=6,format=yuv420p,geq=lum='mod(N*7,256)':cb=128:cr=128",
+                              "-filter_complex", graph, "-map", "[v]", "-f", "rawvideo", "-"], capture_output=True, timeout=60)
+        assert raw.returncode == 0, raw.stderr[-600:]
+        graphs.append(np.frombuffer(raw.stdout, np.uint8).reshape(-1, 384)[:, 0])
+    plain, framed = graphs
+    assert abs(len(framed) - total * rate) <= 1
+    after = int((1.0 + 3 * short + 0.2) * rate)
+    n = min(len(plain), len(framed))
+    assert (plain[after:n] == framed[after:n]).all() and (plain[:int(0.8 * rate)] == framed[:int(0.8 * rate)]).all()
+
+
+@needs_ffmpeg
 @pytest.mark.parametrize("late", [0.0, 0.3, 0.7])
 def test_framed_joins_keep_time_when_the_clip_starts_between_two_frames(late):
     """The first frame then comes a part of a frame after 0. «Авто» once moved it to 0 and the whole picture ran a frame
