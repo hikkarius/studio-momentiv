@@ -1388,6 +1388,15 @@ def update_queue_item(item_id: str, **fields: Any) -> None:
         conn.execute("UPDATE queue_items SET " + ", ".join(sets) + " WHERE id = ?", params)
 
 
+def mark_queue_cancelling(item_id: str) -> bool:
+    """«Скасовую…» on an item that is still being processed. False when it has already finished."""
+    with get_db() as conn:
+        cur = conn.execute(
+            f"UPDATE queue_items SET message = ?, updated_at = ? WHERE id = ? AND status IN ({', '.join('?' * len(QUEUE_ACTIVE))})",
+            (CANCEL_MSG, time.time(), item_id, *QUEUE_ACTIVE))
+        return cur.rowcount > 0
+
+
 def claim_next_queue_item(due_limit_only: bool = False) -> Optional[Dict[str, Any]]:
     """Atomically takes the next item and marks it as started. None if nothing waits.
     A paused item ('limit') whose time has come goes first; due_limit_only = take only such an item."""

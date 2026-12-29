@@ -96,6 +96,54 @@ def test_cancel_stops_whisper_and_marks_the_item(monkeypatch, client, fake_audio
     assert r.status_code == 200 and r.json()["item"]["status"] == "waiting"
 
 
+class _LockWithWorker:
+    """_cancel_lock that lets «the worker» act right before the lock is taken or right after it is released."""
+
+    def __init__(self, before=None, after=None):
+        self.lock, self.before, self.after = threading.Lock(), before, after
+
+    def __enter__(self):
+        act, self.before = self.before, None
+        if act:
+            act()
+        self.lock.acquire()
+
+    def __exit__(self, *exc):
+        self.lock.release()
+        act, self.after = self.after, None
+        if act:
+            act()
+
+
+def test_cancelling_text_never_replaces_cancelled(monkeypatch, client):
+    """The worker stops the moment it sees the request: «Скасовую…» written later stayed on the cancelled video."""
+    item_id = _add(client)
+    db.update_queue_item(item_id, status="analyzing")
+
+    def worker():
+        with pytest.raises(job_runner.Cancelled):
+            queue_runner._check_cancel(item_id)
+        queue_runner._mark_cancelled(item_id)
+
+    monkeypatch.setattr(queue_runner, "_cancel_lock", _LockWithWorker(after=worker))
+    monkeypatch.setattr(queue_runner, "_cancel_items", set())
+    assert queue_runner.request_cancel(item_id) is True
+    item = db.get_queue_item(item_id)
+    assert (item["status"], item["message"]) == ("cancelled", "Скасовано")
+
+
+def test_cancel_of_a_video_that_has_just_finished(monkeypatch, client):
+    item_id = _add(client)
+    db.update_queue_item(item_id, status="analyzing")
+    monkeypatch.setattr(queue_runner, "_cancel_lock", _LockWithWorker(
+        before=lambda: db.update_queue_item(item_id, status="done", message="Готово")))
+    monkeypatch.setattr(queue_runner, "_cancel_items", set())
+    assert queue_runner.request_cancel(item_id) is False
+    item = db.get_queue_item(item_id)
+    assert (item["status"], item["message"]) == ("done", "Готово")
+    assert not queue_runner._cancel_items
+
+
 def test_cancel_during_the_analysis(monkeypatch, client):
     proj = db.create_project(project_id="p2", title="Відео", source_path=str(server.UPLOADS_DIR / "v.mp4"), duration=60.0)
     r = client.post("/api/queue", json={"project_ids": [proj["id"]]})
