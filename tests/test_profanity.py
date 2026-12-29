@@ -209,6 +209,34 @@ def test_ban_risk_endpoint_stores_the_answer(tmp_path, monkeypatch):
     assert res.status_code == 503
 
 
+def test_ban_risk_reads_the_clip_as_it_is_now(tmp_path, monkeypatch):
+    """Silenced words, cut pieces, edited subtitles and the new title: the AI must get these, not the first version of the clip."""
+    pid = _project(tmp_path)
+    url = f"/api/projects/{pid}/clips/1"
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    monkeypatch.setattr(ban_risk, "CANDIDATE_MODELS", ["m1"])
+    fake = _client(GOOD, GOOD, GOOD)
+    monkeypatch.setattr(ban_risk, "get_gemini_client", lambda: fake)
+    prompts = fake.models.prompts
+
+    first = client.post(url + "/ban-risk", json={"state": "a"}).json()["risk"]
+    assert "«Привіт, сука наркотики. себе»" in prompts[0]
+    assert first["found"] == {"swear": 1, "risky": 1, "words": ["сука", "наркотики."], "muted": 0}
+    assert "Заголовок на відео: немає" in prompts[0] and "before" not in first and first["state"] == "a"
+
+    assert client.post(url + "/mutes/detect", json={"topics": []}).status_code == 200  # «сука» without sound
+    changed = client.patch(url, json={"removed": [[11.45, 12.05]], "vertical_opts": {
+        "hook": True, "hook_text": "Новий заголовок", "edits": {"12.10": {"w": "тебе"}}}})
+    assert changed.status_code == 200
+    second = client.post(url + "/ban-risk", json={"state": "b"}).json()["risk"]
+    assert f"«Привіт, {ban_risk.SILENT} себе»" in prompts[1] and "субтитри: «Привіт, с**а тебе»" in prompts[1]
+    assert "наркотики." not in prompts[1] and "сука" not in prompts[1] and "Заголовок на відео: Новий заголовок" in prompts[1]
+    assert second["found"] == {"swear": 0, "risky": 0, "words": [], "muted": 1} and second["before"] == 72 and second["state"] == "b"
+
+    client.post(url + "/ban-risk", json={"title": "Щойно написаний"})
+    assert "Заголовок на відео: Щойно написаний" in prompts[2]
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 @pytest.mark.parametrize("cuts", [None, [(1.7, 2.3)]])
 def test_vertical_render_mutes_the_sound(tmp_path, cuts):
