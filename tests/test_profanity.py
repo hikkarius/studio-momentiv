@@ -1,16 +1,20 @@
 """Muting swear and risky words: finding them, the sound filter, starred captions, the endpoints, the AI ban-risk score."""
 import json
+import re
 import shutil
 import subprocess
 import uuid
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
 import ban_risk
+import languages
 import pauses
 import profanity
+import swear_lists
 from backend import db, server
 from backend.server import app
 
@@ -62,7 +66,7 @@ def test_find_flagged_pads_and_filters_by_kind():
     assert [(k) for _, _, k in found] == ["swear", "risky"]
     word = next(w for w in WORDS if profanity.classify(w["word"]) == "swear")
     assert word["start"] < found[0][0] and found[0][1] < word["end"]  # only the middle: start and end stay audible
-    only_swear = profanity.find_flagged(WORDS, 10.0, 30.0, include_risky=False)
+    only_swear = profanity.find_flagged(WORDS, 10.0, 30.0, topics=[])
     assert [k for _, _, k in only_swear] == ["swear"]
 
 
@@ -80,7 +84,7 @@ def test_mutes_on_the_cut_timeline():
     assert profanity.on_output_timeline([(14.0, 15.0, "own")], 10.0, cuts_rel) == [(3.0, 4.0)]
     assert profanity.on_output_timeline([(11.2, 11.8, "own")], 10.0, cuts_rel) == []  # inside a cut: nothing left to mute
     assert profanity.volume_filter([]) == ""
-    assert profanity.volume_filter([(4.0, 5.0)]) == "volume=enable='between(t,4.000,5.000)':volume=0"
+    assert profanity.volume_filter([(4.0, 5.0)]) == "asetnsamples=n=64:p=0,volume=enable='between(t,4.000,5.000)':volume=0"
 
 
 def test_caption_words_are_starred_where_muted():
@@ -168,9 +172,9 @@ def _client(*answers):
 def test_ban_risk_parsed_and_prompt_has_what_was_found(monkeypatch):
     monkeypatch.setattr(ban_risk, "CANDIDATE_MODELS", ["m1", "m2"])
     fc = _client(RuntimeError("503 UNAVAILABLE"), GOOD)
-    r = ban_risk.assess("текст кліпу", "Заголовок", "Опис", ["#a"], "uk", {"swear": 2, "risky": 1, "words": ["сука"], "muted": True}, client=fc)
+    r = ban_risk.assess("текст кліпу", "Заголовок", "Опис", ["#a"], "uk", {"swear": 2, "risky": 1, "words": ["сука"], "muted": 3}, client=fc)
     assert r["score"] == 72 and r["level"] == "high" and r["label"] == "Високий" and r["reasons"][0]["topic"] == "Наркотики"
-    assert "сука" in fc.models.prompts[1] and "мат: 2" in fc.models.prompts[1]
+    assert "сука" in fc.models.prompts[1] and "мат: 2" in fc.models.prompts[1] and "заглушив слів: 3" in fc.models.prompts[1]
 
 
 def test_ban_risk_score_is_clamped_and_level_derived():
@@ -205,6 +209,36 @@ def test_ban_risk_endpoint_stores_the_answer(tmp_path, monkeypatch):
     assert res.status_code == 503
 
 
+def test_ban_risk_reads_the_clip_as_it_is_now(tmp_path, monkeypatch):
+    """Silenced words, cut pieces, edited subtitles and the new title: the AI must get these, not the first version of the clip."""
+    pid = _project(tmp_path)
+    url = f"/api/projects/{pid}/clips/1"
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], WORDS, "uk"))
+    monkeypatch.setattr(ban_risk, "CANDIDATE_MODELS", ["m1"])
+    fake = _client(GOOD, GOOD, GOOD)
+    monkeypatch.setattr(ban_risk, "get_gemini_client", lambda: fake)
+    prompts = fake.models.prompts
+
+    first = client.post(url + "/ban-risk", json={"state": "a"}).json()["risk"]
+    assert "«Привіт, сука наркотики. себе»" in prompts[0]
+    assert first["found"] == {"swear": 1, "risky": 1, "words": ["сука", "наркотики."], "muted": 0}
+    assert "Заголовок на відео: немає" in prompts[0] and "before" not in first and first["state"] == "a"
+
+    assert client.post(url + "/mutes/detect", json={"topics": []}).status_code == 200  # «сука» without sound
+    changed = client.patch(url, json={"removed": [[11.45, 12.05]], "vertical_opts": {
+        "hook": True, "hook_text": "Новий заголовок", "edits": {"12.10": {"w": "тебе"}}}})
+    assert changed.status_code == 200
+    second = client.post(url + "/ban-risk", json={"state": "b"}).json()["risk"]
+    assert f"«Привіт, {ban_risk.HIDDEN} себе»" in prompts[1] and f"субтитри: «Привіт, {ban_risk.HIDDEN} тебе»" in prompts[1]
+    assert "наркотики." not in prompts[1] and "сука" not in prompts[1] and "Заголовок на відео: Новий заголовок" in prompts[1]
+    assert second["found"] == {"swear": 0, "risky": 0, "words": [], "muted": 1} and second["before"] == 72 and second["state"] == "b"
+
+    client.patch(url, json={"vertical_opts": {"edits": {}}})
+    client.post(url + "/ban-risk", json={"title": "Повний п***ць, друже"})
+    assert f"Заголовок на відео: Повний {ban_risk.HIDDEN}, друже" in prompts[2]
+    assert "На екрані субтитри" not in prompts[2]  # the same words are hidden in the sound and on the screen
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 @pytest.mark.parametrize("cuts", [None, [(1.7, 2.3)]])
 def test_vertical_render_mutes_the_sound(tmp_path, cuts):
@@ -230,8 +264,96 @@ def test_core_span_keeps_the_edges_audible():
     assert abs((b - a) - profanity.MIN_LEN) < 1e-9 and abs((a + b) / 2 - 10.05) < 1e-9
 
 
-def test_spanish_words_are_only_for_the_check_tab():
-    for w, kind in (("¡Mierda!", "swear"), ("asesinó", "risky"), ("Matarlo,", "risky"), ("violación", "risky"), ("materia", None), ("cuánto", None), ("Cuéntame,", None), ("chingón", None), ("violín", None), ("computadora", None)):
-        assert profanity.classify_for_check(w, "es") == kind, w
-        assert profanity.classify(w) is None  # «Заглушити мат» and the subtitles are as before
-    assert profanity.classify_for_check("matar", "en") is None and profanity.classify_for_check("fuck", "es") == "swear"
+# language: (swearing, delicate words, ordinary words that look alike)
+BY_LANG = {
+    "uk": ("гівно йобаний довбойоб від'їбись дупа виблядок хєр", "зброя пістолет вибухівка терорист героїн зарізав вб'ють повісився", "треба хліб кохує питали минеться героїня педикюр дупло геройський"),
+    "ru": ("дерьмо долбоёб ёбаный выебываться выблядок", "взрывчатка террорист оружие зарезал героин повесился", "вебинар Себастьян учёба убыток убывать героиня наркоз повысилась педикюр вбивать требует"),
+    "en": ("fuck Bullshit asshole dick whore", "kill suicide cocaine rape gun Nazi", "who're class cocktail grape skill therapist Dickens"),
+    "pl": ("kurwa chuj spierdalaj jebany gówno skurwysyn", "zabić morderstwo narkotyki gwałt broń", "sukces sukienka gwałtowny zabawa obejrzeć morda masakra"),
+    "de": ("Scheiße Arschloch gefickt Hurensohn Wichser", "töten Mord Selbstmord Drogen Waffe Vergewaltigung", "war Toten kriegen Waffel Drogerie sechs gewehrt"),
+    "fr": ("putain merde connard d'enculé pédé", "tuer l'assassin suicide drogue viol armes", "violent violence violet armée content culotte concert nickel"),
+    "es": ("¡Mierda! puta pinche culo coño verga cabrón", "asesinó Matarlo, violación mató cocaína narco pistola", "materia cuánto Cuéntame, cono violín computadora vergüenza puñetazo chingón"),
+    "it": ("cazzo vaffanculo stronzo coglione merda", "uccidere omicidio droga stupro l'arma", "nazione sessione cogliere scopo cazzotto figata"),
+    "pt": ("caralho porra foder buceta cu", "matar assassinato drogas estupro suicídio arma", "sexta mato porque transação drogaria computador nação"),
+}
+
+
+@pytest.mark.parametrize("lang", list(BY_LANG))
+def test_every_language_of_the_menu_has_its_words(lang):
+    swear, delicate, ordinary = (words.split() for words in BY_LANG[lang])
+    assert [w for w in swear if profanity.classify(w, lang) != "swear"] == []
+    assert [w for w in delicate if profanity.classify(w, lang) != "risky"] == []
+    assert [w for w in ordinary if profanity.classify(w, lang)] == []
+
+
+def test_the_menu_and_the_lists_know_the_same_languages():
+    assert {profanity.short_lang(c) for c in languages.LANGUAGES} | {"ru"} == set(swear_lists.BY_LANGUAGE)  # Russian comes through «Авто»
+    assert profanity.knows("uk-ru") and not profanity.knows("nl") and not profanity.knows("")
+
+
+def test_a_word_is_dangerous_only_in_its_own_language():
+    assert profanity.classify("war", "en") == "risky" and profanity.classify("war", "de") is None  # German «was»
+    assert profanity.classify("cono", "es") is None and profanity.classify("matar", "en") is None
+    assert profanity.classify("fuck", "es") == "swear"  # said as it is everywhere
+
+
+def test_topics_can_be_chosen():
+    words = [{"start": float(i), "end": i + 0.5, "word": w} for i, w in enumerate(["сука", "кокаїн", "пістолет", "війна"])]
+
+    def kinds(topics):
+        return [int(a) for a, _, _ in profanity.find_flagged(words, 0.0, 10.0, "uk", topics)]
+    assert kinds(None) == [0, 1, 2]  # the war is off until it is asked for
+    assert kinds(["war"]) == [0, 3] and kinds([]) == [0]
+    assert profanity.find("пістолет", "uk") == ("risky", "weapons")
+
+
+def test_the_page_has_the_same_topics():
+    js = (Path(__file__).parent.parent / "frontend/js/editor.js").read_text(encoding="utf-8")
+    block = js[js.index("const TOPICS = ["):js.index("const TOPICS_KEY")]
+    rows = re.findall(r'\["(\w+)", "([^"]+)", (true|false)\]', block)
+    assert {i: name for i, name, _ in rows} == swear_lists.TOPICS
+    assert [i for i, _, on in rows if on == "true"] == swear_lists.DEFAULT_TOPICS
+
+
+def test_detect_tells_when_the_language_has_no_list(tmp_path, monkeypatch):
+    pid = _project(tmp_path)
+    url = f"/api/projects/{pid}/clips/1/mutes/detect"
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], [{"start": 11.0, "end": 11.5, "word": "kurwa"}], "pl"))
+    data = client.post(url, json={}).json()
+    assert data["swear"] == 1 and data["known"] is True
+    monkeypatch.setattr("backend.server.load_transcript_cache", lambda p, **kw: ([], [{"start": 11.0, "end": 11.5, "word": "klootzak"}], "nl"))
+    data = client.post(url, json={}).json()
+    assert data["mutes"] == [] and data["known"] is False
+
+
+@pytest.mark.parametrize("word", ["бл**ть", "пи***", "х**ня,", "f*ck", "****", "еб***шим"])
+def test_words_whisper_censored_itself_are_swearing(word):
+    """The text has stars, but the voice says the word: it must be silenced in every language."""
+    assert profanity.classify(word, "uk") == profanity.classify(word, "nl") == "swear"
+
+
+def test_a_note_in_stars_is_not_a_word():
+    assert profanity.classify("*музика*", "uk") is None and profanity.classify("*", "uk") is None and profanity.classify("5*3", "uk") is None
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
+def test_silence_starts_and_ends_on_the_word(tmp_path):
+    """At 22 kHz an audio frame lasts 46 ms: the silence used to start and end that much too late."""
+    src, out = tmp_path / "v.mp4", tmp_path / "muted.mp4"
+    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=160x90:rate=10",
+                    "-f", "lavfi", "-i", "sine=frequency=1000:sample_rate=22050", "-t", "5", "-c:v", "libx264", "-preset", "ultrafast",
+                    "-pix_fmt", "yuv420p", "-c:a", "aac", str(src)], check=True, timeout=60)
+    pauses.render_with_cuts(str(src), 0.0, 4.0, [], str(out), mute_filter=profanity.volume_filter([(2.0, 2.5)]))
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(out), "-ac", "1", "-ar", "16000", "-f", "s16le", "-"],
+                         capture_output=True, check=True, timeout=60).stdout
+    samples = memoryview(raw).cast("h")
+    quiet = [i for i in range(0, len(samples) - 80, 80) if 1.5 < i / 16000 < 3.0 and max(abs(x) for x in samples[i:i + 80]) < 400]
+    assert abs(quiet[0] / 16000 - 2.0) < 0.015 and abs(quiet[-1] / 16000 + 0.005 - 2.5) < 0.015
+
+
+def test_title_text_is_starred_out():
+    r = client.post("/api/swear-text", json={"text": "Ця сука продала кокаїн!", "lang": "uk"}).json()
+    assert r == {"text": "Ця с**а продала к****н!", "words": ["сука", "кокаїн"]}
+    assert client.post("/api/swear-text", json={"text": r["text"], "lang": "uk"}).json()["words"] == []  # not found again
+    assert client.post("/api/swear-text", json={"text": "Продала кокаїн", "lang": "uk", "topics": []}).json()["words"] == []
+
