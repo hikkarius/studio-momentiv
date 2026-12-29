@@ -8,7 +8,7 @@ the clip would be clear. The studio only shows the label and the «Почати 
 Bench of 2026-12-23 (104 random clips, 8 videos, 2 runs): in interviews 10–13 of 18 unclear clips found and 2–3
 of 52 labels plainly wrong; on dating, quiz and prank shows the author did not agree with the labels, so the check
 runs for ordinary talks only (see job_runner). thinking_level minimal found far fewer clips, so this pass asks
-for «high». Any failure leaves the clips without a label.
+for «high». A failure never stops the analysis: those clips only say «Початок не перевірено».
 """
 from __future__ import annotations
 
@@ -126,7 +126,8 @@ def _ask_gemini(prompt: str) -> Any:
 
 def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
                  ask: Callable[[str], Any] = _ask_gemini) -> list[dict]:
-    """The same clips; the unclear ones get "unclear" (see read_answer). Never raises."""
+    """The same clips; the unclear ones get "unclear" (see read_answer). Never raises.
+    Clips Gemini did not answer about get {"skipped": their start}: the editor says so instead of looking fine."""
     try:
         phrases = split_phrases(words, segments)
         order = sorted(range(len(clips)), key=lambda i: float(clips[i]["start"]))
@@ -140,13 +141,14 @@ def mark_unclear(clips: list[dict], words: Any, segments: Any, workers: int = 3,
                 return {batch[k]: v for k, v in read_answer(ask(build_prompt(part, phrases)), part, phrases).items()}
             except Exception as e:
                 log.warning(f"Clip start check: {len(batch)} clips skipped ({e})")
-                return {}
+                return {i: {"skipped": round(float(clips[i]["start"]), 2)} for i in batch}
 
         notes: dict[int, dict] = {}
         with ThreadPoolExecutor(max_workers=max(1, min(workers, len(batches))), thread_name_prefix="start") as pool:
             for r in pool.map(one, batches):
                 notes.update(r)
-        log.info(f"Clip start check: {len(notes)} of {len(clips)} clips are unclear without the talk before them")
+        unclear = sum("at" in n for n in notes.values())
+        log.info(f"Clip start check: {unclear} of {len(clips)} clips are unclear without the talk before them")
         return [{**c, "unclear": notes[i]} if i in notes else c for i, c in enumerate(clips)]
     except Exception as e:
         log.warning(f"Clip start check skipped ({e})")

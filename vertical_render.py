@@ -344,11 +344,13 @@ class _FontMetrics:
 @lru_cache(maxsize=None)
 def _metrics(font: str, bold: bool) -> Optional[_FontMetrics]:
     name = FONT_FILES.get((font, bold))
+    if not name:
+        return None  # a font without a file here: estimated widths
     try:
         path = FONTS_DIR / name  # an absolute name (system Arial) wins over FONTS_DIR on Windows
-        if name and os.path.isabs(name):
+        if os.path.isabs(name):
             path = Path(name)
-        return _FontMetrics(path) if name and path.is_file() else None  # a missing system font: estimated widths
+        return _FontMetrics(path) if path.is_file() else None  # a missing system font: estimated widths
     except Exception as e:  # pragma: no cover - a broken font file must not break rendering
         log.warning("font metrics for %s failed: %s", name, e)
         return None
