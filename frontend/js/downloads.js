@@ -154,6 +154,7 @@ const Downloads = (() => {
     }
     try {
       const res = await postJson("/api/downloads/save", { url });
+      if (typeof Activity !== "undefined") Activity.kick(); // the line at the top would say «Збирання 83%» until its next poll
       if (res.status === 409) return null; // stopped with «Скасувати»: who stopped it has said so
       if (!res.ok) throw new Error(await Api.errorText(res));
       const saved = await res.json();

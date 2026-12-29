@@ -600,7 +600,8 @@ const Editor = (() => {
 
   /** «Без початку незрозуміло»: what the viewer misses and «Почати раніше». Shown while the start is where the AI judged it. */
   function renderUnclear(c) {
-    const u = c.unclear || {}, on = u.at != null && Math.abs(c.start_sec - u.at) < 0.3;
+    const u = c.unclear || {}, here = (t) => t != null && Math.abs(c.start_sec - t) < 0.3, on = here(u.at);
+    $("edUnchecked").hidden = on || !here(u.skipped); // Gemini did not answer about this clip
     $("edUnclear").hidden = !on;
     if (!on) return;
     $("edUnclearWhy").textContent = u.missing || "";

@@ -25,6 +25,7 @@ import re
 import subprocess
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -49,6 +50,7 @@ LOOK_DEFAULT: Dict[str, Any] = {
     "round": False, "frame": "white", "divider": False,
     "nick": "", "nick_style": "twitch", "nick_x": None, "nick_y": None,  # nick_x/y: top-left on the phone (None = auto)
 }
+GRABS_AT_ONCE = 3
 SAMPLES = 20
 GAME_BOX_MIN = 0.06  # the smallest side of the free game frame, a fraction of the source frame
 NICK_TOP = (36, 48)  # default top-left corner of the nick on the phone
@@ -143,10 +145,11 @@ def detect_webcam(source: str, samples: int = SAMPLES, width: int = 640) -> Dict
     sh = _even(src_h * sw / src_w)
     times = [dur * (0.05 + 0.9 * i / max(1, samples - 1)) for i in range(samples)] if dur > 1 else [0.0]
     frames, faces = [], []
+    with ThreadPoolExecutor(max_workers=GRABS_AT_ONCE) as pool:  # each frame is its own ffmpeg, which mostly waits for the disk and the decoder
+        images = list(pool.map(lambda t: _grab(source, t, sw, sh), times))
     with _detector_lock:
         detect = _make_detector(sw, sh)
-        for t in times:
-            img = _grab(source, t, sw, sh)
+        for img in images:
             if img is None:
                 continue
             k = len(frames)

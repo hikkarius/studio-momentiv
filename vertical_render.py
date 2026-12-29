@@ -344,11 +344,13 @@ class _FontMetrics:
 @lru_cache(maxsize=None)
 def _metrics(font: str, bold: bool) -> Optional[_FontMetrics]:
     name = FONT_FILES.get((font, bold))
+    if not name:
+        return None  # a font without a file here: estimated widths
     try:
         path = FONTS_DIR / name  # an absolute name (system Arial) wins over FONTS_DIR on Windows
-        if name and os.path.isabs(name):
+        if os.path.isabs(name):
             path = Path(name)
-        return _FontMetrics(path) if name and path.is_file() else None  # a missing system font: estimated widths
+        return _FontMetrics(path) if path.is_file() else None  # a missing system font: estimated widths
     except Exception as e:  # pragma: no cover - a broken font file must not break rendering
         log.warning("font metrics for %s failed: %s", name, e)
         return None
@@ -2162,8 +2164,11 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Seq
     if mode == "blur":
         back = f"[{tag}bga]{blurred_fill(-0.08)}"
     else:
-        # the picture sits on a copy of the clip (so it lasts as long as the clip), black underneath
-        back = (f"[{tag}bga]scale={OUT_W}:{OUT_H},drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill[{tag}bgz];"
+        # the picture sits on a copy of the clip (so it lasts as long as the clip and keeps its frame times), black underneath.
+        # The copy is painted over anyway, so it is made tiny first: stretching every frame of the clip to the whole
+        # screen only to paint it black made these backgrounds render twice as long as the blurred one
+        back = (f"[{tag}bga]scale=16:16:flags=neighbor,drawbox=x=0:y=0:w=iw:h=ih:color=black:t=fill,"
+                f"scale={OUT_W}:{OUT_H}:flags=neighbor[{tag}bgz];"
                 f"movie={_bg_file(bg)},scale={OUT_W}:{OUT_H}:force_original_aspect_ratio=increase,crop={OUT_W}:{OUT_H},setsar=1[{tag}bgi];"
                 f"[{tag}bgz][{tag}bgi]overlay=0:0")
     if dim:

@@ -202,3 +202,17 @@ def test_transcribe_video_caches_cpu_fallback_in_app_state(
         assert app_state._whisper is cpu_model
     finally:
         app_state._whisper = prev_whisper
+
+
+def test_a_video_without_sound_says_so(tmp_path):
+    """A picture-only file ended in a raw ffmpeg command line on the card (Dec 25)."""
+    import shutil
+    from transcription import transcribe_media
+    import subprocess
+    import pytest
+    if not shutil.which("ffmpeg"):
+        pytest.skip("ffmpeg is not installed")
+    src = tmp_path / "silent.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=10:d=1", str(src)], check=True, timeout=60)
+    with pytest.raises(RuntimeError, match="немає звуку"):
+        transcribe_media(str(src), "uk")

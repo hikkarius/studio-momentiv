@@ -14,7 +14,7 @@ import os
 import re
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from typing import Any, Callable, Dict, List, Optional, Set
 
 import timings
@@ -246,10 +246,12 @@ def find_clips_for(
     progress: Callable[[float, str], None] = lambda p, m: None,
     stories: bool = False,
     is_talk: bool = False,
+    webcam: Optional[Future] = None,
 ) -> List[Dict[str, Any]]:
     """
     is_talk: an interview or podcast, so the clips are also checked for «Без початку незрозуміло»
     and, with gemini.refine_bounds, the best ones get more exact bounds.
+    webcam: the search already started by _webcam_ahead; without it the search runs here.
     Transcript → finished clips (not saved): reaction hints, Gemini, sentence boundaries, re-ranking.
     """
     video_path = proj["source_path"]
@@ -259,7 +261,7 @@ def find_clips_for(
     hints: Dict[str, Any] = {}
     progress(0.57, "Перевіряю, чи це запис стріму...")
     with timings.step("stream_check"):
-        is_stream = _find_webcam_once(project_id, video_path) or os.path.exists(_chat_path(project_id))
+        is_stream = (webcam.result() if webcam else _find_webcam_once(project_id, video_path)) or os.path.exists(_chat_path(project_id))
     if is_stream:
         progress(0.58, "Стрім: шукаю реакції (крик, сміх, чат)...")
         with timings.step("stream_reactions"):
@@ -506,6 +508,7 @@ def _run_analyze_worker_locked(
                 msg = str(args[0])  # a step without a share of its own: the bar stays where it is if args else "Транскрипція..."
             broadcast_update(job_id, {"status": "running", "progress": mapped_progress, "message": msg})
 
+        webcam = _webcam_ahead(project_id, video_path)
         broadcast_update(job_id, {"status": "running", "progress": 0.10, "message": f"Розпізнавання мови (Whisper {app_config.whisper.model})..."})
         segments, words, detected_lang, from_cache = transcribe_video(video_path, status_cb=whisper_cb, language=language)
         if not segments:
@@ -531,6 +534,7 @@ def _run_analyze_worker_locked(
             progress=lambda p, m: broadcast_update(job_id, {"status": "running", "progress": p, "message": m}),
             stories=app_config.studio.find_stories if stories is None else bool(stories),
             is_talk=is_ordinary_talk(filter_mode, canonical_filter, segments, proj["duration"]),
+            webcam=webcam,
         )
 
         # 3. Generate structured metadata files in OUTPUT_DIR/{project_id}
@@ -631,6 +635,9 @@ def _clip_levels(project_id: str, source_path: str, lo: float, hi: float) -> Lis
     return levels
 
 
+LEVEL_WORKERS = 4
+
+
 def apply_auto_pauses(project_id: str, proj: Dict[str, Any], words: List[Dict[str, Any]], mode: str) -> int:
     """Cuts the long pauses out of the NEW clips (studio.auto_pauses = tempo, "off" = nothing).
     Clips the user already reviewed keep what they have; stories are left whole. Never fails the analysis.
@@ -640,13 +647,24 @@ def apply_auto_pauses(project_id: str, proj: Dict[str, Any], words: List[Dict[st
         return 0
     gap, keep = pauses.TEMPOS[mode]
     done = 0
+
+    def levels_of(c: Dict[str, Any]) -> Any:
+        try:
+            return _clip_levels(project_id, proj["source_path"], round(float(c["start_sec"]), 2), round(float(c["end_sec"]), 2))
+        except Exception as e:  # one unreadable clip must not cost the others their cuts
+            return e
+
     try:
-        for c in db.get_candidate_clips(project_id):
-            if c.get("review_status") or c.get("kind") == "story" or c.get("cuts"):
-                continue
+        clips = [c for c in db.get_candidate_clips(project_id)
+                 if not (c.get("review_status") or c.get("kind") == "story" or c.get("cuts"))]
+        # reading the sound of a clip is a small ffmpeg run of its own: a few at a time (it took up to 50 s on an hour of video)
+        with ThreadPoolExecutor(max_workers=LEVEL_WORKERS, thread_name_prefix="levels") as pool:
+            read = list(pool.map(levels_of, clips))
+        for c, levels in zip(clips, read):
             try:
+                if isinstance(levels, Exception):
+                    raise levels
                 start, end = float(c["start_sec"]), float(c["end_sec"])
-                levels = _clip_levels(project_id, proj["source_path"], round(start, 2), round(end, 2))
                 cuts = pauses.find_pauses(start, end, levels=levels, words=words, min_gap=gap, keep=min(keep, gap - 0.1))
                 if cuts:
                     db.update_clip_fields(project_id, c["clip_index"], cuts=cuts, cuts_off=False)
@@ -697,6 +715,14 @@ def _apply_signals(clips: List[Dict[str, Any]], hints: Dict[str, Any]) -> List[D
     ]
 
 
+def _webcam_ahead(project_id: str, source_path: str) -> Future:
+    """_find_webcam_once in the background: it needs only the video, so it runs while Whisper listens."""
+    pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="webcam")
+    future = pool.submit(_find_webcam_once, project_id, source_path)
+    pool.shutdown(wait=False)
+    return future
+
+
 def _find_webcam_once(project_id: str, source_path: str) -> bool:
     """Before the AI: is this a stream recording with a webcam? (~5-15 s, once per video; True if a webcam.)
     Step 2 then switches such videos to «Стрім: вебка + гра» by itself. Never fails the job."""
@@ -709,6 +735,8 @@ def _find_webcam_once(project_id: str, source_path: str) -> bool:
             return False
         import streamer
         found = streamer.detect_webcam(source_path)
+        if not db.get_project(project_id):  # deleted meanwhile: do not bring its folder back
+            return bool(found["cam"])
         info = {"cam": found["cam"], "face": found["face"], "w": found["w"], "h": found["h"], "note": found["note"],
                 "auto": True, "v": streamer.DETECT_VERSION, "look": streamer.clean_look(None), "use": bool(found["cam"])}  # a webcam: «Стрім» on by itself
         streamer.save_info(path, info)

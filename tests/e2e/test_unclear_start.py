@@ -38,3 +38,13 @@ def test_label_button_and_undo(page, studio, project):
 def test_no_label_on_a_clear_clip(page, studio, project):
     open_editor(page, studio)
     assert page.locator("#edUnclear").is_hidden()
+
+
+def test_a_clip_gemini_did_not_check_says_so(page, studio, project):
+    idx, _, _ = _mark(lambda s: {"skipped": s})
+    open_editor(page, studio)
+    title = db.get_candidate_clips(project)[idx - 1]["title"]
+    page.locator("#edList [data-i]", has_text=title).first.click()
+    page.wait_for_selector("#edUnchecked:not([hidden])")
+    assert page.inner_text("#edUnchecked") == "Початок не перевірено: Gemini не відповів"
+    assert page.locator("#edUnclear").is_hidden()

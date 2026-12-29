@@ -68,7 +68,7 @@ def test_failed_batch_keeps_its_clips_and_the_order(monkeypatch):
         return [{"n": 1, "lost": 2, "missing": "хто", "first": 1}]
     out = start_check.mark_unclear([late, early], *_talk(), ask=ask)
     assert [c["title"] for c in out] == ["пізній", "Лікарня"]
-    assert "unclear" in out[0] and "unclear" not in out[1]
+    assert "missing" in out[0]["unclear"] and out[1]["unclear"] == {"skipped": 25.9}
 
 
 def test_request_asks_for_high_thinking(monkeypatch):
@@ -137,3 +137,27 @@ def test_found_start_stays_when_the_author_moves_the_start():
     assert (c["start_sec"], c["found_start_sec"]) == (20.0, 25.9)
     pieces = db.split_clip("found1", 1, [40.0])
     assert [p["found_start_sec"] for p in pieces] == [25.9, None]  # the second piece was not found by the AI
+
+
+def test_clips_gemini_did_not_answer_about_say_so():
+    def ask(prompt):
+        raise RuntimeError("503 UNAVAILABLE")
+    out = start_check.mark_unclear([CLIP], *_talk(), ask=ask)
+    assert out == [{**CLIP, "unclear": {"skipped": 25.9}}]  # neither «unclear» nor silently fine
+
+
+@pytest.mark.parametrize("errors, asked, note", [
+    (["503 UNAVAILABLE"], 2, "missing"), (["503 UNAVAILABLE"] * 2, 2, "skipped"),
+    (["429 RESOURCE_EXHAUSTED"], 1, "skipped"), (["400 bad request"], 1, "skipped")])
+def test_only_an_overloaded_gemini_is_asked_once_more(monkeypatch, errors, asked, note):
+    monkeypatch.setattr(start_check, "RETRY_AFTER_SEC", 0)
+    calls = []
+
+    def ask(prompt):
+        calls.append(prompt)
+        if len(calls) <= len(errors):
+            raise RuntimeError(errors[len(calls) - 1])
+        return [{"n": 1, "lost": 2, "missing": "питання", "first": 1}]
+
+    out = start_check.mark_unclear([CLIP], *_talk(), ask=ask)
+    assert len(calls) == asked and note in out[0]["unclear"]

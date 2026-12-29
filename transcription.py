@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Dict, Optional
 
 import name_fixer
+import pauses
 import timings
 from config_loader import CONFIG
 from languages import AUTO, INITIAL_PROMPTS, MIXED_UK_RU, language_label, vad_parameters
@@ -745,7 +746,13 @@ def transcribe_media(
             status_cb("Витяг аудіодоріжки...")
         log.info(f"Extracting audio from {video_path!r}")
         with timings.step("audio"):
-            extract_audio(video_path, audio_path)
+            try:
+                extract_audio(video_path, audio_path)
+            except subprocess.CalledProcessError:
+                if not pauses.has_audio(video_path):
+                    raise RuntimeError("У цьому файлі немає звуку, тож студія не може знайти моменти. "
+                                       "Додай відео зі звуком або встав посилання на нього.") from None
+                raise
 
         if status_cb:
             status_cb("Транскрибація через Whisper...")
