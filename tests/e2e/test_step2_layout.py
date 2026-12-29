@@ -237,6 +237,24 @@ def test_phone_stays_beside_the_settings_on_a_small_laptop(page, studio, project
     assert not page.errors
 
 
+def test_arrows_stay_clear_of_the_buttons_beside_the_phone(page, studio, project):
+    """With the left menu unfolded there is no room beside the phone: «‹» went under «Reels» (seen in the studio window)."""
+    page.set_viewport_size({"width": 1093, "height": 614})
+    open_step2(page, studio)
+    hits = """() => { const r = (s) => document.querySelector(s).getBoundingClientRect(), out = [];
+        for (const a of ['.vx-arrow.prev', '.vx-arrow.next']) for (const b of ['#vxSafeBar', '.vx-quick', '#vxPhone']) {
+          const x = r(a), y = r(b);
+          if (x.left < y.right && y.left < x.right && x.top < y.bottom && y.top < x.bottom) out.push(a + b);
+        } return out; }"""
+    for width, height in ((1086, 614), (1093, 614), (1105, 614), (1105, 700), (1150, 700), (1200, 700), (1280, 800)):
+        page.set_viewport_size({"width": width, "height": height})
+        for mini in (False, True):
+            page.evaluate("m => document.getElementById('editor').classList.toggle('rail-mini', m)", mini)
+            page.wait_for_timeout(300)
+            assert page.evaluate(hits) == [], f"{width}x{height}, folded menu: {mini}"
+    assert not page.errors
+
+
 def test_nothing_runs_off_a_phone_wide_window(page, studio, project):
     page.set_viewport_size({"width": 390, "height": 844})
     open_step2(page, studio)
