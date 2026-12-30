@@ -3721,7 +3721,7 @@ const Editor = (() => {
     toast(back ? "Звук слів повернуто" : "Слова знову без звуку");
     return true;
   };
-  return { init, open, close, state, shapeKey, muteStep, muteKey, playLen, playPos, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
+  return { init, open, close, state, shapeKey, muteStep, muteKey, playLen, playPos, cutsOf, gluePieces, setMode, go, isOpen: () => !$("editor").hidden && !!st.project, projectId: () => st.project?.id };
 })();
 
 document.addEventListener("DOMContentLoaded", () => Editor.init());

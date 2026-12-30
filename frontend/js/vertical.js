@@ -1474,21 +1474,32 @@ const Vertical = (() => {
     return out;
   }
 
+  /** The words on the time of the finished clip, without what is cut out (twin of pauses.remap_words): the lines must break
+   *  as in the file, where words around a removed pause stand side by side. */
+  function playedWords(c) {
+    const cuts = Editor.cutsOf(c).map(([a, b]) => [a - c.start_sec, b - c.start_sec]), words = st.words.filter((w) => w.word);
+    if (!cuts.length) return words;
+    const inCut = (t) => cuts.some(([a, b]) => t > a && t < b), at = (t) => Editor.playPos(c, t);
+    return words.filter((w) => !(inCut(w.start) && inCut(w.end)))
+      .map((w) => ({ ...w, start: at(w.start), end: Math.max(at(w.start) + 0.05, at(w.end)) }));
+  }
+
   /** paused: show the nearest subtitle line even in a gap, so a still preview looks like the finished clip. */
   function drawCaption(t, paused = false) {
     const el = $("vxCap");
     const s = styleOf(st.opts.style);
-    $("vxHook").hidden = !(st.opts.hook && (st.opts.hook_full || t < (st.opts.hook_sec === 5 ? 5 : 3)));
     platePaint(t);
     // a long story in «2 частини»: each part gets «Частина N/2» in the corner (the render draws it the same)
-    const c = ctx.clip();
+    const c = ctx.clip(), source = t;
+    t = Editor.playPos(c, t);  // from here on: the time of the finished clip
+    $("vxHook").hidden = !(st.opts.hook && (st.opts.hook_full || t < (st.opts.hook_sec === 5 ? 5 : 3)));
     const parts = c && c.kind === "story" && c.story_view === "parts";
-    const pl = parts ? `Частина ${c.start_sec + t < ctx.splitOf(c) ? 1 : 2}/2` : "";
+    const pl = parts ? `Частина ${c.start_sec + source < ctx.splitOf(c) ? 1 : 2}/2` : "";
     const pe = $("vxPart");
     if (pe.hidden !== !parts) pe.hidden = !parts;
     if (pe.textContent !== pl) pe.textContent = pl;
     if (s.id === "none") { el.innerHTML = ""; return; }
-    const words = st.words.filter((w) => w.word);
+    const words = playedWords(c);
     const cs = chunks(words, s.chunk, s.chars);
     let ci = -1;
     cs.forEach((ch, i) => { if (t >= ch[0].start - 0.02) ci = i; });
