@@ -2,8 +2,10 @@
 tests/test_reactions.py — «Моменти за реакцією»: loud moments and chat spikes as hints for Gemini.
 """
 import json
+import os
 import shutil
 import subprocess
+import threading
 
 import pytest
 
@@ -162,3 +164,53 @@ def test_prompt_explains_marks_only_when_present(monkeypatch):
     marked, _ = reactions.mark_segments(segs, loud=[(3.0, 12.0)])
     ai_selector._call_gemini_single_window(Client(), marked, 1, 15, 60, "viral_hooks", "uk")
     assert "Це запис стріму" not in prompts[0] and "Це запис стріму" in prompts[-1]
+
+
+def _fake_download(monkeypatch, server, started):
+    def fake_dl(url, output_dir, progress_cb=None):
+        assert started.wait(5), "the chat starts together with the download, not after it"
+        dest = os.path.join(output_dir, "stream.mp4")
+        with open(dest, "wb") as f:
+            f.write(os.urandom(2048))
+        return dest, "Стрім із чатом"
+    monkeypatch.setattr(server, "download_from_url_with_title", fake_dl)
+    monkeypatch.setattr(server, "get_video_duration", lambda p: 90.0)
+
+
+def test_chat_is_read_while_the_video_downloads(monkeypatch):
+    from backend import server
+    started = threading.Event()
+
+    def chat(url, dest):
+        started.set()
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write("[1.0, 2.0]")
+        return 2
+    monkeypatch.setattr(server, "_fetch_chat", chat)
+    _fake_download(monkeypatch, server, started)
+    project, reused = server.ingest_url("https://www.twitch.tv/videos/1", space_checked=True)
+    assert not reused
+    assert reactions.load_chat(str(server._safe_project_output_dir(project["id"]) / "chat.json")) == [1.0, 2.0]
+
+
+def test_cancel_while_the_chat_is_read_leaves_nothing(monkeypatch):
+    from backend import db, server
+    from backend.job_runner import Cancelled
+    started, release = threading.Event(), threading.Event()
+
+    def slow_chat(url, dest):
+        started.set()
+        release.wait(10)
+        return 0
+    monkeypatch.setattr(server, "_fetch_chat", slow_chat)
+    _fake_download(monkeypatch, server, started)
+    before, files = len(db.list_all_projects()), set(server.UPLOADS_DIR.glob("*"))
+
+    def cancel(frac, msg):
+        raise Cancelled()
+    try:
+        with pytest.raises(Cancelled):
+            server.ingest_url("https://www.twitch.tv/videos/1", progress_cb=cancel, space_checked=True)
+    finally:
+        release.set()
+    assert len(db.list_all_projects()) == before and set(server.UPLOADS_DIR.glob("*")) == files

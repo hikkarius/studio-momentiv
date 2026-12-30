@@ -15,6 +15,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -408,6 +409,42 @@ async def upload_file(request: Request, file: UploadFile = File(...)):
 _fetch_chat = reactions.fetch_chat  # tests replace it: no network
 
 
+class _ChatInBackground:
+    """The chat replay is read while the video downloads: a long Twitch recording takes minutes of chat pages."""
+
+    def __init__(self, url: str) -> None:
+        self._dir = tempfile.mkdtemp(prefix="chat_")
+        self._path = os.path.join(self._dir, "chat.json")
+        self._count = 0
+        self._thread = threading.Thread(target=self._run, args=(url,), daemon=True)
+        self._thread.start()
+
+    def _run(self, url: str) -> None:
+        try:  # best effort, ≤5 min
+            self._count = _fetch_chat(url, self._path)
+        except Exception as e:
+            log.warning(f"Chat replay skipped: {e}")
+
+    def wait(self, progress_cb=None, timeout: float = 330) -> None:
+        """Until the chat is read. «Скасувати» in the queue works here too: it comes out of progress_cb."""
+        until = time.monotonic() + timeout
+        while self._thread.is_alive() and time.monotonic() < until:
+            if progress_cb is not None:
+                progress_cb(1.0, "Дочитую чат стріму…")
+            self._thread.join(timeout=1)
+
+    def save(self, dest: str) -> int:
+        """Puts the chat at `dest`. Returns how many messages; 0 when there are none."""
+        if self._thread.is_alive() or not os.path.exists(self._path):
+            return 0
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        shutil.move(self._path, dest)
+        return self._count
+
+    def close(self) -> None:
+        shutil.rmtree(self._dir, ignore_errors=True)
+
+
 def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality: Optional[str] = None) -> tuple[Dict[str, Any], bool]:
     """
     Downloads a video by URL into UPLOADS_DIR and creates its project.
@@ -428,6 +465,7 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality:
     staging_temp_id = uuid.uuid4().hex[:8]
     temp_dir = str(UPLOADS_DIR / f"temp_url_{staging_temp_id}")
     os.makedirs(temp_dir, exist_ok=True)
+    chat = _ChatInBackground(url)  # a Twitch VOD / YouTube stream: its chat replay helps find the reactions
 
     try:
         dl_kw = {"quality": quality} if quality else {}
@@ -453,7 +491,8 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality:
             if existing_project:
                 log.info(f"Deduplication: Reusing existing project '{existing_project['id']}' for URL video '{video_path}'.")
                 return existing_project, True
-        else:
+        chat.wait(progress_cb)  # before the file and the project appear: a cancel here leaves nothing behind
+        if not existing_duplicate:
             final_dest = str(UPLOADS_DIR / f"{project_id}_{safe_filename}")
             if os.path.exists(final_dest):
                 try:
@@ -471,14 +510,15 @@ def ingest_url(url: str, progress_cb=None, space_checked: bool = False, quality:
             duration=duration,
         )
         db.set_project_source_url(project["id"], url)
-        try:  # a Twitch VOD / YouTube stream: its chat replay helps find the reactions (best effort, ≤5 min)
-            n = _fetch_chat(url, str(_safe_project_output_dir(project["id"]) / "chat.json"))
+        try:
+            n = chat.save(str(_safe_project_output_dir(project["id"]) / "chat.json"))
             if n:
                 log.info(f"Chat replay for {project['id']}: {n} messages")
         except Exception as e:
             log.warning(f"Chat replay skipped: {e}")
         return project, False
     finally:
+        chat.close()
         if os.path.exists(temp_dir):
             try:
                 shutil.rmtree(temp_dir, ignore_errors=True)

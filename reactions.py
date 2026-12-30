@@ -176,6 +176,8 @@ def _twitch_slice(vod: str, start: int, end: int, deadline: float) -> List[float
             answer = _twitch_post([{"operationName": "VideoCommentsByOffsetOrCursor", "variables": {"videoID": vod, **where},
                                     "extensions": {"persistedQuery": {"version": 1, "sha256Hash": _TWITCH_COMMENTS}}}])
             page = ((answer[0].get("data") or {}).get("video") or {}).get("comments")
+            if not page:
+                log.warning(f"Twitch chat page refused: {str(answer[0].get('errors') or 'no comments')[:200]}")
         except Exception as e:
             log.warning(f"Twitch chat page skipped: {e}")
         if not page:
@@ -210,7 +212,10 @@ def twitch_chat_times(vod: str, timeout: int = 300) -> List[float]:
     deadline = time.monotonic() + timeout
     with ThreadPoolExecutor(_TWITCH_WORKERS) as pool:
         slices = pool.map(lambda a: _twitch_slice(vod, a, a + _TWITCH_SLICE, deadline), range(0, length + 1, _TWITCH_SLICE))
-        return sorted(t for part in slices for t in part)
+        times = sorted(t for part in slices for t in part)
+    if time.monotonic() >= deadline:
+        log.warning(f"Twitch chat of {vod}: out of time, the end of the recording has no chat hints ({len(times)} messages read)")
+    return times
 
 
 def _ytdlp_chat_times(url: str, timeout: int) -> List[float]:
