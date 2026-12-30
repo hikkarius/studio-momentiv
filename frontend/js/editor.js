@@ -1010,8 +1010,8 @@ const Editor = (() => {
         }
       });
     }
-    if (!pt || pt.k === 1) h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
-    if (!pt || pt.k === pt.n) h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
+    if (!pt || pt.k === 1) h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу. Alt + ← / →: на одне слово"><em>${fmt(c.start_sec)}</em></div>`;
+    if (!pt || pt.k === pt.n) h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу. Alt + ← / →: на одне слово"><em>${fmt(c.end_sec)}</em></div>`;
     if (inParts(c)) {
       const cut = splitOf(c);
       h += `<div class="split" style="left:${p(cut)}%" title="Тягни: де закінчується «Частина 1» і починається «Частина 2»"><em>✂ розріз</em></div>`;
@@ -1714,6 +1714,24 @@ const Editor = (() => {
       if (t <= c.start_sec + MIN_LEN) { toast("Плеєр стоїть перед початком кліпу. Перемісти його пізніше.", true); return; }
       setBounds(c.start_sec, t);
     }
+  }
+
+  /** Alt + ← / →: the edge nearer to the playhead moves by one word; the playhead goes along, so the next press moves the same edge. */
+  function nudgeBound(dir) {
+    const c = clip(), v = video(), pt = partOf(c);
+    if (!c || !st.words.length) return;
+    const now = v.currentTime, start = now - c.start_sec <= c.end_sec - now;
+    if (pt && (start ? pt.k > 1 : pt.k < pt.n)) { toast("Це межа між частинами: тягни її мишкою.", true); return; }
+    const gone = removedPieces({ ...c, start_sec: 0, end_sec: Infinity }), mid = (w) => (w.start + w.end) / 2;
+    const first = st.words.findIndex((w) => mid(w) >= c.start_sec), after = st.words.findIndex((w) => mid(w) > c.end_sec);
+    let j = start ? (first < 0 ? st.words.length : first) : (after < 0 ? st.words.length : after) - 1; // the word the edge stands at now
+    do j += dir; while (st.words[j] && gone.some(([a, b]) => mid(st.words[j]) > a && mid(st.words[j]) < b)); // a deleted piece is stepped over
+    const to = !st.words[j] ? null : start ? startAt(j) : endAt(j), word = st.words[j]?.word.trim();
+    if (to == null || (start ? c.end_sec - to : to - c.start_sec) < MIN_LEN) { toast(to == null ? "Далі слів немає." : `Кліп має тривати щонайменше ${MIN_LEN} с`, true); return; }
+    if (!setBounds(start ? to : c.start_sec, start ? c.end_sec : to)) return;
+    if (v.paused) seek(start ? c.start_sec : Math.max((c.start_sec + c.end_sec) / 2 + 0.1, c.end_sec - 1.5)); // Space plays the new beginning or the last words
+    else if (!start && st.stopAt != null) st.stopAt = c.end_sec;
+    toast(start ? `Початок: «${word}»` : `Кінець: «${word}»`);
   }
 
   function trackTime(e) {
@@ -3149,6 +3167,8 @@ const Editor = (() => {
     if (k === " " || k === "Enter") return true;
     return !!c.closest('[role="tablist"], [role="menu"], [role="radiogroup"]');
   }
+  const altArrow = (e) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key);
+
   function onKey(e) {
     if ($("editor").hidden) return;
     if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
@@ -3157,6 +3177,11 @@ const Editor = (() => {
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       e.preventDefault();
       historyGo(!(e.code === "KeyY" || e.shiftKey));
+      return;
+    }
+    if (altArrow(e)) {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+      if (st.mode === "table" && !typing && !DropReason.asking()) nudgeBound(e.key === "ArrowLeft" ? -1 : 1);
       return;
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || (e.altKey && e.code !== "KeyS")) return; // Alt + S: cut exactly here
@@ -3374,6 +3399,8 @@ const Editor = (() => {
     }
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
+    // Alt + ← is «back» in the browser: not while the editor is open (either step, typing, a window on top that keeps its keys to itself)
+    document.addEventListener("keydown", (e) => { if (altArrow(e) && !$("editor").hidden) e.preventDefault(); }, true);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
