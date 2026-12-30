@@ -2470,3 +2470,4 @@
 @media (min-width: 761px) and (max-width: 1400px) { .rc-stage .ed-controls { gap: 8px; } .rc-stage .ed-speed { margin-left: 0; } .rc-stage .ed-speed button { min-width: 30px; padding: 0 6px; } }
 @media (min-width: 1101px) and (max-width: 1250px) { .rc-cols { grid-template-columns: 180px minmax(0, 1fr) 230px; } }
 @container rcstage (max-width: 490px) { .rc-stage .ed-speed { display: none; } } /* the two answers matter more than the speed */
+.rc-words, #edTabText .ed-w { overflow-wrap: anywhere; } /* «Єссссс…» as one 60-letter word */

@@ -136,3 +136,10 @@ def test_nothing_is_cut_off(page, studio, gemini, w, h):
     assert d["rail"] <= 0 and d["speed"] <= 0 and d["tab"] >= 0, d  # three steps fit
     assert d["wide"] <= 0 and d["mainWide"] <= 0, d
     assert d["track"] >= 0 and d["take"] >= 0 and d["video"] >= 130 and d["overlap"] >= 0 and max(d["over"]) <= 0, d
+
+
+def test_a_very_long_word_does_not_widen_the_text(page, studio, gemini):
+    _found(page, studio)
+    wide = page.evaluate("""() => { const box = document.querySelector('.rc-words'); box.textContent = 'Є' + 'с'.repeat(80);
+      return box.scrollWidth - box.clientWidth; }""")
+    assert wide <= 0
