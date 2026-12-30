@@ -218,6 +218,8 @@ SR, HOP, WIN = 16000, 160, 512
 FPS = SR / HOP                 # sound fingerprints a second
 PIECE = 15                     # seconds of the recording heard at a time
 SAME = 0.3                     # likeness of the same sound; other sound gives about 0.1
+SURE = 0.6                     # a jingle or a song heard twice gives 0.3 too: below this the other places are heard as well
+NEAR = 45                      # at most so many seconds between the pieces heard around a muted part
 FIND_TIMEOUT = 240
 
 
@@ -299,6 +301,12 @@ def match(whole: Any, piece: Any) -> Tuple[float, float]:
     return i / FPS, float(like[i])
 
 
+def _silent(prints: Any) -> bool:
+    """Nothing to compare: Twitch mutes a recording in blocks of three minutes where it hears someone's music. A piece on
+    the edge of such a block is no good either: the jump into silence looks the same at every edge."""
+    return not len(prints) or float((abs(prints).max(1) < 1e-3).mean()) > 0.02
+
+
 def _listen(info: Dict[str, Any], at: float) -> bytes:
     head = "".join(f"{k}: {v}\r\n" for k, v in (info.get("headers") or {}).items())
     cmd = ["ffmpeg", "-v", "error", *(["-headers", head] if head else []), "-ss", f"{at:.2f}", "-t", str(PIECE), "-i", info["url"],
@@ -324,36 +332,42 @@ def find_shift(source: str, length: float, info: Dict[str, Any], timeout: float 
     spots = spots[::2] + spots[1::2]  # every place is passed once with half the pieces first
     deadline = time.monotonic() + timeout
     lock, found = threading.Lock(), []
-    heard = [0]
+    heard, muted = [0], []
 
-    def hear(at: float) -> Optional[float]:
-        if found or time.monotonic() > deadline:
-            return None
+    def hear(at: float) -> None:
+        if any(like >= SURE for like, _ in found) or time.monotonic() > deadline:
+            return
         pcm = _listen(info, at)
+        prints = _prints(pcm)
         with lock:
             heard[0] += bool(pcm)
-        t, like = match(whole, _prints(pcm)) if pcm else (0.0, 0.0)
-        return at - t if like >= SAME else None
+            if _silent(prints):
+                if pcm:
+                    muted.append(at)
+                return
+        t, like = match(whole, prints)
+        if like >= SAME:
+            found.append((like, at - t))
 
     with ThreadPoolExecutor(4) as pool:
-        for shift in pool.map(hear, spots):
-            if shift is not None:
-                found.append(shift)
+        list(pool.map(hear, spots))
+        if muted and not any(like >= SURE for like, _ in found):  # the file may lie around a muted part: listen closer together there
+            gap = min(NEAR, step / 3)
+            near = {round(m + k * gap, 2) for m in muted for k in range(-int(step / gap), int(step / gap) + 1) if k}
+            list(pool.map(hear, sorted(at for at in near if 0 <= at < total - PIECE)))
     if not found:
         raise ChatError("Не вдалося послухати запис стріму." if not heard[0] else "Цього відео в записі стріму не знайшов.")
-    shift = found[0]
+    shift = max(found)[1]
     # the same shift must hold in other places of the file, else pieces were cut out of it
-    agree = missed = 0
     for part in (0.1, 0.5, 0.88):
-        at = shift + part * length
-        if not 0 <= at <= total - PIECE:
-            continue
-        t, like = match(whole, _prints(_listen(info, at)))
-        if like >= SAME:
-            agree += abs(at - t - shift) <= 1.5
-            missed += abs(at - t - shift) > 1.5
+        for nudge in (0, 0.07, -0.07):  # a muted place says nothing: ask next to it
+            at = shift + min((part + nudge) * length, length - PIECE)
+            prints = _prints(_listen(info, at)) if 0 <= at <= total - PIECE else None
+            if prints is not None and not _silent(prints):
+                break
         else:
-            missed += 1
-    if missed >= max(1, agree):
-        raise ChatError("Файл змонтований: частини стріму в ньому стоять не поспіль, тож чат не ляже на свої місця.")
+            continue
+        t, like = match(whole, prints)
+        if like < SAME or abs(at - t - shift) > 1.5:
+            raise ChatError("Файл змонтований: частини стріму в ньому стоять не поспіль, тож чат не ляже на свої місця.")
     return round(shift, 2)

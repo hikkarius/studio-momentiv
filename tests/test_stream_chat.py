@@ -96,6 +96,15 @@ def test_place_of_a_piece_is_found_by_sound(tmp_path):
         sc.find_shift(str(glued), 100, info)
 
 
+def test_place_is_found_around_the_parts_twitch_muted(tmp_path):
+    whole, stream, piece = (tmp_path / f"{n}.wav" for n in ("whole", "stream", "piece"))
+    _noise(whole, 400)
+    # both places heard first (145 and 187 s) are silent
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(whole), "-af", "volume=0:enable='between(t,140,175)+between(t,180,205)'", str(stream)], check=True, timeout=60)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-ss", "137.4", "-t", "100", "-i", str(stream), str(piece)], check=True, timeout=60)
+    assert sc.find_shift(str(piece), 100, {"duration": 400, "url": str(stream), "headers": {}}) == pytest.approx(137.4, abs=0.15)
+
+
 def test_layout_breaks_long_text_and_drops_unknown_letters():
     lay = chat_plate.layout(msg(1, 0, "日本", "дуже довге повідомлення яке точно не влізе в один рядок і навіть у два рядки мабуть теж ні ні ні 😂"))
     assert lay["strip"]["nick"] == "глядач:" and len(lay["strip"]["lines"]) == 2 and len(lay["reply"]["lines"]) == 2
