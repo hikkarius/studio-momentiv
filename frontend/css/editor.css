@@ -1204,6 +1204,16 @@
 }
 @media (min-width: 761px) and (max-height: 640px) { .ed-mode .ed-ill { display: none; } .ed-mode button { padding: 10px; } }
 @media (min-width: 1101px) and (max-height: 670px) { .ed-main { min-height: 670px; box-sizing: border-box; } }
+
+/* step 1 in a low window: the clip card is never lower than its own rows (the wave stays whole), the page scrolls when it does not fit */
+@media (min-width: 1101px) and (max-height: 820px) {
+  #editor:not(.is-vx) { overflow: auto; }
+  #editor:not(.is-vx) .ed-rail { position: sticky; top: 0; height: 100vh; box-sizing: border-box; }
+  #editor:not(.is-vx) .ed-main { align-self: flex-start; height: auto; min-height: 100vh; box-sizing: border-box; overflow: visible; }
+  #editor:not(.is-vx) .ed-cols { flex: 1 0 auto; }
+  #editor:not(.is-vx) .ed-side { contain: size; } /* its long text scrolls inside and does not stretch the card */
+  #editor:not(.is-vx) .ed-stage .ed-screen { flex-basis: 140px; }
+}
 @media (min-width: 761px) and (max-width: 1100px) { .ed-rail { position: sticky; top: 0; height: 100vh; box-sizing: border-box; } }
 
 /* «Унікалізація» */
