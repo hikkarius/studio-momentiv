@@ -176,7 +176,7 @@ def translate(project_id: str, lang: str, segments: List[Dict[str, Any]], find_i
                 uk["lines"] = [{**ln, "uk": next(got)} for ln in lines]
             row = conn.execute("SELECT * FROM recheck_finds WHERE id = ?", (f["id"],)).fetchone()
             if row:
-                _set_data(conn, row, uk={**(_row(row).get("uk") or {}), **uk})
+                _set_data(conn, row, uk={**uk, **{k: v for k, v in (_row(row).get("uk") or {}).items() if k == "title" and v}})  # a title already shown does not change
 
 
 def take(project_id: str, find_id: int, status: str = "keep") -> Optional[Dict[str, Any]]:

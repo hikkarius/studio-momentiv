@@ -211,6 +211,7 @@ def test_the_text_panel_is_dragged_and_remembered(page, studio, spanish):
     assert gap[0][1] <= (gap[2][0] + gap[2][1]) / 2 <= gap[1][0]
     drag(-160)
     assert abs(width() - w0 - 160) < 4
+    page.wait_for_function("(() => { const c = document.querySelector('#rcTrack canvas'); return Math.abs(c.width - c.clientWidth * devicePixelRatio) < 2; })()")  # the wave is drawn anew, not stretched
     side = page.evaluate("(() => { const l = document.querySelector('#rcWords .in .ln'), a = l.children[0].getBoundingClientRect(), b = l.children[1].getBoundingClientRect(); return b.left >= a.right; })()")
     assert side  # wide enough: Ukrainian stands beside the line
     page.reload()

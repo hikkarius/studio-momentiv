@@ -2440,7 +2440,7 @@
 .rc-text { container: rctext / inline-size; }
 .rc-words .ln > em { margin: 2px 0 10px; }
 /* a widened panel: what is said on the left, Ukrainian on the right, as on step 1 */
-@container rctext (min-width: 480px) { .rc-words .ln { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; } .rc-words .ln > em { margin: 3px 0 0; } }
+@container rctext (min-width: 420px) { .rc-words .ln { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; } .rc-words .ln > em { margin: 3px 0 0; } }
 .rc-words .out { color: var(--ed-faint); }
 .rc-words .in { border-left: 3px solid var(--ed-accent); padding-left: 14px; }
 .rc-words .in span { cursor: pointer; border-radius: var(--r-sm); }
@@ -2484,6 +2484,6 @@
 @media (min-width: 761px) and (max-width: 1400px) { .rc-stage .ed-controls { gap: 8px; } .rc-stage .ed-speed { margin-left: 0; } .rc-stage .ed-speed button { min-width: 30px; padding: 0 6px; } }
 @media (min-width: 1101px) and (max-width: 1250px) { .rc-cols { --rc-side: 230px; grid-template-columns: 180px minmax(0, 1fr) var(--rc-side); } }
 @container rcstage (max-width: 600px) { .rc-head #rcOpen span { display: none; } .rc-head #rcOpen { width: 34px; padding: 0; } }
-@media (min-width: 1401px) { @container rcstage (max-width: 565px) { .rc-stage .ed-speed { display: none; } } }
+@media (min-width: 1401px) { @container rcstage (max-width: 590px) { .rc-stage .ed-speed { display: none; } } }
 @container rcstage (max-width: 520px) { .rc-stage .ed-speed { display: none; } } /* the two answers matter more than the speed */
 .rc-words, #edTabText .ed-w { overflow-wrap: anywhere; } /* «Єссссс…» as one 60-letter word */

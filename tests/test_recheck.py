@@ -245,6 +245,10 @@ def test_titles_come_together_and_the_text_of_one_find_on_demand(video, monkeypa
     lines = after[f["id"]]["uk"]["lines"]
     assert lines[0]["start"] < f["start_sec"] and lines[-1]["end"] > f["end_sec"]  # a little before and after too
     assert all(ln["uk"] == "uk:" + ln["text"] for ln in lines)
+    import translation
+    monkeypatch.setattr(translation, "translate_texts", lambda items, *a, **k: [f"інше:{t}" for t in items])
+    same = next(x for x in client.post(url, json={"find_id": f["id"]}).json()["finds"] if x["id"] == f["id"])["uk"]
+    assert same["title"] == f["uk"]["title"] and same["lines"][0]["uk"].startswith("інше:")  # the title on the screen stays
     assert len(spanish) == 2 and "lines" not in after[finds[1]["id"]]["uk"]
     client.put(f"/api/projects/{PID}/recheck/{f['id']}", json={"start": f["start_sec"], "end": f["end_sec"] + 40})
     again = client.post(url, json={"find_id": f["id"]}).json()["finds"]
