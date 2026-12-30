@@ -3167,6 +3167,8 @@ const Editor = (() => {
     if (k === " " || k === "Enter") return true;
     return !!c.closest('[role="tablist"], [role="menu"], [role="radiogroup"]');
   }
+  const altArrow = (e) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key);
+
   function onKey(e) {
     if ($("editor").hidden) return;
     if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
@@ -3177,10 +3179,9 @@ const Editor = (() => {
       historyGo(!(e.code === "KeyY" || e.shiftKey));
       return;
     }
-    if (e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key) && st.mode === "table"
-      && !(/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable)) {
-      e.preventDefault(); // otherwise the browser goes back a page
-      if (!DropReason.asking()) nudgeBound(e.key === "ArrowLeft" ? -1 : 1);
+    if (altArrow(e)) {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+      if (st.mode === "table" && !typing && !DropReason.asking()) nudgeBound(e.key === "ArrowLeft" ? -1 : 1);
       return;
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || (e.altKey && e.code !== "KeyS")) return; // Alt + S: cut exactly here
@@ -3398,6 +3399,8 @@ const Editor = (() => {
     }
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
+    // Alt + ← is «back» in the browser: not while the editor is open (either step, typing, a window on top that keeps its keys to itself)
+    document.addEventListener("keydown", (e) => { if (altArrow(e) && !$("editor").hidden) e.preventDefault(); }, true);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
