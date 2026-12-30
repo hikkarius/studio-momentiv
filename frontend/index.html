@@ -1629,11 +1629,10 @@
           <div class="ed-panel rc-stage">
             <div class="rc-head"><span class="ed-no" id="rcNo"></span><h2 id="rcTitle"></h2>
               <button class="ed-sbtn sm" id="rcStatus" type="button" aria-haspopup="menu" aria-expanded="false" title="Стан знахідки. Права кнопка миші по відео чи картці теж відкриває це меню"><i class="ed-sdot" data-s=""></i><span class="ed-sbtn-l">Нове</span><small aria-hidden="true">▾</small></button>
-              <span class="ed-hscore" title="Оцінка Gemini"><b id="rcScore"></b></span>
+              <span class="ed-hscore" title="Оцінка Gemini"><span>оцінка ШІ </span><b id="rcScore"></b></span>
               <button type="button" class="ed-btn sm" id="rcOpen" title="Знахідка стане кліпом «Нове» і відкриється на кроці 1" aria-label="На монтажний стіл"><svg class="i" aria-hidden="true"><use href="#i-monitor"/></svg><span>На монтажний стіл</span></button></div>
-            <div class="ed-tr" id="rcTr" hidden></div>
-            <p class="ed-why" id="rcWhy"></p>
-            <div class="ed-screen paused" id="rcScreen" title="Клік: грати або пауза"><video id="rcVideo" preload="metadata" playsinline></video><div class="ed-bigplay" aria-hidden="true">▶</div></div>
+            <div class="ed-sub"><div class="ed-tr" id="rcTr" hidden></div><div class="ed-why" id="rcWhy"></div></div>
+            <div class="ed-screen paused" id="rcScreen" title="Клік: грати або пауза"><video id="rcVideo" preload="metadata" playsinline></video><div class="ed-bigplay" aria-hidden="true">▶</div><div class="ed-trover" id="rcTrOver" lang="uk" hidden></div></div>
             <div class="ed-controls">
               <button class="ed-play" id="rcPlay" type="button" title="Грати або пауза (Пробіл)" aria-label="Грати">▶</button>
               <span class="ed-tc" id="rcTc"></span>
@@ -1651,10 +1650,13 @@
             </div>
           </div>
           <div class="ed-resize rc-resize" id="rcResize" role="separator" aria-orientation="vertical" tabindex="0" title="Тягни, щоб змінити ширину панелі. Подвійний клік — як було" aria-label="Ширина правої панелі"></div>
-          <div class="ed-panel rc-text">
-            <div class="ed-cap">Текст моменту<b id="rcSpan"></b></div>
-            <div class="rc-trbar" id="rcTrBar" hidden><button type="button" class="ed-btn sm" id="rcTrText" title="Лише підказка для тебе: кліп і субтитри лишаються мовою відео"></button><button type="button" class="ed-btn sm" id="rcTrMore" hidden>Перекласти решту</button></div>
-            <div class="rc-words" id="rcWords" tabindex="0" aria-label="Текст моменту"></div>
+          <div class="ed-panel ed-side rc-text">
+            <div class="ed-cap ed-textcap"><span>Текст моменту</span></div>
+            <div class="ed-tabbody" id="rcText" tabindex="0" aria-label="Текст моменту">
+              <div class="ed-words rc-words" id="rcWords"></div>
+              <div class="ed-small">Клік по слову: меню. Подвійний клік: слухати звідси. Сірі слова поза моментом.</div>
+              <div class="ed-trtext" id="rcTrText" hidden></div>
+            </div>
           </div>
         </div>
       </section>

@@ -8,14 +8,12 @@
 const Recheck = (() => {
   const $ = (id) => document.getElementById(id);
   const MIN_LEN = 3, MAX_LEN = 180, SNAP = 0.6;
-  let E = null;               // what the editor lends: st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips, openClip, backHere, menu
+  let E = null;               // what the editor lends: st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips, openClip, backHere, menu, showPop, closePop, trBody, markRows
   let project = null, finds = [], cur = -1, job = null, shown = false;
   let words = [], levels = null, view = { lo: 0, hi: 1 }, drag = null, saving = Promise.resolve(), busy = false;
   let timer = 0, seq = 0;
-  const TR_SHOW = "studio-rc-tr";
-  let trShow = true, trBusy = "", trNote = "", trRest = "";
+  let trBusy = "", trNote = "";
   const trAsked = new Set();  // finds already asked about on this page: a limit is not hit again and again by itself
-  try { trShow = localStorage.getItem(TR_SHOW) !== "0"; } catch (_) { /* no storage */ }
   const log = [];             // answers given here, for Ctrl+Z: [{ id, project }]
 
   const video = () => $("rcVideo");
@@ -158,7 +156,6 @@ const Recheck = (() => {
   // ─── Ukrainian hint (foreign videos only; the clip itself stays as is) ─────
   const foreign = () => !!E.st.tr?.foreign;
   const ukTitle = (f) => (foreign() && f.uk?.title) || "";
-  const edges = (f) => `${f.id}:${f.start_sec}:${f.end_sec}`;
   function renderTr() {
     const f = find(), box = $("rcTr");
     box.hidden = !foreign() || !f;
@@ -178,35 +175,32 @@ const Recheck = (() => {
     const id = project.id;
     if (findId == null) finds.forEach((f) => trAsked.add(f.id));
     trBusy = findId == null ? "titles" : "text"; trNote = "";
-    renderTr(); renderWords();
+    renderTr(); renderTrText();
     try {
       await saving;
       const d = await E.api(url("/translate"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(findId == null ? {} : { find_id: findId }) });
       if (project && project.id === id) finds.forEach((f) => { // only the hint: an edge may be under the hand
         const n = d.finds.find((x) => x.id === f.id);
         if (n?.uk) f.uk = n.uk;
-        if (n && f.id === findId) trRest = edges(n); // «Перекласти решту» is not offered twice for the same edges
       });
     } catch (err) {
       if (project && project.id === id) { if (findId == null) trNote = err.message; else E.toast(err.message, true); }
     }
     trBusy = "";
     if (!project || !shown || !finds.length) return;
-    renderCards(); renderTr(); renderWords();
+    renderCards(); renderTr(); renderTrText();
     autoTranslate(); // another video or new finds came while this one was on its way
   }
-  function setTrShow(on) {
-    trShow = on;
-    try { localStorage.setItem(TR_SHOW, on ? "1" : "0"); } catch (_) { /* no storage */ }
+  /** The translated lines inside the edges and the button, drawn by the same code as on step 1. */
+  const trLines = () => { const f = find(); return (foreign() && f?.uk?.lines || []).filter((l) => l.end > f.start_sec && l.start < f.end_sec); };
+  function renderTrText() {
+    const box = $("rcTrText"), lines = trLines();
+    box.hidden = !foreign() || !find();
+    box.innerHTML = box.hidden ? "" : E.trBody(lines.length ? lines : null, trBusy === "text", "rc");
+    if (trBusy) box.querySelector("#rcTrLines")?.setAttribute("disabled", "");
+    mark();
   }
-  /** «🌐 Переклад тексту українською», then the same button hides and shows it. */
-  function textButton() {
-    const f = find();
-    if (!f) return;
-    if (f.uk?.lines) { setTrShow(!trShow); renderWords(); return; }
-    setTrShow(true);
-    translate(f.id);
-  }
+  function mark() { if (shown && find()) E.markRows(trLines(), video().currentTime, "rc", video(), $("rcText")); }
 
   let openId = null;
   /** The middle and the right column for the open find. Called on every render, so it does the heavy part only for a new one. */
@@ -236,12 +230,12 @@ const Recheck = (() => {
   }
 
   /** Words and loudness a little wider than the view, so that a dragged bracket has something to go over. */
-  async function loadAround() {
+  async function loadAround(scroll = true) {
     const f = find();
     if (!f) return;
     const q = `?lo=${Math.max(0, f.start_sec - 45).toFixed(2)}&hi=${(f.end_sec + 45).toFixed(2)}`;
     const mine = () => shown && find()?.id === f.id;
-    E.api(url(`/${f.id}/words${q}`)).then((d) => { if (mine()) { words = d.words; renderWords(true); } }).catch((err) => Api.note("recheck words", err));
+    E.api(url(`/${f.id}/words${q}`)).then((d) => { if (mine()) { words = d.words; renderWords(scroll); } }).catch((err) => Api.note("recheck words", err));
     E.api(url(`/${f.id}/levels${q}`)).then((d) => {
       if (!mine() || !d.db.length) return;
       const sorted = [...d.db].sort((a, b) => a - b), at = (p) => sorted[Math.floor((sorted.length - 1) * p)];
@@ -251,30 +245,45 @@ const Recheck = (() => {
   }
 
   function renderWords(scroll = false) {
-    const f = find(), W = $("rcWords");
-    $("rcSpan").textContent = `${E.fmtS(f.start_sec)} – ${E.fmtS(f.end_sec)}`;
-    const near = words.map((w, j) => ({ w, j })).filter(({ w }) => w.end > f.start_sec - 15 && w.start < f.end_sec + 20);
-    const before = (w) => w.start < f.start_sec - 0.05, after = (w) => w.start >= f.end_sec, inside = (w) => !before(w) && !after(w);
-    const lines = foreign() && trShow ? f.uk?.lines || [] : [];
-    const lineOf = (w) => { const m = (w.start + w.end) / 2; return lines.findIndex((l) => m >= l.start && m <= l.end); };
-    const rows = near.map((x) => ({ ...x, l: lines.length ? lineOf(x.w) : -1 }));
-    const mine = new Set(rows.filter((x) => inside(x.w)).map((x) => x.l)); // a line across an edge is translated once, inside
-    const span = (x) => `<span data-j="${x.j}">${E.esc(x.w.word)}</span>`;
-    const part = (t, cls) => {
-      const x = rows.filter(({ w }) => t(w)), runs = [];
-      x.forEach((it) => { const last = runs[runs.length - 1]; if (last && last[0].l === it.l) last.push(it); else runs.push([it]); });
-      return x.length ? `<div class="${cls}">${runs.map((run) => {
-        const uk = run[0].l >= 0 && (cls === "in" || !mine.has(run[0].l)) ? lines[run[0].l].uk : "", said = run.map(span).join(" ");
-        return uk ? `<div class="ln"><div>${said}</div><em>${E.esc(uk)}</em></div>` : said;
-      }).join(" ")}</div>` : "";
-    };
-    W.innerHTML = part(before, "out") + part(inside, "in") + part(after, "out");
-    $("rcTrMore").hidden = !lines.length || trRest === edges(f) || !rows.some((x) => x.l < 0 && inside(x.w)); // the edges went past what is translated
-    $("rcTrMore").disabled = $("rcTrText").disabled = !!trBusy;
-    $("rcTrBar").hidden = !foreign();
-    $("rcTrText").textContent = trBusy === "text" ? "Перекладаю…" : !f.uk?.lines ? "🌐 Переклад тексту українською" : trShow ? "Сховати переклад" : "🌐 Показати переклад";
-    const mid = W.querySelector(".in");
-    if (scroll && mid) W.scrollTop += mid.getBoundingClientRect().top - W.getBoundingClientRect().top - 70;
+    const f = find(), W = $("rcWords"), body = $("rcText");
+    W.innerHTML = words.map((w, j) => {
+      const out = w.start < f.start_sec - 0.05 || w.start >= f.end_sec;
+      return `<span class="ed-w${out ? " out" : ""}" data-j="${j}">${E.esc(w.word)}</span>`;
+    }).join(" ");
+    renderTrText();
+    const first = W.querySelector(".ed-w:not(.out)");
+    if (scroll && first) body.scrollTop += first.getBoundingClientRect().top - body.getBoundingClientRect().top - 120;
+  }
+
+  /** The menu of a word, as on step 1. */
+  function wordMenu(j, x, y) {
+    E.closePop();
+    const w = words[j], f = find(), inside = w.start >= f.start_sec - 0.05 && w.start < f.end_sec, pop = document.createElement("div");
+    pop.className = "ed-wpop"; pop.id = "edPop"; pop.setAttribute("role", "menu");
+    const item = (p, ic, t) => `<button class="ed-btn" type="button" role="menuitem" data-p="${p}">${icon(ic)}${t}</button>`;
+    pop.innerHTML = `<div class="cap">«${E.esc(w.word)}» · ${E.fmt(w.start)}</div>${inside ? item("play", "play", "Слухати звідси") : ""}` +
+      item("start", "right", "Почати з цього слова") + item("end", "left", "Закінчити цим словом") +
+      (inside ? "" : '<div class="cap">Поза моментом. Щоб почути, спершу посунь дужку.</div>');
+    pop.addEventListener("click", (ev) => {
+      const a = ev.target.closest("[data-p]")?.dataset.p;
+      if (!a) return;
+      E.closePop();
+      if (a === "play") { listen(j); return; }
+      const t = wordEdge(a, j), g = find();
+      if (a === "start" && t >= g.end_sec - MIN_LEN) { E.toast("Це слово після кінця моменту. Спершу посунь кінець.", true); return; }
+      if (a === "end" && t <= g.start_sec + MIN_LEN) { E.toast("Це слово перед початком моменту. Спершу посунь початок.", true); return; }
+      moveEdge(a, t, true);
+      save(); frameView(); loadAround(false); drawTrack();
+      seek(a === "start" ? g.start_sec : g.end_sec - 0.05);
+    });
+    E.showPop(pop, x, y);
+  }
+  function listen(j) {
+    const w = words[j], f = find();
+    E.closePop();
+    if (!w || w.start < f.start_sec - 0.05 || w.start >= f.end_sec) return;
+    seek(w.start - 0.05);
+    if (video().paused) toggle();
   }
 
   // ─── Player ────────────────────────────────────────────────────────────────
@@ -313,6 +322,7 @@ const Recheck = (() => {
     const now = words.findIndex((w) => t >= w.start && t < w.end + 0.05), old = $("rcWords").querySelector(".now");
     if (old && old.dataset.j !== String(now)) old.classList.remove("now");
     if (now >= 0 && !v.paused) $("rcWords").querySelector(`[data-j="${now}"]`)?.classList.add("now");
+    mark();
   }
   function onPlay() {
     const p = video().paused;
@@ -360,12 +370,13 @@ const Recheck = (() => {
     }
   }
 
+  const wordEdge = (h, j) => (h === "start" ? Math.max(words[j - 1]?.end ?? 0, words[j].start - 0.12) : Math.min(words[j + 1]?.start ?? Infinity, words[j].end + 0.3));
   /** A bracket near the edge of a word stops at the word (Alt = exactly here), as on step 1. */
   function snap(h, t, exact) {
     if (exact || !words.length) return t;
     let best = t, d = SNAP;
     words.forEach((w, j) => {
-      const e = h === "start" ? Math.max(words[j - 1]?.end ?? 0, w.start - 0.12) : words[j + 1] ? Math.min(words[j + 1].start, w.end + 0.3) : w.end + 0.3;
+      const e = wordEdge(h, j);
       if (Math.abs(e - t) < d) { d = Math.abs(e - t); best = e; }
     });
     return best;
@@ -413,7 +424,7 @@ const Recheck = (() => {
       if (!d.h || !d.moved) return;
       save();
       frameView(); // room around the new edges for the next pull
-      loadAround();
+      loadAround(false);
       drawTrack();
     };
     T.addEventListener("pointerup", up);
@@ -545,17 +556,20 @@ const Recheck = (() => {
       if (Number(b.dataset.i) !== cur) pick(Number(b.dataset.i)); // the menu is about the open find
       menu(null, { x: e.clientX, y: e.clientY });
     });
-    $("rcTrText").addEventListener("click", textButton);
+    $("rcTrText").addEventListener("click", (e) => {
+      const at = e.target.closest(".ed-trt");
+      if (at) seek(Number(at.dataset.t)); else if (e.target.closest("#rcTrLines")) translate(find().id);
+    });
     $("rcTr").addEventListener("click", (e) => { if (e.target.closest("button")) translate(); });
-    $("rcTrMore").addEventListener("click", () => translate(find().id));
     $("rcDrop").addEventListener("click", () => answer("drop"));
     $("rcGo").addEventListener("click", () => (running() ? cancel() : start()));
     $("rcAgain").addEventListener("click", () => (running() ? cancel() : start()));
     ["rcList", "rcPins", "rcBar"].forEach((id) => $(id).addEventListener("click", (e) => { const b = e.target.closest("[data-i]"); if (b) pick(Number(b.dataset.i)); }));
     $("rcWords").addEventListener("click", (e) => {
-      const w = words[e.target.dataset.j];
-      if (w && w.start >= find().start_sec - 0.05 && w.start < find().end_sec) { seek(w.start); if (video().paused) toggle(); }
+      const el = e.target.closest(".ed-w");
+      if (el) wordMenu(Number(el.dataset.j), e.clientX, el.getBoundingClientRect().bottom - 12);
     });
+    $("rcWords").addEventListener("dblclick", (e) => { const el = e.target.closest(".ed-w"); if (el) listen(Number(el.dataset.j)); });
     wireTrack();
     new ResizeObserver(() => { if (shown) { renderLine(); if (find()) drawWave(); } }).observe($("edRc"));
     new ResizeObserver(() => { if (shown && find()) drawWave(); }).observe($("rcTrack")); // the text panel was dragged
@@ -566,5 +580,5 @@ const Recheck = (() => {
   /** The editor has learned the language of the video. */
   function langKnown() { if (shown && finds.length) { renderCards(); renderTr(); renderWords(); autoTranslate(); } }
 
-  return { init, load, show, hide, close, key, badge, langKnown, state: () => ({ shown, n: finds.length, cur, job, find: find() }) };
+  return { init, load, show, hide, close, key, badge, langKnown, mark, state: () => ({ shown, n: finds.length, cur, job, find: find() }) };
 })();

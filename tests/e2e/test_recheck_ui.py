@@ -39,7 +39,7 @@ def _found(page, studio):
     _step3(page, studio)
     page.click("#rcGo")
     page.wait_for_function("Recheck.state().n === 2")
-    page.wait_for_function("document.querySelectorAll('#rcWords .in span').length > 0")
+    page.wait_for_function("document.querySelectorAll('#rcWords .ed-w:not(.out)').length > 0")
 
 
 def test_start_screen_then_finds(page, studio, gemini):
@@ -174,17 +174,25 @@ def test_foreign_titles_come_by_themselves_and_the_text_by_a_button(page, studio
     _found(page, studio)
     page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр Найсильніше')")
     assert page.locator(".rc-card i").all_inner_texts() == ["Укр Найсильніше", "Укр Слабше"]
-    assert page.locator("#rcWords em").count() == 0 and page.inner_text("#rcTrText") == "🌐 Переклад тексту українською"
+    assert page.locator("#rcTrText .ed-trl").count() == 0 and page.inner_text("#rcTrLines") == "🌐 Переклад тексту українською"
     n = len(spanish)
     page.click('#rcPins [data-i="1"]')
     assert "Укр Слабше" in page.inner_text("#rcTr") and len(spanish) == n
-    page.click("#rcTrText")
-    page.wait_for_function("document.querySelector('#rcWords .in').textContent.includes('Укр Frase 55')")
+    page.click("#rcTrLines")
+    page.wait_for_function("document.querySelectorAll('#rcTrText .ed-trl').length > 0")
+    f = page.evaluate("Recheck.state().find")
+    here = page.locator("#rcTrText .ed-tru").all_inner_texts()
+    assert here == [f"Укр Frase {t}" for t in (50, 55)] and f["start_sec"] == 51.0  # only the lines inside the edges
     assert len(spanish) == n + 1
-    page.click("#rcTrText")  # the same button hides it and brings it back without a new request
-    assert page.locator("#rcWords em").count() == 0
-    page.click("#rcTrText")
-    assert page.locator("#rcWords em").count() > 0 and len(spanish) == n + 1
+    page.click("#rcTrText .ed-trt >> nth=1")  # the time of a line leads there
+    page.wait_for_function("Math.abs(document.getElementById('rcVideo').currentTime - 55) < 0.3")
+    page.check("#rcTrShow")
+    assert page.inner_text("#rcTrOver") == "Укр Frase 55"
+    page.uncheck("#rcTrShow")
+    assert page.locator("#rcTrOver").is_hidden()
+    page.click("#rcTrLines")  # «↻ Перекласти ще раз»
+    page.wait_for_function("document.getElementById('rcTrLines').textContent === '↻ Перекласти ще раз'")
+    assert len(spanish) == n + 2
     page.click("#rcOpen")  # the hint goes along to step 1
     page.wait_for_function("document.getElementById('edTr').textContent.includes('Укр Слабше')")
     assert page.locator("#edTrText .ed-tru").count() > 0
@@ -195,8 +203,8 @@ def test_the_text_panel_is_dragged_and_remembered(page, studio, spanish):
     page.set_viewport_size({"width": 1600, "height": 900})
     _found(page, studio)
     page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр')")
-    page.click("#rcTrText")
-    page.wait_for_function("document.querySelectorAll('#rcWords em').length > 0")
+    page.click("#rcTrLines")
+    page.wait_for_function("document.querySelectorAll('#rcTrText .ed-trl').length > 0")
     width = lambda: page.locator(".rc-text").bounding_box()["width"]  # noqa: E731
 
     def drag(dx):
@@ -212,8 +220,8 @@ def test_the_text_panel_is_dragged_and_remembered(page, studio, spanish):
     drag(-160)
     assert abs(width() - w0 - 160) < 4
     page.wait_for_function("(() => { const c = document.querySelector('#rcTrack canvas'); return Math.abs(c.width - c.clientWidth * devicePixelRatio) < 2; })()")  # the wave is drawn anew, not stretched
-    side = page.evaluate("(() => { const l = document.querySelector('#rcWords .in .ln'), a = l.children[0].getBoundingClientRect(), b = l.children[1].getBoundingClientRect(); return b.left >= a.right; })()")
-    assert side  # wide enough: Ukrainian stands beside the line
+    side = page.evaluate("(() => { const l = document.querySelector('#rcTrText .ed-trl'), a = l.children[1].getBoundingClientRect(), b = l.children[2].getBoundingClientRect(); return b.left >= a.right; })()")
+    assert side  # Ukrainian stands beside the line
     page.reload()
     page.wait_for_function("Recheck.state().shown && Recheck.state().n === 2")
     assert abs(width() - w0 - 160) < 4
@@ -228,7 +236,7 @@ def test_the_text_panel_is_dragged_and_remembered(page, studio, spanish):
 
 def test_ukrainian_video_has_no_translation(page, studio, gemini):
     _found(page, studio)
-    assert page.locator("#rcTrBar").is_hidden() and page.locator("#rcTr").is_hidden()
+    assert page.locator("#rcTrText").is_hidden() and page.locator("#rcTr").is_hidden()
 
 
 def test_no_translation_is_a_calm_line_with_a_button(page, studio, spanish):
@@ -277,4 +285,48 @@ def test_a_find_opens_on_the_table_and_comes_back(page, studio, gemini):
     page.click("#edToast >> text=Відкрити")
     page.wait_for_function("document.getElementById('edClipTitle').textContent === 'Найсильніше'")
     assert page.locator("#edStatusT .ed-sbtn-l").inner_text() == "В роботі"
+    assert page.errors == []
+
+
+def test_text_panel_is_the_one_of_step_1(page, studio, spanish):
+    """The same type, the same rows and the same button: what differs on the two steps is a mistake."""
+    page.set_viewport_size({"width": 1600, "height": 900})
+    _found(page, studio)
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр')")
+    page.click("#rcTrLines")
+    page.wait_for_function("document.querySelectorAll('#rcTrText .ed-trl').length > 0")
+    look = """([side, ids]) => { const S = document.querySelector(side), g = (s, ...p) => { const c = getComputedStyle(S.querySelector(s)); return p.map((x) => c[x]); };
+      return [S.offsetWidth, getComputedStyle(S).padding, g('.ed-words', 'fontSize', 'lineHeight', 'color'), g('.ed-w.out', 'color', 'padding'), g('.ed-w:not(.out)', 'color'),
+        g('.ed-tro', 'fontSize', 'color'), g('.ed-tru', 'fontSize', 'color'), g('.ed-trt', 'fontSize', 'backgroundColor'), g('.ed-trl', 'gap', 'padding'),
+        g('#' + ids + 'TrLines', 'fontSize', 'fontWeight', 'height', 'borderRadius')]; }"""
+    three = page.evaluate(look, ["#edRc .ed-side", "rc"])
+    keep3 = page.evaluate("(() => { const b = getComputedStyle(document.getElementById('rcTake')); return [b.height, b.borderRadius, b.fontSize]; })()")
+    page.click("#rcOpen")
+    page.wait_for_function("document.querySelectorAll('#edTrText .ed-trl').length > 0 && document.querySelectorAll('#edWords .ed-w.out').length > 0")
+    assert page.evaluate(look, [".ed-cols .ed-side", "ed"]) == three
+    assert page.evaluate("(() => { const b = getComputedStyle(document.getElementById('edKeep')); return [b.height, b.borderRadius, b.fontSize]; })()") == keep3
+    assert page.errors == []
+
+
+def test_word_menu_moves_the_edges(page, studio, gemini):
+    _found(page, studio)
+    f = page.evaluate("Recheck.state().find")
+    inside = page.locator("#rcWords .ed-w:not(.out)")
+    inside.nth(5).click()
+    assert page.locator("#edPop button").all_inner_texts() == ["Слухати звідси", "Почати з цього слова", "Закінчити цим словом"]
+    page.keyboard.press("Escape")
+    assert page.locator("#edPop").count() == 0
+    inside.nth(5).click()
+    page.click("#edPop [data-p=start]")
+    now = page.evaluate("Recheck.state().find")
+    assert now["start_sec"] > f["start_sec"] and now["end_sec"] == f["end_sec"]
+    page.locator("#rcWords .ed-w.out").last.click()  # a word after the moment has no «Слухати»
+    assert page.locator("#edPop [data-p=play]").count() == 0
+    page.keyboard.press("Escape")
+    inside.nth(1).dblclick()
+    page.wait_for_function("!document.getElementById('rcVideo').paused")
+    assert page.locator("#edPop").count() == 0
+    page.reload()
+    page.wait_for_function("Recheck.state().n === 2")
+    assert page.evaluate("Recheck.state().find.start_sec") == now["start_sec"]
     assert page.errors == []

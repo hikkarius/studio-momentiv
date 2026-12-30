@@ -2025,11 +2025,11 @@
 
 /* ═══ Крок 1 у порядку: відео → плеєр і рішення → один рядок інструментів → доріжка (макет B, 2026-12-25) ═══
    One height, one corner; #editor is in the selectors because «#editor button» resets the font and the colour. */
-#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext, .ed-hbtn) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 36px; min-height: 0; padding: 0 13px;
+#editor :is(.ed-stage, .rc-stage) :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext, .ed-hbtn) { display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-sizing: border-box; height: 36px; min-height: 0; padding: 0 13px;
   border-radius: var(--r-md); font: 600 var(--fs-md)/1 var(--ed-sans); white-space: nowrap; }
-#editor .ed-stage :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext) svg.i { width: 16px; height: 16px; margin: 0; }
-#editor .ed-stage :is(.ed-zoom, .ed-speed) { box-sizing: border-box; height: 36px; margin: 0; flex: none; }
-#editor .ed-stage :is(.ed-zoom, .ed-speed) button { height: 100%; min-width: 36px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+#editor :is(.ed-stage, .rc-stage) :is(.ed-tool, .ed-silence, .ed-chip, .ed-keep, .ed-gonext) svg.i { width: 16px; height: 16px; margin: 0; }
+#editor :is(.ed-stage, .rc-stage) :is(.ed-zoom, .ed-speed) { box-sizing: border-box; height: 36px; margin: 0; flex: none; }
+#editor :is(.ed-stage, .rc-stage) :is(.ed-zoom, .ed-speed) button { height: 100%; min-width: 36px; font: 600 var(--fs-md)/1 var(--ed-sans); }
 #editor .ed-speed button[aria-pressed="true"] { color: var(--ed-accent-text); }
 #editor .ed-stage .ed-hbtn { width: 36px; padding: 0; border: 1px solid var(--ed-line); background: var(--ed-panel2); color: var(--ed-muted); cursor: pointer; }
 #editor .ed-hbtn:hover, #editor .ed-hbtn.open { color: var(--ed-fg); border-color: var(--ed-accent); }
@@ -2390,7 +2390,7 @@
 .rc-prog i { display: block; height: 100%; width: 0; background: var(--ed-accent-grad); border-radius: inherit; transition: width .4s; }
 /* finds · player · text */
 .rc-cols > .rc-resize { right: calc(var(--rc-side) - 1px); }
-.rc-cols { --rc-side: 350px; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) var(--rc-side); grid-template-rows: minmax(0, 1fr); gap: 14px; }
+.rc-cols { --rc-side: 372px; position: relative; flex: 1; min-height: 0; display: grid; grid-template-columns: 232px minmax(0, 1fr) var(--rc-side); grid-template-rows: minmax(0, 1fr); gap: 14px; }
 .rc .ed-cap { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; flex: none; }
 .rc .ed-cap b { font: 600 var(--fs-xs) var(--ed-mono); letter-spacing: 0; color: var(--ed-muted); white-space: nowrap; }
 .rc-list { padding: 12px 6px 12px 12px; gap: 10px; }
@@ -2414,15 +2414,14 @@
 .rc-head h2 { margin: 0; min-width: 0; font-size: var(--fs-xl); font-weight: 800; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rc-head .ed-sbtn { flex: none; height: 30px; padding: 0 12px; font: 600 var(--fs-md)/1 var(--ed-sans); }
 .rc-head .ed-hscore { flex: none; } .rc-head #rcOpen { flex: none; height: 30px; padding: 0 11px; } .rc-head #rcOpen svg.i { width: 16px; height: 16px; margin: 0; }
-.rc-stage .ed-tr { margin: -4px 0 0; }
 .rc-ct > .tr { display: block; min-width: 0; } .rc-ct :is(u, i) { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-decoration: none; }
 .rc-ct i { margin-top: 2px; font: 400 italic var(--fs-xs)/1.3 var(--ed-sans); color: var(--ed-muted); }
-.rc-stage .ed-why { margin: -4px 0 0; -webkit-line-clamp: 2; }
 .rc-stage .ed-screen { flex: 1 1 auto; min-height: 140px; width: 100%; aspect-ratio: auto; cursor: pointer; }
 .rc-stage .ed-screen video { position: absolute; inset: 0; object-fit: contain; }
 .rc-stage .ed-controls { border-bottom: 0; padding-bottom: 0; }
 #edRc .ed-controls > * { flex-shrink: 0; }
-.rc-drop { border-radius: var(--r-pill); }
+#editor .rc-drop { box-sizing: border-box; height: 36px; padding: 0 13px; font: 600 var(--fs-md)/1 var(--ed-sans); }
+.rc-stage .ed-sub { margin-top: -4px; }
 .rc-track { position: relative; height: 72px; touch-action: none; cursor: pointer; user-select: none; }
 .rc-track canvas { position: absolute; inset: 0 0 20px; width: 100%; height: 52px; }
 .rc-sel { position: absolute; top: 0; height: 52px; box-sizing: border-box; border: solid var(--ed-accent); border-width: 1.5px 0; pointer-events: none; }
@@ -2433,23 +2432,6 @@
 .rc-sel [data-h="end"] { right: -9px; border-radius: 0 var(--r-sm) var(--r-sm) 0; }
 .rc-ph { position: absolute; top: -2px; height: 56px; width: 2px; margin-left: -1px; background: var(--ed-fg); border-radius: 1px; pointer-events: none; }
 .rc-t0, .rc-t1 { position: absolute; bottom: 0; transform: translateX(-50%); font: 500 var(--fs-xs) var(--ed-mono); color: var(--ed-accent-text); pointer-events: none; }
-.rc-text { padding: 14px 8px 14px 16px; gap: 10px; }
-.rc-text .ed-cap { padding-right: 8px; }
-.rc-words { min-height: 0; overflow: auto; padding-right: 8px; font-size: var(--fs-lg); line-height: 1.7; outline-offset: -2px; }
-.rc-words > div { margin: 0 0 14px; }
-.rc-text { container: rctext / inline-size; }
-.rc-words .ln > em { margin: 2px 0 10px; }
-/* a widened panel: what is said on the left, Ukrainian on the right, as on step 1 */
-@container rctext (min-width: 420px) { .rc-words .ln { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 8px; } .rc-words .ln > em { margin: 3px 0 0; } }
-.rc-words .out { color: var(--ed-faint); }
-.rc-words .in { border-left: 3px solid var(--ed-accent); padding-left: 14px; }
-.rc-words .in span { cursor: pointer; border-radius: var(--r-sm); }
-.rc-words .in span:hover { background: var(--ed-accent-soft); }
-.rc-words em { display: block; font-style: normal; font-size: var(--fs-md); line-height: 1.45; color: var(--ed-accent-text); }
-.rc-words .out em { color: inherit; font-style: italic; }
-.rc-trbar .ed-btn { white-space: normal; text-align: left; }
-.rc-trbar { display: flex; flex-wrap: wrap; min-width: 0; align-items: center; justify-content: space-between; gap: 8px; flex: none; padding-right: 8px; min-height: 30px; }
-.rc-words .now { background: var(--ed-accent); color: var(--ed-accent-ink); }
 
 @media (min-width: 761px) and (max-width: 1400px) { .rc-cols { --rc-side: 270px; grid-template-columns: 200px minmax(0, 1fr) var(--rc-side); gap: 10px; } .rc-cols > .rc-resize { right: calc(var(--rc-side) - 3px); } .rc-stage { padding-inline: 14px; } }
 @media (min-width: 761px) and (max-height: 820px) {
@@ -2467,7 +2449,7 @@
   .rc-cols { grid-template-columns: 190px minmax(0, 1fr); grid-template-rows: auto auto; }
   .rc-stage .ed-screen { flex: none; aspect-ratio: 16 / 9; }
   .rc-list { contain: size; }
-  .rc-text { grid-column: 1 / -1; max-height: 340px; }
+  .rc-text { grid-column: 1 / -1; }
 }
 @media (max-width: 760px) {
   .rc-cols { grid-template-columns: minmax(0, 1fr); }
@@ -2483,7 +2465,7 @@
 @media (max-width: 760px) { #editor .ed-mode button { padding: 8px 2px; } .ed-mode .ed-ill { display: none; } .ed-mode b { font-size: var(--fs-xs); } .ed-mode em { display: none; } .ed-mode { min-width: 0; flex: 1; } }
 @media (min-width: 761px) and (max-width: 1400px) { .rc-stage .ed-controls { gap: 8px; } .rc-stage .ed-speed { margin-left: 0; } .rc-stage .ed-speed button { min-width: 30px; padding: 0 6px; } }
 @media (min-width: 1101px) and (max-width: 1250px) { .rc-cols { --rc-side: 230px; grid-template-columns: 180px minmax(0, 1fr) var(--rc-side); } }
-@container rcstage (max-width: 600px) { .rc-head #rcOpen span { display: none; } .rc-head #rcOpen { width: 34px; padding: 0; } }
+@container rcstage (max-width: 600px) { .rc-head :is(#rcOpen, .ed-hscore) span { display: none; } .rc-head #rcOpen { width: 34px; padding: 0; } }
 @media (min-width: 1401px) { @container rcstage (max-width: 590px) { .rc-stage .ed-speed { display: none; } } }
 @container rcstage (max-width: 520px) { .rc-stage .ed-speed { display: none; } } /* the two answers matter more than the speed */
 .rc-words, #edTabText .ed-w { overflow-wrap: anywhere; } /* «Єссссс…» as one 60-letter word */

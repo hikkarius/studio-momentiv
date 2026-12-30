@@ -725,6 +725,13 @@ const Editor = (() => {
     }
   }
 
+  /** The translated text with its button; the same on step 1 (id = "ed") and step 3 ("rc"). */
+  const trBody = (lines, busy, id) => (lines
+    ? `<label class="ed-trshow"><input type="checkbox" id="${id}TrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
+      `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
+    : "") + `<button type="button" class="ed-btn sm" id="${id}TrLines"${busy ? " disabled" : ""}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+    `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+
   /** «🌐 Переклад»: the title in Ukrainian under the clip title, and the spoken lines in the «Текст кліпу» tab. */
   function renderTranslation() {
     const c = clip();
@@ -737,11 +744,7 @@ const Editor = (() => {
         (st.tr.note ? ` <span class="ed-small">${esc(st.tr.note)}</span>` : "");
     const lines = st.tr.clips[String(c.clip_index)];
     body.hidden = false;
-    body.innerHTML = (lines
-      ? `<label class="ed-trshow"><input type="checkbox" id="edTrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
-        `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
-      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${off}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
-      `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+    body.innerHTML = trBody(lines, busy, "ed");
     markTrLine(video().currentTime);
   }
 
@@ -749,16 +752,18 @@ const Editor = (() => {
   function markTrLine(t) {
     const c = clip();
     const lines = (st.tr.foreign && c && st.tr.clips[String(c.clip_index)]) || [];
-    const i = lines.findIndex((l) => t >= l.start && t < l.end);
-    const over = $("edTrOver");
+    markRows(lines, t, "ed", video(), $("edTabText"));
+  }
+  /** id = "ed" / "rc", the player and the scrolled pane of that step. */
+  function markRows(lines, t, id, v, pane) {
+    const i = lines.findIndex((l) => t >= l.start && t < l.end), over = $(`${id}TrOver`);
     over.hidden = !trShow || i < 0;
     over.textContent = over.hidden ? "" : lines[i].uk;
-    const rows = $("edTrText").querySelectorAll(".ed-trl");
-    const row = rows[i];
+    const rows = $(`${id}TrText`).querySelectorAll(".ed-trl"), row = rows[i];
     if (row && row.classList.contains("now")) return;
     rows.forEach((r) => r.classList.toggle("now", r === row));
-    if (!row || video().paused) return;
-    const pane = $("edTabText"), p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (!row || v.paused) return;
+    const p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
     if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - (p.height - r.height) / 2;
   }
 
@@ -2114,6 +2119,9 @@ const Editor = (() => {
       }
       closePop();
     });
+    showPop(pop, x, y);
+  }
+  function showPop(pop, x, y) {
     $("editor").appendChild(pop);
     st.pop = pop;
     placePop(pop, x, y);
@@ -2599,6 +2607,7 @@ const Editor = (() => {
   /** Step 3: the same states for a find. The pick goes to onPick(status); null closes the menu. */
   function findMenu(onPick, btn = null, at = null) {
     closeStatusMenu();
+    closePop();
     if (!onPick) return;
     const m = $("edStatusMenu");
     st.menuPick = onPick; st.menuAt = at; st.menuSwap = false; st.menuBtn = btn;
@@ -3254,17 +3263,19 @@ const Editor = (() => {
 
   // ─── Open / close ──────────────────────────────────────────────────────────
   document.addEventListener("click", (e) => {
-    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, .ed-trt");
+    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, #edTrText .ed-trt");
     if (!b) return;
     if (b.id === "edTrTitles") runTranslate(null);
     else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index, false, !!st.tr.clips[String(c.clip_index)]); } // «↻ Перекласти ще раз» asks anew
     else seek(Number(b.dataset.t));
   });
   document.addEventListener("change", (e) => {
-    if (e.target.id !== "edTrShow") return;
+    if (e.target.id !== "edTrShow" && e.target.id !== "rcTrShow") return;
     trShow = e.target.checked;
     try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
+    document.querySelectorAll("#edTrShow, #rcTrShow").forEach((x) => { x.checked = trShow; }); // one switch for both steps
     markTrLine(video().currentTime);
+    Recheck.mark();
   });
 
   /** Step 3 made a clip out of a find (or took it back): the clips of steps 1 and 2 are read again, nothing is reopened. */
@@ -3456,7 +3467,7 @@ const Editor = (() => {
     wireSideResize($("rcResize"), document.querySelector("#edRc .rc-text"), "--rc-side", "studio-rc-side", 230, (w) => w - document.querySelector("#edRc .rc-list").offsetWidth - 28 - 450); // the video and its buttons need 450
     Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips,
       openClip: (idx) => { const i = st.clips.findIndex((c) => c.clip_index === idx); if (i < 0) return; st.reselect = false; setMode("table"); select(i); },
-      backHere: () => setMode("rc"), menu: findMenu });
+      backHere: () => setMode("rc"), menu: findMenu, showPop, closePop, trBody, markRows });
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
