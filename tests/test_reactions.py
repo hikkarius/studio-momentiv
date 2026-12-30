@@ -68,9 +68,65 @@ def test_fetch_chat_keeps_only_times(tmp_path, monkeypatch):
                 f.write(json.dumps({"replayChatItemAction": {"videoOffsetTimeMsec": str(ms)}}) + "\n")
     monkeypatch.setattr(subprocess, "run", fake_run)
     dest = tmp_path / "p" / "chat.json"
-    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 2
+    assert reactions.fetch_chat("https://www.youtube.com/watch?v=1", str(dest)) == 2
     assert reactions.load_chat(str(dest)) == [1.0, 2.0]
     assert reactions.load_chat(str(tmp_path / "none.json")) == []
+
+
+def test_twitch_vod_id():
+    for url in ("https://www.twitch.tv/videos/2971413318?t=1h2m", "https://m.twitch.tv/videos/2971413318",
+                "https://www.twitch.tv/someone/v/2971413318", "https://player.twitch.tv/?video=v2971413318&parent=x"):
+        assert reactions.twitch_vod_id(url) == "2971413318", url
+    for url in ("https://www.twitch.tv/someone", "https://clips.twitch.tv/Abc123", "https://nottwitch.tv/videos/1",
+                "https://www.youtube.com/watch?v=1"):
+        assert reactions.twitch_vod_id(url) == "", url
+
+
+class FakeTwitch:
+    """A 25-minute recording: a message every 2 s and 130 at once at 700 s; 50 a page, like the real API."""
+    def __init__(self, cursor_ok=True, broken=False):
+        times = sorted([t for t in range(0, 1500, 2)] + [700] * 130)
+        self.all = [(f"id{i}", t) for i, t in enumerate(times)]
+        self.cursor_ok, self.broken = cursor_ok, broken
+
+    def __call__(self, body):
+        if isinstance(body, dict):
+            return {"data": {"video": {"lengthSeconds": 1500}}}
+        v = body[0]["variables"]
+        if self.broken or ("cursor" in v and not self.cursor_ok):
+            return [{"errors": [{"message": "failed integrity check"}], "data": {"video": None}}]
+        at = int(v["cursor"]) + 1 if "cursor" in v else next((i for i, m in enumerate(self.all) if m[1] >= v["contentOffsetSeconds"]), len(self.all))
+        page = self.all[at:at + 50]
+        return [{"data": {"video": {"comments": {
+            "edges": [{"cursor": str(at + k), "node": {"id": i, "contentOffsetSeconds": t}} for k, (i, t) in enumerate(page)],
+            "pageInfo": {"hasNextPage": at + 50 < len(self.all)}}}}}]
+
+
+def test_twitch_chat_every_message_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("yt-dlp has no Twitch chat"))
+    fake = FakeTwitch()
+    monkeypatch.setattr(reactions, "_twitch_post", fake)
+    dest = tmp_path / "chat.json"
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == len(fake.all)
+    assert reactions.load_chat(str(dest)) == [float(t) for _, t in fake.all]
+    assert [t for t, _ in reactions.chat_spikes(reactions.load_chat(str(dest)))] == [700.0]
+
+
+def test_twitch_chat_goes_on_by_time_when_the_cursor_is_refused(monkeypatch):
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(cursor_ok=False))
+    times = reactions.twitch_chat_times("1")
+    assert set(times) == set(float(t) for t in range(0, 1500, 2))  # no second is lost (one crowded second may lose messages)
+
+
+def test_twitch_chat_failure_never_stops_the_download(tmp_path, monkeypatch):
+    dest = tmp_path / "chat.json"
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(broken=True))
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 0
+
+    def no_network(body):
+        raise OSError("offline")
+    monkeypatch.setattr(reactions, "_twitch_post", no_network)
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 0 and not dest.exists()
 
 
 def test_mark_segments_marks_copies_only():
