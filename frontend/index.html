@@ -1240,6 +1240,27 @@
                       <button type="button" data-v="twitch" title="Плашка Twitch" aria-label="Плашка Twitch"><span class="nk-twitch">nick</span></button><button type="button" data-v="neon" title="Неон" aria-label="Неон"><span class="nk-neon">NICK</span></button><button type="button" data-v="pill" title="Біла пігулка" aria-label="Біла пігулка"><span class="nk-pill">nick</span></button><button type="button" data-v="bold" title="Жирний з тінню" aria-label="Жирний з тінню"><span class="nk-bold">NICK</span></button><button type="button" data-v="tape" title="Стрічка" aria-label="Стрічка"><span class="nk-tape">NICK</span></button>
                     </div>
                   </div>
+                  <div class="vx-setcard">
+                    <div class="vx-hd"><b>Чат</b></div>
+                    <div class="vx-lay" id="vxChat" role="group" aria-label="Чат стріму на кліпі">
+                      <button type="button" data-v=""><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Без</button>
+                      <button type="button" data-v="strip" title="Чат біжить унизу гри, як на Twitch"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s><s class="ln" style="top:60%;width:62%"></s><s class="ln" style="top:71%;width:46%"></s><s class="ln" style="top:82%;width:56%"></s></i>Стрічка</button>
+                      <button type="button" data-v="replies" title="Найцікавіші повідомлення картками, кожне у свою секунду"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s><s class="ln cd" style="top:42%;width:58%"></s><s class="ln cd" style="top:62%;left:auto;right:3px;width:54%"></s></i>Репліки</button>
+                    </div>
+                    <div class="vx-chat" id="vxChatMore" hidden>
+                      <div class="vx-r vx-camr" id="vxChatHave"><span>Стрім</span><span class="vx-camst" id="vxChatSt" role="status"></span>
+                        <button type="button" class="ed-btn sm" id="vxChatOther">Інше посилання</button></div>
+                      <div id="vxChatAsk" hidden>
+                        <div class="vx-r"><label for="vxChatUrl">Стрім</label><input type="text" id="vxChatUrl" maxlength="500" placeholder="посилання на запис стріму" autocomplete="off" spellcheck="false">
+                          <button type="button" class="ed-btn sm" id="vxChatFind">Знайти чат</button></div>
+                        <p class="vx-hint">Twitch або YouTube. Місце твого відео у стрімі студія знайде сама.</p>
+                      </div>
+                      <p class="vx-hint vx-warn" id="vxChatErr" role="alert" hidden></p>
+                      <div class="vx-r" id="vxChatPosRow" hidden><label for="vxChatPos">Висота</label><input type="range" id="vxChatPos" min="0" max="80" step="1"><button type="button" class="ed-btn sm vx-ico" id="vxChatPosReset" title="Поставити саме" aria-label="Висота чату як спочатку" disabled>↺</button></div>
+                      <div class="vx-swr" id="vxChatPicks" hidden><span id="vxChatPicksN"></span><button type="button" class="ed-btn sm" id="vxChatAuto" title="Повернути репліки, які вибрала студія">↺ Вибір студії</button></div>
+                      <div class="vx-chatlist" id="vxChatList" hidden></div>
+                    </div>
+                  </div>
                 </div>
                 <div class="vx-setcard vx-crop" id="vxCrop">
                   <div class="vx-swr"><span><b>Обрізати краї</b><small id="vxCropSt"></small></span>
@@ -1695,6 +1716,7 @@
   <script src="/js/vx/focus.js"></script>
   <script src="/js/vx/fonts.js"></script>
   <script src="/js/vx/stream.js"></script>
+  <script src="/js/vx/chat.js"></script>
   <script src="/js/vx/seconds.js"></script>
   <script src="/js/vx/fx.js"></script>
   <script src="/js/vx/music.js"></script>

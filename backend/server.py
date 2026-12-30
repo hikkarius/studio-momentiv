@@ -34,10 +34,12 @@ import ban_risk
 import music
 import name_fixer
 import active_speaker
+import chat_plate
 import pauses
 import profanity
 import subtitles_generator
 import reactions
+import stream_chat
 import streamer
 import subtitle_cleaner
 import timings
@@ -2020,6 +2022,9 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
         proj = proj or db.get_project(project_id)
         if proj:
             key += _stream_key(_stream_info(project_id, proj))
+        if opts.get("chat"):
+            shown = _chat_items(project_id, clip, opts)
+            key += "c" + hashlib.sha1(json.dumps([CHAT_LOOK, shown], sort_keys=True).encode()).hexdigest()[:6]
     return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4"
 
 
@@ -2058,6 +2063,8 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
                    job: Optional["prepare.Job"]) -> tuple[str, str]:
     opts = _clip_vertical_opts(project_id, clip)
     subs, title_only = _text_kind(opts, subs, title_only)
+    if opts["frame"] == "stream" and opts.get("chat"):
+        _read_chat(project_id, clip)  # the clip may have been stretched past what was read
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
     mutes_now = _clip_mutes(clip)
@@ -2128,6 +2135,13 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
         ass = vertical_render.build_ass([], duration, "none", part_label=clip["part_label"])
     if layout.kind == "stream":
         ass = streamer.nick_ass(ass, layout.stream)  # the streamer's nick is drawn even without subtitles
+    chat_now = None
+    if layout.kind == "stream" and opts.get("chat"):
+        hook_at = (opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos") or 9.9) if opts["hook"] else None
+        cap_at = vertical_render.caption_pos(opts, layout) if opts["style"] != "none" else None
+        mode = opts["chat"]["mode"]
+        chat_now = {"mode": mode, "items": _chat_items(project_id, clip, opts),
+                    "y": chat_plate.place(mode, layout.stream, cap_at, hook_at, opts["chat"].get("y"))}
     music_now = None
     if music.active(opts.get("music")):
         track = music.resolve(opts["music"]["track"], _music_dir())
@@ -2148,7 +2162,7 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
                                                 has_nvenc=caps.has_nvenc, cuts_rel=cuts_rel or None, fx=fx, plate_pic=plate_pic,
                                                 mute_filter=_mute_filter(clip, cuts), music=music_now, crop=opts.get("crop"),
                                                 seams_rel=[(x - clip["start_sec"], y - clip["start_sec"]) for x, y in db.seam_cuts(clip)] or None,
-                                                task=task, job=job)
+                                                task=task, job=job, chat=chat_now)
     # Old renders of this clip with other settings are no longer reachable.
     for old in vdir.glob(f"{_file_prefix(clip)}_*_{'s' if subs else 't' if title_only else 'n'}.mp4"):
         if old != path:
@@ -2372,6 +2386,139 @@ def _change_stream_info(project_id: str, info: Dict[str, Any], payload: StreamCa
         info["use"] = payload.use
     streamer.save_info(str(_stream_path(project_id)), info)
     return info
+
+
+# ─── The stream's chat on a clip (stream_chat.py, chat_plate.py) ──────────────
+
+CHAT_LOOK = 1        # the look of the chat in the finished file: a new number makes new files for clips with a chat
+CHAT_BEFORE = 20.0   # «Стрічка» starts with the last rows from before the clip
+CHAT_MARGIN = 60.0   # read a bit more than the clip, so that moving its edges needs no new reading
+
+
+def _chat_path(project_id: str) -> Path:
+    return _stream_path(project_id).with_name("stream_chat.json")
+
+
+def _chat_window(data: Dict[str, Any], clip: Dict[str, Any]) -> tuple[float, float]:
+    shift = float(data.get("shift") or 0)
+    return max(0.0, shift + float(clip["start_sec"]) - CHAT_BEFORE), max(1.0, shift + float(clip["end_sec"]))
+
+
+def _read_chat(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]:
+    """The kept chat with this clip's part in it, read from the site when it is not there yet."""
+    path = _chat_path(project_id)
+    with _get_slice_path_lock(str(path)):
+        data = stream_chat.load(path)
+        if not data.get("link"):
+            return data
+        a, b = _chat_window(data, clip)
+        if stream_chat.messages_between(data, a, b) is None:
+            try:
+                messages, span = stream_chat.read_window(data["link"], a - CHAT_MARGIN, b + CHAT_MARGIN)
+            except stream_chat.ChatError as e:
+                raise HTTPException(status_code=502, detail=str(e))
+            stream_chat.add(data, messages, span)
+            stream_chat.save(path, data)
+        return data
+
+
+def _chat_messages(project_id: str, clip: Dict[str, Any], data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """What the clip may show: {"id", "t" (second of the clip), "at" (of the finished one, pauses out), "nick", "text",
+    "strip", "reply"}; the rows before the clip have a negative time."""
+    a, b = _chat_window(data, clip)
+    start, shift = float(clip["start_sec"]), float(data.get("shift") or 0)
+    cuts_rel = pauses.relative(_clip_cuts(clip), start)
+    out = []
+    for m in stream_chat.clean(stream_chat.messages_between(data, a, b) or [], data.get("lang")):
+        t = round(m["t"] - shift - start, 2)
+        at = t if t < 0 else pauses.map_time(t, cuts_rel)
+        look = chat_plate.layout(m) if at is not None else None
+        if look:
+            out.append({"id": m["id"], "t": t, "at": round(at, 3), "nick": m["nick"], "text": m["text"], **look})
+    return out
+
+
+def _chat_items(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The messages the clip's mode draws: a thinned «Стрічка», or the ticked «Репліки»."""
+    chat = opts["chat"]
+    found = _chat_messages(project_id, clip, stream_chat.load_cached(_chat_path(project_id)))
+    if chat["mode"] == "strip":
+        return [{"id": m["id"], "at": m["at"], "strip": m["strip"]} for m in chat_plate.thin(found)]
+    picks = chat.get("picks")
+    if picks is None:
+        picks = _chat_picks(clip, found)
+    return [{"id": m["id"], "at": m["at"], "reply": m["reply"]} for m in found if m["id"] in set(picks) and m["t"] >= 0]
+
+
+def _chat_picks(clip: Dict[str, Any], found: List[Dict[str, Any]]) -> List[str]:
+    length = float(clip["end_sec"]) - float(clip["start_sec"]) - pauses.removed(_clip_cuts(clip))
+    return stream_chat.pick_replies([{**m, "t": m["at"]} for m in found if m["t"] >= 0], length)
+
+
+def _chat_public(project_id: str, clip: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
+    if not data.get("link"):
+        own = db.get_project_source_url(project_id)  # downloaded by a link: its chat needs no other one
+        return {"link": "", "suggest": own if stream_chat.parse_link(own) else "", "messages": [], "picks": []}
+    found = _chat_messages(project_id, clip, data)
+    in_strip = {m["id"] for m in chat_plate.thin(found)}
+    return {"link": data.get("url") or "", "suggest": "", "messages": [{**m, "thin": m["id"] in in_strip} for m in found], "picks": _chat_picks(clip, found),
+            "read": stream_chat.messages_between(data, *_chat_window(data, clip)) is not None}
+
+
+class StreamChatRequest(BaseModel):
+    url: str = Field(default="", max_length=500)
+
+
+@app.get("/api/projects/{project_id}/clips/{clip_index}/stream-chat")
+def get_stream_chat(project_id: str, clip_index: int, part: int = 0):
+    """Messages of the stream during this clip, laid out for the phone."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    clip = _part_clip(proj, clip, part)
+    return _chat_public(project_id, clip, _read_chat(project_id, clip))
+
+
+@app.put("/api/projects/{project_id}/clips/{clip_index}/stream-chat")
+def set_stream_chat(project_id: str, clip_index: int, payload: StreamChatRequest):
+    """The recording the video was cut from. Its chat goes on the clips of the whole video."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    link = stream_chat.parse_link(payload.url)
+    if not link:
+        raise HTTPException(status_code=400, detail="Потрібне посилання на запис стріму: twitch.tv/videos/… або відео на YouTube.")
+    with activity.running("chat", "Шукаю чат стріму", project_id=project_id):
+        try:
+            data: Dict[str, Any] = {"url": payload.url.strip(), "link": link, "shift": _chat_shift(project_id, proj, link), "ranges": [], "messages": []}
+            a, b = _chat_window(data, clip)
+            messages, span = stream_chat.read_window(link, a - CHAT_MARGIN, b + CHAT_MARGIN)
+        except stream_chat.ChatError as e:
+            raise HTTPException(status_code=422, detail=str(e))
+    if not messages:
+        near = " у цій частині" if link["kind"] == "twitch" else ""
+        raise HTTPException(status_code=422, detail=f"У записі{near} немає повідомлень чату.")
+    stream_chat.add(data, messages, span)
+    cached = load_transcript_cache(proj["source_path"], any_model=True)
+    data["lang"] = cached[2] if cached else ""  # whose swear words are left out of the chat
+    path = _chat_path(project_id)
+    with _get_slice_path_lock(str(path)):
+        stream_chat.save(path, data)
+    return _chat_public(project_id, clip, data)
+
+
+def _chat_shift(project_id: str, proj: Dict[str, Any], link: Dict[str, Any]) -> float:
+    """Which second of the recording is second 0 of the file."""
+    own = stream_chat.parse_link(db.get_project_source_url(project_id))
+    if own and (own["kind"], own["id"]) == (link["kind"], link["id"]):
+        return 0.0
+    length = float(proj.get("duration") or 0)
+    info = stream_chat.source_info(link)
+    if info.get("duration") and length and abs(info["duration"] - length) <= max(3.0, 0.002 * length):
+        return 0.0  # the whole recording
+    if link["at"]:
+        return float(link["at"])  # «t=» of the link: the author says where the file starts
+    if not info:
+        raise stream_chat.ChatError("Запис стріму не відкривається. Можливо, його вже видалено.")
+    if not os.path.exists(proj["source_path"]):
+        raise stream_chat.ChatError("Вихідне відео не знайдено на диску.")
+    return stream_chat.find_shift(proj["source_path"], length, info)
 
 
 def _people_samples(faces: Dict[str, Any]) -> List[Any]:

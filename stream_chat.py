@@ -4,7 +4,9 @@ stream_chat.py — real chat messages of a stream on its 9:16 clips («Кадр�
   parse_link(url)             — a Twitch / YouTube recording and the second its link points to;
   read_window(link, a, b)     — messages of the recording between two seconds (Twitch: only these pages, YouTube: whole chat);
   clean(messages, lang)       — without commands, links, bots and swearing: what may be shown at all;
-  pick_replies(messages, …)   — the messages «Репліки» starts with (the author changes them with ticks).
+  pick_replies(messages, …)   — the messages «Репліки» starts with (the author changes them with ticks);
+  source_info(url)            — length and sound of the recording (yt-dlp, nothing is downloaded);
+  find_shift(…)               — where in the recording the author's file starts, by the sound of a few short pieces.
 
 A message is {"id", "t" (second of the stream), "nick", "color" ("RRGGBB"), "text"}. The chat of a video is kept in
 web_output/<id>/stream_chat.json together with the link and the «shift»: which second of the stream is second 0 of the file.
@@ -13,9 +15,15 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import re
+import subprocess
+import sys
 import tempfile
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
@@ -119,7 +127,7 @@ def clean(messages: Sequence[Dict[str, Any]], lang: Any = "") -> List[Dict[str, 
         text = m["text"]
         if not text or text.startswith("!") or m["nick"].lower() in BOTS or re.search(r"https?://|www\.|\b[\w-]+\.(?:com|tv|gg|net|ua|me)\b", text, re.I):
             continue
-        if any(profanity.classify(w, code) == "swear" for w in [*text.split(), m["nick"]] for code in {profanity.short_lang(lang), "uk", "en"}):
+        if any(profanity.classify(w, code) == "swear" for w in [*text.split(), m["nick"]] for code in {profanity.short_lang(lang), "uk", "ru", "en"}):
             continue
         out.append(m)
     return out
@@ -182,3 +190,170 @@ def add(data: Dict[str, Any], messages: Sequence[Dict[str, Any]], span: Sequence
     known.update({m["id"]: m for m in messages})
     data["messages"] = sorted(known.values(), key=lambda m: m["t"])
     data["ranges"] = [*(data.get("ranges") or []), list(span)]
+
+
+@lru_cache(maxsize=4)
+def _load_at(path: str, stamp: Tuple[int, int]) -> Dict[str, Any]:
+    return load(Path(path))
+
+
+def load_cached(path: Path) -> Dict[str, Any]:
+    """load() for reading only: a long stream's chat is megabytes and is asked for with every clip of the list."""
+    try:
+        s = os.stat(path)
+    except OSError:
+        return {}
+    return _load_at(str(path), (s.st_mtime_ns, s.st_size))
+
+
+def save(path: Path, data: Dict[str, Any]) -> None:
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+# ─── Where the author's file lies in the recording ────────────────────────────
+
+SR, HOP, WIN = 16000, 160, 512
+FPS = SR / HOP                 # sound fingerprints a second
+PIECE = 15                     # seconds of the recording heard at a time
+SAME = 0.3                     # likeness of the same sound; other sound gives about 0.1
+FIND_TIMEOUT = 240
+
+
+class ChatError(Exception):
+    """Says in human words why there is no chat."""
+
+
+def source_info(link: Dict[str, Any], timeout: int = 90) -> Dict[str, Any]:
+    """{"duration", "url" of the sound, "headers"} of the recording; {} when the site does not tell."""
+    page = f"https://www.twitch.tv/videos/{link['id']}" if link["kind"] == "twitch" else f"https://www.youtube.com/watch?v={link['id']}"
+    cmd = [sys.executable, "-m", "yt_dlp", "-f", "ba[abr<=100]/ba/wa/w", "--no-playlist", "--skip-download", "-j", "--", page]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=True, timeout=timeout,
+                           env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
+        info = json.loads(next(ln for ln in reversed(r.stdout.splitlines()) if ln.startswith("{")))
+    except Exception as e:
+        log.warning(f"Stream recording not readable: {str(getattr(e, 'stderr', '') or e)[-300:]}")
+        return {}
+    return {"duration": float(info.get("duration") or 0), "url": info.get("url") or "", "headers": info.get("http_headers") or {}}
+
+
+def _prints(pcm: Any) -> Any:
+    """Sound → how each of 16 bands changes, 100 times a second (loudness and compression do not matter)."""
+    import numpy as np
+    x = np.frombuffer(pcm, "<i2").astype(np.float32)
+    n = (len(x) - WIN) // HOP
+    if n < 2:
+        return np.zeros((0, 16), np.float32)
+    idx = np.arange(WIN)[None] + HOP * np.arange(n)[:, None]
+    power = np.abs(np.fft.rfft(x[idx] * np.hanning(WIN).astype(np.float32))) ** 2
+    edges = np.geomspace(6, 200, 17).astype(int)
+    bands = np.log(np.stack([power[:, a:b].sum(1) for a, b in zip(edges, edges[1:])], 1) + 1e3)
+    return np.diff(bands, axis=0).astype(np.float32)
+
+
+def file_prints(source: str) -> Any:
+    """Fingerprints of the whole file, read minute by minute."""
+    import numpy as np
+    cmd = ["ffmpeg", "-v", "error", "-i", source, "-map", "0:a:0", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"]
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    timer = threading.Timer(600, proc.kill)
+    timer.start()
+    out, tail = [], b""
+    try:
+        while True:
+            block = proc.stdout.read(2 * SR * 60)
+            if not block:
+                break
+            data = tail + block
+            n = (len(data) // 2 - WIN) // HOP
+            if n < 2:
+                tail = data
+                continue
+            out.append(_prints(data[:2 * (n * HOP + WIN)]))
+            tail = data[2 * (n - 1) * HOP:]
+    finally:
+        timer.cancel()
+        proc.kill()
+        proc.wait(timeout=30)
+        proc.stdout.close()
+    return np.concatenate(out) if out else np.zeros((0, 16), np.float32)
+
+
+def match(whole: Any, piece: Any) -> Tuple[float, float]:
+    """(second of `whole` where `piece` sounds, likeness 0..1)."""
+    import numpy as np
+    m = len(piece)
+    if m < 200 or len(whole) < m:
+        return 0.0, 0.0
+    piece = piece - piece.mean(0)
+    size = 1 << (len(whole) + m - 1).bit_length()
+    num = np.zeros(len(whole) - m + 1, np.float64)
+    for b in range(whole.shape[1]):
+        num += np.fft.irfft(np.fft.rfft(whole[:, b], size) * np.conj(np.fft.rfft(piece[:, b], size)), size)[:len(num)]
+    energy = np.concatenate([[0.0], np.cumsum((whole.astype(np.float64) ** 2).sum(1))])
+    own = energy[m:] - energy[:-m]
+    like = num / np.sqrt(np.maximum(own, 0.05 * np.median(own) + 1e-6) * float((piece ** 2).sum()) + 1e-6)
+    i = int(like.argmax())
+    return i / FPS, float(like[i])
+
+
+def _listen(info: Dict[str, Any], at: float) -> bytes:
+    head = "".join(f"{k}: {v}\r\n" for k, v in (info.get("headers") or {}).items())
+    cmd = ["ffmpeg", "-v", "error", *(["-headers", head] if head else []), "-ss", f"{at:.2f}", "-t", str(PIECE), "-i", info["url"],
+           "-map", "0:a:0", "-ac", "1", "-ar", str(SR), "-f", "s16le", "-"]
+    try:
+        return subprocess.run(cmd, capture_output=True, timeout=40).stdout
+    except (subprocess.TimeoutExpired, OSError) as e:
+        log.warning(f"Piece of the stream at {at:.0f} s not heard: {e}")
+        return b""
+
+
+def find_shift(source: str, length: float, info: Dict[str, Any], timeout: float = FIND_TIMEOUT) -> float:
+    """The second of the recording where the file starts. The recording is heard in short pieces, set so that at least two
+    fall inside the file wherever it was cut out. Raises ChatError when it is not found or the file was edited."""
+    total = info.get("duration") or 0
+    if not info.get("url") or not total or length < 3 * PIECE:
+        raise ChatError("Не вдалося послухати запис стріму.")
+    whole = file_prints(source)
+    if not len(whole):
+        raise ChatError("У файлі немає звуку, тож місце у стрімі не знайти.")
+    step = max(PIECE, (length - PIECE) / 2 - 1)
+    spots = [step / 2 + k * step for k in range(int(total / step) + 1) if step / 2 + k * step < total - PIECE]
+    spots = spots[::2] + spots[1::2]  # every place is passed once with half the pieces first
+    deadline = time.monotonic() + timeout
+    lock, found = threading.Lock(), []
+    heard = [0]
+
+    def hear(at: float) -> Optional[float]:
+        if found or time.monotonic() > deadline:
+            return None
+        pcm = _listen(info, at)
+        with lock:
+            heard[0] += bool(pcm)
+        t, like = match(whole, _prints(pcm)) if pcm else (0.0, 0.0)
+        return at - t if like >= SAME else None
+
+    with ThreadPoolExecutor(4) as pool:
+        for shift in pool.map(hear, spots):
+            if shift is not None:
+                found.append(shift)
+    if not found:
+        raise ChatError("Не вдалося послухати запис стріму." if not heard[0] else "Цього відео в записі стріму не знайшов.")
+    shift = found[0]
+    # the same shift must hold in other places of the file, else pieces were cut out of it
+    agree = missed = 0
+    for part in (0.1, 0.5, 0.88):
+        at = shift + part * length
+        if not 0 <= at <= total - PIECE:
+            continue
+        t, like = match(whole, _prints(_listen(info, at)))
+        if like >= SAME:
+            agree += abs(at - t - shift) <= 1.5
+            missed += abs(at - t - shift) > 1.5
+        else:
+            missed += 1
+    if missed >= max(1, agree):
+        raise ChatError("Файл змонтований: частини стріму в ньому стоять не поспіль, тож чат не ляже на свої місця.")
+    return round(shift, 2)

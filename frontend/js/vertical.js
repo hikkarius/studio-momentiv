@@ -53,7 +53,7 @@ const Vertical = (() => {
   // «Заголовок» never the subtitles'. tests/test_vertical_tabs.py checks every saved key has exactly one owner;
   // tests/e2e/test_tab_isolation.py changes each tab's controls and checks nothing else moved.
   const TAB_KEYS = {
-    frame: ["frame", "focus", "halves", "swap", "solo", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "crop"],
+    frame: ["frame", "focus", "halves", "swap", "solo", "seg_frames", "fit", "bg", "stream_look", "stream_cam", "chat", "crop"],
     style: ["style", "pos", "size", "color", "text", "round", "stroke", "font", "caps", "ital", "under", "light", "preset", "plate_bg", "edits"],
     hook: ["hook", "hook_text", "hook_style", "hook_size", "hook_full", "hook_sec", "hook_round", "hook_stroke", "hook_pos", "hook_font", "hook_caps", "hook_ital",
       "hook_under", "hook_light", "hook_preset", "hook_lh", "hook_color", "hook_fg", "hook_plate"],
@@ -1172,6 +1172,7 @@ const Vertical = (() => {
       const sc = sceneAt(t);
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
       else drawStream(g, v, sc ? scenePlan(sc) : curSp(), W, H);
+      drawChat(g, W, t);
     } else if (lay.kind === "split" && lay.split.length === 2) {
       lay.split.forEach(([cx0, cy0, hf0], k) => {
         const [ddx, ddy, dz] = st.half[halfKey(lay, k)] || [0, 0, 1];  // a drag in progress, over what the server planned
@@ -1611,6 +1612,7 @@ const Vertical = (() => {
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
   let cropOf, pix, renderCrop, wireCrop;  // «Обрізка джерела»: frontend/js/vx/crop.js
   let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag;
+  let drawChat, renderChat, wireChat;  // «Чат» on a stream clip: frontend/js/vx/chat.js
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
@@ -2138,6 +2140,9 @@ const Vertical = (() => {
     Object.assign(K, { renderFont, wireFont });
     ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
     Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag });
+    ({ drawChat, renderChat, wireChat } = VxParts.chat(K));
+    Object.assign(K, { renderChat });
+    wireChat();
     ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose } = VxParts.seconds(K));
     Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose });
     wireSideResize();

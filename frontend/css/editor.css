@@ -2322,3 +2322,18 @@
   .vx-screen > .vx-safebar { left: 0; width: 80px; }
   .vx-arrow.prev { left: calc(50% - 100cqh * 9 / 32 - 36px); } .vx-arrow.next { right: calc(50% - 100cqh * 9 / 32 - 36px); }
 }
+
+/* «Кадр» → «Стрім» → «Чат» */
+.vx-lay .m .ln { position: absolute; left: 3px; height: 2.5px; border-radius: 2px; background: var(--white); }
+.vx-lay .m .ln.cd { height: 6px; border-radius: 3px; }
+.vx-chat { display: grid; gap: 10px; margin-top: 12px; }
+.vx-chat [hidden], .vx-chat[hidden] { display: none; }
+.vx-chat #vxChatAsk { display: grid; gap: 6px; }
+.vx-r > input#vxChatUrl { flex: 1; min-width: 0; font: inherit; font-size: var(--fs-md); color: var(--ed-fg); background: var(--ed-sunk); border: 1px solid var(--ed-line); border-radius: var(--r-md); padding: 6px 11px; }
+.vx-chatlist { max-height: 236px; overflow-y: auto; overscroll-behavior: contain; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-sunk); }
+.vx-chatlist label { display: flex; align-items: baseline; gap: 9px; padding: 6px 10px; font-size: var(--fs-sm); line-height: 1.35; cursor: pointer; }
+.vx-chatlist label:hover { background: var(--ed-panel); }
+.vx-chatlist input { flex: none; align-self: center; margin: 0; accent-color: var(--ed-accent); }
+.vx-chatlist time { flex: none; width: 46px; color: var(--ed-muted); font-variant-numeric: tabular-nums; }
+.vx-chatlist span { min-width: 0; overflow-wrap: anywhere; color: var(--ed-muted); }
+.vx-chatlist b { color: var(--ed-fg); font-weight: 600; }

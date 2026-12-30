@@ -2267,8 +2267,10 @@ STILL_FORMAT = "scale=out_color_matrix=bt709:out_range=tv,format=yuva420p"
 
 def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str], fonts_rel: str,
                  framed: bool = False, fx: Optional[Dict[str, Any]] = None,
-                 plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None) -> str:
-    """emoji: {"t0", "t1", "fade"} of the title's emoji layer (input #1, see emoji_plate); the plate picture is then input #2.
+                 plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None,
+                 chat: Optional[Dict[str, Any]] = None) -> str:
+    """chat: {"idx": ffmpeg input, "y"} of the stream chat (chat_plate.frames), under the subtitles.
+    emoji: {"t0", "t1", "fade"} of the title's emoji layer (input #1, see emoji_plate); the plate picture is then input #2.
     filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
     framed: the 9:16 picture of a «track» or «mix» layout is already made, piece by piece (segment_frames)."""
     even = _even
@@ -2301,6 +2303,9 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
     if effects:
         chain += ";" + effects
         cur = "fxo"
+    if chat:
+        chain += f";[{chat['idx']}:v]format=rgba,{STILL_FORMAT}[cht];[{cur}][cht]overlay=0:{int(chat['y'])}:format=yuv420:eof_action=repeat[wch]"
+        cur = "wch"
     last = "pv" if plate_pic else "v"
     after_ass = "ev" if emoji else last
     if ass_name:
@@ -2575,9 +2580,10 @@ def render_vertical(
     seams_rel: Optional[Sequence[Tuple[float, float]]] = None,
     task: Any = None,
     job: Any = None,
+    chat: Optional[Dict[str, Any]] = None,
 ) -> str:
     """
-    Renders one vertical clip. task: the backend.activity.Task that shows the percent (ffmpeg writes it to a file). seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
+    Renders one vertical clip. chat: the stream chat on the finished clip's timeline (see chat_plate.frames). task: the backend.activity.Task that shows the percent (ffmpeg writes it to a file). seams_rel: the clip-relative gaps of a glued clip (already in cuts_rel): the video inside them is not decoded. crop: «Обрізка джерела» (normalize_crop): the frame is trimmed first and the layout,
     planned on the trimmed frame, works on the rest. music: «Музика» settings (music.normalize) plus "path" of the track, mixed under the speech. mute_filter: ffmpeg audio filter that silences swear words (finished-clip timeline). fx: «Унікалізація» effects (see fx_graph); plate_pic: {"path", ...plate_overlay fields}. Writes to a temp file and renames, so a half-written file is never served.
     cuts_rel: clip-relative pauses to take out («Прибрати паузи»); layout and subtitles must already be
     on the cut timeline (see pauses.map_time).
@@ -2615,8 +2621,14 @@ def render_vertical(
                              "start": spec["t0"], "end": spec["t1"]}
         fonts_rel = os.path.relpath(FONTS_DIR, work).replace("\\", "/")
         prepare_bg(layout, work)
-        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
         dur = max(0.5, end - start)
+        chat_pic = None
+        if chat:
+            import chat_plate
+            chat_pic = chat_plate.frames(chat, max(0.5, dur - sum(b - a for a, b in cuts_rel or [])), work)
+            if chat_pic:  # its input goes after the emoji, the plate and the music
+                chat_pic["idx"] = 1 + int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music))
+        fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, fx=fx, plate_pic=plate_pic, emoji=emoji_pic, chat=chat_pic)
         amap = ["-map", "0:a?"]
         filters = [fc]
         final_dur = dur
@@ -2631,7 +2643,7 @@ def render_vertical(
             if layout.kind in ("track", "mix"):
                 # crop each piece before joining: the camera stays in step with the jump cuts
                 frame, marks = segment_frames(layout, segs, src_w, src_h, fps)
-                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, framed=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic)
+                fc = video_filter(layout, src_w, src_h, ass_name, fonts_rel, framed=True, fx=fx, plate_pic=plate_pic, emoji=emoji_pic, chat=chat_pic)
             # smooth joins first, the plain jump if this ffmpeg refuses them
             filters = list(dict.fromkeys(pauses.concat_filter(segs, audio, smooth=s, frame=frame, marks=marks, fps=fps) + ";"
                                          + fc.replace("[0:v]", "[cv]") for s in (pauses.SMOOTH, 0)))
@@ -2645,7 +2657,7 @@ def render_vertical(
         if glued:
             # the picture / plate / music inputs keep the numbers video_filter gives them (1, 2, ...): the stretches after
             # the first one come after them
-            n_extra = int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music))
+            n_extra = int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music)) + int(bool(chat_pic))
             head = seam_prefix(stretches, gaps, full_w, full_h, audio, pauses.source_fps(source),
                                [0] + [n_extra + k for k in range(1, len(stretches))])
             filters = [head + f.replace("[0:v]", "[sv]").replace("[0:a]", "[sa]") for f in filters]
@@ -2679,6 +2691,8 @@ def render_vertical(
                 fc += ";" + music_mod.graph(music, m_idx, final_dur, speech)
                 extra += music_mod.input_args(music, Path(music["path"]))
                 amap_now, af = ["-map", "[aout]"], []
+            if chat_pic:
+                extra += ["-f", "concat", "-safe", "0", "-i", str((work / chat_pic["list"]).resolve())]
             def inputs(hw, extra):
                 if not glued:
                     return [*hw, "-ss", f"{start:.3f}", "-t", f"{dur + pauses.READ_MARGIN:.3f}", "-i", os.path.abspath(source), *extra]
@@ -2831,6 +2845,19 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
 
 
 
+def normalize_chat(raw: Any) -> Optional[Dict[str, Any]]:
+    """«Стрім» → «Чат»: {"mode": strip | replies, "y": top in % (missing = by itself), "picks": ids of the replies the
+    author ticked (missing = the studio's own choice)}; None = no chat."""
+    if not isinstance(raw, dict) or raw.get("mode") not in ("strip", "replies"):
+        return None
+    o: Dict[str, Any] = {"mode": raw["mode"]}
+    if isinstance(raw.get("y"), (int, float)) and not isinstance(raw.get("y"), bool) and math.isfinite(raw["y"]):
+        o["y"] = round(min(90.0, max(0.0, float(raw["y"]))), 1)
+    if isinstance(raw.get("picks"), list):
+        o["picks"] = [p for p in raw["picks"][:60] if isinstance(p, str) and 0 < len(p) <= 120]
+    return o
+
+
 def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Cleans user-provided vertical options (unknown values fall back to defaults)."""
     o = dict(DEFAULT_OPTS)
@@ -2945,6 +2972,9 @@ def normalize_opts(raw: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     crop = normalize_crop(raw.get("crop"))
     if crop:
         o["crop"] = crop
+    chat = normalize_chat(raw.get("chat"))
+    if chat:
+        o["chat"] = chat
     mus = music_mod.normalize(raw.get("music"))
     if mus:
         o["music"] = mus
