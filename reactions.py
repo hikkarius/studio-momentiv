@@ -242,17 +242,22 @@ def twitch_chat_times(vod: str, timeout: int = 300, stop: Optional[threading.Eve
     return times
 
 
+def ytdlp_chat_files(url: str, folder: str, timeout: int) -> List[Path]:
+    """The chat replay of a YouTube stream as yt-dlp saves it, in `folder`."""
+    cmd = [sys.executable, "-m", "yt_dlp", "--skip-download", "--write-subs", "--sub-langs", "live_chat",
+           "--no-playlist", "-o", os.path.join(folder, "chat.%(ext)s"), "--", url]
+    try:
+        subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
+                       env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
+    except Exception as e:
+        log.warning(f"Chat replay download skipped: {e}")
+    return sorted(Path(folder).glob("chat*.json"))
+
+
 def _ytdlp_chat_times(url: str, timeout: int) -> List[float]:
+    times: List[float] = []
     with tempfile.TemporaryDirectory(prefix="chat_") as tmp:
-        cmd = [sys.executable, "-m", "yt_dlp", "--skip-download", "--write-subs", "--sub-langs", "live_chat,rechat",
-               "--no-playlist", "-o", os.path.join(tmp, "chat.%(ext)s"), "--", url]
-        try:
-            subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=timeout,
-                           env={**os.environ, "PYTHONIOENCODING": "utf-8", "PYTHONUTF8": "1"})
-        except Exception as e:
-            log.warning(f"Chat replay download skipped: {e}")
-        times: List[float] = []
-        for f in Path(tmp).glob("chat*.json"):
+        for f in ytdlp_chat_files(url, tmp, timeout):
             try:
                 times += chat_times_from_file(str(f))
             except Exception as e:
