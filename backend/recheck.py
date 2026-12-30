@@ -2,7 +2,7 @@
 recheck.py — step 3 «Доперевірка»: one more Gemini look at the parts of the talk that have no clip.
 
 The finds live in their own table (`recheck_finds`) and never touch the clips of steps 1 and 2 until the author
-presses «В роботі»: only then a find becomes an ordinary clip.
+gives them a status («В роботі», «Виконано») or opens them on the table: only then a find becomes an ordinary clip.
 """
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ import time
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 import timings
+import translation
 from ai_selector import GeminiIncompleteError, analyze_and_find_clips, extend_to_payoff, validate_clips
 from backend import db, job_runner
 from clip_refiner import refine_clips
@@ -30,6 +31,8 @@ MIN_SPEECH_CHARS = 120    # nor does a hole with almost no words
 SEC_PER_FIND = 240.0      # ask for about one find per 4 free minutes
 MIN_FINDS, MAX_FINDS = 3, 12
 MAX_OVERLAP = 0.15        # a find may touch an existing clip by at most this share of the shorter one
+TR_PAD = 8.0              # seconds around a find that are translated too: what was said just before and after
+TR_BATCH = 80             # lines and titles translated in one request
 _WINDOWS_FILE = "gemini_recheck.json"
 
 _write_lock = threading.Lock()
@@ -141,8 +144,42 @@ def drop(project_id: str, find_id: int) -> Optional[Dict[str, Any]]:
     return get_find(project_id, find_id)
 
 
-def take(project_id: str, find_id: int) -> Optional[Dict[str, Any]]:
-    """The find becomes an ordinary clip «В роботі». Pressed twice, it stays one clip."""
+def _set_data(conn: Any, row: Any, **fields: Any) -> None:
+    try:
+        data = json.loads(row["data"] or "{}")
+    except ValueError:
+        data = {}
+    conn.execute("UPDATE recheck_finds SET data = ? WHERE id = ?", (json.dumps({**data, **fields}, ensure_ascii=False), row["id"]))
+
+
+def translate(project_id: str, lang: str, segments: List[Dict[str, Any]], find_id: Optional[int] = None) -> None:
+    """
+    Ukrainian hint for the finds: `uk` = {title, lines: [{start, end, text, uk}]}. All finds without one go together,
+    so a whole search costs one or two requests; find_id = this find again (its edges were moved past the translated lines).
+    """
+    todo = [f for f in waiting_finds(project_id) if (f["id"] == find_id if find_id is not None else not f.get("uk"))]
+    batches: List[List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]] = []
+    size = TR_BATCH
+    for f in todo:
+        lines = translation.clip_lines(segments, float(f["start_sec"]) - TR_PAD, float(f["end_sec"]) + TR_PAD)
+        if size + 1 + len(lines) > TR_BATCH:
+            batches.append([])
+            size = 0
+        batches[-1].append((f, lines))
+        size += 1 + len(lines)
+    for batch in batches:
+        texts = [t for f, lines in batch for t in (str(f.get("title") or ""), *(ln["text"] for ln in lines))]
+        got = iter(translation.translate_texts(texts, lang, "назви моментів відео й репліки з них (кожен пункт — окрема назва або репліка)"))
+        with _write_lock, db.get_db() as conn:
+            for f, lines in batch:
+                uk = {"title": next(got), "lines": [{**ln, "uk": next(got)} for ln in lines]}
+                row = conn.execute("SELECT id, data FROM recheck_finds WHERE id = ?", (f["id"],)).fetchone()
+                if row:
+                    _set_data(conn, row, uk=uk)
+
+
+def take(project_id: str, find_id: int, status: str = "keep") -> Optional[Dict[str, Any]]:
+    """The find becomes an ordinary clip with this status ('' = «Нове»). Pressed twice, it stays one clip."""
     with _write_lock, db.get_db() as conn:
         r = conn.execute("SELECT * FROM recheck_finds WHERE project_id = ? AND id = ?", (project_id, find_id)).fetchone()
         if not r:
@@ -155,10 +192,11 @@ def take(project_id: str, find_id: int) -> Optional[Dict[str, Any]]:
         conn.execute(
             "INSERT INTO candidate_clips (id, project_id, clip_index, start_sec, end_sec, duration, virality_score, title, "
             "hook_text, reason, caption, hashtags, signals, is_selected, review_status, reserve, found_start_sec, found_end_sec) "
-            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 'keep', 0, ?, ?)",
+            "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, 0, ?, ?)",
             (f"{project_id}_clip_{idx}", project_id, idx, start, end, round(end - start, 2), int(f["score"]), f.get("title") or "",
              f.get("hook_text") or "", f.get("reason") or "", f.get("caption") or "",
-             json.dumps(f.get("hashtags") or [], ensure_ascii=False), json.dumps(f.get("signals") or []), start, end))
+             json.dumps(f.get("hashtags") or [], ensure_ascii=False), json.dumps(f.get("signals") or []), status, start, end))
+        _set_data(conn, r, taken_as=status)
         conn.execute("UPDATE recheck_finds SET state = 'take', clip_index = ? WHERE id = ?", (idx, find_id))
     return get_find(project_id, find_id)
 
@@ -176,7 +214,7 @@ def undo(project_id: str, find_id: int) -> Tuple[Optional[Dict[str, Any]], bool]
             c = conn.execute("SELECT * FROM candidate_clips WHERE project_id = ? AND clip_index = ?",
                              (project_id, r["clip_index"])).fetchone()
             if c is not None:
-                untouched = (c["review_status"] == "keep" and c["start_sec"] == r["start_sec"] and c["end_sec"] == r["end_sec"]
+                untouched = (c["review_status"] == _row(r).get("taken_as", "keep") and c["start_sec"] == r["start_sec"] and c["end_sec"] == r["end_sec"]
                              and all((c[k] or empty) == empty for k, empty in (
                                  ("vertical_opts", "{}"), ("cuts", "[]"), ("splits", "[]"), ("removed", "[]"),
                                  ("mutes", "[]"), ("downloads", "{}")))

@@ -1,16 +1,21 @@
 /**
  * recheck.js — step 3 «Доперевірка»: Gemini looks once more at the places of the talk without a clip (backend/recheck.py).
  * The strip at the top is the whole video: grey = there are clips already, gold with a number = a find, white frame = the open one.
- * Below: the finds (best first), the player with a small wave and gold brackets, and the text. «В роботі» makes an ordinary clip,
- * «Не беру» hides the find for good, «Повернути» / Ctrl+Z takes the last answer back.
+ * Below: the finds (best first), the player with a small wave and gold brackets, and the text. A status («В роботі», «Виконано») or
+ * «На монтажний стіл» makes an ordinary clip, «Не беру» hides the find for good, «Повернути» / Ctrl+Z takes the last answer back.
+ * A foreign video gets a Ukrainian hint for every find (title and lines), asked for once, all finds in one request.
  */
 const Recheck = (() => {
   const $ = (id) => document.getElementById(id);
   const MIN_LEN = 3, MAX_LEN = 180, SNAP = 0.6;
-  let E = null;               // what the editor lends: st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips
+  let E = null;               // what the editor lends: st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips, openClip, backHere, menu
   let project = null, finds = [], cur = -1, job = null, shown = false;
   let words = [], levels = null, view = { lo: 0, hi: 1 }, drag = null, saving = Promise.resolve(), busy = false;
   let timer = 0, seq = 0;
+  const TR_SHOW = "studio-rc-tr";
+  let trShow = true, trBusy = false, trNote = "", trRest = "";
+  const trAsked = new Set();  // finds already asked about on this page: a limit is not hit again and again by itself
+  try { trShow = localStorage.getItem(TR_SHOW) !== "0"; } catch (_) { /* no storage */ }
   const log = [];             // answers given here, for Ctrl+Z: [{ id, project }]
 
   const video = () => $("rcVideo");
@@ -25,7 +30,7 @@ const Recheck = (() => {
   function load(p) {
     const same = project && project.id === p.id;
     project = p;
-    if (!same) { finds = []; cur = -1; job = null; log.length = 0; words = []; levels = null; }
+    if (!same) { finds = []; cur = -1; job = null; log.length = 0; words = []; levels = null; trNote = ""; }
     badge();
     refresh();
   }
@@ -96,6 +101,7 @@ const Recheck = (() => {
     again.querySelector("span").textContent = running() ? `Шукаю… ${Math.round((job.progress || 0) * 100)}% · Зупинити` : "Шукати ще";
     renderCards();
     openFind();
+    autoTranslate();
   }
 
   function renderStart() {
@@ -135,9 +141,9 @@ const Recheck = (() => {
   function renderCards() {
     const L = $("rcList"), focused = L.contains(document.activeElement);
     $("rcCount").textContent = finds.length;
-    L.innerHTML = finds.map((f, i) => `<li><button type="button" class="rc-card" data-i="${i}" aria-current="${i === cur}" title="${E.esc(f.title)}">
+    L.innerHTML = finds.map((f, i) => `<li><button type="button" class="rc-card" data-i="${i}" aria-current="${i === cur}" title="${E.esc([f.title, ukTitle(f)].filter(Boolean).join("\n"))}">
         <span class="rc-im"><img src="${url(`/${f.id}/thumbnail`)}?s=${Math.round(f.start_sec * 10)}" alt="" loading="lazy" draggable="false"><em>${i + 1}</em><small>${dur(f)}</small></span>
-        <span class="rc-ct"><span>${E.esc(f.title)}</span><b>★ ${E.esc(f.score)}</b></span></button></li>`).join("");
+        <span class="rc-ct">${ukTitle(f) ? `<span class="tr"><u>${E.esc(f.title)}</u><i>${E.esc(ukTitle(f))}</i></span>` : `<span>${E.esc(f.title)}</span>`}<b>★ ${E.esc(f.score)}</b></span></button></li>`).join("");
     L.querySelectorAll("img").forEach((im) => im.addEventListener("error", () => { im.style.visibility = "hidden"; }, { once: true }));
     const on = L.querySelector('[aria-current="true"]');
     if (on) { if (focused) on.focus({ preventScroll: true }); reveal(on); }
@@ -149,6 +155,45 @@ const Recheck = (() => {
     if (b.left < a.left) L.scrollLeft += b.left - a.left - 4; else if (b.right > a.right) L.scrollLeft += b.right - a.right + 4;
   }
 
+  // ─── Ukrainian hint (foreign videos only; the clip itself stays as is) ─────
+  const foreign = () => !!E.st.tr?.foreign;
+  const ukTitle = (f) => (foreign() && trShow && f.uk?.title) || "";
+  function renderTr() {
+    const f = find(), box = $("rcTr"), on = foreign() && trShow;
+    $("rcTrBar").hidden = !foreign();
+    $("rcTrShow").checked = trShow;
+    box.hidden = !on || !f;
+    if (box.hidden) return;
+    box.innerHTML = f.uk ? `<span class="ed-tr-l">🌐 Українською:</span> ${E.esc(f.uk.title)}`
+      : trBusy ? "🌐 Перекладаю…"
+      : `<button type="button" class="ed-btn sm" data-tr="all">🌐 Перекласти українською</button>${trNote ? ` <span class="ed-small">${E.esc(trNote)}</span>` : ""}`;
+  }
+  /** Finds without a hint are asked about by themselves, all together, once. */
+  function autoTranslate() {
+    if (!shown || !foreign() || !trShow || trBusy || running()) return;
+    const fresh = finds.filter((f) => !f.uk && !trAsked.has(f.id));
+    if (fresh.length) translate();
+  }
+  const edges = (f) => `${f.id}:${f.start_sec}:${f.end_sec}`;
+  async function translate(findId = null) {
+    if (trBusy) return;
+    const id = project.id;
+    finds.forEach((f) => trAsked.add(f.id));
+    trBusy = true; trNote = "";
+    renderTr(); renderWords();
+    try {
+      await saving;
+      const d = await E.api(url("/translate"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(findId == null ? {} : { find_id: findId }) });
+      if (project && project.id === id) finds.forEach((f) => { const n = d.finds.find((x) => x.id === f.id); if (n?.uk) f.uk = n.uk; if (n && f.id === findId) trRest = edges(n); }); // «Перекласти решту» is not offered twice for the same edges; only the hint: an edge may be under the hand
+    } catch (err) {
+      if (project && project.id === id) { trNote = err.message; if (findId != null) E.toast(err.message, true); }
+    }
+    trBusy = false;
+    if (!project || !shown || !finds.length) return;
+    renderCards(); renderTr(); renderWords();
+    autoTranslate(); // another video or new finds came while this one was on its way
+  }
+
   let openId = null;
   /** The middle and the right column for the open find. Called on every render, so it does the heavy part only for a new one. */
   function openFind() {
@@ -158,6 +203,7 @@ const Recheck = (() => {
     $("rcTitle").textContent = f.title;
     $("rcScore").textContent = `★ ${f.score}`;
     $("rcWhy").innerHTML = f.reason ? `<b>Чому:</b> ${E.esc(f.reason)}` : "";
+    renderTr();
     ensureVideo();
     if (openId === f.id) { drawTrack(); return; }
     openId = f.id;
@@ -194,9 +240,21 @@ const Recheck = (() => {
     const f = find(), W = $("rcWords");
     $("rcSpan").textContent = `${E.fmtS(f.start_sec)} – ${E.fmtS(f.end_sec)}`;
     const near = words.map((w, j) => ({ w, j })).filter(({ w }) => w.end > f.start_sec - 15 && w.start < f.end_sec + 20);
-    const part = (t, cls) => { const x = near.filter(({ w }) => t(w)); return x.length ? `<p class="${cls}">${x.map(({ w, j }) => `<span data-j="${j}">${E.esc(w.word)}</span>`).join(" ")}</p>` : ""; };
-    const before = (w) => w.start < f.start_sec - 0.05, after = (w) => w.start >= f.end_sec;
-    W.innerHTML = part(before, "out") + part((w) => !before(w) && !after(w), "in") + part(after, "out");
+    const before = (w) => w.start < f.start_sec - 0.05, after = (w) => w.start >= f.end_sec, inside = (w) => !before(w) && !after(w);
+    const lines = foreign() && trShow ? f.uk?.lines || [] : [];
+    const lineOf = (w) => { const m = (w.start + w.end) / 2; return lines.findIndex((l) => m >= l.start && m <= l.end); };
+    const rows = near.map((x) => ({ ...x, l: lines.length ? lineOf(x.w) : -1 }));
+    const mine = new Set(rows.filter((x) => inside(x.w)).map((x) => x.l)); // a line across an edge is translated once, inside
+    const span = (x) => `<span data-j="${x.j}">${E.esc(x.w.word)}</span>`;
+    const part = (t, cls) => {
+      const x = rows.filter(({ w }) => t(w)), runs = [];
+      x.forEach((it) => { const last = runs[runs.length - 1]; if (last && last[0].l === it.l) last.push(it); else runs.push([it]); });
+      return x.length ? `<p class="${cls}">${runs.map((run) => { const uk = run[0].l >= 0 && (cls === "in" || !mine.has(run[0].l)) ? lines[run[0].l].uk : ""; return run.map(span).join(" ") + (uk ? `<em>${E.esc(uk)}</em>` : ""); }).join(" ")}</p>` : "";
+    };
+    W.innerHTML = part(before, "out") + part(inside, "in") + part(after, "out");
+    $("rcTrMore").hidden = !lines.length || trRest === edges(f) || !rows.some((x) => x.l < 0 && inside(x.w)); // the edges went past what is translated
+    $("rcTrMore").disabled = trBusy;
+    $("rcTrMore").textContent = trBusy ? "Перекладаю…" : "Перекласти решту";
     const mid = W.querySelector(".in");
     if (scroll && mid) W.scrollTop = Math.max(0, mid.offsetTop - W.offsetTop - 70);
   }
@@ -358,8 +416,10 @@ const Recheck = (() => {
     renderLine(); renderCards(); openFind();
   }
 
-  async function answer(kind) {
-    const f = find();
+  const TAKEN = { "": "На монтажному столі", keep: "Взято: кліп чекає «В роботі»", done: "Кліп на полиці «Виконані»" };
+  /** «Не беру» hides the find; a status makes it a clip. `go` = and open that clip on step 1. */
+  async function answer(status, go = false) {
+    const f = find(), taken = status !== "drop";
     if (!f || busy) return;
     busy = true;
     seq++; // a list asked for before this answer must not bring the find back
@@ -367,15 +427,19 @@ const Recheck = (() => {
     const id = project.id, i = cur;
     try {
       await saving; // the clip gets the edges on the screen
-      await post(`/${f.id}/${kind}`);
+      const d = await E.api(url(`/${f.id}/${taken ? "take" : "drop"}`), taken ? { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status }) } : { method: "POST" });
       if (!project || project.id !== id) return;
       const entry = { id: f.id, project: id };
       log.push(entry);
       finds = finds.filter((x) => x.id !== f.id);
       cur = Math.min(i, finds.length - 1);
-      if (kind === "take") await E.reloadClips();
+      if (taken) await E.reloadClips();
       render();
-      E.toastUndo(kind === "take" ? "Взято: кліп чекає «В роботі»" : "Знахідку сховано", () => undo(entry));
+      const clip = d.find.clip_index;
+      if (go) {
+        E.openClip(clip);
+        E.toastUndo(TAKEN[""], () => { E.backHere(); undo(entry); }, "↶ Назад у знахідки");
+      } else E.toastUndo(taken ? TAKEN[status] : "Знахідку сховано", () => undo(entry), undefined, taken ? ["Відкрити", () => E.openClip(clip)] : null);
     } catch (err) { E.toast("Не вдалося: " + err.message, true); } finally { busy = false; if (running()) refresh(); }
   }
 
@@ -400,6 +464,7 @@ const Recheck = (() => {
   /** Keys while step 3 is open. */
   function key(e, ownsKey) {
     const t = e.target;
+    if (e.key === "Escape") { E.menu(null); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.code === "KeyZ") { e.preventDefault(); undo(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) || (t.closest && t.closest(".theme-menu"))) return;
     if (!finds.length || ownsKey(t, e.key)) return;
@@ -410,7 +475,8 @@ const Recheck = (() => {
     else if (k === "ArrowLeft") { e.preventDefault(); seek(video().currentTime - 2); }
     else if (k === "ArrowRight") { e.preventDefault(); seek(video().currentTime + 2); }
     else if (e.repeat) return; // a held key must not answer for the next finds too
-    else if (/^[yYнН]$/.test(k)) answer("take");
+    else if (/^[yYнН]$/.test(k)) answer("keep");
+    else if (/^[uUгГ]$/.test(k)) answer("done");
     else if (/^[nNтТ]$/.test(k)) answer("drop");
   }
 
@@ -449,7 +515,25 @@ const Recheck = (() => {
     $("rcScreen").addEventListener("click", toggle);
     $("rcPlay").addEventListener("click", toggle);
     $("rcSpeed").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) speed(Number(b.dataset.r)); });
-    $("rcTake").addEventListener("click", () => answer("take"));
+    $("rcTake").addEventListener("click", () => answer("keep"));
+    $("rcOpen").addEventListener("click", () => answer("", true));
+    const menu = (btn, at) => E.menu((s) => { if (s) answer(s); }, btn, at);
+    $("rcStatus").addEventListener("click", (e) => { e.stopPropagation(); if ($("rcStatus").getAttribute("aria-expanded") === "true") E.menu(null); else menu($("rcStatus")); });
+    $("rcScreen").addEventListener("contextmenu", (e) => { e.preventDefault(); e.stopPropagation(); menu(null, { x: e.clientX, y: e.clientY }); });
+    $("rcList").addEventListener("contextmenu", (e) => {
+      const b = e.target.closest("[data-i]");
+      if (!b) return;
+      e.preventDefault(); e.stopPropagation();
+      if (Number(b.dataset.i) !== cur) pick(Number(b.dataset.i)); // the menu is about the open find
+      menu(null, { x: e.clientX, y: e.clientY });
+    });
+    $("rcTrShow").addEventListener("change", (e) => {
+      trShow = e.target.checked;
+      try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
+      renderCards(); renderTr(); renderWords(); autoTranslate();
+    });
+    $("rcTr").addEventListener("click", (e) => { if (e.target.closest("[data-tr]")) translate(); });
+    $("rcTrMore").addEventListener("click", () => translate(find().id));
     $("rcDrop").addEventListener("click", () => answer("drop"));
     $("rcGo").addEventListener("click", () => (running() ? cancel() : start()));
     $("rcAgain").addEventListener("click", () => (running() ? cancel() : start()));
@@ -463,5 +547,8 @@ const Recheck = (() => {
     new MutationObserver(() => { if (shown && find()) drawWave(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
 
-  return { init, load, show, hide, close, key, badge, state: () => ({ shown, n: finds.length, cur, job, find: find() }) };
+  /** The editor has learned the language of the video. */
+  function langKnown() { if (shown && finds.length) { renderCards(); renderTr(); renderWords(); autoTranslate(); } }
+
+  return { init, load, show, hide, close, key, badge, langKnown, state: () => ({ shown, n: finds.length, cur, job, find: find() }) };
 })();

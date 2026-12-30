@@ -124,17 +124,19 @@ def test_limit_is_shown_in_words_and_can_be_retried(page, studio, gemini):
 
 
 @pytest.mark.parametrize("w,h", [(1920, 1080), (1440, 900), (1280, 760), (1180, 760), (1110, 700), (1366, 640), (1000, 760), (390, 844)])
-def test_nothing_is_cut_off(page, studio, gemini, w, h):
+def test_nothing_is_cut_off(page, studio, spanish, w, h):
     page.set_viewport_size({"width": w, "height": h})
     _found(page, studio)
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр')")
     d = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
-      const main = document.querySelector('.ed-main'), st = r('.rc-stage'), tr = r('#rcTrack'), take = r('#rcTake'), v = r('#rcScreen');
+      const main = document.querySelector('.ed-main'), st = r('.rc-stage'), tr = r('#rcTrack'), take = r('#rcTake'), open = r('#rcOpen'), title = r('#rcTitle'), v = r('#rcScreen');
       const rail = document.querySelector('.ed-rail'), sp = document.querySelector('#rcSpeed'), last = r('#edMode [data-m=rc]');
       return { rail: rail.scrollHeight - rail.clientHeight, speed: sp.scrollWidth - sp.clientWidth, tab: innerWidth - last.right, wide: document.documentElement.scrollWidth - innerWidth, mainWide: main.scrollWidth - main.clientWidth,
-        track: st.bottom - tr.bottom, take: st.right - take.right, video: v.height, overlap: r('.rc-cols').top - r('.rc-line').bottom,
+        track: st.bottom - tr.bottom, take: st.right - take.right, open: st.right - open.right, title: title.width, video: v.height, overlap: r('.rc-cols').top - r('.rc-line').bottom,
         over: ['.rc-stage'].map((s) => { const e = document.querySelector(s); return e.scrollHeight - e.clientHeight; }) }; }""")
     assert d["rail"] <= 0 and d["speed"] <= 0 and d["tab"] >= 0, d  # three steps fit
     assert d["wide"] <= 0 and d["mainWide"] <= 0, d
+    assert d["open"] >= 0 and d["title"] >= 80, d
     assert d["track"] >= 0 and d["take"] >= 0 and d["video"] >= 130 and d["overlap"] >= 0 and max(d["over"]) <= 0, d
 
 
@@ -143,3 +145,96 @@ def test_a_very_long_word_does_not_widen_the_text(page, studio, gemini):
     wide = page.evaluate("""() => { const box = document.querySelector('.rc-words'); box.textContent = 'Є' + 'с'.repeat(80);
       return box.scrollWidth - box.clientWidth; }""")
     assert wide <= 0
+
+
+@pytest.fixture
+def spanish(gemini, monkeypatch):
+    """The video is in Spanish; `calls` = requests for a translation, calls.fail makes them fail."""
+    import translation
+    from backend import server
+
+    class Calls(list):
+        fail = False
+    calls = Calls()
+    segs = [{"start": float(t), "end": float(t + 5), "text": f"Frase {t}"} for t in range(0, int(VIDEO_SEC) - 5, 5)]
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: (segs, _words(), "es"))
+
+    def fake(items, lang, what, client=None):
+        if calls.fail:
+            raise translation.TranslationError("Ліміт безкоштовного ключа вичерпано.")
+        calls.append(list(items))
+        return [f"Укр {t}" for t in items]
+    monkeypatch.setattr(translation, "translate_texts", fake)
+    server._translation_path(PROJECT_ID).unlink(missing_ok=True)
+    yield calls
+    server._translation_path(PROJECT_ID).unlink(missing_ok=True)
+
+
+def test_foreign_finds_come_with_a_ukrainian_hint(page, studio, spanish):
+    _found(page, studio)
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр Найсильніше')")
+    assert "Укр Frase 105" in page.inner_text("#rcWords .in")
+    assert page.locator(".rc-card i").all_inner_texts() == ["Укр Найсильніше", "Укр Слабше"]
+    n = len(spanish)
+    page.click('#rcPins [data-i="1"]')
+    assert "Укр Слабше" in page.inner_text("#rcTr") and len(spanish) == n  # both came together
+    page.uncheck("#rcTrShow")
+    assert page.locator("#rcTr").is_hidden() and page.locator("#rcWords em").count() == 0
+    page.check("#rcTrShow")
+    page.click("#rcOpen")  # the hint goes along to step 1
+    page.wait_for_function("document.getElementById('edTr').textContent.includes('Укр Слабше')")
+    assert page.errors == []
+
+
+def test_ukrainian_video_has_no_translation(page, studio, gemini):
+    _found(page, studio)
+    assert page.locator("#rcTrBar").is_hidden() and page.locator("#rcTr").is_hidden()
+
+
+def test_no_translation_is_a_calm_line_with_a_button(page, studio, spanish):
+    spanish.fail = True
+    _found(page, studio)
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Ліміт')")
+    assert page.locator("#edToast.err.on").count() == 0
+    spanish.fail = False
+    page.click("#rcTr button")
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр Найсильніше')")
+
+
+def test_status_menu_is_the_one_of_step_1(page, studio, gemini):
+    _found(page, studio)
+    page.click("#rcStatus")
+    menu = page.locator("#edStatusMenu")
+    assert menu.locator("button:visible b").all_inner_texts() == ["Нове", "В роботі", "Виконано", "Не беру"]
+    page.keyboard.press("Escape")
+    assert menu.is_hidden()
+    page.locator('.rc-card[data-i="1"]').click(button="right")  # another card: it opens and the menu is about it
+    assert page.inner_text("#rcTitle") == "Слабше"
+    menu.locator('[data-s="done"]').first.click()
+    page.wait_for_function("Recheck.state().n === 1")
+    assert next(c for c in db.get_candidate_clips(PROJECT_ID) if c["title"] == "Слабше")["review_status"] == "done"
+    page.click("#rcStatus")
+    menu.locator('button[data-s="drop"]').click()
+    page.wait_for_function("Recheck.state().n === 0")
+    assert len(db.get_candidate_clips(PROJECT_ID)) == 5
+    page.click("#edMode [data-m=table]")  # on step 1 the menu is about the clip again
+    page.click("#edStatusT")
+    menu.locator('button[data-s="keep"]').click()
+    page.wait_for_function("document.getElementById('edStep2').textContent === 'в роботі 1'")
+    assert page.errors == []
+
+
+def test_a_find_opens_on_the_table_and_comes_back(page, studio, gemini):
+    _found(page, studio)
+    page.click("#rcOpen")
+    page.wait_for_function("document.getElementById('edClipTitle').textContent === 'Найсильніше'")
+    assert page.locator("#edRc").is_hidden() and page.locator("#edStatusT .ed-sbtn-l").inner_text() == "Нове"
+    page.click("#edToast .ed-toast-undo")
+    page.wait_for_function("Recheck.state().shown && Recheck.state().n === 2")
+    assert len(db.get_candidate_clips(PROJECT_ID)) == 4
+    page.click("#rcTake")
+    page.wait_for_function("Recheck.state().n === 1")
+    page.click("#edToast >> text=Відкрити")
+    page.wait_for_function("document.getElementById('edClipTitle').textContent === 'Найсильніше'")
+    assert page.locator("#edStatusT .ed-sbtn-l").inner_text() == "В роботі"
+    assert page.errors == []

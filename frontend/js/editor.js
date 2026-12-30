@@ -692,6 +692,7 @@ const Editor = (() => {
       if (!st.project || st.project.id !== key) return;
       st.tr = { foreign: !!r.foreign, titles: r.titles || {}, clips: r.clips || {} };
     } catch (e) { Api.note("Translation did not load", e); }
+    Recheck.langKnown();
     renderList();
     renderTranslation();
     // a video opened for the first time (or searched again): all titles in one request, without a click
@@ -2525,8 +2526,15 @@ const Editor = (() => {
     if (typeof Vertical !== "undefined") Vertical.onClip();
   }
 
-  function toastUndo(msg, onUndo) {
-    const t = toastAct(msg, "↶ Повернути", onUndo);
+  /** `more` = [label, action]: one more button before the undo. */
+  function toastUndo(msg, onUndo, label = "↶ Повернути", more = null) {
+    const t = toastAct(msg, label, onUndo);
+    if (more) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ed-toast-undo"; b.textContent = more[0];
+      b.addEventListener("click", () => { t.classList.remove("on", "act"); more[1](); }, { once: true });
+      t.insertBefore(b, t.lastChild);
+    }
     t._h = setTimeout(() => { t.classList.remove("on", "act"); showWide(); }, 5000);
   }
   /** A note with a button; stays until something hides it. */
@@ -2588,6 +2596,21 @@ const Editor = (() => {
     if (at) renderList(); // marks the card under the pointer
     menuItems()[acts ? 0 : Math.max(0, menuItems().findIndex((x) => x.getAttribute("aria-checked") === "true"))].focus({ preventScroll: true });
   }
+  /** Step 3: the same states for a find. The pick goes to onPick(status); null closes the menu. */
+  function findMenu(onPick, btn = null, at = null) {
+    closeStatusMenu();
+    if (!onPick) return;
+    const m = $("edStatusMenu");
+    st.menuPick = onPick; st.menuAt = at; st.menuSwap = false; st.menuBtn = btn;
+    m.querySelectorAll("button[data-s]").forEach((b) => b.setAttribute("aria-checked", String(!b.dataset.s)));
+    DropReason.chips($("edMenuWhy"), null);
+    $("edMenuStates").hidden = false;
+    $("edMenuActs").hidden = $("edMenuMore").hidden = $("edMenuHr").hidden = true;
+    m.hidden = false;
+    placeStatusMenu(btn);
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    menuItems()[0].focus({ preventScroll: true });
+  }
   function placeStatusMenu(btn = st.menuBtn) {
     const m = $("edStatusMenu"), at = st.menuAt;
     const h = m.offsetHeight, w = m.offsetWidth;
@@ -2626,7 +2649,7 @@ const Editor = (() => {
     const back = m.contains(document.activeElement) ? st.menuBtn : null; // Esc or a pick: the keyboard returns to «Статус ▾»
     m.hidden = true;
     const marked = st.menuClip;
-    st.menuClip = null;
+    st.menuClip = st.menuPick = null;
     if (marked && $("edList").querySelector(".ctx")) renderList();
     if (st.menuBtn) { st.menuBtn.setAttribute("aria-expanded", "false"); st.menuBtn = null; }
     if (back && back.isConnected) back.focus({ preventScroll: true });
@@ -3249,6 +3272,13 @@ const Editor = (() => {
     const id = st.project?.id, open = clip()?.clip_index;
     const r = await api(`/api/projects/${pid()}`);
     if (!st.project || st.project.id !== id) return;
+    if (st.tr?.foreign) { // a find comes with its translation
+      try {
+        const t = await api(`/api/projects/${id}/translation`);
+        if (!st.project || st.project.id !== id) return;
+        st.tr = { ...st.tr, titles: t.titles || {}, clips: t.clips || {} };
+      } catch (e) { Api.note("Translation did not load", e); }
+    }
     st.clips = r.clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
     assignNumbers();
     sLog.length = sRedo.length = 0; // their snapshots do not know this clip: Ctrl+Z would delete it
@@ -3425,7 +3455,9 @@ const Editor = (() => {
 
   function init() {
     wireSideResize();
-    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips });
+    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips,
+      openClip: (idx) => { const i = st.clips.findIndex((c) => c.clip_index === idx); if (i < 0) return; st.reselect = false; setMode("table"); select(i); },
+      backHere: () => setMode("rc"), menu: findMenu });
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
@@ -3520,6 +3552,11 @@ const Editor = (() => {
       if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget, clip(), null, id.endsWith("Acts")); }
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
+      if (st.menuPick) { // a find of step 3
+        const b = e.target.closest("button[data-s]"), pickIt = st.menuPick;
+        if (b) { closeStatusMenu(); pickIt(b.dataset.s); }
+        return;
+      }
       const target = st.menuClip || clip();
       if (e.detail > 1 && st.menuSwap) return; // a double click on «Дії з кліпом…» must not hit the action that came under the pointer
       if (e.target.closest("#edPromote")) { promote(target); return; }
