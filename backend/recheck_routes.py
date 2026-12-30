@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import pauses
+from ai_selector import forget_exhausted
 from backend import db, recheck
 from backend.lazy_server import server
 from transcription import load_transcript_cache
@@ -47,6 +48,7 @@ def start_recheck(project_id: str):
     proj = _project(project_id)
     if proj.get("status") == "analyzing":
         raise HTTPException(status_code=409, detail="Відео ще аналізується. Доперевірка запрацює, щойно кліпи будуть готові.")
+    forget_exhausted()  # the person asked to try, so ask Google and not our note
     job = recheck.start(project_id)
     return {"job_id": job["id"], "status": job["status"]}
 

@@ -121,6 +121,18 @@ def test_limit_is_said_and_answered_parts_are_kept(video, monkeypatch):
     assert recheck._load_windows(PID) == {}
 
 
+def test_try_again_asks_google_for_real_after_a_daily_limit(video, monkeypatch, tmp_path):
+    import json
+    import time
+    import ai_selector
+    state = tmp_path / "quota.json"
+    state.write_text(json.dumps({"some-model": time.time() + 3600}), encoding="utf-8")
+    monkeypatch.setattr(ai_selector, "QUOTA_STATE_PATH", state)
+    _gemini(monkeypatch, [])
+    _run()
+    assert "some-model" not in json.loads(state.read_text(encoding="utf-8"))
+
+
 def test_take_makes_one_clip_in_work_and_undo_removes_it(video, monkeypatch):
     _gemini(monkeypatch, [_cand(300, 330)])
     f = _run()["finds"][0]
