@@ -159,6 +159,7 @@ VxParts.stream = (K) => {
     $("vxCamOff").disabled = !camOf();
     renderLook();
     placeBoxes();
+    K.renderChat();
   }
 
   /** Sliders and styling controls show the look in effect (the clip's own or the video's). */
@@ -306,6 +307,7 @@ VxParts.stream = (K) => {
   function afterLook() {
     renderLook();
     renderHist();
+    K.renderChat();
     const sp = curSp();
     if (sp && st.opts.pos == null) { const p = K.lookPos(st.opts)[0]; $("vxPos").value = p; $("vxPosV").value = `${$("vxPos").value}%`; $("vxCap").style.top = `${p}%`; }
     if (sp && st.opts.hook_pos == null) { const hp = sp.hook_pos ?? 9.9; $("vxHookPos").value = hp; $("vxHookPosV").value = `${$("vxHookPos").value}%`; $("vxHook").style.top = `${hp}%`; }

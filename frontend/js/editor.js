@@ -536,6 +536,7 @@ const Editor = (() => {
     b1.classList.toggle("done", allSeen && st.mode === "vx");
     $("edStep1").textContent = allSeen && st.mode === "vx" ? (mini ? `✓ ${kept}` : `✓ в роботі ${kept}`) : (mini ? `${seen}/${st.clips.length}` : `розібрано ${seen} з ${st.clips.length}`);
     $("edStep2").textContent = mini ? String(kept) : `в роботі ${kept}`;
+    Recheck.badge();
   }
 
   function updateScroll() {
@@ -812,7 +813,7 @@ const Editor = (() => {
   /** The address keeps the open video, step and clip (#v=…&s=2&c=5): F5 comes back to the same place. */
   function writeHash(push = false) {
     if (!st.project || $("editor").hidden) return;
-    const p = new URLSearchParams({ v: st.project.id, s: st.mode === "vx" ? "2" : "1" });
+    const p = new URLSearchParams({ v: st.project.id, s: { vx: "2", rc: "3" }[st.mode] || "1" });
     const c = clip();
     if (c) p.set("c", String(c.clip_index));
     const h = "#" + p.toString();
@@ -828,7 +829,7 @@ const Editor = (() => {
   /** Same video, another step or clip (browser «Назад» / «Вперед» inside one video). */
   function go(route) {
     if (!st.project) return;
-    if ((route.mode === "vx") !== (st.mode === "vx")) setMode(route.mode);
+    if (route.mode !== st.mode) setMode(route.mode);
     const i = route.clip == null ? -1 : st.clips.findIndex((c) => c.clip_index === route.clip);
     if (i >= 0 && i !== st.cur) select(i);
   }
@@ -836,14 +837,25 @@ const Editor = (() => {
   /** «✂ Монтажний стіл» or «📱 Вертикальні кліпи»: two screens over the same clip list and player. */
   function setMode(m) {
     DropReason.leave();
-    st.mode = m === "vx" ? "vx" : "table";
-    try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ }
+    FramePeek.stop();
+    const was = st.mode;
+    st.mode = m === "vx" || m === "rc" ? m : "table";
+    if (st.mode !== "rc") { try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ } } // another video never opens on step 3
     document.querySelectorAll("#edMode button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.m === st.mode)));
     const vx = st.mode === "vx";
     document.querySelector("#editor .ed-cols").classList.toggle("vx-mode", vx);
     document.getElementById("editor").classList.toggle("is-vx", vx);
     $("edVx").hidden = !vx;
+    if (st.mode === "rc") {
+      leaveTitle(); flushTrim(); closePop(); closeStatusMenu(); video().pause();
+      Recheck.show();
+      renderProgress();
+      writeHash();
+      return;
+    }
+    Recheck.hide();
     if (st.project) renderList();
+    if (was === "rc" && st.reselect && st.project) { st.reselect = false; select(visible()[0] ?? 0); } // the open clip was taken away by «Повернути»
     if (vx) {
       // step 2 works on the clips «В роботі»: open the first of them unless one is open already
       const list = st.project ? stripClips() : [];
@@ -928,6 +940,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     if (!st.drag && !st.zoomManual) st.zoom = defaultView();
+    FramePeek.again();
     const { lo: vlo, hi: vhi } = st.zoom;
     const lo = vt(vlo), hi = vt(vhi); // the view in real seconds of the video (for what is in sight)
     const T = $("edTrack");
@@ -1010,8 +1023,8 @@ const Editor = (() => {
         }
       });
     }
-    if (!pt || pt.k === 1) h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу"><em>${fmt(c.start_sec)}</em></div>`;
-    if (!pt || pt.k === pt.n) h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу"><em>${fmt(c.end_sec)}</em></div>`;
+    if (!pt || pt.k === 1) h += `<div class="hd" data-h="start" style="left:${p(c.start_sec)}%" title="Тягни: початок кліпу. Alt + ← / →: на одне слово"><em>${fmt(c.start_sec)}</em></div>`;
+    if (!pt || pt.k === pt.n) h += `<div class="hd" data-h="end" style="left:${p(c.end_sec)}%" title="Тягни: кінець кліпу. Alt + ← / →: на одне слово"><em>${fmt(c.end_sec)}</em></div>`;
     if (inParts(c)) {
       const cut = splitOf(c);
       h += `<div class="split" style="left:${p(cut)}%" title="Тягни: де закінчується «Частина 1» і починається «Частина 2»"><em>✂ розріз</em></div>`;
@@ -1716,6 +1729,24 @@ const Editor = (() => {
     }
   }
 
+  /** Alt + ← / →: the edge nearer to the playhead moves by one word; the playhead goes along, so the next press moves the same edge. */
+  function nudgeBound(dir) {
+    const c = clip(), v = video(), pt = partOf(c);
+    if (!c || !st.words.length) return;
+    const now = v.currentTime, start = now - c.start_sec <= c.end_sec - now;
+    if (pt && (start ? pt.k > 1 : pt.k < pt.n)) { toast("Це межа між частинами: тягни її мишкою.", true); return; }
+    const gone = removedPieces({ ...c, start_sec: 0, end_sec: Infinity }), mid = (w) => (w.start + w.end) / 2;
+    const first = st.words.findIndex((w) => mid(w) >= c.start_sec), after = st.words.findIndex((w) => mid(w) > c.end_sec);
+    let j = start ? (first < 0 ? st.words.length : first) : (after < 0 ? st.words.length : after) - 1; // the word the edge stands at now
+    do j += dir; while (st.words[j] && gone.some(([a, b]) => mid(st.words[j]) > a && mid(st.words[j]) < b)); // a deleted piece is stepped over
+    const to = !st.words[j] ? null : start ? startAt(j) : endAt(j), word = st.words[j]?.word.trim();
+    if (to == null || (start ? c.end_sec - to : to - c.start_sec) < MIN_LEN) { toast(to == null ? "Далі слів немає." : `Кліп має тривати щонайменше ${MIN_LEN} с`, true); return; }
+    if (!setBounds(start ? to : c.start_sec, start ? c.end_sec : to)) return;
+    if (v.paused) seek(start ? c.start_sec : Math.max((c.start_sec + c.end_sec) / 2 + 0.1, c.end_sec - 1.5)); // Space plays the new beginning or the last words
+    else if (!start && st.stopAt != null) st.stopAt = c.end_sec;
+    toast(start ? `Початок: «${word}»` : `Кінець: «${word}»`);
+  }
+
   function trackTime(e) {
     const r = $("edTrack").getBoundingClientRect();
     const f = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
@@ -1869,6 +1900,7 @@ const Editor = (() => {
     }
   }
   function onTrackMove(e) {
+    FramePeek.move(e, e.shiftKey || !!(st.sdrag || st.pdrag || st.cdrag || st.mdrag || st.newcut || st.scrub || st.drag || st.pop));
     if (st.sdrag) { moveSeam(e.clientX); return; }
     if (st.pdrag) { movePiece(e.clientX); return; }
     hoverPiece(e);
@@ -1980,6 +2012,7 @@ const Editor = (() => {
       if (e.type === "pointerup" && Math.abs(e.clientX - s.x0) < 5) pickPiece(trackTime(e)); // a click, not a drag: the piece under it
       if (!s.moved && s.word != null && e.type === "pointerup") openWordMenu(s.word, e.clientX, e.clientY);
       else if (s.wasPlaying) playClip();
+      if (s.moved && e.type === "pointerup") FramePeek.scrubbed();
       return;
     }
     if (!st.drag) return;
@@ -2543,7 +2576,8 @@ const Editor = (() => {
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
     [["edMergeNext", nx], ["edMergePrev", pv]].forEach(([id, o]) => { if (o) { $(id + "T").textContent = `№${o.num}`; $(id).title = `№${o.num} «${o.title}»`; } });
     const some = [...$("edMenuActs").querySelectorAll("button")].some((b) => !b.hidden);
-    if (acts && !some) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
+    FramePeek.menu(acts && c === clip() && st.mode === "table"); // it is about the track of step 1
+    if (acts && !some && $("edMenuPeek").hidden) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
     $("edMenuStates").hidden = acts;
     $("edMenuActs").hidden = !acts;
     $("edMenuMore").hidden = $("edMenuHr").hidden = !at || !some;
@@ -3149,14 +3183,21 @@ const Editor = (() => {
     if (k === " " || k === "Enter") return true;
     return !!c.closest('[role="tablist"], [role="menu"], [role="radiogroup"]');
   }
+  const altArrow = (e) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key);
   function onKey(e) {
     if ($("editor").hidden) return;
+    if (st.mode === "rc") { Recheck.key(e, ownsKey); return; }
     if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && !/^(range|checkbox|radio|color|button)$/.test(t.type))) return;
       e.preventDefault();
       historyGo(!(e.code === "KeyY" || e.shiftKey));
+      return;
+    }
+    if (altArrow(e)) {
+      const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable;
+      if (st.mode === "table" && !typing && !DropReason.asking()) nudgeBound(e.key === "ArrowLeft" ? -1 : 1);
       return;
     }
     if (/^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable || e.ctrlKey || e.metaKey || (e.altKey && e.code !== "KeyS")) return; // Alt + S: cut exactly here
@@ -3203,6 +3244,21 @@ const Editor = (() => {
     markTrLine(video().currentTime);
   });
 
+  /** Step 3 made a clip out of a find (or took it back): the clips of steps 1 and 2 are read again, nothing is reopened. */
+  async function reloadClips() {
+    const id = st.project?.id, open = clip()?.clip_index;
+    const r = await api(`/api/projects/${pid()}`);
+    if (!st.project || st.project.id !== id) return;
+    st.clips = r.clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
+    assignNumbers();
+    sLog.length = sRedo.length = 0; // their snapshots do not know this clip: Ctrl+Z would delete it
+    const i = st.clips.findIndex((c) => c.clip_index === open);
+    if (i < 0) st.reselect = true;
+    st.cur = Math.max(0, i);
+    $("edProjMeta").textContent = `${fmtS(st.project.duration || 0)} · ${st.clips.length} ${clipsWord(st.clips.length)}`;
+    renderList();
+  }
+
   function open(project, clips, route = null) {
     DropReason.leave();
     leaveTitle();
@@ -3239,6 +3295,7 @@ const Editor = (() => {
     let mode = "table";
     try { mode = localStorage.getItem("studio-mode") || "table"; } catch (_) { /* no storage */ }
     if (route) mode = route.mode;
+    Recheck.load(project);
     setMode(mode);
     let mini = false;
     try { mini = localStorage.getItem("studio-rail") === "mini"; } catch (_) { /* no storage */ }
@@ -3320,6 +3377,8 @@ const Editor = (() => {
     setWaiting(false);
     closePop();
     hidePhraseCard(true);
+    FramePeek.stop();
+    Recheck.close();
     closeStatusMenu();
     clearHash();
     $("editor").hidden = true;
@@ -3366,6 +3425,7 @@ const Editor = (() => {
 
   function init() {
     wireSideResize();
+    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips });
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
@@ -3374,6 +3434,8 @@ const Editor = (() => {
     }
     document.addEventListener("studio:downloaded", (e) => onDownloaded(e.detail));
     document.addEventListener("keydown", onKey);
+    // Alt + ← is «back» in the browser: not while the editor is open (either step, typing, a window on top that keeps its keys to itself)
+    document.addEventListener("keydown", (e) => { if (altArrow(e) && !$("editor").hidden) e.preventDefault(); }, true);
     document.addEventListener("pointerdown", (e) => { if (st.pop && !e.target.closest(".ed-wpop, #edTrack .fold")) closePop(); });
     window.addEventListener("resize", () => { if (!$("editor").hidden && st.project) { renderTrack(); updateScroll(); } });
     $("edList").addEventListener("scroll", updateScroll, { passive: true });
@@ -3597,6 +3659,7 @@ const Editor = (() => {
     T.addEventListener("pointercancel", onTrackUp);
     T.addEventListener("mouseover", onTrackOver);
     T.addEventListener("mouseleave", () => hidePhraseCard());
+    FramePeek.init({ src: () => video().currentSrc, time: trackTime, fmt, toast, toastAct });
     document.querySelectorAll("#edShelves button").forEach((b) => b.addEventListener("click", () => {
       if (st.mode === "vx") st.vxFilter = b.dataset.f; else st.filter = b.dataset.f;
       const vis = stripClips();

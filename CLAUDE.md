@@ -17,7 +17,7 @@
   `--port N` — для перевірок; `STUDIO_REMOTE_DEBUG_PORT` дає CDP для Playwright. `repurpose_agent.py` — CLI.
 - `backend/server.py` — FastAPI, усі `/api/*` маршрути. `backend/db.py` — SQLite (WAL, параметризовані запити).
 - `backend/job_runner.py` (аналіз одного відео), `backend/queue_runner.py` (черга, по одному за раз),
-  `backend/storage.py` (місце на диску, очищення), `backend/backup.py` (щоденна копія бази в `backups/daily`,
+  `backend/recheck.py` (крок 3 «Доперевірка»: пошук там, де немає кліпів), `backend/storage.py` (місце на диску, очищення), `backend/backup.py` (щоденна копія бази в `backups/daily`,
   «Відновити»), `backend/keep_awake.py` (ноутбук не засинає, поки працює черга), `backend/app_update.py` (версія, кнопка «Оновити»,
   перевірка ключа), `backend/support_report.py` («Зібрати звіт про проблему»).
 - `transcription.py` (Whisper + кеш `.transcript_cache/`), `ai_selector.py` (Gemini: перебір
@@ -25,6 +25,7 @@
   `clip_refiner.py` (межі кліпів), `vertical_render.py` (9:16, кадрування за обличчям YuNet, субтитри ASS),
   `streamer.py` («Стрім: вебка + гра»: рамка вебки на відео, «вигляд» — розкладка, розміри, наближення, оформлення —
   на відео або на кліп, сцени всередині кліпу; `plan()` має двійника `streamPlan()` у `vertical.js`),
+  `stream_chat.py` + `chat_plate.py` («Чат» на кліпі стріму: повідомлення запису Twitch / YouTube, їхнє місце за звуком, вигляд «Стрічка» і «Репліки»; двійник — `vx/chat.js`),
   `swear_lists.py` (мат і делікатні теми 9 мовами; після правки — `scripts/swear_stats.py <мова>`: які звичайні слова ловить), `profanity.py` (пошук, глушіння, зірочки),
   `start_check.py` (інтерв'ю: позначка «Без початку незрозуміло», межі сам не міняє), `bounds_refine.py` (інтерв'ю: сильніша модель уточнює межі 15 найкращих кліпів, спершу вимкнено; чи автор лишає ці межі — `scripts/bounds_stats.py`), `name_fixer.py` («Виправити імʼя в усьому відео»: схожі слова без Gemini, вирішує автор), `reactions.py` (для стрімів: сплески гучності й чат як підказки Gemini у транскрипції),
   `subtitles_generator.py` (SRT).

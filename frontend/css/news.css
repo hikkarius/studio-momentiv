@@ -33,6 +33,12 @@
 .news-more.pic[hidden] { display: none; }
 .news-more h5 { margin: 0 0 4px; color: var(--text-muted); font-size: var(--fs-sm); font-weight: 600; }
 .news-more ol { margin: 0 0 12px; padding-left: 20px; }
+/* a longer how-to: numbered parts, each with its own picture */
+.news-more .news-guide { list-style: none; counter-reset: g; margin: 0 0 16px; padding: 0; display: grid; gap: 18px; }
+.news-guide li { counter-increment: g; position: relative; padding-left: 38px; }
+.news-guide li::before { content: counter(g); position: absolute; left: 0; top: 0; width: 25px; height: 25px; border-radius: var(--r-sm); background: var(--accent); color: var(--accent-fg); font-size: var(--fs-sm); font-weight: 700; line-height: 25px; text-align: center; }
+.news-guide b { color: var(--text-strong); }
+.news-guide img { max-width: 640px; margin-top: 10px; }
 .news-more p { margin: 0; max-width: 70ch; }
 .news-more img { display: block; width: 100%; height: auto; border: 1px solid var(--border-color); border-radius: var(--r-md); }
 

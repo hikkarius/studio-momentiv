@@ -23,9 +23,12 @@ def test_every_item_is_complete():
         assert v["title"] and v["items"] and re.fullmatch(r"\d{1,2} [а-яіїє]+ \d{4}", v["date"]), v["version"]
         for it in v["items"]:
             assert it["kind"] in ("new", "better", "fixed") and it["title"] and it["text"], (v["version"], it)
-            assert set(it) <= {"kind", "title", "text", "steps", "note", "img"}, (v["version"], it)
+            assert set(it) <= {"kind", "title", "text", "steps", "note", "img", "guide"}, (v["version"], it)
             if "img" in it:
                 assert (NEWS / it["img"]).is_file(), it["img"]
+            for part in it.get("guide", []):
+                assert part["title"] and part["text"] and set(part) <= {"title", "text", "img"}, part
+                assert "img" not in part or (NEWS / part["img"]).is_file(), part
 
 
 def test_no_license_words():

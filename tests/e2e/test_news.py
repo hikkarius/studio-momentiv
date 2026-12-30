@@ -5,10 +5,11 @@ import pytest
 from playwright.sync_api import expect
 
 from backend import db
-from backend.app_update import ROOT, read_version
+from backend.app_update import ROOT, _parse, read_version
 
-NOTES = json.loads((ROOT / "frontend/news/news.json").read_text(encoding="utf-8"))
 CURRENT = read_version()["version"]
+ALL = json.loads((ROOT / "frontend/news/news.json").read_text(encoding="utf-8"))
+NOTES = [v for v in ALL if _parse(v["version"]) <= _parse(CURRENT)]  # the next version is written ahead and stays hidden till its release
 
 
 @pytest.fixture
@@ -91,3 +92,16 @@ def test_notes_of_a_version_still_being_made_stay_hidden(page, studio, project):
     page.click("#btnNews")
     expect(page.locator("#newsVersions button")).to_have_count(len(NOTES))
     expect(page.locator("#newsHead")).to_have_text(NOTES[0]["title"])
+
+
+def test_a_guide_shows_its_parts_with_pictures(page, studio, project):
+    guide = [{"title": "Перше", "text": "Текст", "img": "recheck-line.webp"}, {"title": "Друге", "text": "Ще текст"}]
+    item = {"kind": "new", "title": "Крок", "text": "Що це", "guide": guide}
+    page.route("**/news/news.json", lambda r: r.fulfill(json=[{**NOTES[0], "items": [item]}, *NOTES[1:]]))
+    page.goto(studio["url"])
+    page.click("#btnNews")
+    parts = page.locator(".news-guide li")
+    expect(parts).to_have_count(2)
+    expect(parts.first).to_contain_text("Перше")
+    page.wait_for_function("document.querySelector('.news-guide img').naturalWidth > 0")
+    assert page.evaluate("document.querySelector('#newsItems').scrollWidth <= document.querySelector('#newsItems').clientWidth")
