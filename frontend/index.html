@@ -929,6 +929,7 @@
                     <dt><kbd>S</kbd></dt><dd>розрізати там, де стоїть програвач</dd>
                     <dt><kbd>Del</kbd></dt><dd>видалити вибраний шматок</dd>
                     <dt><kbd>Ctrl</kbd> + <kbd>Z</kbd> / <kbd>Y</kbd></dt><dd>скасувати / повернути</dd>
+                    <dt>кадр під мишкою</dt><dd>вмикається у «⋯» біля назви кліпу</dd>
                   </dl>
                 </div>
               </div>
@@ -1693,6 +1694,9 @@
         <button type="button" role="menuitem" id="edMenuPauses" hidden><svg class="i" aria-hidden="true"><use href="#i-clock"/></svg><b>Прибрати паузи</b></button>
         <button type="button" role="menuitem" id="edPromote" title="Із запасу в головну полицю" hidden><svg class="i" aria-hidden="true"><use href="#i-up"/></svg><b>Перенести у «Вірусні»</b></button>
       </div>
+      <div class="ed-mgroup">
+        <button type="button" role="menuitemcheckbox" aria-checked="false" id="edMenuPeek" title="Наведи мишку на хвилю під словами: над нею буде кадр відео" hidden><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg><b>Кадр під мишкою</b><i class="edp-sw" aria-hidden="true"></i></button>
+      </div>
       </div>
     </div>
   </section>
@@ -1733,6 +1737,7 @@
   <script src="/js/safe_zone.js"></script>
   <script src="/js/drop_reason.js"></script>
   <script src="/js/clip_check.js"></script>
+  <script src="/js/frame_peek.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/js/folders.js"></script>
   <script src="/js/home.js"></script>

@@ -836,6 +836,7 @@ const Editor = (() => {
   /** «✂ Монтажний стіл» or «📱 Вертикальні кліпи»: two screens over the same clip list and player. */
   function setMode(m) {
     DropReason.leave();
+    FramePeek.stop();
     st.mode = m === "vx" ? "vx" : "table";
     try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ }
     document.querySelectorAll("#edMode button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.m === st.mode)));
@@ -928,6 +929,7 @@ const Editor = (() => {
     const c = clip();
     if (!c) return;
     if (!st.drag && !st.zoomManual) st.zoom = defaultView();
+    FramePeek.again();
     const { lo: vlo, hi: vhi } = st.zoom;
     const lo = vt(vlo), hi = vt(vhi); // the view in real seconds of the video (for what is in sight)
     const T = $("edTrack");
@@ -1887,6 +1889,7 @@ const Editor = (() => {
     }
   }
   function onTrackMove(e) {
+    FramePeek.move(e, e.shiftKey || !!(st.sdrag || st.pdrag || st.cdrag || st.mdrag || st.newcut || st.scrub || st.drag || st.pop));
     if (st.sdrag) { moveSeam(e.clientX); return; }
     if (st.pdrag) { movePiece(e.clientX); return; }
     hoverPiece(e);
@@ -1998,6 +2001,7 @@ const Editor = (() => {
       if (e.type === "pointerup" && Math.abs(e.clientX - s.x0) < 5) pickPiece(trackTime(e)); // a click, not a drag: the piece under it
       if (!s.moved && s.word != null && e.type === "pointerup") openWordMenu(s.word, e.clientX, e.clientY);
       else if (s.wasPlaying) playClip();
+      if (s.moved && e.type === "pointerup") FramePeek.scrubbed();
       return;
     }
     if (!st.drag) return;
@@ -2561,7 +2565,8 @@ const Editor = (() => {
     $("edSubGlueW").hidden = $("edMergeNext").hidden && $("edMergePrev").hidden && $("edMergeAny").hidden;
     [["edMergeNext", nx], ["edMergePrev", pv]].forEach(([id, o]) => { if (o) { $(id + "T").textContent = `№${o.num}`; $(id).title = `№${o.num} «${o.title}»`; } });
     const some = [...$("edMenuActs").querySelectorAll("button")].some((b) => !b.hidden);
-    if (acts && !some) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
+    FramePeek.menu(acts && c === clip() && st.mode === "table"); // it is about the track of step 1
+    if (acts && !some && $("edMenuPeek").hidden) { st.menuClip = null; toast("Для цього кліпу дій немає"); return; }
     $("edMenuStates").hidden = acts;
     $("edMenuActs").hidden = !acts;
     $("edMenuMore").hidden = $("edMenuHr").hidden = !at || !some;
@@ -3168,7 +3173,6 @@ const Editor = (() => {
     return !!c.closest('[role="tablist"], [role="menu"], [role="radiogroup"]');
   }
   const altArrow = (e) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key);
-
   function onKey(e) {
     if ($("editor").hidden) return;
     if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
@@ -3345,6 +3349,7 @@ const Editor = (() => {
     setWaiting(false);
     closePop();
     hidePhraseCard(true);
+    FramePeek.stop();
     closeStatusMenu();
     clearHash();
     $("editor").hidden = true;
@@ -3624,6 +3629,7 @@ const Editor = (() => {
     T.addEventListener("pointercancel", onTrackUp);
     T.addEventListener("mouseover", onTrackOver);
     T.addEventListener("mouseleave", () => hidePhraseCard());
+    FramePeek.init({ src: () => video().currentSrc, time: trackTime, fmt, toast, toastAct });
     document.querySelectorAll("#edShelves button").forEach((b) => b.addEventListener("click", () => {
       if (st.mode === "vx") st.vxFilter = b.dataset.f; else st.filter = b.dataset.f;
       const vis = stripClips();
