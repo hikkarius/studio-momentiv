@@ -3,7 +3,7 @@
  * The strip at the top is the whole video: grey = there are clips already, gold with a number = a find, white frame = the open one.
  * Below: the finds (best first), the player with a small wave and gold brackets, and the text. A status («В роботі», «Виконано») or
  * «На монтажний стіл» makes an ordinary clip, «Не беру» hides the find for good, «Повернути» / Ctrl+Z takes the last answer back.
- * A foreign video gets a Ukrainian hint for every find (title and lines), asked for once, all finds in one request.
+ * A foreign video has a Ukrainian hint, as on step 1: the titles come by themselves (one request), the text by a button.
  */
 const Recheck = (() => {
   const $ = (id) => document.getElementById(id);
@@ -13,7 +13,7 @@ const Recheck = (() => {
   let words = [], levels = null, view = { lo: 0, hi: 1 }, drag = null, saving = Promise.resolve(), busy = false;
   let timer = 0, seq = 0;
   const TR_SHOW = "studio-rc-tr";
-  let trShow = true, trBusy = false, trNote = "", trRest = "";
+  let trShow = true, trBusy = "", trNote = "", trRest = "";
   const trAsked = new Set();  // finds already asked about on this page: a limit is not hit again and again by itself
   try { trShow = localStorage.getItem(TR_SHOW) !== "0"; } catch (_) { /* no storage */ }
   const log = [];             // answers given here, for Ctrl+Z: [{ id, project }]
@@ -157,41 +157,55 @@ const Recheck = (() => {
 
   // ─── Ukrainian hint (foreign videos only; the clip itself stays as is) ─────
   const foreign = () => !!E.st.tr?.foreign;
-  const ukTitle = (f) => (foreign() && trShow && f.uk?.title) || "";
-  function renderTr() {
-    const f = find(), box = $("rcTr"), on = foreign() && trShow;
-    $("rcTrBar").hidden = !foreign();
-    $("rcTrShow").checked = trShow;
-    box.hidden = !on || !f;
-    if (box.hidden) return;
-    box.innerHTML = f.uk ? `<span class="ed-tr-l">🌐 Українською:</span> ${E.esc(f.uk.title)}`
-      : trBusy ? "🌐 Перекладаю…"
-      : `<button type="button" class="ed-btn sm" data-tr="all">🌐 Перекласти українською</button>${trNote ? ` <span class="ed-small">${E.esc(trNote)}</span>` : ""}`;
-  }
-  /** Finds without a hint are asked about by themselves, all together, once. */
-  function autoTranslate() {
-    if (!shown || !foreign() || !trShow || trBusy || running()) return;
-    const fresh = finds.filter((f) => !f.uk && !trAsked.has(f.id));
-    if (fresh.length) translate();
-  }
+  const ukTitle = (f) => (foreign() && f.uk?.title) || "";
   const edges = (f) => `${f.id}:${f.start_sec}:${f.end_sec}`;
+  function renderTr() {
+    const f = find(), box = $("rcTr");
+    box.hidden = !foreign() || !f;
+    if (box.hidden) return;
+    box.innerHTML = ukTitle(f) ? `<span class="ed-tr-l">🌐 Українською:</span> ${E.esc(ukTitle(f))}`
+      : trBusy ? "🌐 Перекладаю…"
+      : `<button type="button" class="ed-btn sm">🌐 Перекласти назви українською</button>${trNote ? ` <span class="ed-small">${E.esc(trNote)}</span>` : ""}`;
+  }
+  /** Titles without a hint are asked about by themselves, all together, once. */
+  function autoTranslate() {
+    if (!shown || !foreign() || trBusy || running()) return;
+    if (finds.some((f) => !f.uk && !trAsked.has(f.id))) translate();
+  }
+  /** null = the titles of all finds, else the text of this find. */
   async function translate(findId = null) {
     if (trBusy) return;
     const id = project.id;
-    finds.forEach((f) => trAsked.add(f.id));
-    trBusy = true; trNote = "";
+    if (findId == null) finds.forEach((f) => trAsked.add(f.id));
+    trBusy = findId == null ? "titles" : "text"; trNote = "";
     renderTr(); renderWords();
     try {
       await saving;
       const d = await E.api(url("/translate"), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(findId == null ? {} : { find_id: findId }) });
-      if (project && project.id === id) finds.forEach((f) => { const n = d.finds.find((x) => x.id === f.id); if (n?.uk) f.uk = n.uk; if (n && f.id === findId) trRest = edges(n); }); // «Перекласти решту» is not offered twice for the same edges; only the hint: an edge may be under the hand
+      if (project && project.id === id) finds.forEach((f) => { // only the hint: an edge may be under the hand
+        const n = d.finds.find((x) => x.id === f.id);
+        if (n?.uk) f.uk = n.uk;
+        if (n && f.id === findId) trRest = edges(n); // «Перекласти решту» is not offered twice for the same edges
+      });
     } catch (err) {
-      if (project && project.id === id) { trNote = err.message; if (findId != null) E.toast(err.message, true); }
+      if (project && project.id === id) { if (findId == null) trNote = err.message; else E.toast(err.message, true); }
     }
-    trBusy = false;
+    trBusy = "";
     if (!project || !shown || !finds.length) return;
     renderCards(); renderTr(); renderWords();
     autoTranslate(); // another video or new finds came while this one was on its way
+  }
+  function setTrShow(on) {
+    trShow = on;
+    try { localStorage.setItem(TR_SHOW, on ? "1" : "0"); } catch (_) { /* no storage */ }
+  }
+  /** «🌐 Переклад тексту українською», then the same button hides and shows it. */
+  function textButton() {
+    const f = find();
+    if (!f) return;
+    if (f.uk?.lines) { setTrShow(!trShow); renderWords(); return; }
+    setTrShow(true);
+    translate(f.id);
   }
 
   let openId = null;
@@ -249,14 +263,18 @@ const Recheck = (() => {
     const part = (t, cls) => {
       const x = rows.filter(({ w }) => t(w)), runs = [];
       x.forEach((it) => { const last = runs[runs.length - 1]; if (last && last[0].l === it.l) last.push(it); else runs.push([it]); });
-      return x.length ? `<p class="${cls}">${runs.map((run) => { const uk = run[0].l >= 0 && (cls === "in" || !mine.has(run[0].l)) ? lines[run[0].l].uk : ""; return run.map(span).join(" ") + (uk ? `<em>${E.esc(uk)}</em>` : ""); }).join(" ")}</p>` : "";
+      return x.length ? `<div class="${cls}">${runs.map((run) => {
+        const uk = run[0].l >= 0 && (cls === "in" || !mine.has(run[0].l)) ? lines[run[0].l].uk : "", said = run.map(span).join(" ");
+        return uk ? `<div class="ln"><div>${said}</div><em>${E.esc(uk)}</em></div>` : said;
+      }).join(" ")}</div>` : "";
     };
     W.innerHTML = part(before, "out") + part(inside, "in") + part(after, "out");
     $("rcTrMore").hidden = !lines.length || trRest === edges(f) || !rows.some((x) => x.l < 0 && inside(x.w)); // the edges went past what is translated
-    $("rcTrMore").disabled = trBusy;
-    $("rcTrMore").textContent = trBusy ? "Перекладаю…" : "Перекласти решту";
+    $("rcTrMore").disabled = $("rcTrText").disabled = !!trBusy;
+    $("rcTrBar").hidden = !foreign();
+    $("rcTrText").textContent = trBusy === "text" ? "Перекладаю…" : !f.uk?.lines ? "🌐 Переклад тексту українською" : trShow ? "Сховати переклад" : "🌐 Показати переклад";
     const mid = W.querySelector(".in");
-    if (scroll && mid) W.scrollTop = Math.max(0, mid.offsetTop - W.offsetTop - 70);
+    if (scroll && mid) W.scrollTop += mid.getBoundingClientRect().top - W.getBoundingClientRect().top - 70;
   }
 
   // ─── Player ────────────────────────────────────────────────────────────────
@@ -527,12 +545,8 @@ const Recheck = (() => {
       if (Number(b.dataset.i) !== cur) pick(Number(b.dataset.i)); // the menu is about the open find
       menu(null, { x: e.clientX, y: e.clientY });
     });
-    $("rcTrShow").addEventListener("change", (e) => {
-      trShow = e.target.checked;
-      try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
-      renderCards(); renderTr(); renderWords(); autoTranslate();
-    });
-    $("rcTr").addEventListener("click", (e) => { if (e.target.closest("[data-tr]")) translate(); });
+    $("rcTrText").addEventListener("click", textButton);
+    $("rcTr").addEventListener("click", (e) => { if (e.target.closest("button")) translate(); });
     $("rcTrMore").addEventListener("click", () => translate(find().id));
     $("rcDrop").addEventListener("click", () => answer("drop"));
     $("rcGo").addEventListener("click", () => (running() ? cancel() : start()));

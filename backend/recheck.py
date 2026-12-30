@@ -32,7 +32,6 @@ SEC_PER_FIND = 240.0      # ask for about one find per 4 free minutes
 MIN_FINDS, MAX_FINDS = 3, 12
 MAX_OVERLAP = 0.15        # a find may touch an existing clip by at most this share of the shorter one
 TR_PAD = 8.0              # seconds around a find that are translated too: what was said just before and after
-TR_BATCH = 80             # lines and titles translated in one request
 _WINDOWS_FILE = "gemini_recheck.json"
 
 _write_lock = threading.Lock()
@@ -158,28 +157,26 @@ def _set_data(conn: Any, row: Any, **fields: Any) -> None:
 
 def translate(project_id: str, lang: str, segments: List[Dict[str, Any]], find_id: Optional[int] = None) -> None:
     """
-    Ukrainian hint for the finds: `uk` = {title, lines: [{start, end, text, uk}]}. All finds without one go together,
-    so a whole search costs one or two requests; find_id = this find again (its edges were moved past the translated lines).
+    Ukrainian hint, one request: `uk` = {title, lines: [{start, end, text, uk}]}. As on step 1 the titles of all finds
+    come together (find_id None), the spoken lines only for the find the author asked about.
     """
-    todo = [f for f in waiting_finds(project_id) if (f["id"] == find_id if find_id is not None else not f.get("uk"))]
-    batches: List[List[Tuple[Dict[str, Any], List[Dict[str, Any]]]]] = []
-    size = TR_BATCH
-    for f in todo:
-        lines = translation.clip_lines(segments, float(f["start_sec"]) - TR_PAD, float(f["end_sec"]) + TR_PAD)
-        if size + 1 + len(lines) > TR_BATCH:
-            batches.append([])
-            size = 0
-        batches[-1].append((f, lines))
-        size += 1 + len(lines)
-    for batch in batches:
-        texts = [t for f, lines in batch for t in (str(f.get("title") or ""), *(ln["text"] for ln in lines))]
-        got = iter(translation.translate_texts(texts, lang, "назви моментів відео й репліки з них (кожен пункт — окрема назва або репліка)"))
-        with _write_lock, db.get_db() as conn:
-            for f, lines in batch:
-                uk = {"title": next(got), "lines": [{**ln, "uk": next(got)} for ln in lines]}
-                row = conn.execute("SELECT id, data FROM recheck_finds WHERE id = ?", (f["id"],)).fetchone()
-                if row:
-                    _set_data(conn, row, uk=uk)
+    if find_id is None:
+        jobs = [(f, []) for f in waiting_finds(project_id) if not f.get("uk")]
+    else:
+        jobs = [(f, translation.clip_lines(segments, float(f["start_sec"]) - TR_PAD, float(f["end_sec"]) + TR_PAD))
+                for f in waiting_finds(project_id) if f["id"] == find_id]
+    texts = [t for f, lines in jobs for t in (str(f.get("title") or ""), *(ln["text"] for ln in lines))]
+    if not texts:
+        return
+    got = iter(translation.translate_texts(texts, lang, "назви моментів відео й репліки з них (кожен пункт — окрема назва або репліка)"))
+    with _write_lock, db.get_db() as conn:
+        for f, lines in jobs:
+            uk: Dict[str, Any] = {"title": next(got)}
+            if lines:
+                uk["lines"] = [{**ln, "uk": next(got)} for ln in lines]
+            row = conn.execute("SELECT * FROM recheck_finds WHERE id = ?", (f["id"],)).fetchone()
+            if row:
+                _set_data(conn, row, uk={**(_row(row).get("uk") or {}), **uk})
 
 
 def take(project_id: str, find_id: int, status: str = "keep") -> Optional[Dict[str, Any]]:

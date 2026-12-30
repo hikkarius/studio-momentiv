@@ -232,28 +232,29 @@ def test_undo_keeps_a_clip_with_another_status_since(video, monkeypatch):
     assert client.post(f"{url}/undo").status_code == 409
 
 
-def test_all_finds_are_translated_in_one_request_and_once(video, monkeypatch, spanish):
+def test_titles_come_together_and_the_text_of_one_find_on_demand(video, monkeypatch, spanish):
     _gemini(monkeypatch, [_cand(300, 330, "Uno"), _cand(800, 830, "Dos")])
     _run()
     url = f"/api/projects/{PID}/recheck/translate"
     finds = client.post(url, json={}).json()["finds"]
-    assert len(spanish) == 1 and {f["uk"]["title"] for f in finds} == {"uk:Uno", "uk:Dos"}
-    for f in finds:
-        lines = f["uk"]["lines"]
-        assert lines[0]["start"] < f["start_sec"] and lines[-1]["end"] > f["end_sec"]  # a little before and after too
-        assert all(ln["uk"] == "uk:" + ln["text"] for ln in lines)
+    assert [sorted(c) for c in spanish] == [["Dos", "Uno"]] and [set(f["uk"]) for f in finds] == [{"title"}, {"title"}]
     client.post(url, json={})
     assert len(spanish) == 1
     f = finds[0]
+    after = {x["id"]: x for x in client.post(url, json={"find_id": f["id"]}).json()["finds"]}
+    lines = after[f["id"]]["uk"]["lines"]
+    assert lines[0]["start"] < f["start_sec"] and lines[-1]["end"] > f["end_sec"]  # a little before and after too
+    assert all(ln["uk"] == "uk:" + ln["text"] for ln in lines)
+    assert len(spanish) == 2 and "lines" not in after[finds[1]["id"]]["uk"]
     client.put(f"/api/projects/{PID}/recheck/{f['id']}", json={"start": f["start_sec"], "end": f["end_sec"] + 40})
     again = client.post(url, json={"find_id": f["id"]}).json()["finds"]
-    assert len(spanish) == 2 and next(x for x in again if x["id"] == f["id"])["uk"]["lines"][-1]["end"] > f["end_sec"] + 40
+    assert next(x for x in again if x["id"] == f["id"])["uk"]["lines"][-1]["end"] > f["end_sec"] + 40
 
 
 def test_the_translation_goes_to_step_1_with_the_clip_and_leaves_with_it(video, monkeypatch, spanish):
     _gemini(monkeypatch, [_cand(300, 330, "Uno")])
     f = _run()["finds"][0]
-    client.post(f"/api/projects/{PID}/recheck/translate", json={})
+    client.post(f"/api/projects/{PID}/recheck/translate", json={"find_id": f["id"]})
     url = f"/api/projects/{PID}/recheck/{f['id']}"
     key = str(client.post(f"{url}/take").json()["find"]["clip_index"])
     tr = client.get(f"/api/projects/{PID}/translation").json()

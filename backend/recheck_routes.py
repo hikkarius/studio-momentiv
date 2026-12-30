@@ -75,7 +75,7 @@ def move_find(project_id: str, find_id: int, payload: BoundsRequest):
 
 
 class TranslateRequest(BaseModel):
-    find_id: Optional[int] = None   # None = every find without a translation
+    find_id: Optional[int] = None   # None = titles of all finds, else the text of this find
 
 
 @router.post("/api/projects/{project_id}/recheck/translate")
@@ -103,7 +103,7 @@ def _hand_over_translation(project_id: str, find: Dict[str, Any], taken: bool) -
     if taken and uk:
         if uk.get("title"):
             saved["titles"][key], saved["src"][key] = uk["title"], find.get("title")
-        saved["clips"][key] = [ln for ln in uk["lines"] if ln["end"] > find["start_sec"] and ln["start"] < find["end_sec"]]
+        saved["clips"][key] = [ln for ln in uk.get("lines") or [] if ln["end"] > find["start_sec"] and ln["start"] < find["end_sec"]]
     server._write_translation(project_id, saved)
 
 

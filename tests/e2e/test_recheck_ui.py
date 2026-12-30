@@ -170,19 +170,58 @@ def spanish(gemini, monkeypatch):
     server._translation_path(PROJECT_ID).unlink(missing_ok=True)
 
 
-def test_foreign_finds_come_with_a_ukrainian_hint(page, studio, spanish):
+def test_foreign_titles_come_by_themselves_and_the_text_by_a_button(page, studio, spanish):
     _found(page, studio)
     page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр Найсильніше')")
-    assert "Укр Frase 105" in page.inner_text("#rcWords .in")
     assert page.locator(".rc-card i").all_inner_texts() == ["Укр Найсильніше", "Укр Слабше"]
+    assert page.locator("#rcWords em").count() == 0 and page.inner_text("#rcTrText") == "🌐 Переклад тексту українською"
     n = len(spanish)
     page.click('#rcPins [data-i="1"]')
-    assert "Укр Слабше" in page.inner_text("#rcTr") and len(spanish) == n  # both came together
-    page.uncheck("#rcTrShow")
-    assert page.locator("#rcTr").is_hidden() and page.locator("#rcWords em").count() == 0
-    page.check("#rcTrShow")
+    assert "Укр Слабше" in page.inner_text("#rcTr") and len(spanish) == n
+    page.click("#rcTrText")
+    page.wait_for_function("document.querySelector('#rcWords .in').textContent.includes('Укр Frase 55')")
+    assert len(spanish) == n + 1
+    page.click("#rcTrText")  # the same button hides it and brings it back without a new request
+    assert page.locator("#rcWords em").count() == 0
+    page.click("#rcTrText")
+    assert page.locator("#rcWords em").count() > 0 and len(spanish) == n + 1
     page.click("#rcOpen")  # the hint goes along to step 1
     page.wait_for_function("document.getElementById('edTr').textContent.includes('Укр Слабше')")
+    assert page.locator("#edTrText .ed-tru").count() > 0
+    assert page.errors == []
+
+
+def test_the_text_panel_is_dragged_and_remembered(page, studio, spanish):
+    page.set_viewport_size({"width": 1600, "height": 900})
+    _found(page, studio)
+    page.wait_for_function("document.getElementById('rcTr').textContent.includes('Укр')")
+    page.click("#rcTrText")
+    page.wait_for_function("document.querySelectorAll('#rcWords em').length > 0")
+    width = lambda: page.locator(".rc-text").bounding_box()["width"]  # noqa: E731
+
+    def drag(dx):
+        b = page.locator("#rcResize").bounding_box()
+        x, y = b["x"] + b["width"] / 2, b["y"] + b["height"] / 2
+        page.mouse.move(x, y)
+        page.mouse.down()
+        page.mouse.move(x + dx, y, steps=6)
+        page.mouse.up()
+    w0 = width()
+    gap = page.evaluate("[...['.rc-stage', '.rc-text', '#rcResize']].map(s => { const r = document.querySelector(s).getBoundingClientRect(); return [r.left, r.right]; })")
+    assert gap[0][1] <= (gap[2][0] + gap[2][1]) / 2 <= gap[1][0]
+    drag(-160)
+    assert abs(width() - w0 - 160) < 4
+    side = page.evaluate("(() => { const l = document.querySelector('#rcWords .in .ln'), a = l.children[0].getBoundingClientRect(), b = l.children[1].getBoundingClientRect(); return b.left >= a.right; })()")
+    assert side  # wide enough: Ukrainian stands beside the line
+    page.reload()
+    page.wait_for_function("Recheck.state().shown && Recheck.state().n === 2")
+    assert abs(width() - w0 - 160) < 4
+    for dx in (-20, -20, -20, -2000, 2000):  # step by step and to the extremes: nothing spills out
+        drag(dx)
+        over = page.evaluate("[...document.querySelectorAll('.rc-stage button, .rc-text button')].filter(e => e.offsetParent && e.getBoundingClientRect().right > e.closest('.ed-panel').getBoundingClientRect().right + 1).map(e => e.id)")
+        assert over == [] and page.locator(".rc-stage").bounding_box()["width"] >= 448, dx
+    page.locator("#rcResize").dblclick()
+    assert abs(width() - w0) < 2
     assert page.errors == []
 
 

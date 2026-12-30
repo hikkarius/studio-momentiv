@@ -3415,21 +3415,19 @@ const Editor = (() => {
     document.body.style.overflow = "";
   }
 
-  // the right panel's width (step 1): drag the grip in the gap between the cards, double-click resets, remembered
-  function wireSideResize() {
-    const h = $("edResize"), cols = h && h.parentElement, side = cols && cols.querySelector(".ed-side");
-    if (!h || !side) return;
-    const KEY = "studio-ed-side", MIN = 320;
+  // the right panel's width (steps 1 and 3): drag the grip in the gap between the cards, double-click resets, remembered
+  function wireSideResize(h, side, VAR, KEY, MIN, room) {
+    const cols = h.parentElement;
     // the editor is hidden at start (width 0): then there is no upper limit to clamp to yet
-    const maxW = () => (cols.clientWidth ? Math.max(MIN, Math.round(cols.clientWidth * 0.5)) : 2000);
+    const maxW = () => (cols.clientWidth ? Math.max(MIN, Math.round(room(cols.clientWidth))) : 2000);
     const apply = (w) => {
-      if (w == null) cols.style.removeProperty("--ed-side");
-      else cols.style.setProperty("--ed-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
+      if (w == null) cols.style.removeProperty(VAR);
+      else cols.style.setProperty(VAR, Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
     };
-    const save = () => { try { const v = cols.style.getPropertyValue("--ed-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+    const save = () => { try { const v = cols.style.getPropertyValue(VAR); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
     try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) { /* no storage */ }
-    try { if (!localStorage.getItem("studio-ed-side-seen")) h.classList.add("hint"); } catch (_) { /* no storage */ }
-    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-ed-side-seen", "1"); } catch (_) { /* no storage */ } };
+    try { if (!localStorage.getItem(`${KEY}-seen`)) h.classList.add("hint"); } catch (_) { /* no storage */ }
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem(`${KEY}-seen`, "1"); } catch (_) { /* no storage */ } };
     h.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -3450,11 +3448,12 @@ const Editor = (() => {
       apply(side.getBoundingClientRect().width + (e.key === "ArrowLeft" ? 24 : -24));
       save();
     });
-    window.addEventListener("resize", () => { const v = parseInt(cols.style.getPropertyValue("--ed-side"), 10); if (v) apply(v); });
+    window.addEventListener("resize", () => { const v = parseInt(cols.style.getPropertyValue(VAR), 10); if (v) apply(v); });
   }
 
   function init() {
-    wireSideResize();
+    wireSideResize($("edResize"), document.querySelector("#editor .ed-side"), "--ed-side", "studio-ed-side", 320, (w) => w * 0.5);
+    wireSideResize($("rcResize"), document.querySelector("#edRc .rc-text"), "--rc-side", "studio-rc-side", 230, (w) => w - document.querySelector("#edRc .rc-list").offsetWidth - 28 - 450); // the video and its buttons need 450
     Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips,
       openClip: (idx) => { const i = st.clips.findIndex((c) => c.clip_index === idx); if (i < 0) return; st.reselect = false; setMode("table"); select(i); },
       backHere: () => setMode("rc"), menu: findMenu });
