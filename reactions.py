@@ -19,11 +19,12 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from typing import Any, Dict, Iterable, List, Sequence, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 log = logging.getLogger("shorts_core")
 
@@ -150,6 +151,7 @@ _TWITCH_CLIENT = "ue6666qo983tsx6so1t0vnawi233wa"
 _TWITCH_COMMENTS = "b70a3591ff0f4e0313d126c6a1502d79a1c02baebb288227c582044aa76adf6a"
 _TWITCH_SLICE = 600  # the recording is read in 10-minute slices, a few at a time
 _TWITCH_WORKERS = 4
+_TWITCH_PAUSES = (1.0, 3.0, 6.0)  # before asking for an empty or refused page again
 
 
 def twitch_vod_id(url: str) -> str:
@@ -165,11 +167,12 @@ def _twitch_post(body: Any) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _twitch_slice(vod: str, start: int, end: int, deadline: float) -> List[float]:
-    """Times of the messages with start ≤ time < end."""
+def _twitch_slice(vod: str, start: int, end: int, alive: Callable[[], bool]) -> Tuple[Dict[str, float], Optional[int]]:
+    """({message id: time} with start ≤ time < end, the second where Twitch gave no more, or None when `end` was reached).
+    A busy Twitch answers with an empty page and no error, so an empty page is asked for again after a pause."""
     found: Dict[str, float] = {}
     offset, cursor, by_cursor, failed = start, "", True, 0
-    while time.monotonic() < deadline:
+    while alive():
         where = {"cursor": cursor} if cursor else {"contentOffsetSeconds": offset}
         page = None
         try:
@@ -180,41 +183,56 @@ def _twitch_slice(vod: str, start: int, end: int, deadline: float) -> List[float
                 log.warning(f"Twitch chat page refused: {str(answer[0].get('errors') or 'no comments')[:200]}")
         except Exception as e:
             log.warning(f"Twitch chat page skipped: {e}")
-        if not page:
+        nodes = [e.get("node") or {} for e in (page or {}).get("edges") or []]
+        times = [float(n["contentOffsetSeconds"]) for n in nodes if n.get("contentOffsetSeconds") is not None]
+        if not times:
             failed += 1
-            if failed > 2:
-                break
+            if failed > len(_TWITCH_PAUSES):
+                return found, offset
             if cursor:  # refused («failed integrity check»): go on by time, from the last second seen
                 cursor, by_cursor = "", False
+            time.sleep(_TWITCH_PAUSES[failed - 1])
             continue
         failed = 0
-        edges = page.get("edges") or []
-        times = []
-        for edge in edges:
-            node = edge.get("node") or {}
-            if node.get("contentOffsetSeconds") is None:
-                continue
-            t = float(node["contentOffsetSeconds"])
-            times.append(t)
-            if start <= t < end:
-                found[str(node.get("id") or f"{t}-{len(found)}")] = t
-        if not times or max(times) >= end or not (page.get("pageInfo") or {}).get("hasNextPage"):
-            break
+        for i, n in enumerate(nodes):
+            if n.get("contentOffsetSeconds") is not None and start <= float(n["contentOffsetSeconds"]) < end:
+                found[str(n.get("id") or f"{offset}-{i}")] = float(n["contentOffsetSeconds"])
+        if max(times) >= end:
+            return found, None
+        if not (page.get("pageInfo") or {}).get("hasNextPage"):
+            return found, int(max(times))
         offset = max(offset + 1, int(max(times)))  # always forward, even when one second fills a whole page
-        cursor = (edges[-1].get("cursor") or "") if by_cursor else ""
-    return list(found.values())
+        cursor = (page["edges"][-1].get("cursor") or "") if by_cursor else ""
+    return found, offset
 
 
-def twitch_chat_times(vod: str, timeout: int = 300) -> List[float]:
+def twitch_chat_times(vod: str, timeout: int = 300, stop: Optional[threading.Event] = None) -> List[float]:
     """Message times (s) of a Twitch recording. When time runs out, what was read so far."""
     answer = _twitch_post({"query": f'query {{ video(id: "{int(vod)}") {{ lengthSeconds }} }}'})
     length = int((((answer or {}).get("data") or {}).get("video") or {}).get("lengthSeconds") or 0)
     deadline = time.monotonic() + timeout
+
+    def alive() -> bool:
+        return time.monotonic() < deadline and not (stop is not None and stop.is_set())
+
+    starts = list(range(0, length + 1, _TWITCH_SLICE))
     with ThreadPoolExecutor(_TWITCH_WORKERS) as pool:
-        slices = pool.map(lambda a: _twitch_slice(vod, a, a + _TWITCH_SLICE, deadline), range(0, length + 1, _TWITCH_SLICE))
-        times = sorted(t for part in slices for t in part)
+        parts = list(pool.map(lambda a: _twitch_slice(vod, a, a + _TWITCH_SLICE, alive), starts))
+    # The chat really ends once. A slice that stopped although there are messages after it was cut short: read its rest alone.
+    last = max((t for found, _ in parts for t in found.values()), default=0.0)
+    lost = 0
+    for start, (found, stopped) in zip(starts, parts):
+        end = start + _TWITCH_SLICE
+        if stopped is None or last < end:
+            continue
+        rest, stopped = _twitch_slice(vod, stopped, end, alive)
+        found.update(rest)
+        lost += stopped is not None
+    times = sorted(t for found, _ in parts for t in found.values())
+    if lost and not (stop is not None and stop.is_set()):
+        log.warning(f"Twitch chat of {vod}: {lost} of {len(starts)} parts are not complete ({len(times)} messages read)")
     if time.monotonic() >= deadline:
-        log.warning(f"Twitch chat of {vod}: out of time, the end of the recording has no chat hints ({len(times)} messages read)")
+        log.warning(f"Twitch chat of {vod}: out of time, the end of the recording may have no chat hints ({len(times)} messages read)")
     return times
 
 
@@ -236,18 +254,21 @@ def _ytdlp_chat_times(url: str, timeout: int) -> List[float]:
     return times
 
 
-def fetch_chat(url: str, dest: str, timeout: int = 300) -> int:
+def fetch_chat(url: str, dest: str, timeout: int = 300, stop: Optional[threading.Event] = None) -> int:
     """Best effort: downloads the chat replay of a Twitch VOD / YouTube stream and keeps only the message
-    times in `dest` (JSON list). Returns how many messages; 0 when the video has no chat replay."""
+    times in `dest` (JSON list). Returns how many messages; 0 when the video has no chat replay.
+    stop: set by the caller that no longer needs the chat (nothing is written then)."""
     vod = twitch_vod_id(url)
     host = (re.sub(r"^https?://", "", url).split("/")[0]).lower()
     if not any(h in host for h in ("youtube.com", "youtu.be")) and not vod:
         return 0
     times: List[float] = []
     try:
-        times = twitch_chat_times(vod, timeout) if vod else _ytdlp_chat_times(url, timeout)
+        times = twitch_chat_times(vod, timeout, stop) if vod else _ytdlp_chat_times(url, timeout)
     except Exception as e:
         log.warning(f"Chat replay skipped: {e}")
+    if stop is not None and stop.is_set():
+        return 0
     if times:
         Path(dest).parent.mkdir(parents=True, exist_ok=True)
         Path(dest).write_text(json.dumps([round(t, 1) for t in sorted(times)]), encoding="utf-8")

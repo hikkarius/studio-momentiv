@@ -416,12 +416,13 @@ class _ChatInBackground:
         self._dir = tempfile.mkdtemp(prefix="chat_")
         self._path = os.path.join(self._dir, "chat.json")
         self._count = 0
+        self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, args=(url,), daemon=True)
         self._thread.start()
 
     def _run(self, url: str) -> None:
         try:  # best effort, ≤5 min
-            self._count = _fetch_chat(url, self._path)
+            self._count = _fetch_chat(url, self._path, stop=self._stop)
         except Exception as e:
             log.warning(f"Chat replay skipped: {e}")
 
@@ -442,6 +443,7 @@ class _ChatInBackground:
         return self._count
 
     def close(self) -> None:
+        self._stop.set()
         shutil.rmtree(self._dir, ignore_errors=True)
 
 

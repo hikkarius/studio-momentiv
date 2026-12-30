@@ -6,10 +6,16 @@ import os
 import shutil
 import subprocess
 import threading
+import time
 
 import pytest
 
 import reactions
+
+
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch):
+    monkeypatch.setattr(reactions, "_TWITCH_PAUSES", (0, 0, 0))
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 
@@ -86,7 +92,8 @@ def test_twitch_vod_id():
 
 class FakeTwitch:
     """A 25-minute recording: a message every 2 s and 130 at once at 700 s; 50 a page, like the real API."""
-    def __init__(self, cursor_ok=True, broken=False):
+    def __init__(self, cursor_ok=True, broken=False, empty=()):
+        self.asked, self.empty = 0, set(empty)  # which pages come empty without an error, as from a busy Twitch
         times = sorted([t for t in range(0, 1500, 2)] + [700] * 130)
         self.all = [(f"id{i}", t) for i, t in enumerate(times)]
         self.cursor_ok, self.broken = cursor_ok, broken
@@ -95,6 +102,9 @@ class FakeTwitch:
         if isinstance(body, dict):
             return {"data": {"video": {"lengthSeconds": 1500}}}
         v = body[0]["variables"]
+        self.asked += 1
+        if self.asked in self.empty:
+            return [{"data": {"video": {"comments": {"edges": [], "pageInfo": {"hasNextPage": False}}}}}]
         if self.broken or ("cursor" in v and not self.cursor_ok):
             return [{"errors": [{"message": "failed integrity check"}], "data": {"video": None}}]
         at = int(v["cursor"]) + 1 if "cursor" in v else next((i for i, m in enumerate(self.all) if m[1] >= v["contentOffsetSeconds"]), len(self.all))
@@ -118,6 +128,26 @@ def test_twitch_chat_goes_on_by_time_when_the_cursor_is_refused(monkeypatch):
     monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(cursor_ok=False))
     times = reactions.twitch_chat_times("1")
     assert set(times) == set(float(t) for t in range(0, 1500, 2))  # no second is lost (one crowded second may lose messages)
+
+
+def test_twitch_chat_empty_pages_do_not_cut_it_short(monkeypatch, caplog):
+    monkeypatch.setattr(reactions, "_TWITCH_WORKERS", 1)
+    # one empty page (asked again) and four in a row (the slice gives up, its rest is read at the end)
+    fake = FakeTwitch(empty=(3, 6, 7, 8, 9))
+    monkeypatch.setattr(reactions, "_twitch_post", fake)
+    assert len(reactions.twitch_chat_times("1")) == len(fake.all)
+    assert "not complete" not in caplog.text
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(empty=[3, 4, 5, 6] + list(range(20, 200))))
+    reactions.twitch_chat_times("1")
+    assert "not complete" in caplog.text  # never silently
+
+
+def test_stopped_chat_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch())
+    stop = threading.Event()
+    stop.set()
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(tmp_path / "gone" / "chat.json"), stop=stop) == 0
+    assert not (tmp_path / "gone").exists()
 
 
 def test_twitch_chat_failure_never_stops_the_download(tmp_path, monkeypatch):
@@ -181,7 +211,7 @@ def test_chat_is_read_while_the_video_downloads(monkeypatch):
     from backend import server
     started = threading.Event()
 
-    def chat(url, dest):
+    def chat(url, dest, stop):
         started.set()
         with open(dest, "w", encoding="utf-8") as f:
             f.write("[1.0, 2.0]")
@@ -196,11 +226,11 @@ def test_chat_is_read_while_the_video_downloads(monkeypatch):
 def test_cancel_while_the_chat_is_read_leaves_nothing(monkeypatch):
     from backend import db, server
     from backend.job_runner import Cancelled
-    started, release = threading.Event(), threading.Event()
+    started, stopped = threading.Event(), []
 
-    def slow_chat(url, dest):
+    def slow_chat(url, dest, stop):
         started.set()
-        release.wait(10)
+        stopped.append(stop.wait(10))
         return 0
     monkeypatch.setattr(server, "_fetch_chat", slow_chat)
     _fake_download(monkeypatch, server, started)
@@ -208,9 +238,11 @@ def test_cancel_while_the_chat_is_read_leaves_nothing(monkeypatch):
 
     def cancel(frac, msg):
         raise Cancelled()
-    try:
-        with pytest.raises(Cancelled):
-            server.ingest_url("https://www.twitch.tv/videos/1", progress_cb=cancel, space_checked=True)
-    finally:
-        release.set()
+    with pytest.raises(Cancelled):
+        server.ingest_url("https://www.twitch.tv/videos/1", progress_cb=cancel, space_checked=True)
+    for _ in range(100):
+        if stopped:
+            break
+        time.sleep(0.02)
+    assert stopped == [True]  # the reader is told to stop too
     assert len(db.list_all_projects()) == before and set(server.UPLOADS_DIR.glob("*")) == files
