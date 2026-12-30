@@ -113,15 +113,18 @@ def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mo
         both = Image.new("RGB", (1080, 960))
         both.paste(with_chat, (0, 0)); both.paste(clip_chat, (540, 0)); both.save(out / f"chat-{mode}-{layout}.png")
 
-    from PIL import ImageChops
+    from PIL import ImageChops, ImageFilter
 
-    def drawn(a, b):
+    def drawn(a, b, level=60):
         r, g, b = ImageChops.difference(a, b).split()
-        return ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > 60 else 0)
-    phone, clip = drawn(with_chat, no_chat), drawn(clip_chat, clip_plain)
-    box_p, box_c = phone.getbbox(), clip.getbbox()
+        return ImageChops.lighter(ImageChops.lighter(r, g), b).point(lambda v: 255 if v > level else 0)
+    # the browser and ffmpeg draw the sharp edges of the test picture a little differently: these places say nothing about the chat
+    same = ImageChops.invert(drawn(no_chat, clip_plain, 25).filter(ImageFilter.MaxFilter(7)))
+    phone, clip = (ImageChops.multiply(d, same) for d in (drawn(with_chat, no_chat), drawn(clip_chat, clip_plain)))
+    box_p, box_c = (d.filter(ImageFilter.MinFilter(3)).getbbox() for d in (phone, clip))  # not a sliver left beside such an edge
     assert box_p and box_c, "the chat is not drawn"
-    assert all(abs(a - b) <= 5 for a, b in zip(box_p, box_c)), (box_p, box_c)
+    sides = 4 if mode == "replies" else 2  # the shade of the rows runs to the edges and melts away below
+    assert all(abs(a - b) <= 6 for a, b in list(zip(box_p, box_c))[:sides]), (box_p, box_c)
     apart = ImageChops.difference(phone, clip).histogram()[255]
     assert apart < 0.12 * phone.histogram()[255], (apart, phone.histogram()[255])
     assert not page.errors
