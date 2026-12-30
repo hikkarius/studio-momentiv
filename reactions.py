@@ -167,10 +167,10 @@ def _twitch_post(body: Any) -> Any:
         return json.loads(resp.read().decode("utf-8"))
 
 
-def _twitch_slice(vod: str, start: int, end: int, alive: Callable[[], bool]) -> Tuple[Dict[str, float], Optional[int]]:
-    """({message id: time} with start ≤ time < end, the second where Twitch gave no more, or None when `end` was reached).
+def twitch_nodes(vod: str, start: int, end: int, alive: Callable[[], bool]) -> Tuple[Dict[str, Dict[str, Any]], Optional[int]]:
+    """({message id: message as Twitch gives it} with start ≤ time < end, the second where Twitch gave no more, or None when `end` was reached).
     A busy Twitch answers with an empty page and no error, so an empty page is asked for again after a pause."""
-    found: Dict[str, float] = {}
+    found: Dict[str, Dict[str, Any]] = {}
     offset, cursor, by_cursor, failed = start, "", True, 0
     while alive():
         where = {"cursor": cursor} if cursor else {"contentOffsetSeconds": offset}
@@ -196,7 +196,7 @@ def _twitch_slice(vod: str, start: int, end: int, alive: Callable[[], bool]) -> 
         failed = 0
         for i, n in enumerate(nodes):
             if n.get("contentOffsetSeconds") is not None and start <= float(n["contentOffsetSeconds"]) < end:
-                found[str(n.get("id") or f"{offset}-{i}")] = float(n["contentOffsetSeconds"])
+                found[str(n.get("id") or f"{offset}-{i}")] = n
         if max(times) >= end:
             return found, None
         if not (page.get("pageInfo") or {}).get("hasNextPage"):
@@ -204,6 +204,12 @@ def _twitch_slice(vod: str, start: int, end: int, alive: Callable[[], bool]) -> 
         offset = max(offset + 1, int(max(times)))  # always forward, even when one second fills a whole page
         cursor = (page["edges"][-1].get("cursor") or "") if by_cursor else ""
     return found, offset
+
+
+def _twitch_slice(vod: str, start: int, end: int, alive: Callable[[], bool]) -> Tuple[Dict[str, float], Optional[int]]:
+    """twitch_nodes(), only the times: hours of whole messages would not fit in memory for nothing."""
+    nodes, stopped = twitch_nodes(vod, start, end, alive)
+    return {k: float(n["contentOffsetSeconds"]) for k, n in nodes.items()}, stopped
 
 
 def twitch_chat_times(vod: str, timeout: int = 300, stop: Optional[threading.Event] = None) -> List[float]:
