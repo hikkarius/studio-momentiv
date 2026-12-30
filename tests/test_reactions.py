@@ -2,12 +2,20 @@
 tests/test_reactions.py — «Моменти за реакцією»: loud moments and chat spikes as hints for Gemini.
 """
 import json
+import os
 import shutil
 import subprocess
+import threading
+import time
 
 import pytest
 
 import reactions
+
+
+@pytest.fixture(autouse=True)
+def _no_pauses(monkeypatch):
+    monkeypatch.setattr(reactions, "_TWITCH_PAUSES", (0, 0, 0))
 
 needs_ffmpeg = pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg is not installed")
 
@@ -68,9 +76,89 @@ def test_fetch_chat_keeps_only_times(tmp_path, monkeypatch):
                 f.write(json.dumps({"replayChatItemAction": {"videoOffsetTimeMsec": str(ms)}}) + "\n")
     monkeypatch.setattr(subprocess, "run", fake_run)
     dest = tmp_path / "p" / "chat.json"
-    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 2
+    assert reactions.fetch_chat("https://www.youtube.com/watch?v=1", str(dest)) == 2
     assert reactions.load_chat(str(dest)) == [1.0, 2.0]
     assert reactions.load_chat(str(tmp_path / "none.json")) == []
+
+
+def test_twitch_vod_id():
+    for url in ("https://www.twitch.tv/videos/2971413318?t=1h2m", "https://m.twitch.tv/videos/2971413318",
+                "https://www.twitch.tv/someone/v/2971413318", "https://player.twitch.tv/?video=v2971413318&parent=x"):
+        assert reactions.twitch_vod_id(url) == "2971413318", url
+    for url in ("https://www.twitch.tv/someone", "https://clips.twitch.tv/Abc123", "https://nottwitch.tv/videos/1",
+                "https://www.youtube.com/watch?v=1"):
+        assert reactions.twitch_vod_id(url) == "", url
+
+
+class FakeTwitch:
+    """A 25-minute recording: a message every 2 s and 130 at once at 700 s; 50 a page, like the real API."""
+    def __init__(self, cursor_ok=True, broken=False, empty=()):
+        self.asked, self.empty = 0, set(empty)  # which pages come empty without an error, as from a busy Twitch
+        times = sorted([t for t in range(0, 1500, 2)] + [700] * 130)
+        self.all = [(f"id{i}", t) for i, t in enumerate(times)]
+        self.cursor_ok, self.broken = cursor_ok, broken
+
+    def __call__(self, body):
+        if isinstance(body, dict):
+            return {"data": {"video": {"lengthSeconds": 1500}}}
+        v = body[0]["variables"]
+        self.asked += 1
+        if self.asked in self.empty:
+            return [{"data": {"video": {"comments": {"edges": [], "pageInfo": {"hasNextPage": False}}}}}]
+        if self.broken or ("cursor" in v and not self.cursor_ok):
+            return [{"errors": [{"message": "failed integrity check"}], "data": {"video": None}}]
+        at = int(v["cursor"]) + 1 if "cursor" in v else next((i for i, m in enumerate(self.all) if m[1] >= v["contentOffsetSeconds"]), len(self.all))
+        page = self.all[at:at + 50]
+        return [{"data": {"video": {"comments": {
+            "edges": [{"cursor": str(at + k), "node": {"id": i, "contentOffsetSeconds": t}} for k, (i, t) in enumerate(page)],
+            "pageInfo": {"hasNextPage": at + 50 < len(self.all)}}}}}]
+
+
+def test_twitch_chat_every_message_once(tmp_path, monkeypatch):
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: pytest.fail("yt-dlp has no Twitch chat"))
+    fake = FakeTwitch()
+    monkeypatch.setattr(reactions, "_twitch_post", fake)
+    dest = tmp_path / "chat.json"
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == len(fake.all)
+    assert reactions.load_chat(str(dest)) == [float(t) for _, t in fake.all]
+    assert [t for t, _ in reactions.chat_spikes(reactions.load_chat(str(dest)))] == [700.0]
+
+
+def test_twitch_chat_goes_on_by_time_when_the_cursor_is_refused(monkeypatch):
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(cursor_ok=False))
+    times = reactions.twitch_chat_times("1")
+    assert set(times) == set(float(t) for t in range(0, 1500, 2))  # no second is lost (one crowded second may lose messages)
+
+
+def test_twitch_chat_empty_pages_do_not_cut_it_short(monkeypatch, caplog):
+    monkeypatch.setattr(reactions, "_TWITCH_WORKERS", 1)
+    # one empty page (asked again) and four in a row (the slice gives up, its rest is read at the end)
+    fake = FakeTwitch(empty=(3, 6, 7, 8, 9))
+    monkeypatch.setattr(reactions, "_twitch_post", fake)
+    assert len(reactions.twitch_chat_times("1")) == len(fake.all)
+    assert "not complete" not in caplog.text
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(empty=[3, 4, 5, 6] + list(range(20, 200))))
+    reactions.twitch_chat_times("1")
+    assert "not complete" in caplog.text  # never silently
+
+
+def test_stopped_chat_writes_nothing(tmp_path, monkeypatch):
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch())
+    stop = threading.Event()
+    stop.set()
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(tmp_path / "gone" / "chat.json"), stop=stop) == 0
+    assert not (tmp_path / "gone").exists()
+
+
+def test_twitch_chat_failure_never_stops_the_download(tmp_path, monkeypatch):
+    dest = tmp_path / "chat.json"
+    monkeypatch.setattr(reactions, "_twitch_post", FakeTwitch(broken=True))
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 0
+
+    def no_network(body):
+        raise OSError("offline")
+    monkeypatch.setattr(reactions, "_twitch_post", no_network)
+    assert reactions.fetch_chat("https://www.twitch.tv/videos/1", str(dest)) == 0 and not dest.exists()
 
 
 def test_mark_segments_marks_copies_only():
@@ -106,3 +194,55 @@ def test_prompt_explains_marks_only_when_present(monkeypatch):
     marked, _ = reactions.mark_segments(segs, loud=[(3.0, 12.0)])
     ai_selector._call_gemini_single_window(Client(), marked, 1, 15, 60, "viral_hooks", "uk")
     assert "Це запис стріму" not in prompts[0] and "Це запис стріму" in prompts[-1]
+
+
+def _fake_download(monkeypatch, server, started):
+    def fake_dl(url, output_dir, progress_cb=None):
+        assert started.wait(5), "the chat starts together with the download, not after it"
+        dest = os.path.join(output_dir, "stream.mp4")
+        with open(dest, "wb") as f:
+            f.write(os.urandom(2048))
+        return dest, "Стрім із чатом"
+    monkeypatch.setattr(server, "download_from_url_with_title", fake_dl)
+    monkeypatch.setattr(server, "get_video_duration", lambda p: 90.0)
+
+
+def test_chat_is_read_while_the_video_downloads(monkeypatch):
+    from backend import server
+    started = threading.Event()
+
+    def chat(url, dest, stop):
+        started.set()
+        with open(dest, "w", encoding="utf-8") as f:
+            f.write("[1.0, 2.0]")
+        return 2
+    monkeypatch.setattr(server, "_fetch_chat", chat)
+    _fake_download(monkeypatch, server, started)
+    project, reused = server.ingest_url("https://www.twitch.tv/videos/1", space_checked=True)
+    assert not reused
+    assert reactions.load_chat(str(server._safe_project_output_dir(project["id"]) / "chat.json")) == [1.0, 2.0]
+
+
+def test_cancel_while_the_chat_is_read_leaves_nothing(monkeypatch):
+    from backend import db, server
+    from backend.job_runner import Cancelled
+    started, stopped = threading.Event(), []
+
+    def slow_chat(url, dest, stop):
+        started.set()
+        stopped.append(stop.wait(10))
+        return 0
+    monkeypatch.setattr(server, "_fetch_chat", slow_chat)
+    _fake_download(monkeypatch, server, started)
+    before, files = len(db.list_all_projects()), set(server.UPLOADS_DIR.glob("*"))
+
+    def cancel(frac, msg):
+        raise Cancelled()
+    with pytest.raises(Cancelled):
+        server.ingest_url("https://www.twitch.tv/videos/1", progress_cb=cancel, space_checked=True)
+    for _ in range(100):
+        if stopped:
+            break
+        time.sleep(0.02)
+    assert stopped == [True]  # the reader is told to stop too
+    assert len(db.list_all_projects()) == before and set(server.UPLOADS_DIR.glob("*")) == files
