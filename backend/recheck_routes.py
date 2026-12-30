@@ -2,13 +2,15 @@
 from __future__ import annotations
 
 import os
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from fastapi import APIRouter, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 import pauses
+import translation
+from ai_selector import forget_exhausted
 from backend import db, recheck
 from backend.lazy_server import server
 from transcription import load_transcript_cache
@@ -47,6 +49,7 @@ def start_recheck(project_id: str):
     proj = _project(project_id)
     if proj.get("status") == "analyzing":
         raise HTTPException(status_code=409, detail="Відео ще аналізується. Доперевірка запрацює, щойно кліпи будуть готові.")
+    forget_exhausted()  # the person asked to try, so ask Google and not our note
     job = recheck.start(project_id)
     return {"job_id": job["id"], "status": job["status"]}
 
@@ -71,11 +74,50 @@ def move_find(project_id: str, find_id: int, payload: BoundsRequest):
     return {"find": _found(recheck.set_bounds(project_id, find_id, payload.start, end))}
 
 
+class TranslateRequest(BaseModel):
+    find_id: Optional[int] = None   # None = titles of all finds, else the text of this find
+
+
+@router.post("/api/projects/{project_id}/recheck/translate")
+def translate_finds(project_id: str, payload: TranslateRequest):
+    """Ukrainian hint for the finds of a foreign-language video (title and spoken lines)."""
+    proj = _project(project_id)
+    lang, segments = server._project_lang(proj)
+    if not translation.is_foreign(lang):
+        raise HTTPException(status_code=400, detail="Відео вже українською, перекладати нічого.")
+    try:
+        recheck.translate(project_id, lang, segments, payload.find_id)
+    except translation.TranslationError as e:
+        raise HTTPException(status_code=503, detail=str(e))
+    return {"finds": recheck.waiting_finds(project_id)}
+
+
+def _hand_over_translation(project_id: str, find: Dict[str, Any], taken: bool) -> None:
+    """The clip made of a find comes to step 1 with its translation; a clip taken back leaves none behind."""
+    key, uk = str(find["clip_index"]), find.get("uk")
+    saved = server._read_translation(project_id)
+    if not (taken and uk) and not any(key in saved[k] for k in ("titles", "clips", "src")):
+        return
+    for k in ("titles", "clips", "src"):
+        saved[k].pop(key, None)
+    if taken and uk:
+        if uk.get("title"):
+            saved["titles"][key], saved["src"][key] = uk["title"], find.get("title")
+        saved["clips"][key] = [ln for ln in uk.get("lines") or [] if ln["end"] > find["start_sec"] and ln["start"] < find["end_sec"]]
+    server._write_translation(project_id, saved)
+
+
+class TakeRequest(BaseModel):
+    status: str = Field(default="keep", pattern=r"^(|keep|done)$")   # '' = «Нове»: opened on step 1 and not decided yet
+
+
 @router.post("/api/projects/{project_id}/recheck/{find_id}/take")
-def take_find(project_id: str, find_id: int):
-    """«В роботі»: the find becomes an ordinary clip."""
+def take_find(project_id: str, find_id: int, payload: Optional[TakeRequest] = None):
+    """The find becomes an ordinary clip: «В роботі», «Виконано» or «Нове»."""
     _project(project_id)
-    return {"find": _found(recheck.take(project_id, find_id))}
+    find = _found(recheck.take(project_id, find_id, payload.status if payload else "keep"))
+    _hand_over_translation(project_id, find, True)
+    return {"find": find}
 
 
 @router.post("/api/projects/{project_id}/recheck/{find_id}/drop")
@@ -87,10 +129,12 @@ def drop_find(project_id: str, find_id: int):
 @router.post("/api/projects/{project_id}/recheck/{find_id}/undo")
 def undo_find(project_id: str, find_id: int):
     _project(project_id)
+    was = _found(recheck.get_find(project_id, find_id))
     find, undone = recheck.undo(project_id, find_id)
-    _found(find)
     if not undone:
-        raise HTTPException(status_code=409, detail="Цей кліп уже змінено на кроці 1 або 2, тож він лишається в роботі.")
+        raise HTTPException(status_code=409, detail="Цей кліп уже змінено на кроці 1 або 2, тож він лишається серед кліпів.")
+    if was["clip_index"] is not None:
+        _hand_over_translation(project_id, was, False)
     return {"find": find}
 
 

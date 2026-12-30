@@ -121,6 +121,18 @@ def test_limit_is_said_and_answered_parts_are_kept(video, monkeypatch):
     assert recheck._load_windows(PID) == {}
 
 
+def test_try_again_asks_google_for_real_after_a_daily_limit(video, monkeypatch, tmp_path):
+    import json
+    import time
+    import ai_selector
+    state = tmp_path / "quota.json"
+    state.write_text(json.dumps({"some-model": time.time() + 3600}), encoding="utf-8")
+    monkeypatch.setattr(ai_selector, "QUOTA_STATE_PATH", state)
+    _gemini(monkeypatch, [])
+    _run()
+    assert "some-model" not in json.loads(state.read_text(encoding="utf-8"))
+
+
 def test_take_makes_one_clip_in_work_and_undo_removes_it(video, monkeypatch):
     _gemini(monkeypatch, [_cand(300, 330)])
     f = _run()["finds"][0]
@@ -185,3 +197,100 @@ def test_deleting_the_video_deletes_its_finds(video, monkeypatch):
 def test_unknown_find_and_video(video):
     assert client.post(f"/api/projects/{PID}/recheck/999/take").status_code == 404
     assert client.get("/api/projects/nope12345/recheck").status_code == 404
+
+
+@pytest.fixture
+def spanish(video, monkeypatch, tmp_path):
+    """The same talk, but in Spanish. Returns the requests for a translation."""
+    import translation
+    from backend import server
+    monkeypatch.setattr(server, "OUTPUT_DIR", tmp_path)
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: (video, [], "es"))
+    calls = []
+    monkeypatch.setattr(translation, "translate_texts", lambda items, lang, what, client=None: (calls.append(list(items)) or [f"uk:{t}" for t in items]))
+    return calls
+
+
+@pytest.mark.parametrize("status", ["", "keep", "done"])
+def test_a_find_takes_any_status_and_can_come_back(video, monkeypatch, status):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck/{f['id']}"
+    idx = client.post(f"{url}/take", json={"status": status}).json()["find"]["clip_index"]
+    clip = next(c for c in db.get_candidate_clips(PID) if c["clip_index"] == idx)
+    assert clip["review_status"] == status and not clip["reserve"]
+    assert client.post(f"{url}/undo").status_code == 200
+    assert len(db.get_candidate_clips(PID)) == 2
+
+
+def test_undo_keeps_a_clip_with_another_status_since(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    url = f"/api/projects/{PID}/recheck/{_run()['finds'][0]['id']}"
+    assert client.post(f"{url}/take", json={"status": "drop"}).status_code == 422  # that is what /drop is for
+    idx = client.post(f"{url}/take", json={"status": ""}).json()["find"]["clip_index"]
+    db.update_clip_fields(PID, idx, review_status="keep")
+    assert client.post(f"{url}/undo").status_code == 409
+
+
+def test_titles_come_together_and_the_text_of_one_find_on_demand(video, monkeypatch, spanish):
+    _gemini(monkeypatch, [_cand(300, 330, "Uno"), _cand(800, 830, "Dos")])
+    _run()
+    url = f"/api/projects/{PID}/recheck/translate"
+    finds = client.post(url, json={}).json()["finds"]
+    assert [sorted(c) for c in spanish] == [["Dos", "Uno"]] and [set(f["uk"]) for f in finds] == [{"title"}, {"title"}]
+    client.post(url, json={})
+    assert len(spanish) == 1
+    f = finds[0]
+    after = {x["id"]: x for x in client.post(url, json={"find_id": f["id"]}).json()["finds"]}
+    lines = after[f["id"]]["uk"]["lines"]
+    assert lines[0]["start"] < f["start_sec"] and lines[-1]["end"] > f["end_sec"]  # a little before and after too
+    assert all(ln["uk"] == "uk:" + ln["text"] for ln in lines)
+    import translation
+    monkeypatch.setattr(translation, "translate_texts", lambda items, *a, **k: [f"інше:{t}" for t in items])
+    same = next(x for x in client.post(url, json={"find_id": f["id"]}).json()["finds"] if x["id"] == f["id"])["uk"]
+    assert same["title"] == f["uk"]["title"] and same["lines"][0]["uk"].startswith("інше:")  # the title on the screen stays
+    assert len(spanish) == 2 and "lines" not in after[finds[1]["id"]]["uk"]
+    client.put(f"/api/projects/{PID}/recheck/{f['id']}", json={"start": f["start_sec"], "end": f["end_sec"] + 40})
+    again = client.post(url, json={"find_id": f["id"]}).json()["finds"]
+    assert next(x for x in again if x["id"] == f["id"])["uk"]["lines"][-1]["end"] > f["end_sec"] + 40
+
+
+def test_the_translation_goes_to_step_1_with_the_clip_and_leaves_with_it(video, monkeypatch, spanish):
+    _gemini(monkeypatch, [_cand(300, 330, "Uno")])
+    f = _run()["finds"][0]
+    client.post(f"/api/projects/{PID}/recheck/translate", json={"find_id": f["id"]})
+    url = f"/api/projects/{PID}/recheck/{f['id']}"
+    key = str(client.post(f"{url}/take").json()["find"]["clip_index"])
+    tr = client.get(f"/api/projects/{PID}/translation").json()
+    assert tr["titles"][key] == "uk:Uno" and tr["clips"][key]
+    client.post(f"{url}/undo")
+    tr = client.get(f"/api/projects/{PID}/translation").json()
+    assert key not in tr["titles"] and key not in tr["clips"]
+    assert client.get(f"/api/projects/{PID}/recheck").json()["finds"][0]["uk"]["title"] == "uk:Uno"  # not asked for again
+
+
+def test_translation_says_why_it_is_not_there(video, monkeypatch, spanish):
+    import translation
+    from backend import server
+    _gemini(monkeypatch, [_cand(300, 330)])
+    _run()
+    def limit(*a, **k):
+        raise translation.TranslationError("Ліміт")
+    monkeypatch.setattr(translation, "translate_texts", limit)
+    r = client.post(f"/api/projects/{PID}/recheck/translate", json={})
+    assert r.status_code == 503 and "Ліміт" in r.json()["detail"]
+    monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: (video, [], "uk"))
+    assert client.post(f"/api/projects/{PID}/recheck/translate", json={}).status_code == 400
+
+
+def test_a_find_pulled_onto_a_clip_stays_and_is_translated(video, monkeypatch, spanish):
+    _gemini(monkeypatch, [_cand(560, 590)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck"
+    for end in (620, 640):  # the clip there begins at 600
+        client.put(f"{url}/{f['id']}", json={"start": f["start_sec"], "end": end})
+        assert [x["end_sec"] for x in client.get(url).json()["finds"]] == [end]
+    uk = client.post(f"{url}/translate", json={"find_id": f["id"]}).json()["finds"][0]["uk"]
+    assert uk["lines"][-1]["end"] >= 640
+    db.save_candidate_clips(PID, [{"start": 555, "end": 595, "title": "В", "score": 80}])  # a clip on the found place still hides it
+    assert client.get(url).json()["finds"] == []

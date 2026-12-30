@@ -692,6 +692,7 @@ const Editor = (() => {
       if (!st.project || st.project.id !== key) return;
       st.tr = { foreign: !!r.foreign, titles: r.titles || {}, clips: r.clips || {} };
     } catch (e) { Api.note("Translation did not load", e); }
+    Recheck.langKnown();
     renderList();
     renderTranslation();
     // a video opened for the first time (or searched again): all titles in one request, without a click
@@ -724,6 +725,13 @@ const Editor = (() => {
     }
   }
 
+  /** The translated text with its button; the same on step 1 (id = "ed") and step 3 ("rc"). */
+  const trBody = (lines, busy, id) => (lines
+    ? `<label class="ed-trshow"><input type="checkbox" id="${id}TrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
+      `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
+    : "") + `<button type="button" class="ed-btn sm" id="${id}TrLines"${busy ? " disabled" : ""}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
+    `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+
   /** «🌐 Переклад»: the title in Ukrainian under the clip title, and the spoken lines in the «Текст кліпу» tab. */
   function renderTranslation() {
     const c = clip();
@@ -736,11 +744,7 @@ const Editor = (() => {
         (st.tr.note ? ` <span class="ed-small">${esc(st.tr.note)}</span>` : "");
     const lines = st.tr.clips[String(c.clip_index)];
     body.hidden = false;
-    body.innerHTML = (lines
-      ? `<label class="ed-trshow"><input type="checkbox" id="edTrShow"${trShow ? " checked" : ""}> Показувати переклад у прев'ю</label>` +
-        `<div class="ed-trrows">${lines.map((l) => `<div class="ed-trl"><button type="button" class="ed-trt" data-t="${l.start}" aria-label="Слухати з ${fmt(l.start)}">${fmt(l.start)}</button><div class="ed-tro">${esc(l.text)}</div><div class="ed-tru">${esc(l.uk)}</div></div>`).join("")}</div>`
-      : "") + `<button type="button" class="ed-btn sm" id="edTrLines"${off}>${busy ? "Перекладаю…" : lines ? "↻ Перекласти ще раз" : "🌐 Переклад тексту українською"}</button>` +
-      `<div class="ed-small">Лише підказка для тебе: кліп і субтитри лишаються мовою відео.</div>`;
+    body.innerHTML = trBody(lines, busy, "ed");
     markTrLine(video().currentTime);
   }
 
@@ -748,16 +752,18 @@ const Editor = (() => {
   function markTrLine(t) {
     const c = clip();
     const lines = (st.tr.foreign && c && st.tr.clips[String(c.clip_index)]) || [];
-    const i = lines.findIndex((l) => t >= l.start && t < l.end);
-    const over = $("edTrOver");
+    markRows(lines, t, "ed", video(), $("edTabText"));
+  }
+  /** id = "ed" / "rc", the player and the scrolled pane of that step. */
+  function markRows(lines, t, id, v, pane) {
+    const i = lines.findIndex((l) => t >= l.start && t < l.end), over = $(`${id}TrOver`);
     over.hidden = !trShow || i < 0;
     over.textContent = over.hidden ? "" : lines[i].uk;
-    const rows = $("edTrText").querySelectorAll(".ed-trl");
-    const row = rows[i];
+    const rows = $(`${id}TrText`).querySelectorAll(".ed-trl"), row = rows[i];
     if (row && row.classList.contains("now")) return;
     rows.forEach((r) => r.classList.toggle("now", r === row));
-    if (!row || video().paused) return;
-    const pane = $("edTabText"), p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
+    if (!row || v.paused) return;
+    const p = pane.getBoundingClientRect(), r = row.getBoundingClientRect();
     if (r.top < p.top || r.bottom > p.bottom) pane.scrollTop += r.top - p.top - (p.height - r.height) / 2;
   }
 
@@ -2113,6 +2119,9 @@ const Editor = (() => {
       }
       closePop();
     });
+    showPop(pop, x, y);
+  }
+  function showPop(pop, x, y) {
     $("editor").appendChild(pop);
     st.pop = pop;
     placePop(pop, x, y);
@@ -2525,8 +2534,15 @@ const Editor = (() => {
     if (typeof Vertical !== "undefined") Vertical.onClip();
   }
 
-  function toastUndo(msg, onUndo) {
-    const t = toastAct(msg, "↶ Повернути", onUndo);
+  /** `more` = [label, action]: one more button before the undo. */
+  function toastUndo(msg, onUndo, label = "↶ Повернути", more = null) {
+    const t = toastAct(msg, label, onUndo);
+    if (more) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "ed-toast-undo"; b.textContent = more[0];
+      b.addEventListener("click", () => { t.classList.remove("on", "act"); more[1](); }, { once: true });
+      t.insertBefore(b, t.lastChild);
+    }
     t._h = setTimeout(() => { t.classList.remove("on", "act"); showWide(); }, 5000);
   }
   /** A note with a button; stays until something hides it. */
@@ -2588,6 +2604,22 @@ const Editor = (() => {
     if (at) renderList(); // marks the card under the pointer
     menuItems()[acts ? 0 : Math.max(0, menuItems().findIndex((x) => x.getAttribute("aria-checked") === "true"))].focus({ preventScroll: true });
   }
+  /** Step 3: the same states for a find. The pick goes to onPick(status); null closes the menu. */
+  function findMenu(onPick, btn = null, at = null) {
+    closeStatusMenu();
+    closePop();
+    if (!onPick) return;
+    const m = $("edStatusMenu");
+    st.menuPick = onPick; st.menuAt = at; st.menuSwap = false; st.menuBtn = btn;
+    m.querySelectorAll("button[data-s]").forEach((b) => b.setAttribute("aria-checked", String(!b.dataset.s)));
+    DropReason.chips($("edMenuWhy"), null);
+    $("edMenuStates").hidden = false;
+    $("edMenuActs").hidden = $("edMenuMore").hidden = $("edMenuHr").hidden = true;
+    m.hidden = false;
+    placeStatusMenu(btn);
+    if (btn) btn.setAttribute("aria-expanded", "true");
+    menuItems()[0].focus({ preventScroll: true });
+  }
   function placeStatusMenu(btn = st.menuBtn) {
     const m = $("edStatusMenu"), at = st.menuAt;
     const h = m.offsetHeight, w = m.offsetWidth;
@@ -2626,7 +2658,7 @@ const Editor = (() => {
     const back = m.contains(document.activeElement) ? st.menuBtn : null; // Esc or a pick: the keyboard returns to «Статус ▾»
     m.hidden = true;
     const marked = st.menuClip;
-    st.menuClip = null;
+    st.menuClip = st.menuPick = null;
     if (marked && $("edList").querySelector(".ctx")) renderList();
     if (st.menuBtn) { st.menuBtn.setAttribute("aria-expanded", "false"); st.menuBtn = null; }
     if (back && back.isConnected) back.focus({ preventScroll: true });
@@ -3231,17 +3263,19 @@ const Editor = (() => {
 
   // ─── Open / close ──────────────────────────────────────────────────────────
   document.addEventListener("click", (e) => {
-    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, .ed-trt");
+    const b = e.target.closest && e.target.closest("#edTrTitles, #edTrLines, #edTrText .ed-trt");
     if (!b) return;
     if (b.id === "edTrTitles") runTranslate(null);
     else if (b.id === "edTrLines") { const c = clip(); if (c) runTranslate(c.clip_index, false, !!st.tr.clips[String(c.clip_index)]); } // «↻ Перекласти ще раз» asks anew
     else seek(Number(b.dataset.t));
   });
   document.addEventListener("change", (e) => {
-    if (e.target.id !== "edTrShow") return;
+    if (e.target.id !== "edTrShow" && e.target.id !== "rcTrShow") return;
     trShow = e.target.checked;
     try { localStorage.setItem(TR_SHOW, trShow ? "1" : "0"); } catch (_) { /* no storage */ }
+    document.querySelectorAll("#edTrShow, #rcTrShow").forEach((x) => { x.checked = trShow; }); // one switch for both steps
     markTrLine(video().currentTime);
+    Recheck.mark();
   });
 
   /** Step 3 made a clip out of a find (or took it back): the clips of steps 1 and 2 are read again, nothing is reopened. */
@@ -3249,6 +3283,13 @@ const Editor = (() => {
     const id = st.project?.id, open = clip()?.clip_index;
     const r = await api(`/api/projects/${pid()}`);
     if (!st.project || st.project.id !== id) return;
+    if (st.tr?.foreign) { // a find comes with its translation
+      try {
+        const t = await api(`/api/projects/${id}/translation`);
+        if (!st.project || st.project.id !== id) return;
+        st.tr = { ...st.tr, titles: t.titles || {}, clips: t.clips || {} };
+      } catch (e) { Api.note("Translation did not load", e); }
+    }
     st.clips = r.clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
     assignNumbers();
     sLog.length = sRedo.length = 0; // their snapshots do not know this clip: Ctrl+Z would delete it
@@ -3385,21 +3426,19 @@ const Editor = (() => {
     document.body.style.overflow = "";
   }
 
-  // the right panel's width (step 1): drag the grip in the gap between the cards, double-click resets, remembered
-  function wireSideResize() {
-    const h = $("edResize"), cols = h && h.parentElement, side = cols && cols.querySelector(".ed-side");
-    if (!h || !side) return;
-    const KEY = "studio-ed-side", MIN = 320;
+  // the right panel's width (steps 1 and 3): drag the grip in the gap between the cards, double-click resets, remembered
+  function wireSideResize(h, side, VAR, KEY, MIN, room) {
+    const cols = h.parentElement;
     // the editor is hidden at start (width 0): then there is no upper limit to clamp to yet
-    const maxW = () => (cols.clientWidth ? Math.max(MIN, Math.round(cols.clientWidth * 0.5)) : 2000);
+    const maxW = () => (cols.clientWidth ? Math.max(MIN, Math.round(room(cols.clientWidth))) : 2000);
     const apply = (w) => {
-      if (w == null) cols.style.removeProperty("--ed-side");
-      else cols.style.setProperty("--ed-side", Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
+      if (w == null) cols.style.removeProperty(VAR);
+      else cols.style.setProperty(VAR, Math.max(MIN, Math.min(maxW(), Math.round(w))) + "px");
     };
-    const save = () => { try { const v = cols.style.getPropertyValue("--ed-side"); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
+    const save = () => { try { const v = cols.style.getPropertyValue(VAR); v ? localStorage.setItem(KEY, parseInt(v, 10)) : localStorage.removeItem(KEY); } catch (_) { /* no storage */ } };
     try { const w = parseInt(localStorage.getItem(KEY), 10); if (w) apply(w); } catch (_) { /* no storage */ }
-    try { if (!localStorage.getItem("studio-ed-side-seen")) h.classList.add("hint"); } catch (_) { /* no storage */ }
-    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem("studio-ed-side-seen", "1"); } catch (_) { /* no storage */ } };
+    try { if (!localStorage.getItem(`${KEY}-seen`)) h.classList.add("hint"); } catch (_) { /* no storage */ }
+    const seen = () => { h.classList.remove("hint"); try { localStorage.setItem(`${KEY}-seen`, "1"); } catch (_) { /* no storage */ } };
     h.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
@@ -3420,12 +3459,15 @@ const Editor = (() => {
       apply(side.getBoundingClientRect().width + (e.key === "ArrowLeft" ? 24 : -24));
       save();
     });
-    window.addEventListener("resize", () => { const v = parseInt(cols.style.getPropertyValue("--ed-side"), 10); if (v) apply(v); });
+    window.addEventListener("resize", () => { const v = parseInt(cols.style.getPropertyValue(VAR), 10); if (v) apply(v); });
   }
 
   function init() {
-    wireSideResize();
-    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips });
+    wireSideResize($("edResize"), document.querySelector("#editor .ed-side"), "--ed-side", "studio-ed-side", 320, (w) => w * 0.5);
+    wireSideResize($("rcResize"), document.querySelector("#edRc .rc-text"), "--rc-side", "studio-rc-side", 230, (w) => w - document.querySelector("#edRc .rc-list").offsetWidth - 28 - 450); // the video and its buttons need 450
+    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips,
+      openClip: (idx) => { const i = st.clips.findIndex((c) => c.clip_index === idx); if (i < 0) return; st.reselect = false; setMode("table"); select(i); },
+      backHere: () => setMode("rc"), menu: findMenu, showPop, closePop, trBody, markRows });
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };
@@ -3520,6 +3562,11 @@ const Editor = (() => {
       if (st.menuBtn === e.currentTarget) closeStatusMenu(); else { closeStatusMenu(); openStatusMenu(e.currentTarget, clip(), null, id.endsWith("Acts")); }
     }));
     $("edStatusMenu").addEventListener("click", (e) => {
+      if (st.menuPick) { // a find of step 3
+        const b = e.target.closest("button[data-s]"), pickIt = st.menuPick;
+        if (b) { closeStatusMenu(); pickIt(b.dataset.s); }
+        return;
+      }
       const target = st.menuClip || clip();
       if (e.detail > 1 && st.menuSwap) return; // a double click on «Дії з кліпом…» must not hit the action that came under the pointer
       if (e.target.closest("#edPromote")) { promote(target); return; }
