@@ -107,7 +107,8 @@ def _clip_spans(project_id: str) -> List[Span]:
 def waiting_finds(project_id: str) -> List[Dict[str, Any]]:
     """What step 3 shows: finds without an answer, unless a clip made since then covers the place. Best first."""
     clips = _clip_spans(project_id)
-    found = [f for f in all_finds(project_id) if not f["state"] and not overlaps(f["start_sec"], f["end_sec"], clips)]
+    # by the place Gemini found: a find whose edges the author pulled onto a neighbouring clip must not vanish
+    found = [f for f in all_finds(project_id) if not f["state"] and not overlaps(*f.get("found", (f["start_sec"], f["end_sec"])), clips)]
     return sorted(found, key=lambda f: (-int(f["score"]), f["start_sec"]))
 
 
@@ -132,7 +133,10 @@ def _add_finds(project_id: str, clips: List[Dict[str, Any]]) -> None:
 
 
 def set_bounds(project_id: str, find_id: int, start: float, end: float) -> Optional[Dict[str, Any]]:
-    with db.get_db() as conn:
+    with _write_lock, db.get_db() as conn:
+        r = conn.execute("SELECT * FROM recheck_finds WHERE project_id = ? AND id = ?", (project_id, find_id)).fetchone()
+        if r and "found" not in _row(r):
+            _set_data(conn, r, found=[r["start_sec"], r["end_sec"]])
         conn.execute("UPDATE recheck_finds SET start_sec = ?, end_sec = ? WHERE project_id = ? AND id = ? AND state = ''",
                      (round(start, 2), round(end, 2), project_id, find_id))
     return get_find(project_id, find_id)

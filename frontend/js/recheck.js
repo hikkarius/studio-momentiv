@@ -544,6 +544,7 @@ const Recheck = (() => {
     });
     wireTrack();
     new ResizeObserver(() => { if (shown) { renderLine(); if (find()) drawWave(); } }).observe($("edRc"));
+    matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { if (shown && find()) drawWave(); }); // theme «авто»
     new MutationObserver(() => { if (shown && find()) drawWave(); }).observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
   }
 

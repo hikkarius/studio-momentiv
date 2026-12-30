@@ -276,3 +276,16 @@ def test_translation_says_why_it_is_not_there(video, monkeypatch, spanish):
     assert r.status_code == 503 and "Ліміт" in r.json()["detail"]
     monkeypatch.setattr(server, "load_transcript_cache", lambda *a, **k: (video, [], "uk"))
     assert client.post(f"/api/projects/{PID}/recheck/translate", json={}).status_code == 400
+
+
+def test_a_find_pulled_onto_a_clip_stays_and_is_translated(video, monkeypatch, spanish):
+    _gemini(monkeypatch, [_cand(560, 590)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck"
+    for end in (620, 640):  # the clip there begins at 600
+        client.put(f"{url}/{f['id']}", json={"start": f["start_sec"], "end": end})
+        assert [x["end_sec"] for x in client.get(url).json()["finds"]] == [end]
+    uk = client.post(f"{url}/translate", json={"find_id": f["id"]}).json()["finds"][0]["uk"]
+    assert uk["lines"][-1]["end"] >= 640
+    db.save_candidate_clips(PID, [{"start": 555, "end": 595, "title": "В", "score": 80}])  # a clip on the found place still hides it
+    assert client.get(url).json()["finds"] == []
