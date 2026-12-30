@@ -20,10 +20,10 @@ def no_files_yet(project):
 
 @pytest.fixture
 def slow(monkeypatch):
-    """ffmpeg reads the video at the speed of watching it."""
+    """slow(True): ffmpeg reads the video at the speed of watching it, slow(False): as usual. Turn it on only when
+    step 2 is open: its face search reads the clip too, and 17 of the 20 s the test waits for it would go on that."""
     real = hwdec.decode_tries
-    monkeypatch.setattr(hwdec, "decode_tries", lambda *a, **k: [["-re"]])
-    return lambda: monkeypatch.setattr(hwdec, "decode_tries", real)
+    return lambda on: monkeypatch.setattr(hwdec, "decode_tries", (lambda *a, **k: [["-re"]]) if on else real)
 
 
 def _files():
@@ -41,6 +41,7 @@ def _step2(page, studio):
 @pytest.mark.parametrize("item, name", [("#vxDlFull", "Скачати 9:16 із субтитрами"), ("#vxZip", "Скачати ZIP · 9:16 · 1 кліп")])
 def test_a_render_is_stopped_and_started_again(page, studio, project, slow, item, name):
     _step2(page, studio)
+    slow(True)
     btn, stop = page.locator("#vxDlSubs"), page.locator("#vxDlStop")
     page.click("#vxMoreBtn")
     page.click(item)
@@ -54,7 +55,7 @@ def test_a_render_is_stopped_and_started_again(page, studio, project, slow, item
     page.wait_for_timeout(1500)
     assert not activity.snapshot() and not _files()
     expect(btn).to_have_text(name)  # no late «не вдалося»
-    slow()
+    slow(False)
     btn.click()
     expect(btn).to_have_text("✓ Скачано", timeout=40000)
     assert page.errors == []
@@ -62,6 +63,7 @@ def test_a_render_is_stopped_and_started_again(page, studio, project, slow, item
 
 def test_stopped_at_once_nothing_starts(page, studio, project, slow):
     _step2(page, studio)
+    slow(True)
     page.click("#vxDlSubs")
     page.click("#vxDlStop")
     expect(page.locator("#edToast")).to_have_text("Збірку скасовано")
@@ -74,6 +76,7 @@ def test_step_1_can_stop_the_cutting_of_pauses(page, studio, project, slow):
     for c in db.get_candidate_clips(PROJECT_ID):
         db.update_clip_fields(PROJECT_ID, c["clip_index"], cuts=[[c["start_sec"] + 5, c["start_sec"] + 6]])
     open_editor(page, studio)
+    slow(True)
     toast = page.locator("#edToast")
     page.evaluate("document.getElementById('edMp4').click()")
     expect(toast).to_contain_text("Готуємо відео…")
@@ -84,7 +87,7 @@ def test_step_1_can_stop_the_cutting_of_pauses(page, studio, project, slow):
     page.wait_for_timeout(1500)
     assert not activity.snapshot() and not _files()
     expect(page.locator("#dlToast.show")).to_have_count(0)
-    slow()
+    slow(False)
     page.evaluate("document.getElementById('edMp4').click()")
     expect(page.locator("#dlToast")).to_contain_text("Збережено", timeout=40000)
     expect(toast).not_to_have_class(re.compile(r"\bon\b"))
