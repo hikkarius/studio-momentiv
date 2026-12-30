@@ -1,0 +1,187 @@
+"""Step 3 «Доперевірка»: Gemini is asked only about places without a clip, and a find becomes a clip only on «В роботі»."""
+import threading
+import time
+
+import pytest
+from fastapi.testclient import TestClient
+
+from ai_selector import GeminiIncompleteError, GeminiQuotaError
+from backend import db, recheck
+from backend.server import app
+
+client = TestClient(app)
+PID = "proj_recheck1"
+
+
+def _segs(minutes, step=10):
+    return [{"start": float(t), "end": float(t + step), "text": f"Репліка номер {t} про те, як це було насправді."}
+            for t in range(0, minutes * 60, step)]
+
+
+@pytest.fixture
+def video(monkeypatch):
+    """20 minutes of talk with clips at 1:40–2:20 and 10:00–10:50."""
+    db.create_project(PID, "Розмова", "talk.mp4", 1200.0)
+    db.save_candidate_clips(PID, [{"start": 100, "end": 140, "title": "А", "score": 80}, {"start": 600, "end": 650, "title": "Б", "score": 70}])
+    db.update_project_status(PID, "ready")
+    segs = _segs(20)
+    words = [{"start": s["start"] + i, "end": s["start"] + i + 0.9, "word": w + ("." if i == 7 else "")}
+             for s in segs for i, w in enumerate("раз два три чотири п'ять шість сім вісім".split())]
+    monkeypatch.setattr(recheck, "load_transcript_cache", lambda *a, **k: (segs, words, "uk"))
+    monkeypatch.setattr(recheck.job_runner, "_find_webcam_once", lambda *a: False)
+    return segs
+
+
+def _cand(start, end, title="Нове", n=7):
+    return {"start": start, "end": end, "title": title, "reason": "Сильно", "category": "content",
+            "hook": n, "emotion": n, "standalone": n, "value": n}
+
+
+def _gemini(monkeypatch, answer):
+    calls = []
+
+    def fake(**kw):
+        calls.append(kw)
+        out = answer(kw) if callable(answer) else answer
+        if isinstance(out, Exception):
+            raise out
+        return [dict(c) for c in out]
+
+    monkeypatch.setattr(recheck, "analyze_and_find_clips", fake)
+    return calls
+
+
+def _wait(status=("completed", "failed", "cancelled")):
+    for _ in range(200):
+        d = client.get(f"/api/projects/{PID}/recheck").json()
+        if d["job"] and d["job"]["status"] in status:
+            return d
+        time.sleep(0.02)
+    raise AssertionError(f"the search never ended: {d}")
+
+
+def _run():
+    assert client.post(f"/api/projects/{PID}/recheck").status_code == 200
+    return _wait()
+
+
+def test_free_spans():
+    assert recheck.free_spans([(100, 140), (150, 200)], 300) == [(0.0, 100), (200, 300.0)]
+    assert recheck.free_spans([(0, 290), (50, 60)], 300) == []       # nested clips, a short tail
+    assert recheck.free_spans([], 300) == [(0.0, 300.0)]
+
+
+def test_nothing_before_the_first_search(video):
+    assert client.get(f"/api/projects/{PID}/recheck").json() == {"finds": [], "job": None}
+
+
+def test_gemini_reads_only_places_without_clips(video, monkeypatch):
+    calls = _gemini(monkeypatch, [_cand(300, 330, "Слабше", 5), _cand(800, 840, "Сильніше", 9), _cand(105, 135, "Повтор")])
+    d = _run()
+    assert d["job"]["status"] == "completed"
+    asked = calls[0]["segments"]
+    assert not [s for s in asked if 100 <= s["start"] and s["end"] <= 140]
+    assert not [s for s in asked if 600 <= s["start"] and s["end"] <= 650]
+    assert [f["title"] for f in d["finds"]] == ["Сильніше", "Слабше"]      # best first, the repeat is gone
+    assert len(db.get_candidate_clips(PID)) == 2                            # steps 1 and 2 do not change
+
+
+def test_second_search_skips_shown_and_rejected(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330), _cand(800, 840)])
+    a, b = _run()["finds"]
+    assert client.post(f"/api/projects/{PID}/recheck/{a['id']}/drop").status_code == 200
+    calls = _gemini(monkeypatch, [_cand(300, 330), _cand(800, 840), _cand(1000, 1030, "Ще")])
+    finds = _run()["finds"]
+    assert sorted(f["title"] for f in finds) == ["Нове", "Ще"]
+    for f in (a, b):
+        mid = (f["start_sec"] + f["end_sec"]) / 2
+        assert not [s for s in calls[0]["segments"] if s["start"] <= mid < s["end"]]
+
+
+def test_nothing_new_is_an_honest_answer(video, monkeypatch):
+    _gemini(monkeypatch, [])
+    d = _run()
+    assert d["job"]["status"] == "completed" and d["finds"] == [] and "не знайшлось" in d["job"]["message"]
+
+
+def test_no_request_when_everything_is_covered(video, monkeypatch):
+    db.save_candidate_clips(PID, [{"start": 0, "end": 1195, "title": "Усе", "score": 80}])
+    calls = _gemini(monkeypatch, [])
+    assert _run()["job"]["status"] == "completed" and not calls
+
+
+def test_limit_is_said_and_answered_parts_are_kept(video, monkeypatch):
+    _gemini(monkeypatch, GeminiIncompleteError("Ліміт ключа на сьогодні вичерпано.", {"w1": [_cand(300, 330)]}, 2, GeminiQuotaError("x", daily=True)))
+    d = _run()
+    assert d["job"]["status"] == "failed" and "Ліміт" in d["job"]["error"] and "не загубиться" in d["job"]["error"]
+    assert db.get_project(PID)["status"] == "ready"                          # the video itself is fine
+    calls = _gemini(monkeypatch, [_cand(300, 330)])
+    assert len(_run()["finds"]) == 1
+    assert "w1" in calls[0]["done_windows"]
+    assert recheck._load_windows(PID) == {}
+
+
+def test_take_makes_one_clip_in_work_and_undo_removes_it(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck/{f['id']}"
+    for _ in range(2):  # a double click
+        idx = client.post(f"{url}/take").json()["find"]["clip_index"]
+    clips = db.get_candidate_clips(PID)
+    new = [c for c in clips if c["clip_index"] == idx]
+    assert len(clips) == 3 and new[0]["review_status"] == "keep" and not new[0]["reserve"] and new[0]["title"] == "Нове"
+    assert (new[0]["start_sec"], new[0]["end_sec"]) == (f["start_sec"], f["end_sec"])
+    assert client.get(f"/api/projects/{PID}/recheck").json()["finds"] == []
+    assert client.post(f"{url}/undo").status_code == 200
+    assert len(db.get_candidate_clips(PID)) == 2
+    assert len(client.get(f"/api/projects/{PID}/recheck").json()["finds"]) == 1
+
+
+def test_undo_never_deletes_a_clip_the_author_worked_on(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck/{f['id']}"
+    idx = client.post(f"{url}/take").json()["find"]["clip_index"]
+    db.update_clip_fields(PID, idx, title="Моя назва")
+    assert client.post(f"{url}/undo").status_code == 409
+    assert len(db.get_candidate_clips(PID)) == 3
+
+
+def test_bounds_can_be_moved_before_taking(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    f = _run()["finds"][0]
+    url = f"/api/projects/{PID}/recheck/{f['id']}"
+    assert client.put(url, json={"start": 295.5, "end": 341.25}).json()["find"]["start_sec"] == 295.5
+    assert client.put(url, json={"start": 300, "end": 300.5}).status_code == 400
+    client.post(f"{url}/take")
+    c = db.get_candidate_clips(PID)[-1]
+    assert (c["start_sec"], c["end_sec"], c["duration"]) == (295.5, 341.25, 45.75)
+
+
+def test_second_press_joins_the_running_search_and_cancel_stops_it(video, monkeypatch):
+    go = threading.Event()
+
+    def slow(kw):
+        go.wait(5)
+        return [_cand(300, 330)]
+
+    _gemini(monkeypatch, slow)
+    a = client.post(f"/api/projects/{PID}/recheck").json()["job_id"]
+    assert client.post(f"/api/projects/{PID}/recheck").json()["job_id"] == a
+    assert client.delete(f"/api/projects/{PID}/recheck").json() == {"cancelled": True}
+    go.set()
+    d = _wait()
+    assert d["job"]["status"] == "cancelled" and d["finds"] == []
+    assert not recheck.job_runner._analyze_lock.locked()
+
+
+def test_deleting_the_video_deletes_its_finds(video, monkeypatch):
+    _gemini(monkeypatch, [_cand(300, 330)])
+    _run()
+    db.delete_project(PID)
+    assert recheck.all_finds(PID) == []
+
+
+def test_unknown_find_and_video(video):
+    assert client.post(f"/api/projects/{PID}/recheck/999/take").status_code == 404
+    assert client.get("/api/projects/nope12345/recheck").status_code == 404

@@ -38,6 +38,24 @@ def get_db():
         conn.close()
 
 
+# Finds of step 3 «Доперевірка» (code: recheck.py). A table of its own: they are not clips until the author takes them
+RECHECK_SCHEMA = """
+CREATE TABLE IF NOT EXISTS recheck_finds (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id TEXT NOT NULL,
+    start_sec REAL NOT NULL,
+    end_sec REAL NOT NULL,
+    score INTEGER NOT NULL DEFAULT 80,
+    data TEXT NOT NULL DEFAULT '{}',     -- JSON: title, hook_text, reason, caption, hashtags, signals
+    state TEXT NOT NULL DEFAULT '',      -- '' = waits for the author, 'take' = became a clip, 'drop' = «Не беру»
+    clip_index INTEGER,                  -- the clip a taken find became
+    created_at REAL NOT NULL,
+    FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS idx_recheck_proj ON recheck_finds(project_id);
+"""
+
+
 def init_db():
     """Initializes tables, indexes, and optimizes SQLite journal settings."""
     with get_db() as conn:
@@ -74,7 +92,7 @@ def init_db():
         CREATE TABLE IF NOT EXISTS jobs (
             id TEXT PRIMARY KEY,
             project_id TEXT NOT NULL,
-            job_type TEXT NOT NULL, -- analyze
+            job_type TEXT NOT NULL, -- analyze, recheck (step 3)
             status TEXT NOT NULL DEFAULT 'queued', -- queued, running, completed, failed
             progress REAL NOT NULL DEFAULT 0.0,
             message TEXT NOT NULL DEFAULT '',
@@ -259,6 +277,7 @@ def init_db():
             # why the author rejected the clip, one of DROP_REASONS ('' = no reason given, or the clip is not «Не беру»)
             conn.execute("ALTER TABLE candidate_clips ADD COLUMN drop_reason TEXT NOT NULL DEFAULT '';")
         conn.executescript(choice_archive.SCHEMA)
+        conn.executescript(RECHECK_SCHEMA)
         if "refined" not in columns:
             # JSON from bounds_refine.py: {"was": [start, end], "now": [start, end]} or {"was": ..., "failed": true},
             # {} = not asked. Against start_sec/end_sec it shows whether the author agreed (scripts/bounds_stats.py)
@@ -1263,7 +1282,7 @@ def list_recent_projects(limit: int = 25, include_test: Optional[bool] = None) -
                SUM(CASE WHEN c.review_status = 'done' THEN 1 ELSE 0 END) AS done_count,
                SUM(CASE WHEN COALESCE(c.review_status, '') = '' AND c.reserve = 0 THEN 1 ELSE 0 END) AS new_count,
                SUM(CASE WHEN COALESCE(c.review_status, '') = '' AND c.reserve = 1 THEN 1 ELSE 0 END) AS reserve_count,
-               (SELECT j.error FROM jobs j WHERE j.project_id = p.id AND j.status = 'failed'
+               (SELECT j.error FROM jobs j WHERE j.project_id = p.id AND j.status = 'failed' AND j.job_type != 'recheck'
                 ORDER BY j.updated_at DESC LIMIT 1) AS last_error
         FROM projects p
         LEFT JOIN candidate_clips c ON p.id = c.project_id

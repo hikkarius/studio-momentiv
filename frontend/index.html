@@ -814,6 +814,8 @@
         <button type="button" role="tab" data-m="table" aria-selected="true" title="Крок 1: обери кліпи й підріж межі"><span class="ed-ill" aria-hidden="true"><svg class="i"><use href="#i-monitor"/></svg></span><span class="ed-step">Крок 1</span><b>Монтажний стіл</b><small>Обери кліпи й підріж межі</small><em id="edStep1"></em></button>
         <span class="ed-flow" aria-hidden="true">↓</span>
         <button type="button" role="tab" data-m="vx" aria-selected="false" title="Крок 2: вертикальні 9:16 із субтитрами"><span class="ed-ill" aria-hidden="true"><svg class="i"><use href="#i-phone"/></svg></span><span class="ed-step">Крок 2</span><b>Вертикальні кліпи</b><small>9:16 із субтитрами</small><em id="edStep2"></em></button>
+        <span class="ed-flow" aria-hidden="true">↓</span>
+        <button type="button" role="tab" data-m="rc" aria-selected="false" title="Крок 3: Gemini ще раз перегляне місця, з яких немає кліпів"><span class="ed-ill" aria-hidden="true"><svg class="i"><use href="#i-search"/></svg></span><span class="ed-step">Крок 3</span><b>Доперевірка</b><small>Що ще варто взяти</small><em id="edStep3"></em></button>
       </div>
       <div class="ed-rail-bot">
         <div class="zoom-pill zoom-ctl" role="group" aria-label="Масштаб студії" hidden>
@@ -842,6 +844,9 @@
         </div>
         <span class="ed-spacer"></span>
         <button type="button" class="now-line" aria-haspopup="dialog" hidden><span></span><b></b><small></small></button>
+        <div class="rc-more" id="rcMore" hidden>
+          <button type="button" class="ed-btn" id="rcAgain" title="Gemini ще раз перегляне місця без кліпів. Ці знахідки лишаться"><svg class="i" aria-hidden="true"><use href="#i-spark"/></svg><span>Шукати ще</span></button>
+        </div>
         <button class="ed-reanalyze" id="edReanalyze" type="button" title="Gemini ще раз перегляне розмову і запропонує нові кліпи (можна вибрати інший спосіб пошуку). Транскрипція береться з кешу, тож це швидко.">
           <span class="ed-re-ic" aria-hidden="true"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></span><span><b>Шукати кліпи заново</b><small>інший набір моментів</small></span>
         </button>
@@ -1602,6 +1607,52 @@
         </section>
       </div>
 
+      <!-- ═══ Крок 3: доперевірка (js/recheck.js) ═══ -->
+      <section class="rc" id="edRc" aria-label="Доперевірка" hidden>
+        <div class="ed-panel rc-line" aria-label="Уся розмова">
+          <div class="rc-pins" id="rcPins"></div>
+          <div class="rc-bar" id="rcBar" title="Золоте: знахідки. Сіре: тут уже є кліпи"></div>
+          <div class="rc-ticks" id="rcTicks" aria-hidden="true"></div>
+        </div>
+        <div class="ed-panel rc-start" id="rcStart">
+          <div class="vx-empty-ic" aria-hidden="true"><svg class="i"><use href="#i-spark"/></svg></div>
+          <h2 id="rcStartT"></h2>
+          <p id="rcStartP" role="status"></p>
+          <div class="rc-prog" id="rcProg" hidden><i></i></div>
+          <button type="button" class="ed-keep" id="rcGo"></button>
+        </div>
+        <div class="rc-cols" id="rcCols" hidden>
+          <div class="ed-panel rc-list">
+            <div class="ed-cap">Знахідки<b id="rcCount"></b></div>
+            <ul id="rcList" aria-label="Знахідки"></ul>
+          </div>
+          <div class="ed-panel rc-stage">
+            <div class="rc-head"><span class="ed-no" id="rcNo"></span><h2 id="rcTitle"></h2><span class="ed-hscore" title="Оцінка Gemini"><b id="rcScore"></b></span></div>
+            <p class="ed-why" id="rcWhy"></p>
+            <div class="ed-screen paused" id="rcScreen" title="Клік: грати або пауза"><video id="rcVideo" preload="metadata" playsinline></video><div class="ed-bigplay" aria-hidden="true">▶</div></div>
+            <div class="ed-controls">
+              <button class="ed-play" id="rcPlay" type="button" title="Грати або пауза (Пробіл)" aria-label="Грати">▶</button>
+              <span class="ed-tc" id="rcTc"></span>
+              <div class="ed-speed" id="rcSpeed" role="group" aria-label="Швидкість перегляду">
+                <button type="button" data-r="1" aria-pressed="true">1×</button><button type="button" data-r="2" aria-pressed="false">2×</button><button type="button" data-r="3" aria-pressed="false">3×</button>
+              </div>
+              <span class="ed-spacer"></span>
+              <button type="button" class="ed-btn rc-drop" id="rcDrop" title="Сховати знахідку (клавіша N)">Не беру</button>
+              <button type="button" class="ed-keep" id="rcTake" title="Знахідка стане кліпом «В роботі» (клавіша Y)"><svg class="i" aria-hidden="true"><use href="#i-check"/></svg>В роботі</button>
+            </div>
+            <div class="rc-track" id="rcTrack" title="Тягни дужки: початок і кінець. Клік по хвилі: перемотка">
+              <canvas></canvas>
+              <div class="rc-sel"><i data-h="start" role="slider" tabindex="0" aria-label="Початок моменту"></i><i data-h="end" role="slider" tabindex="0" aria-label="Кінець моменту"></i></div>
+              <div class="rc-ph"></div><span class="rc-t0"></span><span class="rc-t1"></span>
+            </div>
+          </div>
+          <div class="ed-panel rc-text">
+            <div class="ed-cap">Текст моменту<b id="rcSpan"></b></div>
+            <div class="rc-words" id="rcWords" tabindex="0" aria-label="Текст моменту"></div>
+          </div>
+        </div>
+      </section>
+
       <section class="ed-strip" aria-label="Кліпи">
         <div class="ed-strip-head">
           <h2 id="edStripTitle">Кліпи</h2>
@@ -1738,6 +1789,7 @@
   <script src="/js/drop_reason.js"></script>
   <script src="/js/clip_check.js"></script>
   <script src="/js/frame_peek.js"></script>
+  <script src="/js/recheck.js"></script>
   <script src="/js/editor.js"></script>
   <script src="/js/folders.js"></script>
   <script src="/js/home.js"></script>

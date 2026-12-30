@@ -16,13 +16,13 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 window.addEventListener("popstate", () => applyRoute()); // browser «Назад» / «Вперед»
 
-// ─── Address: #v=<video>&s=1|2&c=<clip> (written by the editor) ─────────────
+// ─── Address: #v=<video>&s=1|2|3&c=<clip> (written by the editor) ─────────────
 function readRoute() {
   const p = new URLSearchParams(location.hash.slice(1));
   const v = p.get("v");
   if (!v) return null;
   const c = p.get("c");
-  return { v, mode: p.get("s") === "2" ? "vx" : "table", clip: c !== null && /^\d+$/.test(c) ? Number(c) : null };
+  return { v, mode: { 2: "vx", 3: "rc" }[p.get("s")] || "table", clip: c !== null && /^\d+$/.test(c) ? Number(c) : null };
 }
 
 async function applyRoute() {

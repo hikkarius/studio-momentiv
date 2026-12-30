@@ -1,0 +1,138 @@
+"""Step 3 «Доперевірка» in the browser: start screen, search, finds, edges, answers, «Повернути»."""
+import pytest
+
+from backend import db, recheck, recheck_routes
+
+from .conftest import PROJECT_ID, VIDEO_SEC, _words
+from .test_ui import open_editor
+
+SPANS = [(105.0, 117.0), (51.0, 59.5)]  # between the clips of conftest.CLIPS
+
+
+@pytest.fixture
+def gemini(project, monkeypatch):
+    """Gemini «finds» two moments; answer["raise"] makes it fail."""
+    segs = [{"start": float(t), "end": float(t + 5), "text": "Розмова про те, що було насправді, і чому саме так. " * 2} for t in range(0, int(VIDEO_SEC) - 5, 5)]
+    monkeypatch.setattr(recheck, "load_transcript_cache", lambda *a, **k: (segs, _words(), "uk"))
+    monkeypatch.setattr(recheck_routes, "load_transcript_cache", lambda *a, **k: (segs, _words(), "uk"))
+    monkeypatch.setattr(recheck, "MIN_FREE_SEC", 5.0)
+    answer = {"raise": None}
+
+    def fake(**kw):
+        if answer["raise"]:
+            raise answer["raise"]
+        return [{"start": a, "end": b, "score": s, "title": t, "reason": "Сильний початок."} for (a, b), (t, s) in
+                zip(SPANS, (("Найсильніше", 91), ("Слабше", 74)))]
+
+    monkeypatch.setattr(recheck, "analyze_and_find_clips", fake)
+    monkeypatch.setattr(recheck, "refine_clips", lambda clips, *a, **k: clips)  # the refiner has its own tests
+    return answer
+
+
+def _step3(page, studio):
+    open_editor(page, studio)
+    page.click("#edMode [data-m=rc]")
+    page.locator("#edRc").wait_for()
+
+
+def _found(page, studio):
+    _step3(page, studio)
+    page.click("#rcGo")
+    page.wait_for_function("Recheck.state().n === 2")
+    page.wait_for_function("document.querySelectorAll('#rcWords .in span').length > 0")
+
+
+def test_start_screen_then_finds(page, studio, gemini):
+    _step3(page, studio)
+    assert page.inner_text("#rcStartT") == "Перевірити, чи нічого не пропустив?"
+    assert page.inner_text("#edStep3") == "ще не шукав"
+    assert page.locator("#rcBar i").count() == 4 and page.locator(".ed-strip").is_hidden()
+    assert page.evaluate("location.hash").find("s=3") > 0
+    page.click("#rcGo")
+    page.wait_for_function("Recheck.state().n === 2")
+    assert page.inner_text("#edStep3") == "2 знахідки" and page.inner_text("#rcCount") == "2"
+    assert page.inner_text("#rcTitle") == "Найсильніше"
+    assert sorted(page.locator("#rcPins button").all_inner_texts()) == ["1", "2"]
+    page.click('#rcPins [data-i="1"]')
+    assert page.inner_text("#rcTitle") == "Слабше" and page.locator('.rc-card[aria-current="true"] em').inner_text() == "2"
+    page.reload()  # F5 comes back to step 3 with the same finds
+    page.wait_for_function("Recheck.state().shown && Recheck.state().n === 2")
+    assert page.errors == []
+
+
+def test_take_goes_to_work_and_undo_brings_it_back(page, studio, gemini):
+    _found(page, studio)
+    page.keyboard.press("y")
+    page.wait_for_function("Recheck.state().n === 1")
+    page.wait_for_function("document.getElementById('edStep2').textContent === 'в роботі 1'")
+    assert len(db.get_candidate_clips(PROJECT_ID)) == 5
+    page.keyboard.press("Control+z")
+    page.wait_for_function("Recheck.state().n === 2")
+    assert len(db.get_candidate_clips(PROJECT_ID)) == 4 and page.inner_text("#rcTitle") == "Найсильніше"
+    page.click("#rcTake")
+    page.wait_for_function("Recheck.state().n === 1")
+    page.click("#rcDrop")
+    page.wait_for_function("Recheck.state().n === 0")
+    page.wait_for_function("document.getElementById('rcStartT').textContent === 'Усе розібрано'")
+    page.click("#edMode [data-m=table]")
+    page.click('#edShelves [data-f="keep"]')
+    assert "Найсильніше" in page.inner_text("#edList")
+    page.locator("#edList .ed-row").first.click()
+    assert page.inner_text("#edClipTitle") == "Найсильніше"
+    assert page.errors == []
+
+
+def test_edges_are_dragged_and_go_into_the_clip(page, studio, gemini):
+    _found(page, studio)
+    before = page.evaluate("Recheck.state().find.end_sec")
+    b = page.locator('.rc-sel [data-h="end"]').bounding_box()
+    x, y = b["x"] + b["width"] / 2, b["y"] + 20
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x - 60, y, steps=6)
+    page.mouse.up()
+    now = page.evaluate("Recheck.state().find.end_sec")
+    assert now < before - 0.5
+    page.click("#rcTake")  # at once: the clip still gets the new edge
+    page.wait_for_function("Recheck.state().n === 1")
+    clip = next(c for c in db.get_candidate_clips(PROJECT_ID) if c["title"] == "Найсильніше")
+    assert abs(clip["end_sec"] - now) < 0.02
+
+
+def test_player_stays_inside_the_find(page, studio, gemini):
+    _found(page, studio)
+    f = page.evaluate("Recheck.state().find")
+    page.wait_for_function("t => Math.abs(document.getElementById('rcVideo').currentTime - t) < 0.3", arg=f["start_sec"])
+    page.keyboard.press("ArrowRight")
+    page.wait_for_function("t => Math.abs(document.getElementById('rcVideo').currentTime - t) < 0.3", arg=f["start_sec"] + 2)
+    page.keyboard.press(" ")
+    page.wait_for_function("!document.getElementById('rcVideo').paused")
+    page.click("#edMode [data-m=table]")
+    assert page.evaluate("document.getElementById('rcVideo').paused")  # never plays behind another step
+
+
+def test_limit_is_shown_in_words_and_can_be_retried(page, studio, gemini):
+    from ai_selector import GeminiQuotaError
+    gemini["raise"] = GeminiQuotaError("Безкоштовний ліміт Gemini на сьогодні вичерпано.", daily=True)
+    _step3(page, studio)
+    page.click("#rcGo")
+    page.wait_for_function("document.getElementById('rcStartT').textContent === 'Не вийшло перевірити'")
+    assert "ліміт" in page.inner_text("#rcStartP")
+    gemini["raise"] = None
+    page.click("#rcGo")
+    page.wait_for_function("Recheck.state().n === 2")
+
+
+@pytest.mark.parametrize("w,h", [(1920, 1080), (1440, 900), (1280, 760), (1180, 760), (1110, 700), (1366, 640), (1000, 760), (390, 844)])
+def test_nothing_is_cut_off(page, studio, gemini, w, h):
+    page.set_viewport_size({"width": w, "height": h})
+    _found(page, studio)
+    d = page.evaluate("""() => { const r = (s) => document.querySelector(s).getBoundingClientRect();
+      const main = document.querySelector('.ed-main'), st = r('.rc-stage'), tr = r('#rcTrack'), take = r('#rcTake'), v = r('#rcScreen');
+      const rail = document.querySelector('.ed-rail'), sp = document.querySelector('#rcSpeed'), last = r('#edMode [data-m=rc]');
+      return { rail: rail.scrollHeight - rail.clientHeight, speed: sp.scrollWidth - sp.clientWidth, tab: innerWidth - last.right, wide: document.documentElement.scrollWidth - innerWidth, mainWide: main.scrollWidth - main.clientWidth,
+        track: st.bottom - tr.bottom, take: st.right - take.right, video: v.height, overlap: r('.rc-cols').top - r('.rc-line').bottom,
+        over: ['.rc-stage'].map((s) => { const e = document.querySelector(s); return e.scrollHeight - e.clientHeight; }) }; }""")
+    assert d["rail"] <= 0 and d["speed"] <= 0 and d["tab"] >= 0, d  # three steps fit
+    assert d["wide"] <= 0 and d["mainWide"] <= 0, d
+    assert d["track"] >= 0 and d["take"] >= 0 and d["video"] >= 130 and d["overlap"] >= 0 and max(d["over"]) <= 0, d

@@ -17,7 +17,7 @@
   `--port N` — для перевірок; `STUDIO_REMOTE_DEBUG_PORT` дає CDP для Playwright. `repurpose_agent.py` — CLI.
 - `backend/server.py` — FastAPI, усі `/api/*` маршрути. `backend/db.py` — SQLite (WAL, параметризовані запити).
 - `backend/job_runner.py` (аналіз одного відео), `backend/queue_runner.py` (черга, по одному за раз),
-  `backend/storage.py` (місце на диску, очищення), `backend/backup.py` (щоденна копія бази в `backups/daily`,
+  `backend/recheck.py` (крок 3 «Доперевірка»: пошук там, де немає кліпів), `backend/storage.py` (місце на диску, очищення), `backend/backup.py` (щоденна копія бази в `backups/daily`,
   «Відновити»), `backend/keep_awake.py` (ноутбук не засинає, поки працює черга), `backend/app_update.py` (версія, кнопка «Оновити»,
   перевірка ключа), `backend/support_report.py` («Зібрати звіт про проблему»).
 - `transcription.py` (Whisper + кеш `.transcript_cache/`), `ai_selector.py` (Gemini: перебір

@@ -536,6 +536,7 @@ const Editor = (() => {
     b1.classList.toggle("done", allSeen && st.mode === "vx");
     $("edStep1").textContent = allSeen && st.mode === "vx" ? (mini ? `✓ ${kept}` : `✓ в роботі ${kept}`) : (mini ? `${seen}/${st.clips.length}` : `розібрано ${seen} з ${st.clips.length}`);
     $("edStep2").textContent = mini ? String(kept) : `в роботі ${kept}`;
+    Recheck.badge();
   }
 
   function updateScroll() {
@@ -812,7 +813,7 @@ const Editor = (() => {
   /** The address keeps the open video, step and clip (#v=…&s=2&c=5): F5 comes back to the same place. */
   function writeHash(push = false) {
     if (!st.project || $("editor").hidden) return;
-    const p = new URLSearchParams({ v: st.project.id, s: st.mode === "vx" ? "2" : "1" });
+    const p = new URLSearchParams({ v: st.project.id, s: { vx: "2", rc: "3" }[st.mode] || "1" });
     const c = clip();
     if (c) p.set("c", String(c.clip_index));
     const h = "#" + p.toString();
@@ -828,7 +829,7 @@ const Editor = (() => {
   /** Same video, another step or clip (browser «Назад» / «Вперед» inside one video). */
   function go(route) {
     if (!st.project) return;
-    if ((route.mode === "vx") !== (st.mode === "vx")) setMode(route.mode);
+    if (route.mode !== st.mode) setMode(route.mode);
     const i = route.clip == null ? -1 : st.clips.findIndex((c) => c.clip_index === route.clip);
     if (i >= 0 && i !== st.cur) select(i);
   }
@@ -837,14 +838,24 @@ const Editor = (() => {
   function setMode(m) {
     DropReason.leave();
     FramePeek.stop();
-    st.mode = m === "vx" ? "vx" : "table";
-    try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ }
+    const was = st.mode;
+    st.mode = m === "vx" || m === "rc" ? m : "table";
+    if (st.mode !== "rc") { try { localStorage.setItem("studio-mode", st.mode); } catch (_) { /* no storage */ } } // another video never opens on step 3
     document.querySelectorAll("#edMode button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.m === st.mode)));
     const vx = st.mode === "vx";
     document.querySelector("#editor .ed-cols").classList.toggle("vx-mode", vx);
     document.getElementById("editor").classList.toggle("is-vx", vx);
     $("edVx").hidden = !vx;
+    if (st.mode === "rc") {
+      leaveTitle(); flushTrim(); closePop(); closeStatusMenu(); video().pause();
+      Recheck.show();
+      renderProgress();
+      writeHash();
+      return;
+    }
+    Recheck.hide();
     if (st.project) renderList();
+    if (was === "rc" && st.reselect && st.project) { st.reselect = false; select(visible()[0] ?? 0); } // the open clip was taken away by «Повернути»
     if (vx) {
       // step 2 works on the clips «В роботі»: open the first of them unless one is open already
       const list = st.project ? stripClips() : [];
@@ -3175,6 +3186,7 @@ const Editor = (() => {
   const altArrow = (e) => e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && /^Arrow(Left|Right)$/.test(e.key);
   function onKey(e) {
     if ($("editor").hidden) return;
+    if (st.mode === "rc") { Recheck.key(e, ownsKey); return; }
     if (e.key === "Escape") { if (DropReason.asking() && $("edStatusMenu").hidden) DropReason.cancel(); if (!st.pop && $("edStatusMenu").hidden) pickPiece(null); closePop(); closeStatusMenu(); return; }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.code === "KeyZ" || e.code === "KeyY") && $("edVx").hidden) { // by key position: works on the Ukrainian layout too
       const t = e.target;
@@ -3232,6 +3244,21 @@ const Editor = (() => {
     markTrLine(video().currentTime);
   });
 
+  /** Step 3 made a clip out of a find (or took it back): the clips of steps 1 and 2 are read again, nothing is reopened. */
+  async function reloadClips() {
+    const id = st.project?.id, open = clip()?.clip_index;
+    const r = await api(`/api/projects/${pid()}`);
+    if (!st.project || st.project.id !== id) return;
+    st.clips = r.clips.map((c) => ({ ...c, review_status: c.review_status || "" }));
+    assignNumbers();
+    sLog.length = sRedo.length = 0; // their snapshots do not know this clip: Ctrl+Z would delete it
+    const i = st.clips.findIndex((c) => c.clip_index === open);
+    if (i < 0) st.reselect = true;
+    st.cur = Math.max(0, i);
+    $("edProjMeta").textContent = `${fmtS(st.project.duration || 0)} · ${st.clips.length} ${clipsWord(st.clips.length)}`;
+    renderList();
+  }
+
   function open(project, clips, route = null) {
     DropReason.leave();
     leaveTitle();
@@ -3268,6 +3295,7 @@ const Editor = (() => {
     let mode = "table";
     try { mode = localStorage.getItem("studio-mode") || "table"; } catch (_) { /* no storage */ }
     if (route) mode = route.mode;
+    Recheck.load(project);
     setMode(mode);
     let mini = false;
     try { mini = localStorage.getItem("studio-rail") === "mini"; } catch (_) { /* no storage */ }
@@ -3350,6 +3378,7 @@ const Editor = (() => {
     closePop();
     hidePhraseCard(true);
     FramePeek.stop();
+    Recheck.close();
     closeStatusMenu();
     clearHash();
     $("editor").hidden = true;
@@ -3396,6 +3425,7 @@ const Editor = (() => {
 
   function init() {
     wireSideResize();
+    Recheck.init({ st, api, toast, toastUndo, esc, fmt, fmtS, clock, plural, reloadClips });
     if (typeof Vertical !== "undefined") {
       const clips = () => st.clips;
       const openClip = (clipIndex) => { const i = st.clips.findIndex((c) => c.clip_index === clipIndex); if (i >= 0) select(i); };

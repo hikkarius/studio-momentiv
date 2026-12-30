@@ -20,8 +20,9 @@ const News = (() => {
   }
 
   function details(it) {
-    if (!it.steps && !it.note && !it.img) return "";
+    if (!it.steps && !it.note && !it.img && !it.guide) return "";
     return `<div class="news-more${it.img ? " pic" : ""}" hidden><div>` +
+      (it.guide ? `<ol class="news-guide">${it.guide.map((g) => `<li><b>${escapeHtml(g.title)}</b><p>${escapeHtml(g.text)}</p>${g.img ? `<img src="/news/${encodeURIComponent(g.img)}" alt="" loading="lazy">` : ""}</li>`).join("")}</ol>` : "") +
       (it.steps ? `<h5>Як спробувати</h5><ol>${it.steps.map((s) => `<li>${escapeHtml(s)}</li>`).join("")}</ol>` : "") +
       (it.note ? `<h5>Варто знати</h5><p>${escapeHtml(it.note)}</p>` : "") + "</div>" +
       (it.img ? `<img src="/news/${encodeURIComponent(it.img)}" alt="" loading="lazy">` : "") + "</div>";

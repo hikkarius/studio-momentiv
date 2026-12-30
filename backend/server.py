@@ -47,7 +47,7 @@ import title_ideas
 import translation
 import vertical_render
 import js_runtime
-from backend import activity, backup, db, downloads, job_runner, media_routes, prepare, preview_proxy, queue_routes, queue_runner, settings_routes, storage
+from backend import activity, backup, db, downloads, job_runner, media_routes, prepare, preview_proxy, queue_routes, queue_runner, recheck_routes, settings_routes, storage
 from constants import resolve_filter_mode
 from format_detect import normalize_filter
 from state import app_state
@@ -3294,6 +3294,7 @@ def stream_media(path: str, request: Request):
 app.include_router(settings_routes.router)
 app.include_router(queue_routes.router)
 app.include_router(media_routes.router)
+app.include_router(recheck_routes.router)
 
 static_dir = os.path.abspath("frontend")
 if os.path.exists(static_dir):
