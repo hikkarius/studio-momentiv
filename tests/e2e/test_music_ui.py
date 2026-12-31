@@ -56,3 +56,7 @@ def test_music_tab_controls_and_save(page, studio, project):
     none.click()
     assert page.evaluate("Vertical.state().opts.music.on") is False
     assert page.locator("#vxMusicBadge").is_hidden()
+    # a big window shows every track at once, no scrolling and no cut names
+    page.set_viewport_size({"width": 2560, "height": 1369})
+    page.wait_for_timeout(200)
+    assert page.evaluate("(() => { const l = document.querySelector('#mzTracks'); return l.scrollHeight <= l.clientHeight && [...l.querySelectorAll('b')].every((b) => b.scrollWidth <= b.clientWidth); })()")

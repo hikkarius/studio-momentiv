@@ -2217,13 +2217,17 @@
 .vx-fxs:is(.vig, .gr)::after { content: ""; position: absolute; inset: 0; background: var(--fx-vig); }
 .vx-fxs.gr::after { opacity: .5; mix-blend-mode: overlay; background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='1.1' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 .5 0 0 0 0 .5 0 0 0 0 .5 1.4 0 0 0 -.2'/></filter><rect width='100%25' height='100%25' filter='url(%23n)'/></svg>"); }
 #editor .vx-fxin { width: 100%; height: 38px; padding: 0 12px; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-sunk); color: var(--ed-fg); font: 700 var(--fs-md) var(--ed-sans); }
-/* «Музика»: tracks two in a row, «Без музики» first */
-.mz-moods { margin-bottom: 10px; }
+/* «Музика»: the moods across the whole width, all tracks under them, «Без музики» first */
+.mz-moods { margin: 0; gap: 8px; }
 .mz-moods[hidden] { display: none; }
-.vx-seg.mz-moods button { padding: 6px 11px; font-size: var(--fs-sm); }
-/* four and a half rows: the volume under the list stays in sight, and the half row shows that the list goes on */
-.mz-tracks { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; max-height: 235px; overflow-y: auto; }
-@media (min-width: 1101px) and (max-height: 800px) { .mz-tracks { max-height: 127px; } } /* a small laptop: the volume stays in sight there too */
+#editor .vx-seg.mz-moods button { flex: 1 1 auto; min-height: 40px; padding: 8px 10px; font-size: var(--fs-md); text-align: center; }
+/* the list is as tall as its tracks; only when the panel is short it gives way and scrolls, so the volume stays in sight */
+.vx-tp:has(> .vx-music:not([hidden])) { display: flex; flex-direction: column; }
+.vx-tp:has(> .vx-music:not([hidden])) > * { flex: none; }
+.vx-tp > .vx-music:not([hidden]) { flex: 0 1 auto; min-height: 0; }
+.vx-music > * { flex: none; }
+.vx-music > .mz-tracks { flex: 0 1 auto; min-height: 127px; }
+.mz-tracks { position: relative; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--ed-line2) transparent; }
 .mz-t { display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 46px; padding: 0 12px; text-align: left; border: 1px solid var(--ed-line); border-radius: var(--r-md); background: var(--ed-panel); color: var(--ed-fg); cursor: pointer; font: inherit; }
 .mz-t:hover { border-color: var(--ed-muted); }
 .mz-t[aria-checked="true"] { border-color: var(--ed-accent); background: var(--ed-accent-soft); }
@@ -2233,6 +2237,7 @@
 .mz-play, .mz-no { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; }
 .mz-play { background: var(--ed-accent); color: var(--ed-accent-ink); font-size: 10px; }
 .mz-no { background: var(--ed-sunk); color: var(--ed-muted); font-size: var(--fs-md); }
+@container vxpane (min-width: 640px) { .mz-tracks { grid-template-columns: repeat(3, minmax(0, 1fr)); } .mz-t { padding: 0 10px; gap: 8px; } .mz-t b { font-size: var(--fs-sm); } }
 @container vxpane (max-width: 420px) { .mz-t { padding: 0 8px; gap: 8px; } .vx-fxt button { padding: 4px 4px 7px; } .vx-fxt button[aria-pressed="true"]::after { top: 6px; right: 6px; width: 16px; height: 16px; line-height: 16px; } }
 
 /* «Перевірка»: the ban risk as a dial, the clip's own checks, the post behind a round arrow */

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import logging
 import math
+import json
 import os
 import subprocess
 import uuid
@@ -305,6 +306,38 @@ def source_fps(source: str) -> str:
     return "30"
 
 
+def steady_filter(source: str, start: float, dur: float) -> str:
+    """Filter that puts the source's frames back on an even grid; "" when their times are not a steady rate.
+
+    YouTube files keep frame times in whole milliseconds (33, 67, 100). When a clip starts half a frame off (1.15 s at
+    30 fps), that rounding throws the fps filter now to one side, now to the other: every third frame is shown twice and
+    the next one is lost, so the picture judders. On the even grid all frames fall on the same side."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-read_intervals", f"{max(0.0, start):.3f}%+{min(dur, 90.0):.3f}",
+                              "-show_entries", "stream=r_frame_rate,avg_frame_rate:packet=pts_time", "-of", "json", source],
+                             capture_output=True, text=True, timeout=60).stdout
+        data = json.loads(out)
+        times = sorted(float(p["pts_time"]) for p in data.get("packets") or [] if "pts_time" in p)
+        stream = data["streams"][0]
+        for rate in dict.fromkeys((stream["r_frame_rate"], stream["avg_frame_rate"])):
+            num, _, den = rate.partition("/")
+            fps = float(num) / float(den or 1)
+            if len(times) < 3 or not 5 <= fps <= 130:
+                continue
+            steps = [(t - times[0]) * fps for t in times]
+            if all(abs(s - round(s)) < 0.15 for s in steps) and all(round(b) > round(a) for a, b in zip(steps, steps[1:])):
+                # 1/90000 s holds the frame times of 24, 25, 30, 60 and 29.97 fps exactly
+                return f"settb=1/90000,setpts='STARTPTS+round(round((PTS-STARTPTS)*TB*{rate})/({rate})/TB)'"
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError, ZeroDivisionError, subprocess.SubprocessError):
+        pass
+    return ""
+
+
+def on_grid(graph: str, steady: str) -> str:
+    """The graph (which reads the source as [0:v]) with steady_filter's text put where the frames come in."""
+    return f"[0:v]{steady}[grid];" + graph.replace("[0:v]", "[grid]") if steady else graph
+
+
 def _timeline(segments_rel: Sequence[Cut], starts: Sequence[float], edge: Sequence[float], fps: str) -> str:
     """Filter that turns the source into the finished timeline. edge[k]: how much later than join k it changes the piece
     (starts: where each piece starts on the finished timeline, and its end)."""
@@ -319,7 +352,7 @@ def _timeline(segments_rel: Sequence[Cut], starts: Sequence[float], edge: Sequen
         step = a - starts[k] - before
         before += step
         shift += f"+{step:.3f}*gte(T,{lo:.4f})"
-    return f"select='{'+'.join(keep)}',settb=AVTB,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
+    return f"select='{'+'.join(keep)}',settb=1/90000,setpts='PTS-({shift[1:]})/TB',fps={fps},trim=end={starts[-1] + 0.1:.3f}"
 
 
 def _framed_joins(segments_rel: Sequence[Cut], ext: Sequence[float], fps: str, vin: str,
@@ -509,6 +542,8 @@ def render_with_cuts(source: str, start: float, end: float, cuts: Sequence[Cut],
     segs = relative(kept_segments(start, end, cuts), start)
     audio = has_audio(source)
     filters = [concat_filter(segs, audio, fps=source_fps(source)), concat_filter(segs, audio, smooth=0)]
+    steady = steady_filter(source, start, end - start)
+    filters = [on_grid(f, steady) for f in filters]
     if audio and mute_filter:
         filters = [f + f";[ca]{mute_filter}[cam]" for f in filters]
     out = Path(output_path)

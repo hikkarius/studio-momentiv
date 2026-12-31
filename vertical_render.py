@@ -42,7 +42,7 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
-RENDER_VERSION = 14  # bump to invalidate every cached vertical file after a renderer change
+RENDER_VERSION = 15  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
 RENDER_LOCK = threading.Lock()
@@ -2518,14 +2518,14 @@ def seam_read_plan(dur: float, seams_rel: Sequence[Tuple[float, float]]) -> Tupl
 
 
 def seam_prefix(stretches: Sequence[Tuple[float, float]], gaps: Sequence[float], src_w: int, src_h: int, audio: bool,
-                fps: str = "30", idx: Optional[Sequence[int]] = None) -> str:
+                fps: str = "30", idx: Optional[Sequence[int]] = None, steady: str = "") -> str:
     """filter_complex head: input idx[k] (default k) is stretch k; the joined [sv] (+ [sa]) is the whole span again, the skipped middles
     replaced by cheap black / silence of the same length, so every later time (layout, subtitles, cuts) still fits."""
     n = len(stretches)
     parts, vin, ain = [], [], []
     idx = list(idx) if idx else list(range(n))
     for k in range(n):
-        parts.append(f"[{idx[k]}:v]setsar=1,format=yuv420p[sv{k}]")
+        parts.append(f"[{idx[k]}:v]{steady + ',' if steady else ''}setsar=1,format=yuv420p[sv{k}]")
         vin.append(f"[sv{k}]")
         if audio:
             parts.append(f"[{idx[k]}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[sa{k}]")
@@ -2654,13 +2654,16 @@ def render_vertical(
         if cuts_rel and seams_rel:
             stretches, gaps = seam_read_plan(dur, seams_rel)
         glued = len(stretches) > 1
+        steady = pauses.steady_filter(source, start, dur)
         if glued:
             # the picture / plate / music inputs keep the numbers video_filter gives them (1, 2, ...): the stretches after
             # the first one come after them
             n_extra = int(bool(emoji_pic)) + int(bool(plate_pic)) + int(bool(music)) + int(bool(chat_pic))
             head = seam_prefix(stretches, gaps, full_w, full_h, audio, pauses.source_fps(source),
-                               [0] + [n_extra + k for k in range(1, len(stretches))])
+                               [0] + [n_extra + k for k in range(1, len(stretches))], steady)
             filters = [head + f.replace("[0:v]", "[sv]").replace("[0:a]", "[sa]") for f in filters]
+        else:
+            filters = [pauses.on_grid(f, steady) for f in filters]
         a_in = "[sa]" if glued else "[0:a]"
         last_err = ""
         progress = task.watch_ffmpeg((work / "progress.txt").resolve(), final_dur) if task is not None else []

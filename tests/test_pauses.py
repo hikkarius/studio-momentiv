@@ -183,3 +183,49 @@ def test_word_stretched_over_a_cut_pause_is_kept():
              {"start": 2.05, "end": 4.0, "word": "свого"}, {"start": 4.1, "end": 4.5, "word": "житла"}]
     out = [(w["word"], w["start"], w["end"]) for w in pauses.remap_words(words, cuts)]
     assert out == [("а", 1.5, 1.9), ("свого", 2.0, 3.0), ("житла", 3.1, 3.5)]
+
+
+# ─── A steady picture: no frame shown twice ───────────────────────────────────
+
+def _ms_source(path, rate="30", seconds=8):
+    """A video with frame times in whole milliseconds, like the ones from YouTube."""
+    r = subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", f"testsrc2=s=320x180:r={rate}:d={seconds}", "-f", "lavfi", "-i", f"sine=d={seconds}",
+                        "-c:v", "libx264", "-preset", "ultrafast", "-crf", "8", "-bf", "2", "-c:a", "flac", "-f", "matroska", str(path)],
+                       capture_output=True, text=True, timeout=60)
+    assert r.returncode == 0, r.stderr
+
+
+def _repeats(path):
+    """How many frames after the first three are the same as the one before (a judder: many of them)."""
+    out = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-vf", "scale=160:-2,format=gray", "-f", "rawvideo", "-"],
+                         capture_output=True, timeout=60).stdout
+    import numpy as np
+    size = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v", "-show_entries", "stream=width,height", "-of", "csv=p=0", str(path)],
+                          capture_output=True, text=True, timeout=30).stdout.strip().split(",")
+    h = int(round(160 * int(size[1]) / int(size[0]) / 2) * 2)
+    f = np.frombuffer(out, np.uint8).reshape(-1, h * 160).astype(np.int16)
+    diff = np.abs(np.diff(f, axis=0)).mean(axis=1)[3:]
+    return int((diff < np.median(diff) * 0.2).sum()), len(diff)
+
+
+@pytest.mark.parametrize("rate", ["30", "30000/1001"])
+@pytest.mark.parametrize("cuts", [[], [(3.05, 3.8)]])
+def test_clip_from_half_a_frame_has_no_repeated_frames(tmp_path, rate, cuts):
+    import vertical_render as vr
+    src = tmp_path / "s.mkv"
+    _ms_source(src, rate)
+    assert pauses.steady_filter(str(src), 1.15, 5)
+    clean = pauses.render_with_cuts(str(src), 1.15, 6.15, cuts, str(tmp_path / "c.mp4"))
+    tall = vr.render_vertical(str(src), 1.15, 6.15, str(tmp_path / "v.mp4"), vr.Layout("blur"), None,
+                              cuts_rel=[(a - 1.15, b - 1.15) for a, b in cuts] or None)
+    for f in (clean, tall):
+        same, total = _repeats(f)
+        assert total > 110 and same <= 2, (f, same, total)
+
+
+def test_steady_filter_leaves_an_uneven_source_alone(tmp_path):
+    src = tmp_path / "vfr.mkv"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=160x90:r=30:d=3", "-vf", "settb=1/1000,setpts='PTS+0.012*sin(N)/TB'",
+                    "-fps_mode", "vfr", "-enc_time_base", "1/1000", "-c:v", "libx264", "-preset", "ultrafast", str(src)], capture_output=True, timeout=60)
+    assert pauses.steady_filter(str(src), 0, 3) == "" and pauses.steady_filter(str(tmp_path / "none.mp4"), 0, 3) == ""
+    assert pauses.on_grid("[0:v]null[v]", "") == "[0:v]null[v]"
