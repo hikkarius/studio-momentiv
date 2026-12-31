@@ -8,7 +8,7 @@ import json
 import pytest
 
 import streamer
-from backend import server
+from backend import db, server
 from tests.e2e.conftest import PROJECT_ID, drop_stream_file
 from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
@@ -453,3 +453,34 @@ def test_snapping_and_undo(page, studio, project, monkeypatch):
     assert page.locator("#vxRedo").is_disabled()
     page.click("#vxUndo")
     page.wait_for_function(f"Math.abs(Vertical.state().stream.parts[1].dst[0] - {before}) <= 1")
+
+
+def test_the_edge_moves_with_the_authors_own_game_frame(page, studio, project, monkeypatch):
+    """An own game frame sets the heights by itself: the edge must still move the webcam and the game, not only a number."""
+    monkeypatch.setattr(streamer, "detect_webcam",
+                        lambda source, **k: {"cam": CAM, "face": [0.17, 0.78], "w": 320, "h": 180, "note": ""})
+    keep_first_clip()
+    look = {**streamer.LOOK_DEFAULT, "layout": "top", "game_box": [0.3, 0.1, 0.5, 0.7]}
+    for c in db.get_candidate_clips(PROJECT_ID):
+        db.update_clip_fields(PROJECT_ID, c["clip_index"], vertical_opts={"frame": "stream", "stream_look": look, "stream_cam": CAM})
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.wait_for_timeout(1000)
+    if page.locator("#vxSmOk").is_visible():
+        page.click("#vxSmOk")
+    vx_tab(page, "frame")
+    page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam && !!Vertical.state().look.game_box", timeout=20000)
+    page.evaluate("document.getElementById('edVideo').pause()")
+    box = page.locator("#vxCanvas").bounding_box()
+    k = box["height"] / 1920
+    dst = lambda: {p["id"]: p["dst"] for p in page.evaluate("Vertical.state().stream.parts")}  # noqa: E731
+    was = dst()["cam"][3]
+    page.mouse.move(box["x"] + 540 * k, box["y"] + was * k)
+    page.mouse.down()
+    page.mouse.move(box["x"] + 540 * k, box["y"] + (was - 200) * k, steps=5)
+    page.mouse.up()
+    page.wait_for_function("Vertical.state().stream.layout === 'free'")
+    now = dst()
+    assert abs(now["cam"][3] - (was - 200)) < 20, (was, now)
+    assert now["game"][1] == now["cam"][3] and now["game"][1] + now["game"][3] == 1920
+    assert page.errors == []

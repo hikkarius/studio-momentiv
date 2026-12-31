@@ -143,10 +143,11 @@ VxParts.windows = (K) => {
         const [sx, sy] = snapRect(clampN(nk.x + dx, 0, OW - nk.w), clampN(nk.y + dy, 0, OH - nk.h), nk.w, nk.h, null, ev.altKey);
         liveLook({ nick_x: sx / OW, nick_y: sy / OH });
       } else if (hit.mode === "seam") {
-        if (sp.layout === "top") { liveLook({ share: clampN(y / OH, 0.22, 0.6) }); return; }
+        // the author's own game frame sets the heights by itself, so there the edge moves the windows, not the layout's share
+        if (sp.layout === "top" && !lk.game_box) { liveLook({ share: clampN(y / OH, 0.22, 0.6) }); return; }
         const [a, b] = start.wins.cam.d[1] < start.wins.game.d[1] ? ["cam", "game"] : ["game", "cam"], da = start.wins[a].d, db = start.wins[b].d, end = db[1] + db[3];
         const at = clampN(y / OH, da[1] + 0.1, end - 0.1);
-        liveLook({ wins: put(put(start.wins, a, { d: [da[0], da[1], da[2], at - da[1]] }), b, { d: [db[0], at, db[2], end - at] }) });
+        liveLook({ free: true, wins: put(put(start.wins, a, { d: [da[0], da[1], da[2], at - da[1]] }), b, { d: [db[0], at, db[2], end - at] }) });
       } else if (hit.mode === "corner") {
         // the opposite corner stays where it is
         const ax = hit.h.includes("e") ? r0[0] : r0[0] + r0[2], ay = hit.h.includes("s") ? r0[1] : r0[1] + r0[3];
