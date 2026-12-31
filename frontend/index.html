@@ -58,6 +58,7 @@
 <symbol id="i-undo" viewBox="0 0 24 24"><path d="M3 7v6h6"/><path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"/></symbol>
 <symbol id="i-cam" viewBox="0 0 24 24"><path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/></symbol>
 <symbol id="i-game" viewBox="0 0 24 24"><line x1="6" x2="10" y1="12" y2="12"/><line x1="8" x2="8" y1="10" y2="14"/><line x1="15" x2="15.01" y1="13" y2="13"/><line x1="18" x2="18.01" y1="11" y2="11"/><rect width="20" height="12" x="2" y="6" rx="2"/></symbol>
+<symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H10l-4 4v-4H4z"/></symbol>
 <symbol id="i-list" viewBox="0 0 24 24"><path d="M3 12h.01"/><path d="M3 18h.01"/><path d="M3 6h.01"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M8 6h13"/></symbol>
 <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
 <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
@@ -1213,21 +1214,27 @@
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
                   <div class="vx-setcard">
-                    <div class="vx-hd"><b>Розкладка <small id="vxLookHint" title="Клацни картинку на телефоні. Кут: розмір, край: форма, всередині: посунути. Shift: посунути картинку у вікні. Alt: без прилипання.">тягни все просто на телефоні</small></b>
+                    <div class="vx-hd"><b title="Клацни картинку на телефоні. Кут: розмір, край: форма, всередині: посунути. Shift: посунути картинку у вікні. Alt: без прилипання.">Розкладка</b>
                       <button type="button" class="ed-btn sm vx-ico" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
-                      <button type="button" class="ed-btn sm vx-ico" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button>
-                      <button type="button" class="ed-btn sm vx-ico" id="vxLookReset" title="Розміри й наближення як спочатку" aria-label="Розміри як спочатку">↺</button></div>
-                    <div class="vx-lay four" id="vxLay" role="group" aria-label="Розкладка">
-                      <button type="button" data-v="top"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Вебка зверху</button>
-                      <button type="button" data-v="full"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="height:20%"></s><s class="b" style="flex:1"></s></i>Вебка + вся гра</button>
-                      <button type="button" data-v="pip"><i class="m"><s class="g" style="flex:1"></s><s class="c pip"></s></i>Гра на весь екран</button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button></div>
+                    <div class="vx-lay four slim" id="vxLay" role="group" aria-label="Розкладка">
+                      <button type="button" data-v="top" title="Вебка зверху, гра під нею. Ще раз: розміри як спочатку"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Вебка зверху</button>
+                      <button type="button" data-v="full" title="Вебка й уся гра без обрізки. Ще раз: розміри як спочатку"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="height:20%"></s><s class="b" style="flex:1"></s></i>Вся гра</button>
+                      <button type="button" data-v="pip" title="Гра на весь екран, вебка маленьким вікном. Ще раз: розміри як спочатку"><i class="m"><s class="g" style="flex:1"></s><s class="c pip"></s></i>На весь екран</button>
                       <button type="button" data-v="free" title="Твоє розташування. З'являється, щойно щось посунеш чи зміниш розмір"><i class="m"><s class="g" style="flex:1"></s><s class="c pip mine"></s><s class="ln pc"></s></i>Моя</button>
                     </div>
                   </div>
                   <div class="vx-wins" id="vxWins">
-                    <div class="vx-wrow" data-w="cam"><button type="button" class="vx-wname" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><b>Вебка</b><em></em><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="vx-weye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
-                    <div class="vx-wrow" data-w="game"><button type="button" class="vx-wname" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-game"/></svg><b>Гра</b><em></em><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="vx-weye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
-                    <div class="vx-wrow" data-w="chat"><button type="button" class="vx-wname" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-list"/></svg><b>Чат</b><em></em><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="vx-weye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                    <div class="vx-wtabs" id="vxWinTabs" role="group" aria-label="Що на екрані">
+                      <button type="button" class="vx-wtab" data-w="cam"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><b>Вебка</b></button>
+                      <button type="button" class="vx-wtab" data-w="game"><svg class="i" aria-hidden="true"><use href="#i-game"/></svg><b>Гра</b></button>
+                      <button type="button" class="vx-wtab" data-w="chat"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><b>Чат</b></button>
+                      <button type="button" class="vx-wtab" data-w="nick"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg><b>Нік</b></button>
+                      <button type="button" class="vx-wtab" id="vxWinAdd" title="Ще одне вікно з будь-яким шматком відео"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><b>Додати</b></button>
+                    </div>
+                    <div class="vx-hd vx-whd"><b id="vxWinName"></b><em id="vxWinSays"></em>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxWinDel" title="Видалити вікно (Delete)" aria-label="Видалити вікно" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
+                      <button type="button" class="ed-btn sm vx-ico vx-weye" id="vxWinEye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
                     <div class="vx-wbody" id="vxChatBody" hidden>
                       <div class="vx-r"><span>Звідки</span><div class="vx-seg eq" id="vxChatSrc" role="group" aria-label="Звідки чат"><button type="button" data-v="pic" title="Чат, який видно на самому відео">З картинки відео</button><button type="button" data-v="link" title="Повідомлення із запису стріму на Twitch або YouTube, за посиланням">Із запису стріму</button></div></div>
                       <div class="vx-lay" id="vxChat" role="group" aria-label="Вигляд чату">
@@ -1254,30 +1261,30 @@
                         <div class="vx-chatlist" id="vxChatList" hidden></div>
                       </div>
                     </div>
-                    <div class="vx-wrow" data-w="nick"><button type="button" class="vx-wname" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg><b>Нік</b><em></em><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg></button><button type="button" class="vx-weye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
                     <div class="vx-wbody" id="vxNickBody" hidden>
-                    <div class="vx-r"><label for="vxNick">Нік</label><input type="text" id="vxNick" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
+                    <div class="vx-r"><input type="text" id="vxNick" aria-label="Нік" maxlength="30" placeholder="наприклад, @lebiga" autocomplete="off"></div>
                     <div class="vx-nicks" id="vxNickStyle" role="group" aria-label="Вигляд ніку" hidden>
                       <button type="button" data-v="twitch" title="Плашка Twitch" aria-label="Плашка Twitch"><span class="nk-twitch">nick</span></button><button type="button" data-v="neon" title="Неон" aria-label="Неон"><span class="nk-neon">NICK</span></button><button type="button" data-v="pill" title="Біла пігулка" aria-label="Біла пігулка"><span class="nk-pill">nick</span></button><button type="button" data-v="bold" title="Жирний з тінню" aria-label="Жирний з тінню"><span class="nk-bold">NICK</span></button><button type="button" data-v="tape" title="Стрічка" aria-label="Стрічка"><span class="nk-tape">NICK</span></button>
                     </div>
                     </div>
-                    <button type="button" class="vx-wadd" id="vxWinAdd"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><b>Додати вікно</b><em>будь-який шматок відео</em></button>
                     <div class="vx-wbody" id="vxWinBody" hidden>
-                      <div class="vx-r" data-seen><label for="vxWinSize">Розмір</label><input type="range" id="vxWinSize" min="12" max="100" step="1"><output id="vxWinSizeV" for="vxWinSize"></output><button type="button" class="ed-btn sm vx-ico" id="vxWinSizeReset" title="Розмір і місце як спочатку" aria-label="Розмір і місце як спочатку">↺</button></div>
-                      <div class="vx-r" data-seen title="Shift + тягни на телефоні: посунути картинку всередині вікна"><label for="vxWinZoom">Зум</label><input type="range" id="vxWinZoom" min="100" max="300" step="5"><output id="vxWinZoomV" for="vxWinZoom"></output><button type="button" class="ed-btn sm vx-ico" id="vxWinZoomReset" title="Без зуму" aria-label="Без зуму">↺</button></div>
+                      <div class="vx-r" data-seen><label for="vxWinSize">Розмір</label><input type="range" id="vxWinSize" min="12" max="100" step="1"><output id="vxWinSizeV" for="vxWinSize"></output></div>
+                      <div class="vx-r" data-seen title="Shift + тягни на телефоні: посунути картинку всередині вікна"><label for="vxWinZoom">Зум</label><input type="range" id="vxWinZoom" min="100" max="300" step="5"><output id="vxWinZoomV" for="vxWinZoom"></output></div>
+                      <div class="vx-r vx-pickr"><button type="button" class="vx-more" id="vxWinMore" aria-expanded="false" data-seen><svg class="i" aria-hidden="true"><use href="#i-chev"/></svg>Форма, кути, рамка</button><span class="vx-camst" id="vxCamSt" role="status" data-for="cam"></span>
+                        <button type="button" class="ed-btn sm vx-ico" id="vxCamFind" data-for="cam" title="Знайти вебку ще раз автоматично" aria-label="Знайти вебку ще раз"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
+                        <button type="button" class="ed-btn sm" id="vxWinPick" title="Показати рамку на кадрі й вибрати, який шматок видно у вікні"><svg class="i" aria-hidden="true"><use href="#i-frame"/></svg>Що видно</button></div>
+                      <p class="vx-hint" id="vxCamHint" data-for="cam" hidden></p>
+                      <div class="vx-wmore" id="vxWinExtra" hidden>
                       <div class="vx-r" data-seen><span>Форма</span><div class="vx-seg eq"><button type="button" id="vxWinWhole" title="Вікно показує всю картинку, без обрізки">Усе видно</button><button type="button" id="vxWinFill" title="Вікно займає весь телефон, краї обрізаються">На весь екран</button></div></div>
                       <div class="vx-r" data-seen><span>Кути</span><div class="vx-seg eq" id="vxCamRound"><button type="button" data-v="0">Прямі</button><button type="button" data-v="1">Заокруглені</button></div></div>
                       <div class="vx-r" data-seen><span>Рамка</span><div class="vx-swatches" id="vxCamFrame"><button type="button" data-v="none" class="auto" title="Без рамки">Без</button><button type="button" data-v="white" style="background:#FFFFFF" title="Біла" aria-label="Біла"></button><button type="button" data-v="cam" style="background:#9146FF" title="Фіолетова" aria-label="Фіолетова"></button><button type="button" data-v="gold" style="background:#E6C068" title="Золота" aria-label="Золота"></button></div></div>
-                      <div class="vx-r vx-pickr"><span>Що видно</span><span class="vx-camst" id="vxCamSt" role="status" data-for="cam"></span>
-                        <button type="button" class="ed-btn sm" id="vxWinPick" title="Показати рамку на кадрі, щоб посунути її">Вибрати на кадрі</button>
-                        <button type="button" class="ed-btn sm vx-ico" id="vxCamFind" data-for="cam" title="Знайти вебку ще раз автоматично" aria-label="Знайти вебку ще раз"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg></button>
-                        <button type="button" class="ed-btn sm" id="vxWinDel" data-for="x">Прибрати вікно</button></div>
-                      <p class="vx-hint" id="vxCamHint" data-for="cam" hidden></p>
                       <label class="vx-check vx-swr" id="vxDivRow" data-for="cam"><span>Лінія між вебкою й грою</span><input type="checkbox" id="vxCamDiv"></label>
                       <div class="vx-r" id="vxDivCol" data-for="cam"><span>Колір лінії</span><div class="vx-swatches"><button type="button" data-v="white" style="background:#FFFFFF" title="Біла" aria-label="Біла"></button><button type="button" data-v="cam" style="background:#9146FF" title="Фіолетова" aria-label="Фіолетова"></button><button type="button" data-v="gold" style="background:#E6C068" title="Золота" aria-label="Золота"></button></div></div>
+                      </div>
                     </div>
                   </div>
                 </div>
+                <div class="vx-end" id="vxEnd">
                 <div class="vx-setcard vx-crop" id="vxCrop">
                   <div class="vx-swr"><span><b>Обрізати краї</b><small id="vxCropSt"></small></span>
                     <button type="button" class="ed-btn sm vx-ico" id="vxCropReset" title="Прибрати обрізку" aria-label="Прибрати обрізку" hidden>↺</button>
@@ -1293,6 +1300,7 @@
                   <span class="vx-hint" id="vxLookWho" data-f="stream"></span>
                   <button type="button" class="vx-link" id="vxLookDrop" data-f="stream" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
                   <button type="button" class="ed-btn sm" id="vxLookAll" data-f="stream" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Так само на всіх</button>
+                </div>
                 </div>
               </section>
               <section class="vx-pane" data-t="style">

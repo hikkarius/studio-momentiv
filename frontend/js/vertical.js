@@ -750,6 +750,7 @@ const Vertical = (() => {
       `<span class="vx-tile vx-t-${s.id}" aria-hidden="true">${TILE[s.id]}</span><b>${s.name}</b></button>`).join("");
     const frame = ["blur", "stream"].includes(o.frame) ? o.frame : "auto";
     document.querySelectorAll("#vxFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === frame)));
+    $("vxEnd").dataset.f = frame;
     $("vxFrameFoot").dataset.f = frame;  // the bottom row speaks about the chosen framing
     renderFont("vxFont");
     renderFont("vxHookFont");
@@ -2100,11 +2101,6 @@ const Vertical = (() => {
         renderControls(); renderNote(); writeTemplate(st.opts); save();
       });
     }
-    $("vxLookReset").addEventListener("click", () => {
-      const d = { free: false, wins: null };
-      SIZE_KEYS.forEach((k) => { d[k] = LOOK_DEFAULT[k]; });
-      commitLook(d);
-    });
     $("vxPhone").addEventListener("pointerdown", phoneDown);
     document.addEventListener("keydown", (e) => { if (e.key === "Escape" && st.tsel) selectText(null); });
     $("vxPhone").addEventListener("pointermove", phoneHover);

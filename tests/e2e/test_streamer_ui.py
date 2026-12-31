@@ -14,8 +14,11 @@ from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
 
 def row(page, win, part="wname"):
-    """A row of the list of windows: wname opens it, weye hides or shows the window."""
-    page.click(f"#vxWins .vx-wrow[data-w='{win}'] .vx-{part}")
+    """A tile of the row of windows: wname opens its settings, weye then hides or shows the window."""
+    page.click(f"#vxWinTabs [data-w='{win}']")
+    if part == "weye":
+        page.click("#vxWinEye")
+
 
 CAM = [0.02, 0.62, 0.3, 0.34]
 
@@ -185,7 +188,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     # a click on the webcam selects it (a box with handles) and opens its row; it does not start the video
     page.mouse.click(*at(540, 300))
     assert page.locator("#vxSel").is_visible() and "Вебка" in page.locator("#vxSelName").inner_text()
-    assert page.locator("#vxWinSize").is_visible() and page.locator(".vx-wrow[data-w='cam']").evaluate("e => e.classList.contains('on')")
+    assert page.locator("#vxWinSize").is_visible() and page.locator("#vxWinTabs [data-w='cam']").get_attribute("aria-pressed") == "true"
     assert page.evaluate("document.getElementById('vxPhone').classList.contains('playing')") is False
     # the wheel zooms inside, the layout stays; «↺» on the box: as at first
     page.mouse.wheel(0, -100)
@@ -260,6 +263,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     page.mouse.up()
     page.wait_for_function("Vertical.state().stream.bg && Vertical.state().stream.parts.find((p) => p.id === 'game').dst[2] < 800")
     game = lambda: page.evaluate("Vertical.state().stream.parts.find((p) => p.id === 'game')")  # noqa: E731
+    page.click("#vxWinMore")
     page.click("#vxWinWhole")
     page.wait_for_function("Vertical.state().stream.parts.find((p) => p.id === 'game').src[2] > 0.98")
     assert abs(game()["dst"][2] / game()["dst"][3] - 16 / 9) < 0.03
@@ -312,8 +316,8 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     page.click("#vxLookDrop")
     page.wait_for_function("Vertical.state().opts.stream_look === null && Vertical.state().stream.layout === 'pip'")
 
-    # «↺ Як було»: sizes back, styling kept
-    page.click("#vxLookReset")
+    # the same layout once more: sizes back, styling kept
+    page.click("#vxLay button[data-v='pip']")
     page.wait_for_function("Vertical.state().look.game_zoom === 1 && Vertical.state().look.pip_w === 0.48")
     assert look()["nick"] == "lebiga" and look()["layout"] == "pip"
     assert page.errors == []
@@ -393,7 +397,7 @@ def test_a_window_with_any_piece_of_a_video_without_a_webcam(page, studio, proje
     vx_tab(page, "frame")
     page.click("#vxFrame button[data-v='stream']")
     page.wait_for_function("Vertical.state().layout === 'stream'", timeout=20000)
-    assert page.locator("#vxLay").is_hidden() and page.locator(".vx-wrow[data-w='game'] b").inner_text() == "Відео"
+    assert page.locator("#vxLay").is_hidden() and page.locator("#vxWinTabs [data-w='game'] b").inner_text() == "Відео"
     page.click("#vxWinAdd")
     b = page.locator(".vx-xb").bounding_box()
     page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
@@ -409,8 +413,18 @@ def test_a_window_with_any_piece_of_a_video_without_a_webcam(page, studio, proje
     assert [p["role"] for p in streamer.plan(None, None, 320, 180, lk)["parts"]] == ["game", "extra"]
     row(page, "x0", "weye")
     page.wait_for_function("Vertical.state().stream.parts.length === 1")
-    page.click("#vxWinDel")
-    assert page.locator(".vx-wrow[data-w='x0']").count() == 0 and page.locator("#vxWinBody").is_hidden()
+    page.click("#vxWinDel")  # the bin is there for a hidden window too
+    assert page.locator("#vxWinTabs [data-w='x0']").count() == 0 and page.locator("#vxWinDel").is_hidden()
+    page.keyboard.press("Control+z")
+    page.wait_for_selector("#vxWinTabs [data-w='x0']")
+    row(page, "x0", "weye")
+    page.wait_for_function("Vertical.state().stream.parts.length === 2")
+    row(page, "x0")
+    page.keyboard.press("Delete")
+    page.wait_for_function("Vertical.state().stream.parts.length === 1 && !document.querySelector(\"#vxWinTabs [data-w='x0']\")")
+    row(page, "game")
+    page.keyboard.press("Delete")  # only an added window can be deleted
+    assert len(page.evaluate("Vertical.state().stream.parts")) == 1
     assert page.errors == []
 
 

@@ -148,8 +148,8 @@ VxParts.stream = (K) => {
     const own = !!(st.opts && st.opts.stream_cam), off = s && (s.auto === false || (st.opts && st.opts.stream_cam === false));
     const [html, hint] = on && !s ? ["Шукаю…", ""]
       : s && camOf() ? [own ? "<b>✓ Своя рамка</b>" : s.auto === false ? "<b>✓ Вручну</b>" : "<b>✓ Знайдено</b>", ""]
-      : off ? ["<b class=\"no\">Вимкнено</b>", "На телефоні лише гра. Око в рядку «Вебка» поверне її."]
-      : s ? ["<b class=\"no\">Не знайдено</b>", `${s.note || ""} Натисни «Вибрати на кадрі» і познач вебку.`.trim()] : ["", ""];
+      : off ? ["<b class=\"no\">Вимкнено</b>", "На телефоні лише гра. Око вгорі поверне вебку."]
+      : s ? ["<b class=\"no\">Не знайдено</b>", `${s.note || ""} Натисни «Що видно» і познач вебку.`.trim()] : ["", ""];
     $("vxCamSt").innerHTML = html;
     $("vxCamSt").title = own ? "Ця рамка діє лише в цьому кліпі" : "";
     $("vxCamHint").textContent = hint;

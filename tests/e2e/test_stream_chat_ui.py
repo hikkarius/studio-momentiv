@@ -18,7 +18,7 @@ from tests.e2e.conftest import PROJECT_ID, drop_stream_file
 from tests.e2e.test_ui import keep_first_clip, open_editor
 
 Image = pytest.importorskip("PIL.Image")
-EYE = "#vxWins .vx-wrow[data-w='chat'] .vx-weye"
+EYE = "#vxWinEye"
 LINK = "https://www.twitch.tv/videos/123456789"
 BOX, HIDDEN = [0.5, 0.2, 0.3, 0.5], (8.0, 11.0)
 TEXTS = ["++++", "плюс, я б пішов", "та він її не слухає 😂", "ПЛЮС", "а що це взагалі за гра така?", "ого, оце поворот!", "дай їй уже спокій, вона втомилась"]
@@ -52,7 +52,7 @@ def stream_clip(page, studio, project, monkeypatch):
     if page.locator("#vxStreamModal").is_visible():
         page.click("#vxSmOk")
     page.click("#vxTabs button[data-t='frame']")
-    page.click("#vxWins .vx-wrow[data-w='chat'] .vx-wname")
+    page.click("#vxWinTabs [data-w='chat']")
     page.asked = asked
     yield clip
     _clean()
