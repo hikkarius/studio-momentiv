@@ -39,6 +39,16 @@ WORDS = [
 ]
 
 
+@pytest.mark.parametrize("word", ["пздц", "пздец", "найобка", "найобку", "найобщик", "наєбка", "наїбки", "найобати", "ібе", "ібать"])
+def test_chat_slang_is_swearing(word):
+    assert profanity.classify(word, "uk") == "swear"
+
+
+@pytest.mark.parametrize("word", ["гніда", "набкою", "губка", "скибка", "рибка", "хибе", "небіжчик", "найобережніше", "найобʼємніший", "найобширніший"])
+def test_words_like_the_slang_are_ordinary(word):
+    assert profanity.classify(word, "uk") is None
+
+
 @pytest.mark.parametrize("word", ["сука", "Сука,", "блять", "блядь", "нахуй", "хуйня", "пізда", "заїбав", "охуєнно", "fuck", "Fucking", "shit", "мудак", "пиздец"])
 def test_swear_words_are_found(word):
     assert profanity.classify(word) == "swear"

@@ -44,8 +44,8 @@ def test_messages_of_twitch_and_youtube():
 
 def test_clean_leaves_only_what_may_be_shown():
     kept = sc.clean([msg(1, 5, "a", "привіт"), msg(2, 1, "Nightbot", "Підпишись"), msg(3, 2, "b", "!song"), msg(4, 3, "c", "глянь https://x.y/z"),
-                     msg(5, 4, "d", ""), msg(6, 2, "e", "перший")], "uk")
-    assert [m["text"] for m in kept] == ["перший", "привіт"]
+                     msg(5, 4, "d", ""), msg(6, 2, "e", "перший"), msg(7, 6, "f", "@kit !youtube"), msg(8, 7, "g", "@kit оце так!")], "uk")
+    assert [m["text"] for m in kept] == ["перший", "привіт", "@kit оце так!"]
 
 
 def test_picked_replies_are_words_spread_over_the_clip():

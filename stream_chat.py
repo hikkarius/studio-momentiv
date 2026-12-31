@@ -125,7 +125,7 @@ def clean(messages: Sequence[Dict[str, Any]], lang: Any = "") -> List[Dict[str, 
     out = []
     for m in sorted(messages, key=lambda m: m["t"]):
         text = m["text"]
-        if not text or text.startswith("!") or m["nick"].lower() in BOTS or re.search(r"https?://|www\.|\b[\w-]+\.(?:com|tv|gg|net|ua|me)\b", text, re.I):
+        if not text or re.match(r"!|(?:@\S+\s+)+!\w", text) or m["nick"].lower() in BOTS or re.search(r"https?://|www\.|\b[\w-]+\.(?:com|tv|gg|net|ua|me)\b", text, re.I):
             continue
         if any(profanity.classify(w, code) == "swear" for w in [*text.split(), m["nick"]] if w for code in {profanity.short_lang(lang), "uk", "ru", "en"}):
             continue
