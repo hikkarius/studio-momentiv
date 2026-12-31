@@ -322,6 +322,9 @@ VxParts.stream = (K) => {
     const cam = st.drag && st.drag.cam ? st.drag.cam : camOf();
     cb.hidden = !cam;
     if (cam) { put(cb, cam); cb.classList.toggle("low", cam[1] < 0.08); }
+    const chat = st.drag && st.drag.chat ? st.drag.chat : K.chatBox();
+    $("vxChatB").hidden = !chat;
+    if (chat) { put($("vxChatB"), chat); $("vxChatB").classList.toggle("low", chat[1] < 0.08); }
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
     const whole = !game || (!look().game_box && game.src[2] > 0.99 && game.src[3] > 0.99);
@@ -413,13 +416,14 @@ VxParts.stream = (K) => {
     const handle = e.target.closest("i[data-h]");
     const onCam = e.target.closest("#vxCamB");
     const onGame = e.target.closest("#vxGameB");
-    if (!onCam && !onGame) return;
+    const onChat = e.target.closest("#vxChatB");
+    if (!onCam && !onGame && !onChat) return;
     e.preventDefault();
     const x0 = (e.clientX - r.left) / r.width, y0 = (e.clientY - r.top) / r.height;
-    const cam0 = camOf() ? [...camOf()] : null;
+    const cam0 = onChat ? [...K.chatBox()] : camOf() ? [...camOf()] : null;  // the webcam and the chat frame are dragged alike
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
-    const mode = onCam ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
+    const mode = onCam || onChat ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
     const gbEl = $("vxGameB");
     // the game frame as drawn now (whole-frame fractions): the drag changes it by pointer deltas
     const box0 = [parseFloat(gbEl.style.left) / 100, parseFloat(gbEl.style.top) / 100, parseFloat(gbEl.style.width) / 100, parseFloat(gbEl.style.height) / 100];
@@ -437,7 +441,7 @@ VxParts.stream = (K) => {
         if (mode.includes("s")) y1 = clamp(y1 + dy, y + 0.04, 1);
         w = x1 - x; h = y1 - y;
       }
-      st.drag = { cam: [x, y, w, h] };
+      st.drag = { [onChat ? "chat" : "cam"]: [x, y, w, h] };
       placeBoxes();
     };
     const up = () => {
@@ -449,11 +453,12 @@ VxParts.stream = (K) => {
       }
       const d = st.drag;
       if (d && d.cam) saveStream({ cam: d.cam.map(r4) });
+      if (d && d.chat) { st.drag = null; K.saveChatBox(d.chat.map(r4)); }
     };
     window.addEventListener("pointermove", move);
     window.addEventListener("pointerup", up);
   }
 
 
-  return { camOf, faceOf, camC, faceC, lookC, fullPt, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag };
+  return { camOf, faceOf, camC, faceC, lookC, fullPt, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag, placeBoxes };
 };

@@ -1172,7 +1172,7 @@ const Vertical = (() => {
       const sc = sceneAt(t);
       if (sc && sc.kind === "chat") g.drawImage(v, sc.src[0] * vw, 0, sc.src[2] * vw, vh, 0, 0, W, H);
       else drawStream(g, v, sc ? scenePlan(sc) : curSp(), W, H);
-      drawChat(g, W, t);
+      drawChat(g, v, W, t);
     } else if (lay.kind === "split" && lay.split.length === 2) {
       lay.split.forEach(([cx0, cy0, hf0], k) => {
         const [ddx, ddy, dz] = st.half[halfKey(lay, k)] || [0, 0, 1];  // a drag in progress, over what the server planned
@@ -1611,8 +1611,8 @@ const Vertical = (() => {
 
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
   let cropOf, pix, renderCrop, wireCrop;  // «Обрізка джерела»: frontend/js/vx/crop.js
-  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag;
-  let drawChat, renderChat, wireChat;  // «Чат» on a stream clip: frontend/js/vx/chat.js
+  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes;
+  let drawChat, renderChat, wireChat, chatBox, saveChatBox;  // «Чат» on a stream clip: frontend/js/vx/chat.js
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
@@ -2138,10 +2138,10 @@ const Vertical = (() => {
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
-    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag } = VxParts.stream(K));
-    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag });
-    ({ drawChat, renderChat, wireChat } = VxParts.chat(K));
-    Object.assign(K, { renderChat });
+    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes } = VxParts.stream(K));
+    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes });
+    ({ drawChat, renderChat, wireChat, chatBox, saveChatBox } = VxParts.chat(K));
+    Object.assign(K, { renderChat, chatBox, saveChatBox });
     wireChat();
     ({ normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose } = VxParts.seconds(K));
     Object.assign(K, { normMarks, paintRange, secSegs, secCuts, secCurSegs, commitSegHalves, secOpen, renderSec, drawSec, wireSec, wireStrip, peopleAt, laneClose });

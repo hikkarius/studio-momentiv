@@ -1010,6 +1010,7 @@
               <div class="vx-fed" id="vxFed" hidden>
                   <canvas id="vxSrc" width="960" height="540"></canvas>
                   <div class="vx-gameb" id="vxGameB" title="Частина гри, що йде на телефон. Тягни рамку, кутики або сторони — будь-яка форма."><span>ГРА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i><i data-h="n"></i><i data-h="s"></i><i data-h="w"></i><i data-h="e"></i></div>
+                  <div class="vx-camb vx-chatb" id="vxChatB" title="Рамка чату, одна на все відео. Тягни її або кутики." hidden><span>ЧАТ</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
                   <div class="vx-camb" id="vxCamB" title="Рамка вебки. Тягни її або кутики."><span>ВЕБКА</span><i data-h="nw"></i><i data-h="ne"></i><i data-h="sw"></i><i data-h="se"></i></div>
                 </div>
               <div class="vx-secsrc" id="vxSecSrc" hidden>
@@ -1249,12 +1250,18 @@
                   </div>
                   <div class="vx-setcard">
                     <div class="vx-hd"><b>Чат</b></div>
-                    <div class="vx-lay" id="vxChat" role="group" aria-label="Чат стріму на кліпі">
+                    <div class="vx-lay four" id="vxChat" role="group" aria-label="Чат стріму на кліпі">
                       <button type="button" data-v=""><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s></i>Без</button>
+                      <button type="button" data-v="pic" title="Чат із самого відео, збільшений"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s><s class="ln pc"></s></i>З відео</button>
                       <button type="button" data-v="strip" title="Чат біжить унизу гри, як на Twitch"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s><s class="ln" style="top:60%;width:62%"></s><s class="ln" style="top:71%;width:46%"></s><s class="ln" style="top:82%;width:56%"></s></i>Стрічка</button>
                       <button type="button" data-v="replies" title="Найцікавіші повідомлення картками, кожне у свою секунду"><i class="m"><s class="c" style="height:34%"></s><s class="g" style="flex:1"></s><s class="ln cd" style="top:42%;width:58%"></s><s class="ln cd" style="top:62%;left:auto;right:3px;width:54%"></s></i>Репліки</button>
                     </div>
                     <div class="vx-chat" id="vxChatMore" hidden>
+                      <div class="vx-seg eq" id="vxChatSrc" role="group" aria-label="Звідки повідомлення"><button type="button" data-v="pic" title="Gemini прочитає чат на цьому кліпі: один запит">З картинки</button><button type="button" data-v="link" title="Повідомлення із запису стріму на Twitch або YouTube">За посиланням</button></div>
+                      <div class="vx-r vx-camr" id="vxChatPic" hidden><span>Чат</span><span class="vx-camst" id="vxChatPicSt" role="status"></span>
+                        <button type="button" class="ed-btn sm" id="vxChatRead"></button>
+                        <button type="button" class="ed-btn sm" id="vxChatFrame" title="Показати рамку чату на кадрі, щоб посунути її">Рамка</button></div>
+                      <label class="vx-check vx-swr" id="vxChatHideRow" hidden><span>Ховати, коли не прочитати</span><em id="vxChatHidden"></em><input type="checkbox" id="vxChatHide"></label>
                       <div class="vx-r vx-camr" id="vxChatHave"><span>Стрім</span><span class="vx-camst" id="vxChatSt" role="status"></span>
                         <button type="button" class="ed-btn sm" id="vxChatOther">Інше посилання</button></div>
                       <div id="vxChatAsk" hidden>
@@ -1263,6 +1270,7 @@
                         <p class="vx-hint">Twitch або YouTube. Місце твого відео у стрімі студія знайде сама.</p>
                       </div>
                       <p class="vx-hint vx-warn" id="vxChatErr" role="alert" hidden></p>
+                      <div class="vx-r" id="vxChatSizeRow" hidden><label for="vxChatSize">Розмір</label><input type="range" id="vxChatSize" min="40" max="100" step="1"></div>
                       <div class="vx-r" id="vxChatPosRow" hidden><label for="vxChatPos">Висота</label><input type="range" id="vxChatPos" min="0" max="80" step="1"><button type="button" class="ed-btn sm vx-ico" id="vxChatPosReset" title="Поставити саме" aria-label="Висота чату як спочатку" disabled>↺</button></div>
                       <div class="vx-swr" id="vxChatPicks" hidden><span id="vxChatPicksN"></span><button type="button" class="ed-btn sm" id="vxChatAuto" title="Повернути репліки, які вибрала студія">↺ Вибір студії</button></div>
                       <div class="vx-chatlist" id="vxChatList" hidden></div>

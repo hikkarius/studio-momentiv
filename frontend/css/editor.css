@@ -2352,6 +2352,11 @@
 /* «Кадр» → «Стрім» → «Чат» */
 .vx-lay .m .ln { position: absolute; left: 3px; height: 2.5px; border-radius: 2px; background: var(--white); }
 .vx-lay .m .ln.cd { height: 6px; border-radius: 3px; }
+.vx-lay .m .ln.pc { top: 64%; width: 74%; height: 26%; border-radius: 3px; opacity: .75; }
+.vx-lay.four { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.vx-chat .vx-swr em { font-style: normal; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-chatb { border-color: var(--ed-fg); }
+.vx-chatb span { background: var(--ed-fg); color: var(--ed-bg); }
 .vx-chat { display: grid; gap: 10px; margin-top: 12px; }
 .vx-chat [hidden], .vx-chat[hidden] { display: none; }
 .vx-chat #vxChatAsk { display: grid; gap: 6px; }

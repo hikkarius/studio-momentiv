@@ -2849,11 +2849,20 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
 
 
 def normalize_chat(raw: Any) -> Optional[Dict[str, Any]]:
-    """«Стрім» → «Чат»: {"mode": strip | replies, "y": top in % (missing = by itself), "picks": ids of the replies the
-    author ticked (missing = the studio's own choice)}; None = no chat."""
-    if not isinstance(raw, dict) or raw.get("mode") not in ("strip", "replies"):
+    """«Стрім» → «Чат»: {"mode": strip | replies | pic (a piece of the picture), "src": "pic" (the messages were read from the
+    picture; missing = from the recording by its link), "y": top in % (missing = by itself), "picks": ids of the replies the
+    author ticked (missing = the studio's own choice); for «З відео» "size": width in %, "all": True = also where it
+    cannot be read}; None = no chat."""
+    if not isinstance(raw, dict) or raw.get("mode") not in ("strip", "replies", "pic"):
         return None
     o: Dict[str, Any] = {"mode": raw["mode"]}
+    if raw.get("src") == "pic":
+        o["src"] = "pic"
+    if o["mode"] == "pic":
+        if isinstance(raw.get("size"), (int, float)) and not isinstance(raw.get("size"), bool) and math.isfinite(raw["size"]):
+            o["size"] = int(min(100, max(40, raw["size"])))
+        if raw.get("all") is True:
+            o["all"] = True
     if isinstance(raw.get("y"), (int, float)) and not isinstance(raw.get("y"), bool) and math.isfinite(raw["y"]):
         o["y"] = round(min(90.0, max(0.0, float(raw["y"]))), 1)
     if isinstance(raw.get("picks"), list):

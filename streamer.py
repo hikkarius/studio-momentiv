@@ -764,6 +764,24 @@ def _round_mask(r: int) -> str:
 
 
 def video_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> str:
+    """filter_complex producing [base] (1080×1920) from input [0:v]. sp["pic_chat"]: the chat cut out of the picture
+    («З відео», picture_chat.py): {"src": box, "x", "y", "w", "h", "radius", "times": [[from, to], ...]}."""
+    chat = sp.get("pic_chat")
+    if not chat or not chat["times"]:
+        return _scenes_filter(sp, src_w, src_h, fps)
+    x, y, w, h = _px(chat["src"], src_w, src_h)
+    when = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in chat["times"])
+    # the rounded corners are drawn once and laid on every picture: geq on each of them would be slow
+    return ";".join([
+        f"[0:v]fps={fps},split=2[pcv][pcc]",
+        _tagged(_scenes_filter(sp, src_w, src_h, fps), "pc", "[pcv]"),
+        f"[pcc]crop={w}:{h}:{x}:{y},scale={chat['w']}:{chat['h']}:flags=lanczos,setsar=1,format=yuva420p[pci]",
+        f"color=c=white:s={chat['w']}x{chat['h']}:r={fps},format=rgba,trim=end_frame=1,{_round_mask(chat['radius'])},format=rgba,alphaextract,format=gray,loop=loop=-1:size=1[pcm]",
+        "[pci][pcm]alphamerge[pcr]",
+        f"[pcbase][pcr]overlay={chat['x']}:{chat['y']}:shortest=1:enable='{when}',format=yuv420p[base]"])
+
+
+def _scenes_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int) -> str:
     """filter_complex producing [base] (1080×1920) from input [0:v]; scenes (with_scenes) are laid over in their time."""
     found = sp.get("scenes") or []
     if not found:

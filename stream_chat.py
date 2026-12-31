@@ -127,7 +127,7 @@ def clean(messages: Sequence[Dict[str, Any]], lang: Any = "") -> List[Dict[str, 
         text = m["text"]
         if not text or text.startswith("!") or m["nick"].lower() in BOTS or re.search(r"https?://|www\.|\b[\w-]+\.(?:com|tv|gg|net|ua|me)\b", text, re.I):
             continue
-        if any(profanity.classify(w, code) == "swear" for w in [*text.split(), m["nick"]] for code in {profanity.short_lang(lang), "uk", "ru", "en"}):
+        if any(profanity.classify(w, code) == "swear" for w in [*text.split(), m["nick"]] if w for code in {profanity.short_lang(lang), "uk", "ru", "en"}):
             continue
         out.append(m)
     return out
@@ -162,7 +162,7 @@ def pick_replies(messages: Sequence[Dict[str, Any]], length: float) -> List[str]
             break
         if score(m) <= 1 or m["t"] > length - 1.5:
             continue
-        if any(_norm(p["text"]) == _norm(m["text"]) or p["nick"] == m["nick"] or abs(p["t"] - m["t"]) < 2 for p in picked):
+        if any(_norm(p["text"]) == _norm(m["text"]) or (m["nick"] and p["nick"] == m["nick"]) or abs(p["t"] - m["t"]) < 2 for p in picked):
             continue
         picked.append(m)
     return [m["id"] for m in sorted(picked, key=lambda m: m["t"])]
