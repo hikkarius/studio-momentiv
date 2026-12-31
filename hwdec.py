@@ -196,7 +196,7 @@ def frames_to_cpu(dec: List[str], graph: str, size: Optional[Tuple[int, int]] = 
     # boxblur takes nv12 but blurs its interleaved colour plane as one (the colours shift): such a graph gets planar frames
     fmt = "nv12,format=yuv420p" if "boxblur" in graph else "nv12"
     if not on_gpu:
-        return f"[0:v]scale={size[0]}:{size[1]}:flags=lanczos[hwd];" + graph.replace("[0:v]", "[hwd]")
+        return f"[0:v]scale={size[0]}:{size[1]}:flags=lanczos+accurate_rnd[hwd];" + graph.replace("[0:v]", "[hwd]")
     pre = f"scale_cuda={size[0]}:{size[1]}:interp_algo=lanczos:format=nv12," if size else ""
     return f"[0:v]{pre}hwdownload,format={fmt}[hwd];" + graph.replace("[0:v]", "[hwd]")
 

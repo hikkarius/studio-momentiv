@@ -893,7 +893,7 @@ def video_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> s
     return ";".join([
         f"[0:v]fps={fps},split=2[pcv][pcc]",
         _tagged(_scenes_filter(sp, src_w, src_h, fps), "pc", "[pcv]"),
-        f"[pcc]crop={w}:{h}:{x}:{y},scale={chat['w']}:{chat['h']}:flags=lanczos,setsar=1,format=yuva420p[pci]",
+        f"[pcc]crop={w}:{h}:{x}:{y},scale={chat['w']}:{chat['h']}:flags=lanczos+accurate_rnd,setsar=1,format=yuva420p[pci]",
         f"color=c=white:s={chat['w']}x{chat['h']}:r={fps},format=rgba,trim=end_frame=1,{_round_mask(chat['radius'])},format=rgba,alphaextract,format=gray,loop=loop=-1:size=1[pcm]",
         "[pci][pcm]alphamerge[pcr]",
         f"[pcbase][pcr]overlay={chat['x']}:{chat['y']}:shortest=1:enable='{when}',format=yuv420p[base]"])
@@ -911,7 +911,7 @@ def _scenes_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int) -> str:
     for i, sc in enumerate(found, 1):
         if sc["kind"] == "chat":
             x, y, w, h = _px(sc["src"], src_w, src_h)
-            chains.append(f"[sv{i}]crop={w}:{h}:{x}:{y},scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={fps},format=yuv420p[s{i}base]")
+            chains.append(f"[sv{i}]crop={w}:{h}:{x}:{y},scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd,setsar=1,fps={fps},format=yuv420p[s{i}base]")
         else:
             chains.append(_tagged(_one_filter(sc["plan"], src_w, src_h, fps), f"s{i}", f"[sv{i}]"))
         chains.append(f"{cur}[s{i}base]overlay=0:0:enable='between(t,{sc['start']:.3f},{sc['end']:.3f})'[sc{i}]")
@@ -954,12 +954,12 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
                 chains.append(f"[gs{gi}]crop={w}:{h}:{x}:{y},split=2[ga{gi}][gb{gi}]")
                 chains.append(f"[gb{gi}]crop={ow}:{oh}:{ox}:{oy},boxblur={rad}:3[gl{gi}]")
                 chains.append(f"[ga{gi}][gl{gi}]overlay={ox}:{oy}[gc{gi}]")
-                base = f"[gc{gi}]scale={dw}:{dh}:flags=lanczos,setsar=1"
+                base = f"[gc{gi}]scale={dw}:{dh}:flags=lanczos+accurate_rnd,setsar=1"
             else:
-                base = f"[gs{gi}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,setsar=1"
+                base = f"[gs{gi}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos+accurate_rnd,setsar=1"
             gi += 1
         else:
-            base = f"[rc{ci}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos,setsar=1"
+            base = f"[rc{ci}]crop={w}:{h}:{x}:{y},scale={dw}:{dh}:flags=lanczos+accurate_rnd,setsar=1"
             ci += 1
         col = p.get("color") or "FFFFFF"
         if r:
