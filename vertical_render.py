@@ -42,6 +42,8 @@ YUNET_MODEL = ROOT / "assets" / "models" / "face_detection_yunet_2023mar.onnx"
 RENDER_TMP = ROOT / ".render_tmp"
 
 OUT_W, OUT_H, OUT_FPS = 1080, 1920, 30
+# Every enlarged crop says flags=lanczos+accurate_rnd: without accurate_rnd ffmpeg 8 with several threads now and then
+# spoils the colour of a few rows at the left edge when the crop's width is not a multiple of 32 (tests/test_vertical_render.py).
 RENDER_VERSION = 15  # bump to invalidate every cached vertical file after a renderer change
 
 # One render at a time: the GPU encoder and the face detector share the laptop.
@@ -1956,7 +1958,7 @@ def _split_chain(split: Sequence[Tuple[float, float, float]], src_w: int, src_h:
         ch = _even(min(ch, cwp * (OUT_H / 2) / OUT_W))
         x = max(0, min(src_w - cwp, int(cx * src_w - cwp / 2)))
         y = max(0, min(src_h - ch, int(cy * src_h - ch * 0.42)))
-        parts.append(f"[{tag}{name}i]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos,setsar=1[{tag}{name}]")
+        parts.append(f"[{tag}{name}i]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos+accurate_rnd,setsar=1[{tag}{name}]")
     return f"split=2[{tag}ti][{tag}bi];" + ";".join(parts) + f";[{tag}t][{tag}b]vstack=2"
 
 
@@ -2170,7 +2172,7 @@ def _blur_chain(tag: str, bg: Optional[Dict[str, Any]] = None, fit: Optional[Seq
     fw = _even(OUT_W * z) if fit else OUT_W
     return (f"split=2[{tag}bga][{tag}fga];"
             f"{back}[{tag}bg];"
-            f"[{tag}fga]scale={fw}:-2:flags=lanczos[{tag}fg];"
+            f"[{tag}fga]scale={fw}:-2:flags=lanczos+accurate_rnd[{tag}fg];"
             f"[{tag}bg][{tag}fg]overlay=(W-w)/2+({dx * OUT_W:.1f}):(H-h)/2+({dy * OUT_H:.1f})")
 
 
@@ -2183,7 +2185,7 @@ def _part_chain(part: Dict[str, Any], keys: Sequence[Tuple[float, float]], src_w
     if part["kind"] == "blur":
         return _blur_chain(tag, bg) + ",setsar=1,format=yuv420p"
     return (_one_crop(_key_window(keys, lo, hi), src_w, src_h, part.get("one") or one, tvar) + ","
-            f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,format=yuv420p")
+            f"scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd,setsar=1,format=yuv420p")
 
 
 PART_EDGE = 0.025  # s; see mix_graph
@@ -2298,12 +2300,12 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
             ch = even(min(ch, cwp * (OUT_H / 2) / OUT_W))
             x = max(0, min(src_w - cwp, int(cx * src_w - cwp / 2)))
             y = max(0, min(src_h - ch, int(cy * src_h - ch * 0.42)))
-            parts.append(f"[{name}in]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos,setsar=1[{name}]")
+            parts.append(f"[{name}in]crop={cwp}:{ch}:{x}:{y},scale={OUT_W}:{OUT_H // 2}:flags=lanczos+accurate_rnd,setsar=1[{name}]")
         chain = "[0:v]split=2[topin][botin];" + ";".join(parts) + f";[top][bot]vstack=2,fps={OUT_FPS}[base]"
     else:
         chain = (
             f"[0:v]{_one_crop(layout.keyframes, src_w, src_h, layout.one)},"
-            f"scale={OUT_W}:{OUT_H}:flags=lanczos,setsar=1,fps={OUT_FPS}[base]"
+            f"scale={OUT_W}:{OUT_H}:flags=lanczos+accurate_rnd,setsar=1,fps={OUT_FPS}[base]"
         )
     cur = "base"
     effects = fx_graph(fx)
@@ -2480,7 +2482,7 @@ def plate_overlay(plate: Dict[str, Any], src: str, dst: str, input_idx: int = 1)
     if plate.get("key"):
         sim = 0.06 + max(0.0, min(100.0, float(plate.get("keysens", 40)))) / 100 * 0.34
         pic += f",chromakey=0x00FF00:{sim:.3f}:0.08"
-    pic += f",scale={w}:-2:flags=lanczos,setsar=1,{STILL_FORMAT}[pl]"
+    pic += f",scale={w}:-2:flags=lanczos+accurate_rnd,setsar=1,{STILL_FORMAT}[pl]"
     x = max(0.0, min(100.0, float(plate.get("x", 50)))) / 100
     y = max(0.0, min(100.0, float(plate.get("y", 72)))) / 100
     en = "" if plate.get("all", True) else f":enable='between(t,{plate['start']:.3f},{plate['end']:.3f})'"

@@ -289,7 +289,7 @@ def test_render_copies_frames_off_the_gpu_in_one_go(monkeypatch, tmp_path):
     assert "-hwaccel_output_format" in cmds[0]
     # a «Весь кадр» picture is shown 1080 wide: the 4K frame is scaled down on the GPU before the copy (3840x2160 -> 1080x608)
     assert graphs[0].startswith("[0:v]scale_cuda=1080:608:interp_algo=lanczos:format=nv12,hwdownload,format=nv12")
-    assert any(g.startswith("[0:v]scale=1080:608:flags=lanczos[hwd];") for g in graphs[1:])  # the way back scales on the CPU
+    assert any(g.startswith("[0:v]scale=1080:608:flags=lanczos+accurate_rnd[hwd];") for g in graphs[1:])  # the way back scales on the CPU
     assert "[hwd]" in graphs[0]
     assert "[0:v]" not in graphs[0][len("[0:v]"):]  # the source is read once
     assert any("-hwaccel_output_format" not in c and graphs[i].startswith("[0:v]") for i, c in enumerate(cmds))  # the way back

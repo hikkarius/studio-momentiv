@@ -1129,3 +1129,11 @@ def test_hook_fit_tells_how_high_the_plate_is():
     """The phone draws the title's plate as high as the clip does: two lines' plates touch there."""
     o = {"hook": True, "hook_font": "montserrat"}
     assert vr.hook_fit("Два рядки", o)["plate_h"] == pytest.approx(vr.line_ratio("Montserrat Black", False), abs=1e-3)
+
+
+def test_every_enlarged_crop_is_scaled_the_exact_way():
+    """ffmpeg 8 with several threads spoils rows at the left edge of a crop scaled without accurate_rnd."""
+    root = Path(vr.__file__).parent
+    for name in ("vertical_render.py", "streamer.py", "hwdec.py"):
+        text = (root / name).read_text(encoding="utf-8")
+        assert "flags=lanczos" in text and "flags=lanczos" not in text.replace("flags=lanczos+accurate_rnd", ""), name
