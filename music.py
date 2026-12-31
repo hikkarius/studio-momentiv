@@ -49,7 +49,7 @@ def library() -> List[Dict[str, Any]]:
         f = LIB_DIR / str(item.get("file", ""))
         if f.is_file():
             out.append({"id": "lib:" + f.stem, "name": item.get("name", f.stem), "mood": item.get("mood", ""),
-                        "seconds": item.get("seconds"), "license": item.get("license", "")})
+                        "seconds": item.get("seconds"), "author": item.get("author", ""), "license": item.get("license", "")})
     return out
 
 

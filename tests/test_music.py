@@ -61,7 +61,7 @@ def test_library_files_exist_and_resolve():
     lib = music.library()
     assert len(lib) >= 4
     for t in lib:
-        assert t["license"] == "CC0"
+        assert t["license"] == "CC0" and t["mood"] in ("Бадьорі", "Спокійні", "Зворушливі", "Напружені")
         p = music.resolve(t["id"])
         assert p and p.is_file()
     assert music.resolve("lib:../../config") is None
