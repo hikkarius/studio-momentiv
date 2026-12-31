@@ -1213,7 +1213,7 @@
                   </div>
                 </div>
                 <div class="vx-stream" id="vxStream" hidden>
-                  <div class="vx-setcard">
+                  <div class="vx-setcard" id="vxLayCard">
                     <div class="vx-hd"><b title="Клацни картинку на телефоні. Кут: розмір, край: форма, всередині: посунути. Shift: посунути картинку у вікні. Alt: без прилипання.">Розкладка</b>
                       <button type="button" class="ed-btn sm vx-ico" id="vxUndo" title="Скасувати (Ctrl+Z)" aria-label="Скасувати" disabled>↶</button>
                       <button type="button" class="ed-btn sm vx-ico" id="vxRedo" title="Повернути (Ctrl+Shift+Z)" aria-label="Повернути" disabled>↷</button></div>
@@ -1224,17 +1224,21 @@
                       <button type="button" data-v="free" title="Твоє розташування. З'являється, щойно щось посунеш чи зміниш розмір"><i class="m"><s class="g" style="flex:1"></s><s class="c pip mine"></s><s class="ln pc"></s></i>Моя</button>
                     </div>
                   </div>
-                  <div class="vx-wins" id="vxWins">
-                    <div class="vx-wtabs" id="vxWinTabs" role="group" aria-label="Що на екрані">
+                  <div class="vx-wins" id="vxWinTabs" role="group" aria-label="Що на екрані">
+                    <div class="vx-wtabs">
                       <button type="button" class="vx-wtab" data-w="cam"><svg class="i" aria-hidden="true"><use href="#i-cam"/></svg><b>Вебка</b></button>
                       <button type="button" class="vx-wtab" data-w="game"><svg class="i" aria-hidden="true"><use href="#i-game"/></svg><b>Гра</b></button>
                       <button type="button" class="vx-wtab" data-w="chat"><svg class="i" aria-hidden="true"><use href="#i-chat"/></svg><b>Чат</b></button>
-                      <button type="button" class="vx-wtab" data-w="nick"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg><b>Нік</b></button>
-                      <button type="button" class="vx-wtab" id="vxWinAdd" title="Ще одне вікно з будь-яким шматком відео"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><b>Додати</b></button>
                     </div>
-                    <div class="vx-hd vx-whd"><b id="vxWinName"></b><em id="vxWinSays"></em>
-                      <button type="button" class="ed-btn sm vx-ico" id="vxWinDel" title="Видалити вікно (Delete)" aria-label="Видалити вікно" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button>
-                      <button type="button" class="ed-btn sm vx-ico vx-weye" id="vxWinEye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button></div>
+                    <div class="vx-wsub">
+                      <button type="button" class="vx-wchip" data-w="nick"><svg class="i" aria-hidden="true"><use href="#i-type"/></svg><b>Нік</b></button>
+                      <button type="button" class="vx-wchip add" id="vxWinAdd" title="Ще одне вікно з будь-яким шматком відео"><svg class="i" aria-hidden="true"><use href="#i-plus"/></svg><b>Додати вікно</b></button>
+                    </div>
+                  </div>
+                  <div class="vx-wins" id="vxWinCard" hidden>
+                    <div class="vx-hd vx-whd"><button type="button" class="ed-btn sm vx-ico" id="vxWinBack" title="Назад до всіх вікон" aria-label="Назад до всіх вікон"><svg class="i" aria-hidden="true"><use href="#i-left"/></svg></button><b id="vxWinName"></b><em id="vxWinSays"></em>
+                      <button type="button" class="ed-btn sm vx-ico vx-weye" id="vxWinEye"><svg class="i" aria-hidden="true"><use href="#i-eye"/></svg></button>
+                      <button type="button" class="ed-btn sm vx-ico" id="vxWinDel" title="Видалити вікно (Delete)" aria-label="Видалити вікно" hidden><svg class="i" aria-hidden="true"><use href="#i-trash"/></svg></button></div>
                     <div class="vx-wbody" id="vxChatBody" hidden>
                       <div class="vx-r"><span>Звідки</span><div class="vx-seg eq" id="vxChatSrc" role="group" aria-label="Звідки чат"><button type="button" data-v="pic" title="Чат, який видно на самому відео">З картинки відео</button><button type="button" data-v="link" title="Повідомлення із запису стріму на Twitch або YouTube, за посиланням">Із запису стріму</button></div></div>
                       <div class="vx-lay" id="vxChat" role="group" aria-label="Вигляд чату">
@@ -1297,9 +1301,13 @@
                   <span class="vx-hint" id="vxAllSt" data-f="blur"></span>
                   <button type="button" class="vx-link" id="vxAllForget" data-f="blur" hidden title="Нові кліпи знову почнуть зі стандартного вигляду">Забути</button>
                   <button type="button" class="ed-btn sm" id="vxAllBtn" data-f="blur" title="Обрізка, розмір відео й фон так само на всіх кліпах «В роботі» і на нових">Так само на всіх</button>
-                  <span class="vx-hint" id="vxLookWho" data-f="stream"></span>
-                  <button type="button" class="vx-link" id="vxLookDrop" data-f="stream" title="Повернути вигляд і рамку вебки, спільні для відео" hidden>↺ Як у відео</button>
                   <button type="button" class="ed-btn sm" id="vxLookAll" data-f="stream" title="Вигляд і рамка вебки цього кліпу стануть такими для всіх кліпів відео">Так само на всіх</button>
+                  <div class="vx-endm" data-f="stream"><button type="button" class="ed-btn sm vx-ico" id="vxEndMore" title="Ще" aria-label="Ще" aria-haspopup="true" aria-expanded="false"><svg class="i" aria-hidden="true"><use href="#i-more"/></svg></button>
+                    <div class="vx-endpop" id="vxEndPop" role="menu" aria-label="Ще" hidden>
+                      <span class="vx-hint" id="vxLookWho"></span>
+                      <button type="button" role="menuitem" id="vxEndCrop"><svg class="i" aria-hidden="true"><use href="#i-scissors"/></svg><span>Обрізати краї</span></button>
+                      <button type="button" role="menuitem" id="vxLookDrop" title="Повернути вигляд і рамку вебки, спільні для відео" hidden><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Як у відео</button>
+                    </div></div>
                 </div>
                 </div>
               </section>

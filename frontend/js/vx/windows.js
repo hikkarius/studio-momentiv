@@ -1,5 +1,5 @@
 /* vx/windows.js — the windows of «Стрім» (webcam, game, chat, nick, added ones): moving and resizing them on the phone and
- * the row of tiles at the right. A part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() with the kit K.
+ * the panel at the right. A part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() with the kit K.
  * The layouts are only starting points. The first move, resize, corner or frame turns the look into «Моя»: its
  * `wins` are taken from the plan on the phone (VerticalGeometry.winsOf), so nothing jumps. Zoom and what is seen inside
  * stay settings of a layout while it is not «Моя». Geometry and its twin in Python: vertical_geometry.js, streamer.py. */
@@ -248,13 +248,15 @@ VxParts.windows = (K) => {
     if (w) change(id, { d: w.d, z: w.z, c: id === "game" ? fullPt(w.c) : w.c });
   }
 
-  // ─── The row of windows at the right: the settings under it are of one of them ───
+  // ─── At the right: all the windows, or in their place the settings of the picked one ───
   let opened = "", more = false;
-  const open = (id) => { if (id) opened = id; };  // a click past every window leaves the settings where they are
-  const toView = () => $("vxWins").scrollIntoView({ block: "nearest" });  // a low screen: the settings stand under the fold
+  const open = (id) => { opened = id || ""; };
+  const toView = () => $("vxWinCard").scrollIntoView({ block: "nearest" });  // a low screen: the settings stand under the fold
   function select(id) { st.sel = id; open(id); renderSel(); }
   const rows = () => ["cam", "game", ...((look().wins || {}).extra || []).map((_, i) => `x${i}`), "chat", "nick"];
 
+  /** The windows of «Моя»: the remembered ones, else as they stand now. */
+  const mine = () => { const w = look().wins || {}; return w.cam || w.game ? w : winsNow(); };
   /** Not on the phone: hidden by its eye, or there is nothing to show. */
   function isOff(id, sp) {
     const lk = look();
@@ -273,6 +275,7 @@ VxParts.windows = (K) => {
       return;
     }
     if (id === "cam" && !camOf()) { markCam(); return; }
+    if (isExtra(id) && !lk.free) { commitLook({ free: true, wins: put(mine(), id, { off: undefined }) }); return; }  // it lives in «Моя»
     const wins = winsNow(sp), off = !isOff(id, sp), mate = id === "cam" ? "game" : "cam";
     let next = put(wins, id, { off: off || undefined });
     // one on the other: the one that stays takes the whole place, and gives it back
@@ -291,12 +294,14 @@ VxParts.windows = (K) => {
   function renderWins() {
     if (!st.opts || st.opts.frame !== "stream") return;
     const sp = curSp(), lk = look(), box = $("vxWinTabs"), ids = rows(), cam = !!camOf(), extra = ids.filter(isExtra);
-    if (!ids.includes(opened)) opened = cam ? "cam" : "game";
+    if (opened && !ids.includes(opened)) opened = "";
+    $("vxLayCard").hidden = box.hidden = $("vxEnd").hidden = !!opened;
+    $("vxWinCard").hidden = !opened;
     // the added windows come and go; the other tiles are always there
     if (box.dataset.n !== String(extra.length)) {
       box.querySelectorAll("[data-x]").forEach((t) => t.remove());
       extra.forEach((id) => {
-        const t = box.querySelector('[data-w="game"]').cloneNode(true);
+        const t = box.querySelector('[data-w="nick"]').cloneNode(true);
         t.dataset.w = id; t.dataset.x = "1";
         t.querySelector("use").setAttribute("href", "#i-frame");
         $("vxWinAdd").before(t);
@@ -305,12 +310,12 @@ VxParts.windows = (K) => {
     }
     for (const id of ids) {
       const t = box.querySelector(`[data-w="${id}"]`), off = isOff(id, sp);
-      t.setAttribute("aria-pressed", String(opened === id));
       t.classList.toggle("off", off);
       t.title = off ? "Зараз не видно" : "";
       t.querySelector("b").textContent = id === "nick" ? "Нік" : nameOf(id);
     }
     $("vxWinAdd").hidden = extra.length >= G.EXTRA_MAX;
+    if (!opened) return;
     const hidden = isOff(opened, sp), eyeB = $("vxWinEye"), name = opened === "nick" ? "Нік" : nameOf(opened);
     $("vxWinName").textContent = name;
     $("vxWinSays").textContent = !hidden && opened !== "chat" ? "" : opened === "nick" ? (lk.nick ? "сховано" : "")
@@ -369,10 +374,10 @@ VxParts.windows = (K) => {
 
   /** An added window goes away for good (Ctrl+Z brings it back). */
   function delWin(id) {
-    const wins = winsNow(), i = +id[1];
-    if (!wins.extra[i]) return;
-    st.sel = null; opened = "";
-    commitLook({ free: true, wins: { ...wins, extra: wins.extra.filter((_, k) => k !== i) } });
+    const lk = look(), wins = lk.free ? winsNow() : lk.wins, i = +id[1];
+    if (!wins || !wins.extra[i]) return;
+    st.sel = null; open("");
+    commitLook({ wins: { ...wins, extra: wins.extra.filter((_, k) => k !== i) } });  // a ready layout stays on
     ctx.toast("Вікно видалено. Ctrl+Z поверне");
   }
 
@@ -401,7 +406,7 @@ VxParts.windows = (K) => {
       const lk = look(), v = b.dataset.v;
       if (v !== "free" && (lk.free || lk.layout !== v)) commitLook({ layout: v, free: false });
       else if (v !== "free") commitLook(Object.fromEntries(G.SIZE_KEYS.map((k) => [k, LOOK_DEFAULT[k]])));  // the layout again: its sizes as at first
-      else if (!look().free) commitLook({ free: true, wins: (look().wins || {}).cam || (look().wins || {}).game ? look().wins : winsNow() });
+      else if (!lk.free) commitLook({ free: true, wins: mine() });
     });
     const now = () => winOf(winsNow(), opened);
     $("vxWinSize").addEventListener("input", (e) => {
@@ -414,6 +419,13 @@ VxParts.windows = (K) => {
     $("vxWinWhole").addEventListener("click", () => { const w = now(); if (w) change(opened, { d: shaped(w.d, aspectOf(opened, winsNow())), z: 1, c: [0.5, 0.5] }); });
     $("vxWinFill").addEventListener("click", () => { if (now()) change(opened, { d: [0, 0, 1, 1] }); });
     $("vxWinPick").addEventListener("click", () => (opened === "cam" ? markCam() : setView("frame")));
+    $("vxWinBack").addEventListener("click", () => select(null));
+    const pop = (on) => { $("vxEndPop").hidden = !on; $("vxEndMore").setAttribute("aria-expanded", String(on)); };
+    $("vxEndMore").addEventListener("click", () => pop($("vxEndPop").hidden));
+    $("vxEndPop").addEventListener("click", (e) => { if (e.target.closest("button")) pop(false); });
+    document.addEventListener("pointerdown", (e) => { if (!$("vxEndPop").hidden && !e.target.closest(".vx-endm")) pop(false); });
+    document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("vxEndPop").hidden) { pop(false); $("vxEndMore").focus(); } });
+    $("vxEndCrop").addEventListener("click", () => $("vxCropOpen").click());
     $("vxWinDel").addEventListener("click", () => delWin(opened));
     $("vxWinEye").addEventListener("click", () => eye(opened));
     // Delete: the added window goes away (a hidden one too, it is picked only at the right), the others have only their eye

@@ -13,8 +13,19 @@ from tests.e2e.conftest import PROJECT_ID, drop_stream_file
 from tests.e2e.test_ui import keep_first_clip, open_editor, vx_tab
 
 
+def back(page):
+    if page.locator("#vxWinBack").is_visible():
+        page.click("#vxWinBack")
+
+
+def lay(page, layout):
+    back(page)
+    page.click(f"#vxLay button[data-v='{layout}']")
+
+
 def row(page, win, part="wname"):
-    """A tile of the row of windows: wname opens its settings, weye then hides or shows the window."""
+    """A window at the right: wname opens its settings (from all the windows), weye then hides or shows it."""
+    back(page)
     page.click(f"#vxWinTabs [data-w='{win}']")
     if part == "weye":
         page.click("#vxWinEye")
@@ -76,11 +87,11 @@ def test_stream_mode_card_layouts_and_dragging(page, studio, project, monkeypatc
     assert page.locator("#vxLay button[data-v='top']").get_attribute("aria-pressed") == "true"
 
     # the other layouts
-    page.click("#vxLay button[data-v='pip']")
+    lay(page, "pip")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
-    page.click("#vxLay button[data-v='full']")
+    lay(page, "full")
     page.wait_for_function("Vertical.state().stream.layout === 'full'")
-    page.click("#vxLay button[data-v='top']")
+    lay(page, "top")
     page.wait_for_function("Vertical.state().stream.layout === 'top'")
 
     # «Рамки на кадрі»: the webcam frame sits over the picture, dragging a corner saves a new frame
@@ -188,7 +199,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     # a click on the webcam selects it (a box with handles) and opens its row; it does not start the video
     page.mouse.click(*at(540, 300))
     assert page.locator("#vxSel").is_visible() and "Вебка" in page.locator("#vxSelName").inner_text()
-    assert page.locator("#vxWinSize").is_visible() and page.locator("#vxWinTabs [data-w='cam']").get_attribute("aria-pressed") == "true"
+    assert page.locator("#vxWinSize").is_visible() and page.locator("#vxWinName").inner_text() == "Вебка" and page.locator("#vxLayCard").is_hidden()
     assert page.evaluate("document.getElementById('vxPhone').classList.contains('playing')") is False
     # the wheel zooms inside, the layout stays; «↺» on the box: as at first
     page.mouse.wheel(0, -100)
@@ -233,7 +244,7 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
         _same_plan(js, streamer.plan(CAM, [0.17, 0.78], 320, 180, full))
 
     # «Гра на весь екран»: drag the window anywhere, pull its corner to the full width: that is «Моя» now
-    page.click("#vxLay button[data-v='pip']")
+    lay(page, "pip")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
     c = page.evaluate("Vertical.state().stream.parts[1].dst")
     page.mouse.click(*at(c[0] + c[2] / 2, c[1] + c[3] / 2))
@@ -271,12 +282,12 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     page.wait_for_function("!Vertical.state().stream.bg")
     # «Моя» waits while another layout is on
     mine = page.evaluate("Vertical.state().stream.parts.map((p) => p.dst)")
-    page.click("#vxLay button[data-v='top']")
+    lay(page, "top")
     page.wait_for_function("Vertical.state().stream.layout === 'top'")
-    page.click("#vxLay button[data-v='free']")
+    lay(page, "free")
     page.wait_for_function("Vertical.state().stream.layout === 'free'")
     assert page.evaluate("Vertical.state().stream.parts.map((p) => p.dst)") == mine
-    page.click("#vxLay button[data-v='pip']")
+    lay(page, "pip")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
     row(page, "cam")
 
@@ -305,19 +316,24 @@ def test_stream_sizes_zoom_phone_drag_and_styling(page, studio, project, monkeyp
     # an edit belongs to this clip only: the video's look stays; «Застосувати до всіх кліпів» shares it
     video = lambda: json.loads(server._stream_path(PROJECT_ID).read_text(encoding="utf-8"))["look"]  # noqa: E731
     assert video()["layout"] != "pip" and saved()["layout"] == "pip"
-    assert page.locator("#vxLookDrop").is_visible()
+    back(page)
+    page.click("#vxEndMore")
+    assert page.locator("#vxLookDrop").is_visible() and page.locator("#vxEndCrop").is_visible()
+    page.keyboard.press("Escape")
+    assert page.locator("#vxEndPop").is_hidden()
     page.click("#vxLookAll")
     page.wait_for_function("Vertical.state().opts.stream_look === null && Vertical.state().stream.layout === 'pip'")
     assert video()["layout"] == "pip" and video()["nick"] == "lebiga"
-    page.click("#vxLay button[data-v='full']")  # a new edit is this clip's own again
+    lay(page, "full")  # a new edit is this clip's own again
     page.wait_for_function("Vertical.state().opts.stream_look && Vertical.state().stream.layout === 'full'")
     page.wait_for_timeout(700)
     assert video()["layout"] == "pip"
+    page.click("#vxEndMore")
     page.click("#vxLookDrop")
     page.wait_for_function("Vertical.state().opts.stream_look === null && Vertical.state().stream.layout === 'pip'")
 
     # the same layout once more: sizes back, styling kept
-    page.click("#vxLay button[data-v='pip']")
+    lay(page, "pip")
     page.wait_for_function("Vertical.state().look.game_zoom === 1 && Vertical.state().look.pip_w === 0.48")
     assert look()["nick"] == "lebiga" and look()["layout"] == "pip"
     assert page.errors == []
@@ -335,7 +351,7 @@ def test_every_layout_moves_and_resizes(page, studio, project, monkeypatch, layo
     page.click("#vxSmOk")
     vx_tab(page, "frame")
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
-    page.click(f"#vxLay button[data-v='{layout}']")
+    lay(page, layout)
     page.wait_for_function(f"Vertical.state().stream.layout === '{layout}'")
     page.evaluate("document.getElementById('edVideo').pause()")
     box = page.locator("#vxCanvas").bounding_box()
@@ -398,6 +414,7 @@ def test_a_window_with_any_piece_of_a_video_without_a_webcam(page, studio, proje
     page.click("#vxFrame button[data-v='stream']")
     page.wait_for_function("Vertical.state().layout === 'stream'", timeout=20000)
     assert page.locator("#vxLay").is_hidden() and page.locator("#vxWinTabs [data-w='game'] b").inner_text() == "Відео"
+    back(page)
     page.click("#vxWinAdd")
     b = page.locator(".vx-xb").bounding_box()
     page.mouse.move(b["x"] + b["width"] / 2, b["y"] + b["height"] / 2)
@@ -444,7 +461,7 @@ def test_snapping_and_undo(page, studio, project, monkeypatch):
     page.click("#vxSmOk")
     vx_tab(page, "frame")
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
-    page.click("#vxLay button[data-v='pip']")
+    lay(page, "pip")
     page.wait_for_function("Vertical.state().stream.layout === 'pip'")
     page.wait_for_function("!document.getElementById('vxUndo').disabled")  # switching the layout is one step back already (noted right after the click)
     page.evaluate("document.getElementById('edVideo').pause()")
@@ -470,6 +487,7 @@ def test_snapping_and_undo(page, studio, project, monkeypatch):
     page.keyboard.press("Control+Shift+z")
     page.wait_for_function(f"Math.abs(Vertical.state().stream.parts[1].dst[0] - {before}) > 50")
     assert page.locator("#vxRedo").is_disabled()
+    back(page)
     page.click("#vxUndo")
     page.wait_for_function(f"Math.abs(Vertical.state().stream.parts[1].dst[0] - {before}) <= 1")
 
@@ -502,4 +520,36 @@ def test_the_edge_moves_with_the_authors_own_game_frame(page, studio, project, m
     now = dst()
     assert abs(now["cam"][3] - (was - 200)) < 20, (was, now)
     assert now["game"][1] == now["cam"][3] and now["game"][1] + now["game"][3] == 1920
+    assert page.errors == []
+
+
+def test_only_the_clicked_window_shows_at_the_right(page, studio, project, monkeypatch):
+    """A click on a window shows only its settings; past every window all of them again. A ready layout survives «Видалити»."""
+    monkeypatch.setattr(streamer, "detect_webcam",
+                        lambda source, **k: {"cam": [0.02, 0.62, 0.3, 0.34], "face": [0.17, 0.78], "w": 320, "h": 180, "note": ""})
+    keep_first_clip()
+    open_editor(page, studio)
+    page.click("#edMode button[data-m='vx']")
+    page.click("#vxSmOk", timeout=20000)
+    vx_tab(page, "frame")
+    page.wait_for_function("Vertical.state().layout === 'stream' && Vertical.state().stream", timeout=20000)
+    page.wait_for_selector("#vxWinTabs [data-w='cam']:not(.off)")
+    assert page.locator("#vxLayCard").is_visible() and page.locator("#vxWinCard").is_hidden()
+    lay(page, "pip")
+    ph = page.locator("#vxCanvas").bounding_box()
+    at = lambda x, y: page.mouse.click(ph["x"] + ph["width"] * x, ph["y"] + ph["height"] * y)
+    cam = page.evaluate("Vertical.state().stream.parts.find((p) => p.role === 'cam').dst")
+    at((cam[0] + cam[2] / 2) / 1080, (cam[1] + cam[3] / 2) / 1920)
+    page.wait_for_function("document.getElementById('vxWinName').textContent === 'Вебка'")
+    assert page.locator("#vxLayCard").is_hidden() and page.locator("#vxEnd").is_hidden() and page.locator("#vxWinTabs").is_hidden()
+    at(0.5, 0.6)
+    page.wait_for_function("document.getElementById('vxWinName').textContent === 'Гра'")
+    back(page)
+    assert page.locator("#vxLayCard").is_visible() and page.locator("#vxSel").is_hidden()
+    page.click("#vxWinAdd")
+    lay(page, "pip")
+    row(page, "x0")
+    page.click("#vxWinDel")
+    page.wait_for_function("!document.querySelector(\"#vxWinTabs [data-w='x0']\")")
+    assert page.locator("#vxLay button[data-v='pip']").get_attribute("aria-pressed") == "true"
     assert page.errors == []

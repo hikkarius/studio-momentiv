@@ -101,7 +101,8 @@ def test_stream_plan_on_trimmed_frame_matches_server(page, studio, project, monk
     page.click("#vxSmOk")
     vx_tab(page, "frame")
     page.wait_for_function("Vertical.state().layout === 'stream' && !!Vertical.state().cam", timeout=20000)
-    page.click("#vxCropOpen")
+    page.click("#vxEndMore")
+    page.click("#vxEndCrop")
     box = page.locator("#vxCropStage").bounding_box()
     _drag(page, "#vxCropBox i[data-h='w']", box["width"] * 0.1, 0)   # 10% off the left
     _drag(page, "#vxCropBox i[data-h='n']", 0, box["height"] * 0.2)  # 20% off the top: the webcam (bottom left) stays
@@ -119,7 +120,8 @@ def test_stream_plan_on_trimmed_frame_matches_server(page, studio, project, monk
     else:
         _same_plan(page.evaluate("Vertical.state().stream"), page.evaluate("Vertical.state().server"))
     # now cut the webcam off: the card says so and the plan has no webcam part
-    page.click("#vxCropOpen")
+    page.click("#vxEndMore")
+    page.click("#vxEndCrop")
     box = page.locator("#vxCropStage").bounding_box()
     _drag(page, "#vxCropBox i[data-h='s']", 0, -box["height"] * 0.5)
     page.click("#vxCropOk")

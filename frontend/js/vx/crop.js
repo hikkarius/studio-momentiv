@@ -32,9 +32,8 @@ VxParts.crop = (K) => {
     const c = cropOf(), card = $("vxCrop");
     if (!card || !st.opts) return;
     $("vxCropSt").textContent = c ? `Обрізано: лишилось ${Math.round(c[2] * 100)}% ширини, ${Math.round(c[3] * 100)}% висоти` : "Логотип, чужі субтитри";
-    const row = st.opts.frame === "stream";  // «Стрім» has no card for it, only a button in the bottom row
-    $("vxCropOpen").textContent = row ? (c ? "Змінити обрізку" : "Обрізати краї") : c ? "Змінити" : "Обрізати";
-    $("vxCropOpen").title = row ? $("vxCropSt").textContent : "";
+    $("vxCropOpen").textContent = c ? "Змінити" : "Обрізати";
+    $("vxEndCrop").querySelector("span").textContent = c ? "Змінити обрізку" : "Обрізати краї";  // «Стрім»
     $("vxCropReset").hidden = !c;
     card.classList.toggle("on", !!c);
     // a webcam frame that fell into the trimmed part is not shown

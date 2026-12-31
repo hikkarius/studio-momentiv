@@ -95,7 +95,9 @@ def test_link_then_replies_with_ticks(page, stream_clip):
 @pytest.mark.parametrize("layout", ["top", "full", "pip"])
 @pytest.mark.parametrize("mode", ["strip", "replies", "pic", "pic-strip", "pic-replies"])
 def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mode, layout, tmp_path):
+    page.click("#vxWinBack")
     page.click(f"#vxLay button[data-v='{layout}']")
+    page.click("#vxWinTabs [data-w='chat']")
     moved = False
     source, mode = ("picture-chat" if mode.startswith("pic") else "stream-chat"), mode.split("-")[-1]
     if source == "stream-chat":
