@@ -1,37 +1,157 @@
 [
  {
+  "file": "gotta-keep-on-movin.mp3",
+  "name": "Gotta Keep On Movin",
+  "mood": "Бадьорі",
+  "seconds": 144,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Gotta Keep On Movin.mp3",
+  "sha256": "0844e8cb7f10adcff4258eca87dd1aa7a1069617ff8397f0b3980a9d40e71e25"
+ },
+ {
+  "file": "hold-on-a-sec.mp3",
+  "name": "Hold on a Sec",
+  "mood": "Бадьорі",
+  "seconds": 126,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Hold on a Sec.mp3",
+  "sha256": "c87d50579aa12c8c2f44f0129bf8ec9cb4b5cc856a8afdf2620ef57bf96fc53c"
+ },
+ {
+  "file": "downtown-boogie.mp3",
+  "name": "Downtown Boogie",
+  "mood": "Бадьорі",
+  "seconds": 147,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Downtown Boogie.mp3",
+  "sha256": "fac095f68050e9f9325269b06f261f85441209e2f5742e3fc2234115bb9fdc00"
+ },
+ {
+  "file": "trip-up-north.mp3",
+  "name": "Trip Up North",
+  "mood": "Бадьорі",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Trip Up North.mp3",
+  "sha256": "63236bb0ea47287aca97c98aeeeb8a0364fc83d341a50f375831a5fe31be89b1"
+ },
+ {
+  "file": "morning-coffee.mp3",
+  "name": "Ранкова кава",
+  "mood": "Бадьорі",
+  "seconds": 19,
+  "license": "CC0"
+ },
+ {
+  "file": "i-guess-what-im-trying-to-say.mp3",
+  "name": "I Guess What I'm Trying to Say",
+  "mood": "Спокійні",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/I Guess What I'm Trying to Say.mp3",
+  "sha256": "f836a65f9d0c4a207faf9fb936e1fe5b85b2e58eecb9f55544bcdb473e7efec1"
+ },
+ {
+  "file": "planeteer-reaction.mp3",
+  "name": "Planeteer Reaction",
+  "mood": "Спокійні",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Planeteer Reaction.mp3",
+  "sha256": "48ea5f463fea19eaa478ba12b88c41bca8a6fe22b3e2eb814a06e3f3a912cdbc"
+ },
+ {
+  "file": "lucky-break.mp3",
+  "name": "Lucky Break",
+  "mood": "Спокійні",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Romance/Lucky Break.mp3",
+  "sha256": "ff0ffc4c4c55974804b6a4ca0b3e2dfa63b7c94e61a8532162c82bef23ab1bf8"
+ },
+ {
   "file": "warm-wave.mp3",
   "name": "Тепла хвиля",
-  "mood": "спокійний",
+  "mood": "Спокійні",
   "seconds": 64,
   "license": "CC0"
  },
  {
   "file": "night-city.mp3",
   "name": "Нічне місто",
-  "mood": "lo-fi",
+  "mood": "Спокійні",
   "seconds": 49,
-  "license": "CC0"
- },
- {
-  "file": "morning-coffee.mp3",
-  "name": "Ранкова кава",
-  "mood": "легкий",
-  "seconds": 19,
-  "license": "CC0"
- },
- {
-  "file": "tension.mp3",
-  "name": "Напруга",
-  "mood": "драматичний",
-  "seconds": 21,
   "license": "CC0"
  },
  {
   "file": "open-space.mp3",
   "name": "Простір",
-  "mood": "ембіент",
+  "mood": "Спокійні",
   "seconds": 69,
+  "license": "CC0"
+ },
+ {
+  "file": "finally-see-the-light.mp3",
+  "name": "Finally See The Light",
+  "mood": "Зворушливі",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Finally See The Light.mp3",
+  "sha256": "3e9faa496e470d449869fc934e3b4332c197f09bcee28577241aade42a0f15a4"
+ },
+ {
+  "file": "isolation-waltz.mp3",
+  "name": "Isolation Waltz",
+  "mood": "Зворушливі",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Romance/Isolation Waltz.mp3",
+  "sha256": "4fb04327dfa8d98c142c4427a05516b525d38740a815f9230d07e9daf8211369"
+ },
+ {
+  "file": "mysterious-lights.mp3",
+  "name": "Mysterious Lights",
+  "mood": "Напружені",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Horror/Mysterious Lights.mp3",
+  "sha256": "1f0fb7f9ba9611bcdb9eef077cb0662d17e50d213e1f14ddfd1f6e6c90d1125f"
+ },
+ {
+  "file": "drop-point.mp3",
+  "name": "Drop Point",
+  "mood": "Напружені",
+  "seconds": 150,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Drop Point.mp3",
+  "sha256": "00082677a2ca637d3b415a2afee1a2bad145adaf6b37c44fbf323605c8d84482"
+ },
+ {
+  "file": "murder-on-the-bayou.mp3",
+  "name": "Murder On The Bayou",
+  "mood": "Напружені",
+  "seconds": 128,
+  "license": "CC0",
+  "author": "Bryan Teoh",
+  "source": "Miscellaneous/Murder On The Bayou.mp3",
+  "sha256": "dd29c3fb3160cbab3b4da661a9ecb84194bb8b231bed453bc319b95178eaa6fd"
+ },
+ {
+  "file": "tension.mp3",
+  "name": "Напруга",
+  "mood": "Напружені",
+  "seconds": 21,
   "license": "CC0"
  }
 ]

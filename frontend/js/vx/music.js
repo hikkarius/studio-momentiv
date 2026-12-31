@@ -8,7 +8,9 @@ VxParts.music = (K) => {
   // ─── «Музика»: a quiet track under the speech ───────────────────────────────
   const MZ_DEF = { on: false, track: null, vol: 25, speed: 100, start: 0, duck: true };
   const mzOf = (o) => ({ ...MZ_DEF, ...((o && o.music) || {}) });
-  const mz = { lib: [], mine: [], loaded: false, audio: null, sample: null };
+  const mz = { lib: [], mine: [], loaded: false, audio: null, sample: null, mood: "" };
+  const MZ_MINE = "Мої";
+  const mzMood = (t) => (t.id.startsWith("up:") ? MZ_MINE : t.mood || "");
   /** Changes the clip's music through fn(m), then saves. */
   function setMusic(fn) {
     const m = mzOf(st.opts);
@@ -29,8 +31,8 @@ VxParts.music = (K) => {
   }
   const mzName = (id) => ((mz.lib.concat(mz.mine)).find((t) => t.id === id) || {}).name || "";
   const mzTile = (t) => {
-    const id = escapeText(t.id), playing = mz.sample && mz.sample.dataset.id === t.id, mood = t.mood || (t.id.startsWith("up:") ? "мій трек" : "");
-    return `<button type="button" class="mz-t" role="radio" data-id="${id}" aria-checked="false" title="${escapeText(t.name)}${t.seconds ? ` · ${mzLabel("start", t.seconds)}` : ""}"><span class="mz-play" data-play="${id}" title="Послухати" aria-label="Послухати">${playing ? "❚❚" : "▶"}</span><b>${escapeText(t.name)}</b><small>${escapeText(mood)}</small></button>`;
+    const id = escapeText(t.id), playing = mz.sample && mz.sample.dataset.id === t.id;
+    return `<button type="button" class="mz-t" role="radio" data-id="${id}" aria-checked="false" title="${escapeText(t.name)} · ${escapeText(mzMood(t))}${t.author ? ` · ${escapeText(t.author)}` : ""}${t.seconds ? ` · ${mzLabel("start", t.seconds)}` : ""}"><span class="mz-play" data-play="${id}" title="Послухати" aria-label="Послухати">${playing ? "❚❚" : "▶"}</span><b>${escapeText(t.name)}</b></button>`;
   };
   const MZ_NONE = '<button type="button" class="mz-t none" role="radio" data-id="" aria-checked="false"><span class="mz-no" aria-hidden="true">⊘</span><b>Без музики</b></button>';
   const mzUrl = (id) => `/api/music/file?id=${encodeURIComponent(id)}`;
@@ -74,7 +76,22 @@ VxParts.music = (K) => {
     if (force || Math.abs(a.currentTime - target) > 0.6) { try { a.currentTime = target; } catch (_) { /* media not ready yet */ } }
     if (a.paused) a.play().catch(() => { /* stopped before it began */ });
   }
+  /** The moods over the list, in the library's order; «Мої» only when there are own tracks. */
+  function renderMoods(all) {
+    const moods = [...new Set(all.map(mzMood).filter(Boolean))];
+    if (!moods.includes(mz.mood)) mz.mood = "";
+    $("mzMoods").hidden = moods.length < 2;
+    $("mzMoods").innerHTML = ["", ...moods].map((g) => `<button type="button" data-mood="${escapeText(g)}" aria-pressed="${g === mz.mood}">${escapeText(g || "Усі")}</button>`).join("");
+  }
   function buildMusic() {
+    $("mzMoods").addEventListener("click", (e) => {
+      const b = e.target.closest("button");
+      if (!b) return;
+      mz.mood = b.dataset.mood;
+      stopSample();
+      renderMusic();
+      $("mzMoods").querySelector('[aria-pressed="true"]').focus();
+    });
     $("mzTracks").addEventListener("click", (e) => {
       const play = e.target.closest(".mz-play");
       if (play) { e.stopPropagation(); playSample(play.dataset.play); return; }
@@ -105,6 +122,7 @@ VxParts.music = (K) => {
         const r = await Api.fetch("/api/music/upload", { method: "POST", body: fd });
         const j = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(j.detail || r.statusText);
+        if (mz.mood) mz.mood = MZ_MINE;  // the new track must be in sight
         await loadMusic();
         setMusic((m) => { m.track = j.id; m.on = true; });
       } catch (err) { ctx.toast("Не вдалося додати трек: " + err.message, true); }
@@ -134,8 +152,15 @@ VxParts.music = (K) => {
     const m = mzOf(st.opts);
     const on = !!(m.on && m.track);
     const all = mz.lib.concat(mz.mine);
-    $("mzTracks").innerHTML = all.length ? MZ_NONE + all.map(mzTile).join("") : `<div class="mz-empty">${mz.loaded ? "Немає треків. Додай свій кнопкою нижче." : "Завантажую треки…"}</div>`;
+    renderMoods(all);
+    $("mzTracks").innerHTML = all.length ? MZ_NONE + all.filter((t) => !mz.mood || mzMood(t) === mz.mood).map(mzTile).join("") : `<div class="mz-empty">${mz.loaded ? "Немає треків. Додай свій кнопкою нижче." : "Завантажую треки…"}</div>`;
     document.querySelectorAll(".mz-t").forEach((b) => b.setAttribute("aria-checked", String(b.dataset.id === (on ? m.track : ""))));
+    // another clip or track: bring the chosen one into the list's window (only the list moves, not the page)
+    const box = $("mzTracks"), cur = box.querySelector('[aria-checked="true"]'), key = `${ctx.clip().start_sec}|${m.track}|${mz.mood}`;
+    if (cur && box.clientHeight && mz.shown !== key) {
+      mz.shown = key;
+      if (cur.offsetTop < box.scrollTop || cur.offsetTop + cur.offsetHeight > box.scrollTop + box.clientHeight) box.scrollTop = cur.offsetTop - (box.clientHeight - cur.offsetHeight) / 2;
+    }
     $("mzSet").hidden = !on;
     const set = (id, key) => { const r = $(id), n = $(`${id}V`); if (document.activeElement !== r) r.value = m[key]; if (document.activeElement !== n) n.value = mzLabel(key, Number(m[key])); };
     set("mzVol", "vol"); set("mzSpeed", "speed"); set("mzStart", "start");

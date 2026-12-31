@@ -69,7 +69,7 @@
 | Результати: 16:9 кліпи, `vertical/` (чиститься при прибиранні диска), рамка вебки `stream.json`, чат стріму `stream_chat.json` (посилання, секунда стріму, з якої почався файл, повідомлення) | `web_output/<id>/` |
 | Кеш транскрипції | `.transcript_cache/` |
 | Щоденні копії бази | `backups/daily/` |
-| Вбудована музика, моделі (YuNet, Light-ASD), шрифти | `assets/music`, `assets/models`, `frontend/fonts` |
+| Вбудована музика, моделі (YuNet, Light-ASD), шрифти | `assets/music` (треки й настрої: `tracks.json`; нові готує `scripts/import_music.py`), `assets/models`, `frontend/fonts` |
 
 Нові файли даних додавай у `$Keep` в `installer/update.ps1`.
 
