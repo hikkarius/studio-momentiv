@@ -30,6 +30,26 @@ VxParts.bg = (K) => {
     }
     return st.bgImg.ok ? st.bgImg.img : null;
   }
+  /** The blurred video behind the picture. minus: how much of 255 the clip takes off every channel. */
+  function drawBlur(g, v, W, H, vw, vh, minus = 24) {
+    // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
+    const s = Math.max(W / vw, H / vh);
+    const cvs = st.blurCv || (st.blurCv = [0, 1, 2, 3].map(() => document.createElement("canvas"))), sm = cvs[0];
+    const sw = Math.max(8, Math.round(W / 14.4)), sh = Math.max(8, Math.round(H / 14.4));  // 25 columns: as soft as the clip's blur
+    cvs.forEach((c, i) => { if (c.width !== sw << i || c.height !== sh << i) { c.width = sw << i; c.height = sh << i; } });
+    const step = (from, to) => { const c = to.getContext("2d"); c.imageSmoothingEnabled = true; c.drawImage(from, 0, 0, to.width, to.height); };
+    const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not exactly 1/14.4 of it
+    // down and up by halves: in one jump a graphics card takes single pixels of the frame and shows the copy's grid as squares
+    cvs[3].getContext("2d").drawImage(v, (sw - kw) * 4, (sh - kh) * 4, kw * 8, kh * 8);
+    for (let i = 3; i > 0; i--) step(cvs[i], cvs[i - 1]);
+    const sg = sm.getContext("2d");
+    // the clip takes 24 of 255 off every channel (vertical_render.blurred_fill(-0.08); «Стрім» 36, streamer._bg_chain), black stays black: inverted, that much added, inverted
+    for (const [op, c] of [["difference", "#fff"], ["lighter", `rgb(${minus},${minus},${minus})`], ["difference", "#fff"]]) { sg.globalCompositeOperation = op; sg.fillStyle = c; sg.fillRect(0, 0, sw, sh); }
+    sg.globalCompositeOperation = "source-over";
+    for (let i = 0; i < 3; i++) step(cvs[i], cvs[i + 1]);
+    g.imageSmoothingEnabled = true;
+    g.drawImage(cvs[3], 0, 0, W, H);
+  }
   function drawBg(g, v, W, H, vw, vh) {
     const bg = bgOf();
     const pic = bg.mode === "image" && bg.image ? bgPicture(bg.image) : null;
@@ -44,23 +64,7 @@ VxParts.bg = (K) => {
       const s = Math.max(W / pic.width, H / pic.height);
       g.drawImage(pic, (W - pic.width * s) / 2, (H - pic.height * s) / 2, pic.width * s, pic.height * s);
     } else {
-      // blur = a tiny copy stretched back up (a canvas blur filter on every frame made the preview stutter)
-      const s = Math.max(W / vw, H / vh);
-      const cvs = st.blurCv || (st.blurCv = [0, 1, 2, 3].map(() => document.createElement("canvas"))), sm = cvs[0];
-      const sw = Math.max(8, Math.round(W / 14.4)), sh = Math.max(8, Math.round(H / 14.4));  // 25 columns: as soft as the clip's blur
-      cvs.forEach((c, i) => { if (c.width !== sw << i || c.height !== sh << i) { c.width = sw << i; c.height = sh << i; } });
-      const step = (from, to) => { const c = to.getContext("2d"); c.imageSmoothingEnabled = true; c.drawImage(from, 0, 0, to.width, to.height); };
-      const kw = vw * s * sw / W, kh = vh * s * sh / H;  // by the copy's own size: on a tiny filmstrip tile it is not exactly 1/14.4 of it
-      // down and up by halves: in one jump a graphics card takes single pixels of the frame and shows the copy's grid as squares
-      cvs[3].getContext("2d").drawImage(v, (sw - kw) * 4, (sh - kh) * 4, kw * 8, kh * 8);
-      for (let i = 3; i > 0; i--) step(cvs[i], cvs[i - 1]);
-      const sg = sm.getContext("2d");
-      // the clip takes 24 of 255 off every channel (vertical_render.blurred_fill(-0.08)), black stays black: inverted, 24 added, inverted
-      for (const [op, c] of [["difference", "#fff"], ["lighter", "rgb(24,24,24)"], ["difference", "#fff"]]) { sg.globalCompositeOperation = op; sg.fillStyle = c; sg.fillRect(0, 0, sw, sh); }
-      sg.globalCompositeOperation = "source-over";
-      for (let i = 0; i < 3; i++) step(cvs[i], cvs[i + 1]);
-      g.imageSmoothingEnabled = true;
-      g.drawImage(cvs[3], 0, 0, W, H);
+      drawBlur(g, v, W, H, vw, vh);
     }
     if (bg.dim) { g.fillStyle = `rgba(0,0,0,${bg.dim / 100})`; g.fillRect(0, 0, W, H); }
   }
@@ -142,6 +146,6 @@ VxParts.bg = (K) => {
     }
   }
 
-
+  K.drawBlur = drawBlur;
   return { bgOf, drawBg, renderBg, setBg, bgSwitch, uploadBg };
 };

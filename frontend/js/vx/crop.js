@@ -33,6 +33,7 @@ VxParts.crop = (K) => {
     if (!card || !st.opts) return;
     $("vxCropSt").textContent = c ? `Обрізано: лишилось ${Math.round(c[2] * 100)}% ширини, ${Math.round(c[3] * 100)}% висоти` : "Логотип, чужі субтитри";
     $("vxCropOpen").textContent = c ? "Змінити" : "Обрізати";
+    $("vxEndCrop").querySelector("span").textContent = c ? "Змінити обрізку" : "Обрізати краї";  // «Стрім»
     $("vxCropReset").hidden = !c;
     card.classList.toggle("on", !!c);
     // a webcam frame that fell into the trimmed part is not shown

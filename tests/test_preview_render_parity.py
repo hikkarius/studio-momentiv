@@ -86,8 +86,34 @@ def _cases(n=400, seed=7):
             look["nick_style"] = rnd.choice(list(streamer.NICK_STYLES) + ["unknown"])
             if r() < 0.4:
                 look["nick_x"], look["nick_y"] = round(r(), 4), round(r(), 4)
+        if r() < 0.4:
+            look["free"], look["wins"] = r() < 0.9, _wins(rnd)
+        if r() < 0.1:
+            look["nick_off"] = True
         cases.append([cam, face, W, H, look])
     return cases
+
+
+def _wins(rnd):
+    """«Моя»: windows anywhere, full-width ones that meet at a seam, hidden ones, added ones, some invalid."""
+    r = rnd.random
+
+    def win(extra=False):
+        w = {"d": rnd.choice([[round(rnd.uniform(-0.2, 1), 4), round(rnd.uniform(-0.2, 1), 4), round(rnd.uniform(0.05, 1.2), 4), round(rnd.uniform(0.02, 1.1), 4)], [0, 0, 1, 1]]),
+             "c": [round(r(), 3), round(r(), 3)], "z": round(rnd.uniform(0.5, 5), 3), "r": r() < 0.4, "f": rnd.choice(["none", "white", "cam", "gold", "odd"])}
+        if r() < 0.15:
+            w["off"] = True
+        if extra:
+            w["b"] = rnd.choice([[round(r(), 3), round(r(), 3), round(r(), 3), round(r(), 3)], [0.1, 0.1], None, [0.2, 0.2, 0.3, 0.3]])
+        return w
+    out = {k: win() for k in ("cam", "game") if r() < 0.85}
+    if r() < 0.3:  # one on the other
+        h = round(rnd.uniform(0.1, 0.9), 5)
+        a, b = {**win(), "d": [0, 0, 1, h]}, {**win(), "d": [0, h, 1, round(1 - h, 5)]}
+        out["cam"], out["game"] = rnd.choice([(a, b), (b, a)])
+    if r() < 0.5:
+        out["extra"] = [win(True) for _ in range(rnd.randint(1, 4))]
+    return rnd.choice([out] * 12 + ["x", {}])
 
 
 def _run_js(cases):
@@ -151,12 +177,12 @@ def test_clean_look_is_the_same_in_preview_and_render():
     """The look the preview draws with is the look the server stores and renders with."""
     cases = _cases(150, seed=11)
     js_plans = _run_js(cases)
-    keys = list(streamer.LOOK_DEFAULT)
+    keys = [*streamer.LOOK_DEFAULT, *streamer.LOOK_EXTRA]
     failures = []
     for case, js in zip(cases, js_plans):
         py_look = streamer.clean_look(case[4])
         for k in keys:
-            a, b = py_look[k], js["look"].get(k)
+            a, b = py_look.get(k), js["look"].get(k)
             same = (abs(a - b) <= 1e-9) if isinstance(a, float) and isinstance(b, (int, float)) else a == b
             if not same:
                 failures.append(f"{k}: render {a!r} ≠ preview {b!r} (look={case[4]})")

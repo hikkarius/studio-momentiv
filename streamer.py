@@ -13,7 +13,8 @@ Layouts (the «look», see LOOK_DEFAULT: size, zoom and position of both picture
   top  — webcam on top (share of the height), game below, cropped around game_x;
   full — webcam on top, the whole 16:9 game under it, blurred game behind;
   pip  — game on the whole phone, webcam as a small window in the corner;
-  game — no webcam (none found or switched off): the game only.
+  game — no webcam (none found or switched off): the game only;
+  free — «Моя»: the author moved or resized something. Every picture is a window of its own (look «wins», _free_plan).
 In every layout the webcam inside the game picture is blurred, so the face is not shown twice.
 """
 from __future__ import annotations
@@ -50,6 +51,14 @@ LOOK_DEFAULT: Dict[str, Any] = {
     "round": False, "frame": "white", "divider": False,
     "nick": "", "nick_style": "twitch", "nick_x": None, "nick_y": None,  # nick_x/y: top-left on the phone (None = auto)
 }
+# Keys a look has only when they are set, so looks saved before them stay the same (and their finished clips too):
+#   "free": True: the windows in "wins" are shown instead of the layout; "wins" stay kept when a layout is picked again
+#   "wins": {"cam": win, "game": win, "extra": [win, ...]}; win = {"d": where on the phone [x, y, w, h],
+#           "c": centre of what is shown, "z": zoom (1 = the most that fits), "r": round corners, "f": frame colour, "off": hidden}
+#           "c" is a point of the webcam frame, of the whole source frame (game) or of the window's own box "b" (extra)
+#   "nick_off": True: the nick is kept but not shown
+LOOK_EXTRA = ("free", "wins", "nick_off")
+WIN_MIN, WIN_ZOOM_MAX, EXTRA_MAX = 0.1, 16.0, 3
 GRABS_AT_ONCE = 3
 SAMPLES = 20
 GAME_BOX_MIN = 0.06  # the smallest side of the free game frame, a fraction of the source frame
@@ -325,12 +334,56 @@ def clean_game_box(v: Any) -> Optional[List[float]]:
     return [round(x, 4), round(y, 4), round(w, 4), round(h, 4)]
 
 
+def _nums(v: Any, n: int) -> Optional[List[float]]:
+    if not isinstance(v, (list, tuple)) or len(v) != n:
+        return None
+    if not all(isinstance(t, (int, float)) and not isinstance(t, bool) and math.isfinite(t) for t in v):
+        return None
+    return [float(t) for t in v]
+
+
+def _clean_win(v: Any, own_box: bool = False) -> Optional[Dict[str, Any]]:
+    """One window of «Моя»: always inside the phone; None = nothing to show."""
+    d = _nums(v.get("d"), 4) if isinstance(v, dict) else None
+    b = clean_game_box(v.get("b")) if d and own_box else None
+    if not d or (own_box and not b):
+        return None
+    fine = lambda t, k: _jsround(t * k) / k
+    w, h = _clamp(d[2], WIN_MIN, 1.0), _clamp(d[3], WIN_MIN / 2, 1.0)
+    c = _nums(v.get("c"), 2) or [0.5, 0.5]
+    z = (_nums([v.get("z")], 1) or [1.0])[0]
+    out: Dict[str, Any] = {"d": [fine(t, 1e5) for t in (_clamp(d[0], 0.0, 1 - w), _clamp(d[1], 0.0, 1 - h), w, h)],
+                           "c": [fine(_clamp(t, 0.0, 1.0), 1e4) for t in c], "z": fine(_clamp(z, 1.0, WIN_ZOOM_MAX), 1e4),
+                           "r": v.get("r") is True, "f": v["f"] if isinstance(v.get("f"), str) and v["f"] in FRAME_COLORS else "none"}
+    if v.get("off") is True:
+        out["off"] = True
+    if own_box:
+        out["b"] = b
+    return out
+
+
+def _clean_wins(v: Any) -> Optional[Dict[str, Any]]:
+    if not isinstance(v, dict):
+        return None
+    out: Dict[str, Any] = {k: w for k in ("cam", "game") for w in [_clean_win(v.get(k))] if w}
+    extra = v.get("extra") if isinstance(v.get("extra"), list) else []
+    out["extra"] = [w for w in (_clean_win(e, True) for e in extra[:EXTRA_MAX]) if w]
+    return out if len(out) > 1 or out["extra"] else None
+
+
 def clean_look(raw: Any, base: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """User-sent look (may be partial) over `base` (default LOOK_DEFAULT) → every key, in range."""
     o = dict(LOOK_DEFAULT)
     if base:
-        o.update({k: v for k, v in base.items() if k in LOOK_DEFAULT})
+        o.update({k: v for k, v in base.items() if k in LOOK_DEFAULT or k in LOOK_EXTRA})
     raw = raw if isinstance(raw, dict) else {}
+    for k in LOOK_EXTRA:
+        v = _clean_wins(raw.get(k, o.get(k))) if k == "wins" else raw.get(k, o.get(k)) is True
+        o.pop(k, None)
+        if v:
+            o[k] = v
+    if "wins" not in o:
+        o.pop("free", None)
 
     def num(k: str, lo: float, hi: float, nullable: bool = False) -> None:
         if k not in raw:
@@ -414,7 +467,7 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
     """
     lk = clean_look(look)
     W, H = float(src_w), float(src_h)
-    layout = lk["layout"] if cam else "game"
+    layout = "free" if lk.get("free") else lk["layout"] if cam else "game"
     share = lk["share"]
     game_focus = (lk["game_x"] * W, lk["game_y"] * H)
     frame = (0.0, 0.0, W, H)
@@ -438,13 +491,56 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
     def frac(b: Box) -> List[float]:
         return [round(b[0] / W, 5), round(b[1] / H, 5), round(b[2] / W, 5), round(b[3] / H, 5)]
 
-    def part(role: str, src: Box, dst: Tuple[int, int, int, int], border: int = 0, radius: int = 0) -> Dict[str, Any]:
+    def part(role: str, src: Box, dst: Tuple[int, int, int, int], border: int = 0, radius: int = 0, col: Optional[str] = None) -> Dict[str, Any]:
         return {"role": role, "src": frac(src), "dst": [int(v) for v in dst], "border": border, "radius": radius,
-                "color": color if border else None}
+                "color": (col or color) if border else None}
 
     parts: List[Dict[str, Any]] = []
     bg, pos, hook_pos, divider, nick_at = False, None, None, None, None
-    if layout == "game":
+    cam_off = False
+    if layout == "free":
+        wins = lk["wins"]
+        cam_win = (wins.get("cam") or default_win("cam", cb)) if cam else None
+        cam_off = bool(cam_win and cam_win.get("off"))
+        todo = [("game", wins.get("game") or default_win("game"), frame), ("cam", cam_win, cb if cam else None)]
+        todo += [("extra", w, (w["b"][0] * W, w["b"][1] * H, w["b"][2] * W, w["b"][3] * H)) for w in wins["extra"]]
+        at: Dict[str, Tuple[int, int, int, int]] = {}
+        for role, win, box in todo:
+            if not win or win.get("off"):
+                continue
+            x, y, w, h = dst = _win_px(win["d"])
+            col = FRAME_COLORS[win["f"]]
+            b = PIP_BORDER if col else 0
+            c = (win["c"][0] * W, win["c"][1] * H) if role == "game" else (box[0] + win["c"][0] * box[2], box[1] + win["c"][1] * box[3])
+            parts.append(part(role, _fit((w - 2 * b) / (h - 2 * b), box, c, win["z"], 0.5), dst, b, PIP_RADIUS if win["r"] else 0, col))
+            if role != "extra":
+                at[role] = dst
+        # a small picture is never lost behind a big one
+        parts.sort(key=lambda p: -p["dst"][2] * p["dst"][3])
+        cd, gd = at.get("cam"), at.get("game")
+        seam = _seam(cd, gd)
+        bg = not (any(p["dst"] == [0, 0, OUT_W, OUT_H] and not p["radius"] for p in parts)
+                  or (seam is not None and min(cd[1], gd[1]) == 0 and cd[3] + gd[3] == OUT_H and cd[2] == gd[2] == OUT_W
+                      and not any(p["radius"] for p in parts if p["role"] != "extra")))
+        low = max([d[1] + d[3] for d in at.values()] or [OUT_H])
+        nick_at = NICK_TOP
+        if seam is not None:
+            pos = _jsround(1000 * seam / OUT_H) / 10
+            if lk["divider"]:
+                divider = [cd[0], seam - 3, cd[2], 6]
+        else:
+            if low < OUT_H * 0.9:
+                pos = _jsround(10 * min(85.0, 100 * (low + 150) / OUT_H)) / 10  # under the windows
+            if cd and _off_window(pos or PIP_POS, cd[1], cd[3]) != (pos or PIP_POS):
+                pos = _off_window(pos or PIP_POS, cd[1], cd[3])
+        if cd and cd[2] < OUT_W * 0.9:
+            if cd[1] < OUT_H * 0.3:
+                hook_pos = _jsround(10 * min(80.0, 100 * (cd[1] + cd[3] + 40) / OUT_H)) / 10
+            nh = nick_size(lk["nick"] or "x", lk["nick_style"])[1]
+            nick_at = (cd[0] + 8, cd[1] + cd[3] + 14) if cd[1] + cd[3] + 14 + nh < OUT_H - 40 else (cd[0] + 8, max(0, cd[1] - 14 - nh))
+        elif cd:
+            nick_at = (cd[0] + NICK_TOP[0], cd[1] + NICK_TOP[1])
+    elif layout == "game":
         parts.append(part("game", _fit(OUT_W / OUT_H, gframe, game_focus, lk["game_zoom"], 0.5), (0, 0, OUT_W, OUT_H)))
         nick_at = NICK_TOP
     elif layout == "top":
@@ -505,12 +601,12 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
         nh = nick_size(lk["nick"] or "x", lk["nick_style"])[1]
         nick_at = (px + 8, py + oh + 14) if py + oh + 14 + nh < OUT_H - 40 else (px + 8, max(0, py - 14 - nh))
     blur = None
-    if cam:
+    if cam and not cam_off:
         mm = m + 4.0  # a few px around, so the overlay border goes too
         bx, by = max(0.0, cb[0] - mm), max(0.0, cb[1] - mm)
         blur = frac((bx, by, min(W, cb[0] + cb[2] + mm) - bx, min(H, cb[1] + cb[3] + mm) - by))
     nick = None
-    if lk["nick"] and nick_at:
+    if lk["nick"] and nick_at and not lk.get("nick_off"):
         nw, nh = nick_size(lk["nick"], lk["nick_style"])
         x, y = nick_at
         if lk["nick_x"] is not None and lk["nick_y"] is not None:
@@ -519,6 +615,28 @@ def plan(cam: Optional[Sequence[float]], face: Optional[Sequence[float]], src_w:
                 "x": int(_clamp(x, 0, OUT_W - nw)), "y": int(_clamp(y, 0, OUT_H - nh))}
     return {"layout": layout, "bg": bg, "parts": parts, "blur": blur, "pos": pos, "hook_pos": hook_pos,
             "divider": divider, "divider_color": color or "FFFFFF", "nick": nick, "look": lk}
+
+
+def _win_px(d: Sequence[float]) -> Tuple[int, int, int, int]:
+    """A window of «Моя» in even px of the phone; windows that share an edge still share it."""
+    x0, y0, x1, y1 = (2 * _jsround(v) for v in (d[0] * OUT_W / 2, d[1] * OUT_H / 2, (d[0] + d[2]) * OUT_W / 2, (d[1] + d[3]) * OUT_H / 2))
+    return x0, y0, x1 - x0, y1 - y0
+
+
+def _seam(cam: Optional[Sequence[int]], game: Optional[Sequence[int]]) -> Optional[int]:
+    """Height (px) of the line where the webcam and the game stand one right on the other, both almost as wide as the phone."""
+    if not cam or not game or min(cam[2], game[2]) < OUT_W * 0.9:
+        return None
+    for top, low in ((cam, game), (game, cam)):
+        if abs(top[1] + top[3] - low[1]) <= 6:
+            return low[1]
+    return None
+
+
+def default_win(role: str, box: Optional[Box] = None) -> Dict[str, Any]:
+    """The window of a picture that «Моя» does not know yet (the webcam was found later)."""
+    d = [0.0, 0.0, 1.0, 1.0] if role == "game" else [0.04, 0.035, 0.48, 0.48 * OUT_W * box[3] / box[2] / OUT_H]
+    return _clean_win({"d": d})
 
 
 WIN_KEEP = 120  # px of the game window that always stay on the phone
@@ -764,6 +882,24 @@ def _round_mask(r: int) -> str:
 
 
 def video_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> str:
+    """filter_complex producing [base] (1080×1920) from input [0:v]. sp["pic_chat"]: the chat cut out of the picture
+    («З відео», picture_chat.py): {"src": box, "x", "y", "w", "h", "radius", "times": [[from, to], ...]}."""
+    chat = sp.get("pic_chat")
+    if not chat or not chat["times"]:
+        return _scenes_filter(sp, src_w, src_h, fps)
+    x, y, w, h = _px(chat["src"], src_w, src_h)
+    when = "+".join(f"between(t,{a:.3f},{b:.3f})" for a, b in chat["times"])
+    # the rounded corners are drawn once and laid on every picture: geq on each of them would be slow
+    return ";".join([
+        f"[0:v]fps={fps},split=2[pcv][pcc]",
+        _tagged(_scenes_filter(sp, src_w, src_h, fps), "pc", "[pcv]"),
+        f"[pcc]crop={w}:{h}:{x}:{y},scale={chat['w']}:{chat['h']}:flags=lanczos,setsar=1,format=yuva420p[pci]",
+        f"color=c=white:s={chat['w']}x{chat['h']}:r={fps},format=rgba,trim=end_frame=1,{_round_mask(chat['radius'])},format=rgba,alphaextract,format=gray,loop=loop=-1:size=1[pcm]",
+        "[pci][pcm]alphamerge[pcr]",
+        f"[pcbase][pcr]overlay={chat['x']}:{chat['y']}:shortest=1:enable='{when}',format=yuv420p[base]"])
+
+
+def _scenes_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int) -> str:
     """filter_complex producing [base] (1080×1920) from input [0:v]; scenes (with_scenes) are laid over in their time."""
     found = sp.get("scenes") or []
     if not found:
@@ -793,7 +929,7 @@ def _tagged(fc: str, tag: str, inp: str) -> str:
 def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> str:
     parts = sp["parts"]
     games = [p for p in parts if p["role"] == "game"]
-    cams = [p for p in parts if p["role"] == "cam"]
+    cams = [p for p in parts if p["role"] != "game"]
     chains: List[str] = []
     blur_px = _px(sp["blur"], src_w, src_h) if sp.get("blur") else None
     n_src = len(games) + len(cams) + (1 if sp.get("bg") else 0)
@@ -846,7 +982,11 @@ def _one_filter(sp: Dict[str, Any], src_w: int, src_h: int, fps: int = 30) -> st
         cur, start = "[bg]", 0
     else:
         first = parts[0]
-        if first["dst"] != [0, 0, OUT_W, OUT_H]:
+        if sp["layout"] == "free":
+            if first["dst"] != [0, 0, OUT_W, OUT_H]:
+                chains.append(f"{labels[0]}pad={OUT_W}:{OUT_H}:{first['dst'][0]}:{first['dst'][1]}[p0f]")
+                labels[0] = "[p0f]"
+        elif first["dst"] != [0, 0, OUT_W, OUT_H]:
             # «top»: the parts fill the phone from top to bottom
             chains.append("".join(labels[k] for k in range(len(parts))) + f"vstack={len(parts)}[stk]")
             chains.append(f"[stk]fps={fps}{tail},format=yuv420p[base]")

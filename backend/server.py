@@ -35,6 +35,7 @@ import music
 import name_fixer
 import active_speaker
 import chat_plate
+import picture_chat
 import pauses
 import profanity
 import subtitles_generator
@@ -1985,6 +1986,8 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
     """The clip's settings; a clip nobody touched on a stream recording («Стрім» on for the video) gets «Стрім»."""
     raw = clip.get("vertical_opts") or {}
     opts = vertical_render.normalize_opts(raw)
+    if (opts.get("chat") or {}).get("off"):  # hidden with the eye: its settings are kept only for the editor
+        opts.pop("chat")
     if "frame" not in raw:
         whole = (db.get_project(project_id) or {}).get("default_framing") == "blur"  # chosen when the video was added
         path = _stream_path(project_id)
@@ -2023,7 +2026,7 @@ def _vertical_target(project_id: str, clip: Dict[str, Any], subs: bool,
         if proj:
             key += _stream_key(_stream_info(project_id, proj))
         if opts.get("chat"):
-            shown = _chat_items(project_id, clip, opts)
+            shown = _chat_items(project_id, clip, opts) if opts["chat"]["mode"] != "pic" else _pic_chat_state(project_id, clip, opts)
             key += "c" + hashlib.sha1(json.dumps([CHAT_LOOK, shown], sort_keys=True).encode()).hexdigest()[:6]
     return _vertical_dir(project_id) / f"{_file_prefix(clip)}_{key}_{'s' if subs else 't' if title_only else 'n'}.mp4"
 
@@ -2064,7 +2067,10 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
     opts = _clip_vertical_opts(project_id, clip)
     subs, title_only = _text_kind(opts, subs, title_only)
     if opts["frame"] == "stream" and opts.get("chat"):
-        _read_chat(project_id, clip)  # the clip may have been stretched past what was read
+        if opts["chat"]["mode"] == "pic":
+            _watch_pic_chat(project_id, proj, clip, opts)
+        elif opts["chat"].get("src") != "pic":
+            _read_chat(project_id, clip)  # the clip may have been stretched past what was read
     cuts = _clip_cuts(clip)
     cuts_rel = pauses.relative(cuts, float(clip["start_sec"]))
     mutes_now = _clip_mutes(clip)
@@ -2140,8 +2146,12 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
         hook_at = (opts["hook_pos"] if opts["hook_pos"] is not None else layout.stream.get("hook_pos") or 9.9) if opts["hook"] else None
         cap_at = vertical_render.caption_pos(opts, layout) if opts["style"] != "none" else None
         mode = opts["chat"]["mode"]
-        chat_now = {"mode": mode, "items": _chat_items(project_id, clip, opts),
-                    "y": chat_plate.place(mode, layout.stream, cap_at, hook_at, opts["chat"].get("y"))}
+        if mode == "pic":
+            layout.stream = {**layout.stream, "pic_chat": _pic_chat_plan(project_id, clip, opts, stream_info, layout.stream, cap_at, hook_at, cuts_rel)}
+        else:
+            x, w, k = chat_plate.spot(opts["chat"].get("size"), opts["chat"].get("x"))
+            chat_now = {"mode": mode, "items": _chat_items(project_id, clip, opts), "x": x, "w": w,
+                        "y": chat_plate.place(mode, layout.stream, cap_at, hook_at, opts["chat"].get("y"), k=k)}
     music_now = None
     if music.active(opts.get("music")):
         track = music.resolve(opts["music"]["track"], _music_dir())
@@ -2426,22 +2436,31 @@ def _chat_messages(project_id: str, clip: Dict[str, Any], data: Dict[str, Any]) 
     """What the clip may show: {"id", "t" (second of the clip), "at" (of the finished one, pauses out), "nick", "text",
     "strip", "reply"}; the rows before the clip have a negative time."""
     a, b = _chat_window(data, clip)
-    start, shift = float(clip["start_sec"]), float(data.get("shift") or 0)
+    return _lay_out_chat(clip, stream_chat.clean(stream_chat.messages_between(data, a, b) or [], data.get("lang")), float(data.get("shift") or 0))
+
+
+def _lay_out_chat(clip: Dict[str, Any], messages: List[Dict[str, Any]], shift: float, picture: bool = False) -> List[Dict[str, Any]]:
+    """picture: the messages were read from the video itself. What stood there when the clip began is a part of it («t» 0),
+    and one that came during a cut-out pause is seen right after it."""
+    start = float(clip["start_sec"])
     cuts_rel = pauses.relative(_clip_cuts(clip), start)
     out = []
-    for m in stream_chat.clean(stream_chat.messages_between(data, a, b) or [], data.get("lang")):
+    for m in messages:
         t = round(m["t"] - shift - start, 2)
-        at = t if t < 0 else pauses.map_time(t, cuts_rel)
+        at = t if t < 0 else (pauses.map_time_clamped if picture else pauses.map_time)(t, cuts_rel)
         look = chat_plate.layout(m) if at is not None else None
         if look:
-            out.append({"id": m["id"], "t": t, "at": round(at, 3), "nick": m["nick"], "text": m["text"], **look})
+            out.append({"id": m["id"], "t": max(0.0, t) if picture else t, "at": round(at, 3), "nick": m["nick"], "text": m["text"], **look})
     return out
 
 
 def _chat_items(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Dict[str, Any]]:
     """The messages the clip's mode draws: a thinned «Стрічка», or the ticked «Репліки»."""
     chat = opts["chat"]
-    found = _chat_messages(project_id, clip, stream_chat.load_cached(_chat_path(project_id)))
+    if chat.get("src") == "pic":
+        found = _pic_messages(project_id, clip, stream_chat.load_cached(_pic_chat_path(project_id))) or []
+    else:
+        found = _chat_messages(project_id, clip, stream_chat.load_cached(_chat_path(project_id)))
     if chat["mode"] == "strip":
         return [{"id": m["id"], "at": m["at"], "strip": m["strip"]} for m in chat_plate.thin(found)]
     picks = chat.get("picks")
@@ -2519,6 +2538,155 @@ def _chat_shift(project_id: str, proj: Dict[str, Any], link: Dict[str, Any]) -> 
     if not os.path.exists(proj["source_path"]):
         raise stream_chat.ChatError("Вихідне відео не знайдено на диску.")
     return stream_chat.find_shift(proj["source_path"], length, info)
+
+
+# ─── The chat that is a part of the picture (picture_chat.py) ─────────────────
+
+def _pic_chat_path(project_id: str) -> Path:
+    return _stream_path(project_id).with_name("picture_chat.json")
+
+
+def _change_pic_chat(project_id: str, change: Any) -> Dict[str, Any]:
+    """The kept file with `change(data)` done to it; one change at a time."""
+    path = _pic_chat_path(project_id)
+    with _get_slice_path_lock(str(path)):
+        data = stream_chat.load(path)
+        change(data)
+        stream_chat.save(path, data)
+        return data
+
+
+def _pic_messages(project_id: str, clip: Dict[str, Any], data: Dict[str, Any]) -> Optional[List[Dict[str, Any]]]:
+    """The messages Gemini read from the picture of this clip, laid out; None = not read yet."""
+    got = picture_chat.reading(data, float(clip["start_sec"]), float(clip["end_sec"]))
+    if not got:
+        return None
+    cached = load_transcript_cache((db.get_project(project_id) or {}).get("source_path") or "", any_model=True)
+    end = float(clip["end_sec"])
+    return _lay_out_chat(clip, [m for m in stream_chat.clean(got["messages"], cached[2] if cached else "") if m["t"] < end], 0.0, picture=True)
+
+
+def _pic_pieces(clip: Dict[str, Any]) -> List[tuple]:
+    """The pieces of a clip glued from far-apart ones (minutes between them are not looked at); one piece otherwise."""
+    return subtitle_cleaner.kept_spans(float(clip["start_sec"]), float(clip["end_sec"]), db.seam_cuts(clip))
+
+
+def _pic_shown(data: Dict[str, Any], clip: Dict[str, Any]) -> Optional[List[List[float]]]:
+    """Where the chat on the picture can be read, seconds from the clip's start; None = not looked at yet."""
+    start, out = float(clip["start_sec"]), []
+    marks = [picture_chat.measured(data, a, b) for a, b in _pic_pieces(clip)]
+    if any(m is None for m in marks):
+        return None
+    for (a, b), m in zip(_pic_pieces(clip), marks):
+        out += [[round(x - start, 2), round(y - start, 2)] for x, y in picture_chat.shown(m, a, b)]
+    return out
+
+
+def _watch_pic_chat(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], opts: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Measures where the chat can be read, once for a clip and a box."""
+    data = stream_chat.load(_pic_chat_path(project_id))
+    box = data.get("box")
+    if not box or (opts and opts["chat"].get("all")):
+        return data
+    for a, b in _pic_pieces(clip):
+        if picture_chat.measured(data, a, b) is not None:
+            continue
+        a, b = max(0.0, a - 3), b + 3  # moving the edges a bit needs no new look
+        try:
+            marks = picture_chat.watch(proj["source_path"], box, a, b)
+        except (picture_chat.PictureChatError, OSError) as e:
+            log.warning(f"Picture chat of {project_id} not measured: {e}")
+            marks = []  # shown everywhere rather than nowhere
+        data = _change_pic_chat(project_id, lambda d: picture_chat.keep(d, "seen", {"box": box, "a": a, "b": b, "marks": marks}))
+    return data
+
+
+def _pic_chat_state(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any]) -> List[Any]:
+    data = stream_chat.load_cached(_pic_chat_path(project_id))
+    return ["pic", data.get("box"), None if opts["chat"].get("all") else _pic_shown(data, clip)]
+
+
+def _pic_chat_plan(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], info: Dict[str, Any], sp: Dict[str, Any],
+                   cap: Optional[float], hook: Optional[float], cuts_rel: List[tuple]) -> Optional[Dict[str, Any]]:
+    """The piece of the picture with the chat for the render (streamer.video_filter)."""
+    data = stream_chat.load(_pic_chat_path(project_id))
+    box = data.get("box")
+    if not box:
+        return None
+    box = picture_chat.tail(box, int(info["w"]), int(info["h"]))
+    x, w, h = picture_chat.rect(box, int(info["w"]), int(info["h"]), opts["chat"].get("size"), opts["chat"].get("x"))
+    if opts.get("crop"):
+        box = vertical_render.crop_box(box, opts["crop"], int(info["w"]), int(info["h"]))
+        if not box:
+            return None  # trimmed away together with the edges
+    times = None if opts["chat"].get("all") else _pic_shown(data, clip)
+    if times is None:
+        times = [[0.0, float(clip["end_sec"]) - float(clip["start_sec"])]]
+    times = [[round(pauses.map_time_clamped(t, cuts_rel), 3) for t in span] for span in times]
+    return {"src": box, "x": x, "w": w, "h": h, "y": chat_plate.place("pic", sp, cap, hook, opts["chat"].get("y"), h) // 2 * 2,
+            "radius": picture_chat.RADIUS, "times": [s for s in times if s[1] - s[0] > 0.05]}
+
+
+def _pic_chat_public(project_id: str, clip: Dict[str, Any], data: Dict[str, Any]) -> Dict[str, Any]:
+    """box: null = there is no chat on the picture; missing = nobody looked yet. read: Gemini has read this clip."""
+    found = _pic_messages(project_id, clip, data)
+    in_strip = {m["id"] for m in chat_plate.thin(found or [])}
+    out = {"read": found is not None, "messages": [{**m, "thin": m["id"] in in_strip} for m in found or []], "picks": _chat_picks(clip, found or []),
+           "shown": _pic_shown(data, clip) if data.get("box") else None}
+    return {**out, "box": data["box"], "auto": bool(data.get("auto"))} if "box" in data else out
+
+
+class PictureChatRequest(BaseModel):
+    do: str = Field(pattern="^(find|read|watch)$")
+
+
+class PictureChatBox(BaseModel):
+    box: List[float] = Field(min_length=4, max_length=4)
+
+
+@app.get("/api/projects/{project_id}/clips/{clip_index}/picture-chat")
+def get_picture_chat(project_id: str, clip_index: int, part: int = 0):
+    """What is known about the chat on this video's picture (nothing is asked or measured here)."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    clip = _part_clip(proj, clip, part)
+    return _pic_chat_public(project_id, clip, stream_chat.load(_pic_chat_path(project_id)))
+
+
+@app.put("/api/projects/{project_id}/clips/{clip_index}/picture-chat")
+def set_picture_chat_box(project_id: str, clip_index: int, payload: PictureChatBox):
+    """The author's own frame around the chat; one for the whole video."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    box = picture_chat.clean_box(payload.box)
+    if not box:
+        raise HTTPException(status_code=400, detail="Такої рамки чату не буває.")
+    return _pic_chat_public(project_id, clip, _change_pic_chat(project_id, lambda d: d.update(box=box, auto=False)))
+
+
+@app.post("/api/projects/{project_id}/clips/{clip_index}/picture-chat")
+def run_picture_chat(project_id: str, clip_index: int, payload: PictureChatRequest):
+    """find: Gemini looks for the chat on the picture (once per video). read: Gemini reads the messages of this one clip.
+    watch: the studio itself measures where the chat can be read."""
+    proj, clip = _get_project_and_clip(project_id, clip_index)
+    if not os.path.exists(proj["source_path"]):
+        raise HTTPException(status_code=404, detail="Вихідне відео не знайдено на диску.")
+    if payload.do == "watch":
+        return _pic_chat_public(project_id, clip, _watch_pic_chat(project_id, proj, clip))
+    spans = subtitle_cleaner.kept_spans(float(clip["start_sec"]), float(clip["end_sec"]), _clip_cuts(clip))
+    data = stream_chat.load(_pic_chat_path(project_id))
+    with activity.running("chat", "Читаю чат з картинки" if payload.do == "read" else "Шукаю чат на кадрі", project_id=project_id):
+        try:
+            if payload.do == "find" or "box" not in data:
+                box = picture_chat.find_box(proj["source_path"], spans)
+                data = _change_pic_chat(project_id, lambda d: d.update(box=box, auto=True))
+            if payload.do == "read":
+                if not data.get("box"):
+                    raise HTTPException(status_code=422, detail="Чату на кадрі не видно. Натисни «Рамка» і обведи його.")
+                messages = picture_chat.read(proj["source_path"], data["box"], spans)
+                data = _change_pic_chat(project_id, lambda d: picture_chat.keep(
+                    d, "reads", {"a": float(clip["start_sec"]), "b": float(clip["end_sec"]), "messages": messages}))
+        except picture_chat.PictureChatError as e:
+            raise HTTPException(status_code=503, detail=str(e))
+    return _pic_chat_public(project_id, clip, data)
 
 
 def _people_samples(faces: Dict[str, Any]) -> List[Any]:

@@ -269,47 +269,66 @@ def clip_audio(source: str, start: float, end: float, timeout: int = 60) -> byte
     return proc.stdout
 
 
-def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None, client=None,
-               line_count: int = 0) -> tuple[Any, str]:
-    """(parsed JSON answer, model) from the first candidate model that answers properly; one request each.
-    line_count: how many lines were asked about (0 = the answer is not checked)."""
+class NoAnswer(RuntimeError):
+    """No model helped. kinds: why, one per model asked (see _failure_kind); refusals: texts of the limit errors."""
+
+    def __init__(self, kinds: Sequence[str], refusals: Sequence[str] = ()):
+        super().__init__(", ".join(kinds) or "no models")
+        self.kinds, self.refusals = list(kinds), list(refusals)
+
+
+def ask_models(contents: List[Any], schema: Dict[str, Any], check: Callable[[Any], Any], models: Optional[Sequence[str]] = None,
+               client=None, what: str = "Subtitle clean") -> tuple[Any, str]:
+    """(check(parsed JSON answer), model) from the first candidate model that answers properly; one request each.
+    check raises ValueError (BadAnswer) for an answer that is of no use. NoAnswer when every model failed."""
     import ai_selector as ai
-    from google.genai import types
 
     if client is None:
         try:
             client = ai.get_gemini_client()
         except Exception as e:
-            raise CleanError(BAD_KEY_MESSAGE) from e
-    contents = [types.Part.from_bytes(data=audio, mime_type="audio/mp3"), prompt]
+            raise NoAnswer(["bad_key"]) from e
     kinds: List[str] = []
-    refusals: List[str] = []  # texts of the limit errors
+    refusals: List[str] = []
     for model_name in (models if models is not None else ai.available_models()):
         if ai._rate_limiter.wait_time(model_name, ai._max_rpm()) > MAX_RPM_WAIT:
             kinds.append("minute")
-            log.warning(f"Subtitle clean: {model_name} skipped, this minute's requests are used up")
+            log.warning(f"{what}: {model_name} skipped, this minute's requests are used up")
             continue
         t0 = time.monotonic()
         try:
-            response = ai._generate(client, model_name, contents, SCHEMA, temperature=0.0, timeout_ms=REQUEST_TIMEOUT_MS)
-            data = json.loads(ai._strip_fences((response.text or "").strip()))
-            if isinstance(data, dict):
-                data = next((v for v in data.values() if isinstance(v, list)), [])
-            if line_count:
-                check_answer(data, line_count)
-            log.info(f"Subtitle clean: {model_name} answered in {time.monotonic() - t0:.1f} s")
+            response = ai._generate(client, model_name, contents, schema, temperature=0.0, timeout_ms=REQUEST_TIMEOUT_MS)
+            data = check(json.loads(ai._strip_fences((response.text or "").strip())))
+            log.info(f"{what}: {model_name} answered in {time.monotonic() - t0:.1f} s")
             return data, model_name
         except Exception as e:
             kind = _failure_kind(e)
             kinds.append(kind)
-            log.warning(f"Subtitle clean: {model_name} failed after {time.monotonic() - t0:.1f} s: {kind} ({e})")
+            log.warning(f"{what}: {model_name} failed after {time.monotonic() - t0:.1f} s: {kind} ({e})")
             if kind == "quota":
                 refusals.append(str(e))
             if kind == "quota" and ai._is_daily_quota(str(e)):
                 ai.mark_exhausted_today(model_name)
             if kind == "bad_key":
                 break
-    raise CleanError(_failure_message(kinds, refusals))
+    raise NoAnswer(kinds, refusals)
+
+
+def ask_gemini(audio: bytes, prompt: str, models: Optional[Sequence[str]] = None, client=None,
+               line_count: int = 0) -> tuple[Any, str]:
+    """The corrected lines and the model that gave them. line_count: how many lines were asked about (0 = the answer is not checked)."""
+    from google.genai import types
+
+    def check(data: Any) -> Any:
+        if isinstance(data, dict):
+            data = next((v for v in data.values() if isinstance(v, list)), [])
+        if line_count:
+            check_answer(data, line_count)
+        return data
+    try:
+        return ask_models([types.Part.from_bytes(data=audio, mime_type="audio/mp3"), prompt], SCHEMA, check, models, client)
+    except NoAnswer as e:
+        raise CleanError(_failure_message(e.kinds, e.refusals)) from e
 
 
 def kept_spans(clip_start: float, clip_end: float, cuts: Optional[Sequence[Sequence[float]]]) -> List[tuple[float, float]]:

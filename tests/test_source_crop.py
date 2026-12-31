@@ -144,3 +144,10 @@ def test_look_in_the_trimmed_frame_matches_in_js():
     out = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30, check=True).stdout)
     for (c, w, h), got in zip(cases, out):
         assert got == vr.crop_look(look, c, w, h)
+
+
+def test_free_windows_on_a_trimmed_frame():
+    look = {"wins": {"game": {"c": [0.5, 0.5], "z": 1}, "extra": [{"b": [0.1, 0.1, 0.4, 0.4]}, {"b": [0.0, 0.8, 0.2, 0.2]}]}}
+    out = vr.crop_look(look, [0.0, 0.0, 1.0, 0.75], 1920, 1080)["wins"]
+    assert out["game"]["c"] == [0.5, 0.6667] and out["extra"][0]["b"] == [0.1, 0.1333, 0.4, 0.5333]
+    assert out["extra"][1]["off"] is True and "off" not in look["wins"]["extra"][1]

@@ -21,10 +21,15 @@ MODES = ("strip", "replies")
 FONTS = {"nick": "Rubik-Black.ttf", "bold": "Rubik-Bold.ttf", "text": "Rubik-Medium.ttf"}
 
 STRIP = {"size": 44, "row": 74, "x": 40, "w": 900, "rows": 4, "pad_top": 60, "pad": 36, "gap": 0.45}
+BARE = {"dot": 9, "text": 34, "pad": 40, "top": 71, "h": 108}   # messages read from the picture have no nick: a dot in a row, words only on a card
 CARD = {"nick": 34, "text": 50, "row": 58, "ava": 98, "pad": 28, "gap": 26, "tw": 640, "r": 46, "tail": 8, "x": 44, "between": 24}
 REPLY_SEC, REPLY_GAP = 3.5, 1.0   # how long a reply stays; the shortest time between two appearing
 POP_SEC, OUT_SEC = 0.25, 0.15
 FPS = 30
+
+
+def _jsround(v: float) -> int:
+    return int(v + 0.5)  # Math.round of the twins
 
 
 # ─── Layout of the words ──────────────────────────────────────────────────────
@@ -101,6 +106,13 @@ def _dark(color: str) -> str:
 
 def layout(m: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     """{"strip", "reply"} of one message, or None when nothing of it can be drawn (only pictures we do not have)."""
+    if not m["nick"]:
+        rows, _ = _wrap(m["text"], "text", STRIP["size"], STRIP["w"], 2, BARE["text"])
+        lines, tw = _wrap(m["text"], "bold", CARD["text"], CARD["tw"], 2)
+        if not any(rows):
+            return None
+        return {"strip": {"nick": "", "color": m["color"], "lines": rows},
+                "reply": {"nick": "", "color": "", "letter": "", "lines": lines, "w": round(tw + 2 * BARE["pad"]), "h": BARE["h"] + (len(lines) - 1) * CARD["row"]}}
     nick = _known("nick", emoji_plate.clean(m["nick"])) or "глядач"
     nick = "".join(ch for ch in nick if not emoji_plate.EMOJI_RE.match(ch)).strip() or "глядач"
     s, c = STRIP, CARD
@@ -128,10 +140,11 @@ def area_h(mode: str) -> int:
     return 2 * 160 + CARD["row"] + CARD["between"]  # two cards, one of them of two lines (two such ones hang lower)
 
 
-def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[float], y: Optional[float] = None) -> int:
+def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[float], y: Optional[float] = None, h: Optional[int] = None, k: float = 1.0) -> int:
     """The top of the chat, px. By itself: «Стрічка» at the bottom of the game, «Репліки» at its top, moved off the
-    subtitles (cap), the title (hook; both are heights in %) and the webcam window. y: the height the author chose, %."""
-    h = area_h(mode)
+    subtitles (cap), the title (hook; both are heights in %) and the webcam window. y: the height the author chose, %.
+    mode «pic»: a piece of the picture h px tall, at the bottom of the game too. k: the author's size of the other two."""
+    h = _jsround(area_h(mode) * k) if h is None else h
     if y is not None:
         return int(max(0, min(OUT_H - h, OUT_H * float(y) / 100)))
     parts = sp.get("parts") or []
@@ -141,14 +154,20 @@ def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[fl
     if cam:
         busy.append((cam[1], cam[1] + cam[3]))
     lo, hi = 40, int(OUT_H * 0.88) - h
-    want = min(game[1] + game[3], int(OUT_H * 0.78)) - h if mode == "strip" else game[1] + 30
+    want = min(game[1] + game[3], int(OUT_H * 0.78)) - h if mode != "replies" else game[1] + 30
     want = int(max(lo, min(hi, want)))
-    top = STRIP["pad_top"] if mode == "strip" else 0   # the empty start of the shade may lie over anything
+    top = STRIP["pad_top"] * k if mode == "strip" else 0   # the empty start of the shade may lie over anything
     for step in range(0, 100):
-        for at in ((want - 20 * step, want + 20 * step) if mode == "strip" else (want + 20 * step, want - 20 * step)):
+        for at in ((want - 20 * step, want + 20 * step) if mode != "replies" else (want + 20 * step, want - 20 * step)):
             if lo <= at <= hi and all(at + h <= a or at + top >= b for a, b in busy):
                 return at
     return want
+
+
+def spot(size: Optional[float], x: Optional[float]) -> Tuple[int, int, float]:
+    """(x, w, k) of «Стрічка» / «Репліки» on the phone: they are drawn OUT_W wide and laid over k times smaller."""
+    w = 2 * _jsround(OUT_W * (100 if size is None else size) / 200)
+    return 2 * int(max(0, min(OUT_W - w, OUT_W * (x or 0) / 100)) / 2), w, w / OUT_W
 
 
 def thin(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -236,6 +255,10 @@ def _card(reply: Dict[str, Any], side: int):
     shade = shade.filter(ImageFilter.GaussianBlur(8 * k)).point(lambda v: round(v * 0.35))
     img.putalpha(shade)
     img.alpha_composite(Image.composite(Image.new("RGBA", mask.size, (255, 255, 255, 255)), Image.new("RGBA", mask.size, (0, 0, 0, 0)), mask))
+    if not reply["nick"]:
+        for n, runs in enumerate(reply["lines"]):
+            _runs(img, SHADE + BARE["pad"], SHADE + BARE["top"] + n * c["row"], runs, "bold", c["text"], "#141414", k)
+        return img.resize((w + 2 * SHADE, h + 2 * SHADE), Image.LANCZOS)
     d = ImageDraw.Draw(img)
     ax, ay = SHADE + c["pad"], SHADE + (h - c["ava"]) / 2
     d.ellipse([ax * k, ay * k, (ax + c["ava"]) * k, (ay + c["ava"]) * k], fill="#" + reply["color"])
@@ -294,7 +317,10 @@ def _draw_strip(items: Sequence[Dict[str, Any]], t: float):
         for row, it in rows:
             base = s["pad_top"] + row * s["row"] + 52
             st = it["strip"]
-            d.text((s["x"], base), st["nick"], font=_font("nick", s["size"]), fill=ink or "#" + st["color"], anchor="ls")
+            if st["nick"]:
+                d.text((s["x"], base), st["nick"], font=_font("nick", s["size"]), fill=ink or "#" + st["color"], anchor="ls")
+            else:
+                d.ellipse([s["x"], base - 24, s["x"] + 2 * BARE["dot"], base - 24 + 2 * BARE["dot"]], fill=ink or "#" + st["color"])
             for n, runs in enumerate(st["lines"]):
                 _runs(layer, s["x"], base + n * s["row"], runs, "text", s["size"], ink or "#FFFFFF", pics=ink is None)
     shade = Image.new("RGBA", (w, h), (0, 0, 0, 0))
@@ -306,7 +332,7 @@ def _draw_strip(items: Sequence[Dict[str, Any]], t: float):
 
 def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[str, Any]]:
     """Draws every state of the chat into `work` and the list ffmpeg plays them by.
-    chat: {"mode", "y", "items": [{"id", "at", "strip"/"reply"}]}. Returns {"list", "y"} or None (nothing to show)."""
+    chat: {"mode", "y", "x", "w" (see spot), "items": [{"id", "at", "strip"/"reply"}]}. Returns {"list", "x", "y", "w"} or None (nothing to show)."""
     mode, n_frames = chat["mode"], max(1, round(duration * FPS))
     if mode == "strip":
         items = chat["items"]
@@ -324,7 +350,7 @@ def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[s
             r["at"], r["end"] = a / FPS, b / FPS
             marks |= set(range(a, a + round(POP_SEC * FPS) + 2)) | set(range(b - round(OUT_SEC * FPS), b + 1))
         cards: Dict[str, Any] = {}
-        draw, y = (lambda t: _draw_replies(plan, t, cards)), chat["y"] - SHADE
+        draw, y = (lambda t: _draw_replies(plan, t, cards)), chat["y"] - round(SHADE * chat.get("w", OUT_W) / OUT_W)
     order = sorted(m for m in marks if m < n_frames)
     lines = ["ffconcat version 1.0"]
     for k, m in enumerate(order):
@@ -335,4 +361,5 @@ def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[s
     lines += [f"file {name}", f"option framerate {FPS}"]  # the last picture counts only when another follows
     path = work / "chat.ffconcat"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return {"list": path.name, "y": y}
+    w = chat.get("w", OUT_W)
+    return {"list": path.name, "x": chat.get("x", 0), "y": y, "w": w if w != OUT_W else None}
