@@ -28,6 +28,10 @@ POP_SEC, OUT_SEC = 0.25, 0.15
 FPS = 30
 
 
+def _jsround(v: float) -> int:
+    return int(v + 0.5)  # Math.round of the twins
+
+
 # ─── Layout of the words ──────────────────────────────────────────────────────
 
 @lru_cache(maxsize=None)
@@ -136,11 +140,11 @@ def area_h(mode: str) -> int:
     return 2 * 160 + CARD["row"] + CARD["between"]  # two cards, one of them of two lines (two such ones hang lower)
 
 
-def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[float], y: Optional[float] = None, h: Optional[int] = None) -> int:
+def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[float], y: Optional[float] = None, h: Optional[int] = None, k: float = 1.0) -> int:
     """The top of the chat, px. By itself: «Стрічка» at the bottom of the game, «Репліки» at its top, moved off the
     subtitles (cap), the title (hook; both are heights in %) and the webcam window. y: the height the author chose, %.
-    mode «pic»: a piece of the picture h px tall, at the bottom of the game too."""
-    h = area_h(mode) if h is None else h
+    mode «pic»: a piece of the picture h px tall, at the bottom of the game too. k: the author's size of the other two."""
+    h = _jsround(area_h(mode) * k) if h is None else h
     if y is not None:
         return int(max(0, min(OUT_H - h, OUT_H * float(y) / 100)))
     parts = sp.get("parts") or []
@@ -152,12 +156,18 @@ def place(mode: str, sp: Dict[str, Any], cap: Optional[float], hook: Optional[fl
     lo, hi = 40, int(OUT_H * 0.88) - h
     want = min(game[1] + game[3], int(OUT_H * 0.78)) - h if mode != "replies" else game[1] + 30
     want = int(max(lo, min(hi, want)))
-    top = STRIP["pad_top"] if mode == "strip" else 0   # the empty start of the shade may lie over anything
+    top = STRIP["pad_top"] * k if mode == "strip" else 0   # the empty start of the shade may lie over anything
     for step in range(0, 100):
         for at in ((want - 20 * step, want + 20 * step) if mode != "replies" else (want + 20 * step, want - 20 * step)):
             if lo <= at <= hi and all(at + h <= a or at + top >= b for a, b in busy):
                 return at
     return want
+
+
+def spot(size: Optional[float], x: Optional[float]) -> Tuple[int, int, float]:
+    """(x, w, k) of «Стрічка» / «Репліки» on the phone: they are drawn OUT_W wide and laid over k times smaller."""
+    w = 2 * _jsround(OUT_W * (100 if size is None else size) / 200)
+    return 2 * int(max(0, min(OUT_W - w, OUT_W * (x or 0) / 100)) / 2), w, w / OUT_W
 
 
 def thin(items: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -322,7 +332,7 @@ def _draw_strip(items: Sequence[Dict[str, Any]], t: float):
 
 def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[str, Any]]:
     """Draws every state of the chat into `work` and the list ffmpeg plays them by.
-    chat: {"mode", "y", "items": [{"id", "at", "strip"/"reply"}]}. Returns {"list", "y"} or None (nothing to show)."""
+    chat: {"mode", "y", "x", "w" (see spot), "items": [{"id", "at", "strip"/"reply"}]}. Returns {"list", "x", "y", "w"} or None (nothing to show)."""
     mode, n_frames = chat["mode"], max(1, round(duration * FPS))
     if mode == "strip":
         items = chat["items"]
@@ -340,7 +350,7 @@ def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[s
             r["at"], r["end"] = a / FPS, b / FPS
             marks |= set(range(a, a + round(POP_SEC * FPS) + 2)) | set(range(b - round(OUT_SEC * FPS), b + 1))
         cards: Dict[str, Any] = {}
-        draw, y = (lambda t: _draw_replies(plan, t, cards)), chat["y"] - SHADE
+        draw, y = (lambda t: _draw_replies(plan, t, cards)), chat["y"] - round(SHADE * chat.get("w", OUT_W) / OUT_W)
     order = sorted(m for m in marks if m < n_frames)
     lines = ["ffconcat version 1.0"]
     for k, m in enumerate(order):
@@ -351,4 +361,5 @@ def frames(chat: Dict[str, Any], duration: float, work: Path) -> Optional[Dict[s
     lines += [f"file {name}", f"option framerate {FPS}"]  # the last picture counts only when another follows
     path = work / "chat.ffconcat"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return {"list": path.name, "y": y}
+    w = chat.get("w", OUT_W)
+    return {"list": path.name, "x": chat.get("x", 0), "y": y, "w": w if w != OUT_W else None}

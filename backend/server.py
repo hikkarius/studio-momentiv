@@ -1986,6 +1986,8 @@ def _clip_vertical_opts(project_id: str, clip: Dict[str, Any]) -> Dict[str, Any]
     """The clip's settings; a clip nobody touched on a stream recording («Стрім» on for the video) gets «Стрім»."""
     raw = clip.get("vertical_opts") or {}
     opts = vertical_render.normalize_opts(raw)
+    if (opts.get("chat") or {}).get("off"):  # hidden with the eye: its settings are kept only for the editor
+        opts.pop("chat")
     if "frame" not in raw:
         whole = (db.get_project(project_id) or {}).get("default_framing") == "blur"  # chosen when the video was added
         path = _stream_path(project_id)
@@ -2147,8 +2149,9 @@ def _make_vertical(project_id: str, proj: Dict[str, Any], clip: Dict[str, Any], 
         if mode == "pic":
             layout.stream = {**layout.stream, "pic_chat": _pic_chat_plan(project_id, clip, opts, stream_info, layout.stream, cap_at, hook_at, cuts_rel)}
         else:
-            chat_now = {"mode": mode, "items": _chat_items(project_id, clip, opts),
-                        "y": chat_plate.place(mode, layout.stream, cap_at, hook_at, opts["chat"].get("y"))}
+            x, w, k = chat_plate.spot(opts["chat"].get("size"), opts["chat"].get("x"))
+            chat_now = {"mode": mode, "items": _chat_items(project_id, clip, opts), "x": x, "w": w,
+                        "y": chat_plate.place(mode, layout.stream, cap_at, hook_at, opts["chat"].get("y"), k=k)}
     music_now = None
     if music.active(opts.get("music")):
         track = music.resolve(opts["music"]["track"], _music_dir())
@@ -2611,7 +2614,7 @@ def _pic_chat_plan(project_id: str, clip: Dict[str, Any], opts: Dict[str, Any], 
     if not box:
         return None
     box = picture_chat.tail(box, int(info["w"]), int(info["h"]))
-    x, w, h = picture_chat.rect(box, int(info["w"]), int(info["h"]), opts["chat"].get("size"))
+    x, w, h = picture_chat.rect(box, int(info["w"]), int(info["h"]), opts["chat"].get("size"), opts["chat"].get("x"))
     if opts.get("crop"):
         box = vertical_render.crop_box(box, opts["crop"], int(info["w"]), int(info["h"]))
         if not box:

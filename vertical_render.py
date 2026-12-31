@@ -2084,6 +2084,13 @@ def crop_look(look: Dict[str, Any], crop: Sequence[float], src_w: int, src_h: in
             out[key] = round(max(0.0, min(1.0, (out[key] * total - off) / size)), 4)
     if out.get("game_box"):
         out["game_box"] = crop_box(out["game_box"], crop, src_w, src_h)
+    if out.get("wins"):  # «Моя»: the game's centre, the boxes of the added windows
+        wins = out["wins"] = dict(out["wins"])
+        if wins.get("game"):
+            c = wins["game"]["c"]
+            wins["game"] = {**wins["game"], "c": [round(max(0.0, min(1.0, (c[0] * src_w - x) / w)), 4), round(max(0.0, min(1.0, (c[1] * src_h - y) / h)), 4)]}
+        cut = [(e, crop_box(e["b"], crop, src_w, src_h)) for e in wins.get("extra") or []]
+        wins["extra"] = [{**e, "b": b} if b else {**e, "off": True} for e, b in cut]
     return out
 
 
@@ -2269,7 +2276,7 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
                  framed: bool = False, fx: Optional[Dict[str, Any]] = None,
                  plate_pic: Optional[Dict[str, Any]] = None, emoji: Optional[Dict[str, Any]] = None,
                  chat: Optional[Dict[str, Any]] = None) -> str:
-    """chat: {"idx": ffmpeg input, "y"} of the stream chat (chat_plate.frames), under the subtitles.
+    """chat: {"idx": ffmpeg input, "x", "y", "w": width px or None = as drawn} of the stream chat (chat_plate.frames), under the subtitles.
     emoji: {"t0", "t1", "fade"} of the title's emoji layer (input #1, see emoji_plate); the plate picture is then input #2.
     filter_complex string producing [v] (1080×1920, 30 fps, optional burned subtitles).
     framed: the 9:16 picture of a «track» or «mix» layout is already made, piece by piece (segment_frames)."""
@@ -2304,7 +2311,8 @@ def video_filter(layout: Layout, src_w: int, src_h: int, ass_name: Optional[str]
         chain += ";" + effects
         cur = "fxo"
     if chat:
-        chain += f";[{chat['idx']}:v]format=rgba,{STILL_FORMAT}[cht];[{cur}][cht]overlay=0:{int(chat['y'])}:format=yuv420:eof_action=repeat[wch]"
+        small = f"scale={chat['w']}:-2:flags=area," if chat.get("w") else ""
+        chain += f";[{chat['idx']}:v]format=rgba,{small}{STILL_FORMAT}[cht];[{cur}][cht]overlay={int(chat.get('x') or 0)}:{int(chat['y'])}:format=yuv420:eof_action=repeat[wch]"
         cur = "wch"
     last = "pv" if plate_pic else "v"
     after_ass = "ev" if emoji else last
@@ -2850,21 +2858,26 @@ def normalize_fx(raw: Any) -> Dict[str, Any]:
 
 def normalize_chat(raw: Any) -> Optional[Dict[str, Any]]:
     """«Стрім» → «Чат»: {"mode": strip | replies | pic (a piece of the picture), "src": "pic" (the messages were read from the
-    picture; missing = from the recording by its link), "y": top in % (missing = by itself), "picks": ids of the replies the
-    author ticked (missing = the studio's own choice); for «З відео» "size": width in %, "all": True = also where it
-    cannot be read}; None = no chat."""
+    picture; missing = from the recording by its link), "x", "y": left and top in % (missing = by itself), "picks": ids of the replies the
+    author ticked (missing = the studio's own choice), "size": width in % (missing = as designed); for «Як у відео» "all": True = also where it
+    cannot be read; "off": True = kept but hidden}; None = no chat."""
     if not isinstance(raw, dict) or raw.get("mode") not in ("strip", "replies", "pic"):
         return None
     o: Dict[str, Any] = {"mode": raw["mode"]}
+    if raw.get("off") is True:
+        o["off"] = True
     if raw.get("src") == "pic":
         o["src"] = "pic"
-    if o["mode"] == "pic":
-        if isinstance(raw.get("size"), (int, float)) and not isinstance(raw.get("size"), bool) and math.isfinite(raw["size"]):
-            o["size"] = int(min(100, max(40, raw["size"])))
-        if raw.get("all") is True:
-            o["all"] = True
-    if isinstance(raw.get("y"), (int, float)) and not isinstance(raw.get("y"), bool) and math.isfinite(raw["y"]):
-        o["y"] = round(min(90.0, max(0.0, float(raw["y"]))), 1)
+    if o["mode"] == "pic" and raw.get("all") is True:
+        o["all"] = True
+
+    def num(k: str) -> bool:
+        return isinstance(raw.get(k), (int, float)) and not isinstance(raw.get(k), bool) and math.isfinite(raw[k])
+    if num("size"):
+        o["size"] = int(min(100, max(40, raw["size"])))
+    for k, top in (("x", 60.0), ("y", 90.0)):
+        if num(k):
+            o[k] = round(min(top, max(0.0, float(raw[k]))), 1)
     if isinstance(raw.get("picks"), list):
         o["picks"] = [p for p in raw["picks"][:60] if isinstance(p, str) and 0 < len(p) <= 120]
     return o

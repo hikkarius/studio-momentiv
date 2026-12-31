@@ -10,6 +10,8 @@ window.VerticalGeometry = (function () {
     pip_x: 0.04, pip_y: 0.035, pip_w: 0.48, game_w: null, game_cx: 0.5, game_cy: 0.5, game_box: null, full_win: null, round: false, frame: "white", divider: false,
     nick: "", nick_style: "twitch", nick_x: null, nick_y: null };
   const SIZE_KEYS = ["share", "cam_zoom", "game_zoom", "cam_fx", "cam_fy", "game_x", "game_y", "pip_x", "pip_y", "pip_w", "game_w", "game_cx", "game_cy", "game_box", "full_win"];
+  // «Моя» (streamer.LOOK_EXTRA): keys a look has only when they are set
+  const WIN_MIN = 0.1, WIN_ZOOM_MAX = 16, EXTRA_MAX = 3;
   const FRAME_COLORS = { none: null, white: "FFFFFF", cam: "9146FF", gold: "E6C068" };
   const PIP_POS = 80;  // where the subtitles stand by default (streamer.PIP_POS)
   /** Subtitles never stand on the streamer's face by default: over the webcam window they go right above it (streamer._off_window). */
@@ -54,8 +56,32 @@ window.VerticalGeometry = (function () {
     const w = clampN(n[2], GAME_BOX_MIN, 1 - x), h = clampN(n[3], GAME_BOX_MIN, 1 - y);
     return [x, y, w, h].map((t) => Math.round(t * 1e4) / 1e4);
   }
+  const nums = (v, n) => (Array.isArray(v) && v.length === n && v.every((t) => typeof t === "number" && Number.isFinite(t)) ? v : null);
+  const fine = (t, k) => Math.round(t * k) / k;
+  /** Twin of streamer._clean_win: one window of «Моя», always inside the phone. */
+  function cleanWin(v, ownBox = false) {
+    const d = v && typeof v === "object" ? nums(v.d, 4) : null, b = d && ownBox ? cleanGameBox(v.b) : null;
+    if (!d || (ownBox && !b)) return null;
+    const w = clampN(d[2], WIN_MIN, 1), h = clampN(d[3], WIN_MIN / 2, 1), c = nums(v.c, 2) || [0.5, 0.5], z = (nums([v.z], 1) || [1])[0];
+    const out = { d: [clampN(d[0], 0, 1 - w), clampN(d[1], 0, 1 - h), w, h].map((t) => fine(t, 1e5)), c: c.map((t) => fine(clampN(t, 0, 1), 1e4)),
+      z: fine(clampN(z, 1, WIN_ZOOM_MAX), 1e4), r: v.r === true, f: typeof v.f === "string" && v.f in FRAME_COLORS ? v.f : "none" };
+    if (v.off === true) out.off = true;
+    if (ownBox) out.b = b;
+    return out;
+  }
+  function cleanWins(v) {
+    if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+    const out = {};
+    for (const k of ["cam", "game"]) { const w = cleanWin(v[k]); if (w) out[k] = w; }
+    out.extra = (Array.isArray(v.extra) ? v.extra : []).slice(0, EXTRA_MAX).map((e) => cleanWin(e, true)).filter(Boolean);
+    return out.cam || out.game || out.extra.length ? out : null;
+  }
   function cleanLook(raw) {
     const o = { ...LOOK_DEFAULT, ...(raw || {}) };
+    const wins = cleanWins(o.wins), on = { free: o.free === true && !!wins, nick_off: o.nick_off === true };
+    delete o.wins;
+    if (wins) o.wins = wins;
+    for (const k of Object.keys(on)) { delete o[k]; if (on[k]) o[k] = true; }
     const num = (k, lo, hi, nullable) => {
       if (nullable && (o[k] === null || o[k] === undefined)) { o[k] = null; return; }
       const v = Number(o[k]);
@@ -102,10 +128,45 @@ window.VerticalGeometry = (function () {
     return { src, dst: covers ? [0, 0, OW, OH] : [x0, y0, x1 - x0, y1 - y0], win: [wx, wy, ww, wh].map(r1), bg: !covers };
   }
 
+  /** Twin of streamer._win_px: a window of «Моя» in even px; windows that share an edge still share it. */
+  function winPx(d) {
+    const [x0, y0, x1, y1] = [d[0] * OW, d[1] * OH, (d[0] + d[2]) * OW, (d[1] + d[3]) * OH].map((v) => 2 * Math.round(v / 2));
+    return [x0, y0, x1 - x0, y1 - y0];
+  }
+  /** Twin of streamer._seam: where the webcam and the game stand one right on the other, almost as wide as the phone. */
+  function seamOf(cam, game) {
+    if (!cam || !game || Math.min(cam[2], game[2]) < OW * 0.9) return null;
+    for (const [top, low] of [[cam, game], [game, cam]]) if (Math.abs(top[1] + top[3] - low[1]) <= 6) return low[1];
+    return null;
+  }
+  /** Twin of streamer.default_win: the window of a picture that «Моя» does not know yet. */
+  const defaultWin = (role, box) => cleanWin({ d: role === "game" ? [0, 0, 1, 1] : [0.04, 0.035, 0.48, 0.48 * OW * box[3] / box[2] / OH] });
+  /** The webcam frame without the overlay's own border line, px of the source: what a window's «c» counts in. */
+  function camBox(cam, W, H) {
+    const cb = [cam[0] * W, cam[1] * H, cam[2] * W, cam[3] * H], m = 0.004 * W;
+    return cb[2] > 8 * m && cb[3] > 8 * m ? [cb[0] + m, cb[1] + m, cb[2] - 2 * m, cb[3] - 2 * m] : cb;
+  }
+  /** Any plan as windows of «Моя», so that the first touch moves nothing. The game's «c» is in the plan's own (trimmed) frame. */
+  function winsOf(sp, cam, W, H) {
+    const lk = sp.look, out = { extra: [], ...(lk.wins || {}) };
+    if (sp.layout === "free") {
+      if (!out.game) out.game = defaultWin("game");
+      if (cam && !out.cam) out.cam = defaultWin("cam", camBox(cam, W, H));
+      return out;
+    }
+    for (const p of sp.parts) {
+      const box = p.role === "cam" ? camBox(cam, W, H) : [0, 0, W, H], [x, y, w, h] = [p.src[0] * W, p.src[1] * H, p.src[2] * W, p.src[3] * H];
+      const most = fit(w / h, box, [0, 0])[2], pip = p.role === "cam" && sp.layout === "pip";
+      out[p.role] = { d: [p.dst[0] / OW, p.dst[1] / OH, p.dst[2] / OW, p.dst[3] / OH], c: [(x + w / 2 - box[0]) / box[2], (y + h / 2 - box[1]) / box[3]],
+        z: most / w, r: pip && lk.round, f: pip ? lk.frame : "none" };
+    }
+    return out;
+  }
+
   /** Twin of streamer.plan(): the same parts for the live preview (the render uses the Python one). */
   function streamPlan(cam, face, W, H, look) {
     const lk = cleanLook(look);
-    const layout = cam ? lk.layout : "game";
+    const layout = lk.free ? "free" : cam ? lk.layout : "game";
     const gf = [lk.game_x * W, lk.game_y * H];
     const frame = [0, 0, W, H];
     const gbx = lk.game_box;
@@ -122,10 +183,40 @@ window.VerticalGeometry = (function () {
     }
     const color = FRAME_COLORS[lk.frame];
     const frac = (b) => [b[0] / W, b[1] / H, b[2] / W, b[3] / H];
-    const part = (role, src, dst, border = 0, radius = 0) => ({ role, src: frac(src), dst: dst.map((v) => Math.trunc(v)), border, radius, color: border ? color : null });
+    const part = (role, src, dst, border = 0, radius = 0, col = null) => ({ role, id: role, src: frac(src), dst: dst.map((v) => Math.trunc(v)), border, radius, color: border ? col || color : null });
     const parts = [];
-    let bg = false, pos = null, hookPos = null, divider = null, at = null;
-    if (layout === "game") {
+    let bg = false, pos = null, hookPos = null, divider = null, at = null, camOff = false;
+    if (layout === "free") {
+      const wins = lk.wins, camWin = cam ? wins.cam || defaultWin("cam", cb) : null, seen = {};
+      camOff = !!(camWin && camWin.off);
+      const todo = [["game", "game", wins.game || defaultWin("game"), frame], ["cam", "cam", camWin, cb]];
+      wins.extra.forEach((w, i) => todo.push(["extra", `x${i}`, w, [w.b[0] * W, w.b[1] * H, w.b[2] * W, w.b[3] * H]]));
+      for (const [role, id, win, box] of todo) {
+        if (!win || win.off) continue;
+        const dst = winPx(win.d), col = FRAME_COLORS[win.f], b = col ? PIP_BORDER : 0;
+        const c = role === "game" ? [win.c[0] * W, win.c[1] * H] : [box[0] + win.c[0] * box[2], box[1] + win.c[1] * box[3]];
+        parts.push({ ...part(role, fit((dst[2] - 2 * b) / (dst[3] - 2 * b), box, c, win.z, 0.5), dst, b, win.r ? PIP_RADIUS : 0, col), id });
+        if (role !== "extra") seen[role] = dst;
+      }
+      parts.sort((p, q) => q.dst[2] * q.dst[3] - p.dst[2] * p.dst[3]);  // a small picture is never lost behind a big one
+      const cd = seen.cam, gd = seen.game, seam = seamOf(cd, gd);
+      bg = !(parts.some((p) => p.dst[2] === OW && p.dst[3] === OH && !p.radius)
+        || (seam !== null && Math.min(cd[1], gd[1]) === 0 && cd[3] + gd[3] === OH && cd[2] === OW && gd[2] === OW && !parts.some((p) => p.role !== "extra" && p.radius)));
+      const low = cd || gd ? Math.max(...Object.values(seen).map((d) => d[1] + d[3])) : OH;
+      at = NICK_TOP;
+      if (seam !== null) {
+        pos = Math.round(1000 * seam / OH) / 10;
+        if (lk.divider) divider = [cd[0], seam - 3, cd[2], 6];
+      } else {
+        if (low < OH * 0.9) pos = Math.round(10 * Math.min(85, 100 * (low + 150) / OH)) / 10;  // under the windows
+        if (cd && offWindow(pos || PIP_POS, cd[1], cd[3]) !== (pos || PIP_POS)) pos = offWindow(pos || PIP_POS, cd[1], cd[3]);
+      }
+      if (cd && cd[2] < OW * 0.9) {
+        if (cd[1] < OH * 0.3) hookPos = Math.round(10 * Math.min(80, 100 * (cd[1] + cd[3] + 40) / OH)) / 10;
+        const nh = nickSize(lk.nick || "x", lk.nick_style)[1];
+        at = cd[1] + cd[3] + 14 + nh < OH - 40 ? [cd[0] + 8, cd[1] + cd[3] + 14] : [cd[0] + 8, Math.max(0, cd[1] - 14 - nh)];
+      } else if (cd) at = [cd[0] + NICK_TOP[0], cd[1] + NICK_TOP[1]];
+    } else if (layout === "game") {
       parts.push(part("game", fit(OW / OH, gframe, gf, lk.game_zoom, 0.5), [0, 0, OW, OH]));
       at = NICK_TOP;
     } else if (layout === "top") {
@@ -175,12 +266,12 @@ window.VerticalGeometry = (function () {
       at = py + oh + 14 + nh < OH - 40 ? [px + 8, py + oh + 14] : [px + 8, Math.max(0, py - 14 - nh)];
     }
     let blur = null;
-    if (cam) {
+    if (cam && !camOff) {
       const mm = m + 4, bx = Math.max(0, cb[0] - mm), by = Math.max(0, cb[1] - mm);
       blur = frac([bx, by, Math.min(W, cb[0] + cb[2] + mm) - bx, Math.min(H, cb[1] + cb[3] + mm) - by]);
     }
     let nick = null;
-    if (lk.nick && at) {
+    if (lk.nick && at && !lk.nick_off) {
       const [nw, nh] = nickSize(lk.nick, lk.nick_style);
       let [x, y] = at;
       if (lk.nick_x !== null && lk.nick_y !== null) { x = lk.nick_x * OW; y = lk.nick_y * OH; }
@@ -217,6 +308,11 @@ window.VerticalGeometry = (function () {
     if (out.game_x != null) out.game_x = Math.round(Math.max(0, Math.min(1, (out.game_x * sw - x) / w)) * 10000) / 10000;
     if (out.game_y != null) out.game_y = Math.round(Math.max(0, Math.min(1, (out.game_y * sh - y) / h)) * 10000) / 10000;
     if (out.game_box) out.game_box = cropBox(out.game_box, c, sw, sh);
+    if (out.wins) {  // «Моя»: the game's centre, the boxes of the added windows
+      const g = out.wins.game, r = (v) => Math.round(Math.max(0, Math.min(1, v)) * 10000) / 10000;
+      out.wins = { ...out.wins, extra: (out.wins.extra || []).map((e) => { const b = cropBox(e.b, c, sw, sh); return b ? { ...e, b } : { ...e, off: true }; }) };
+      if (g) out.wins.game = { ...g, c: [r((g.c[0] * sw - x) / w), r((g.c[1] * sh - y) / h)] };
+    }
     return out;
   }
   /** A point of the trimmed frame as a fraction of the whole frame (what a drag writes into game_x / game_y). */
@@ -230,5 +326,5 @@ window.VerticalGeometry = (function () {
     const [x, y, w, h] = cropPx(c, sw, sh);
     return [(x + b[0] * w) / sw, (y + b[1] * h) / sh, (b[2] * w) / sw, (b[3] * h) / sh];
   }
-  return { cropLook, uncropPoint, cropPx, cropBox, cropPoint, uncropBox, OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, cleanGameBox, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
+  return { winsOf, winPx, seamOf, camBox, EXTRA_MAX, cropLook, uncropPoint, cropPx, cropBox, cropPoint, uncropBox, OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, cleanGameBox, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS };
 })();

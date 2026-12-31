@@ -18,6 +18,7 @@ from tests.e2e.conftest import PROJECT_ID, drop_stream_file
 from tests.e2e.test_ui import keep_first_clip, open_editor
 
 Image = pytest.importorskip("PIL.Image")
+EYE = "#vxWins .vx-wrow[data-w='chat'] .vx-weye"
 LINK = "https://www.twitch.tv/videos/123456789"
 BOX, HIDDEN = [0.5, 0.2, 0.3, 0.5], (8.0, 11.0)
 TEXTS = ["++++", "плюс, я б пішов", "та він її не слухає 😂", "ПЛЮС", "а що це взагалі за гра така?", "ого, оце поворот!", "дай їй уже спокій, вона втомилась"]
@@ -51,6 +52,7 @@ def stream_clip(page, studio, project, monkeypatch):
     if page.locator("#vxStreamModal").is_visible():
         page.click("#vxSmOk")
     page.click("#vxTabs button[data-t='frame']")
+    page.click("#vxWins .vx-wrow[data-w='chat'] .vx-wname")
     page.asked = asked
     yield clip
     _clean()
@@ -58,8 +60,7 @@ def stream_clip(page, studio, project, monkeypatch):
 
 def _find(page, mode):
     page.click(f"#vxChat button[data-v='{mode}']")
-    if page.locator("#vxChatUrl").is_hidden():
-        page.click("#vxChatSrc button[data-v='link']")
+    page.click("#vxChatSrc button[data-v='link']")
     page.fill("#vxChatUrl", LINK)
     page.click("#vxChatFind")
     page.wait_for_function("document.getElementById('vxChatSt').textContent.includes('у кліпі')")
@@ -84,10 +85,10 @@ def test_link_then_replies_with_ticks(page, stream_clip):
     assert len(page.evaluate("Vertical.state().opts.chat.picks")) == n - 1
     page.click("#vxChatAuto")
     assert page.locator("#vxChatList input:checked").count() == n
-    page.click("#vxChat button[data-v='']")
-    assert page.evaluate("'chat' in Vertical.state().opts") is False
+    page.click(EYE)
+    assert page.evaluate("Vertical.state().opts.chat") == {"mode": "replies", "off": True} and page.locator("#vxChatMore").is_hidden()
     page.keyboard.press("Control+z")
-    page.wait_for_function("(Vertical.state().opts.chat || {}).mode === 'replies'")
+    page.wait_for_function("!Vertical.state().opts.chat.off && !document.getElementById('vxChatMore').hidden")
     assert not page.errors
 
 
@@ -95,12 +96,31 @@ def test_link_then_replies_with_ticks(page, stream_clip):
 @pytest.mark.parametrize("mode", ["strip", "replies", "pic", "pic-strip", "pic-replies"])
 def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mode, layout, tmp_path):
     page.click(f"#vxLay button[data-v='{layout}']")
+    moved = False
     source, mode = ("picture-chat" if mode.startswith("pic") else "stream-chat"), mode.split("-")[-1]
     if source == "stream-chat":
         _find(page, mode)
     else:
         page.click(f"#vxChat button[data-v='{mode}']")
-        page.wait_for_function("document.getElementById('vxChatPicSt').textContent.startsWith('✓') && !document.getElementById('vxChatPosRow').hidden")
+        page.wait_for_function("document.getElementById('vxChatPicSt').textContent.startsWith('✓') && !document.getElementById('vxChatSizeRow').hidden")
+    moved = layout == "pip"  # the author's own place and size, on the phone and in the clip
+    if moved:
+        page.evaluate("document.getElementById('edVideo').pause()")
+        b = page.locator("#vxCanvas").bounding_box()
+        k = b["height"] / 1920
+        page.wait_for_function("!document.getElementById('vxBusy') || document.getElementById('vxBusy').hidden")
+        s = page.locator("#vxSel").bounding_box()
+        page.mouse.move(s["x"] + s["width"] - 4, s["y"] + s["height"] - 4)
+        page.mouse.down()
+        page.mouse.move(s["x"] + s["width"] * 0.7, s["y"] + s["height"] * 0.7, steps=5)
+        page.mouse.up()
+        s = page.locator("#vxSel").bounding_box()
+        page.mouse.move(s["x"] + s["width"] / 2, s["y"] + s["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(s["x"] + s["width"] / 2 + 120 * k, s["y"] + s["height"] / 2 - 230 * k, steps=5)
+        page.mouse.up()
+        o = page.evaluate("Vertical.state().opts.chat")
+        assert 45 <= o["size"] <= 80 and o["x"] > 5, o
     page.wait_for_function("document.getElementById('vxBusy').hidden")
     at = 6.0
     if mode == "replies":
@@ -122,7 +142,7 @@ def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mo
                              capture_output=True, check=True, timeout=60).stdout
         return Image.open(io.BytesIO(png)).convert("RGB").resize((540, 960)), path
     clip_chat, first = render()
-    page.click("#vxChat button[data-v='']")
+    page.click(EYE)
     page.wait_for_timeout(900)
     no_chat, (clip_plain, second) = shot(), render()
     assert Path(first).name != Path(second).name
@@ -141,7 +161,7 @@ def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mo
     phone, clip = (ImageChops.multiply(d, same) for d in (drawn(with_chat, no_chat), drawn(clip_chat, clip_plain)))
     box_p, box_c = (d.filter(ImageFilter.MinFilter(3)).getbbox() for d in (phone, clip))  # not a sliver left beside such an edge
     assert box_p and box_c, "the chat is not drawn"
-    sides = 2 if mode == "strip" else 4  # the shade of the rows runs to the edges and melts away below
+    sides = 2 if mode == "strip" and not moved else 4 if mode != "strip" else 3  # the shade of the rows runs to the edges and melts away below
     assert all(abs(a - b) <= 6 for a, b in list(zip(box_p, box_c))[:sides]), (box_p, box_c)
     apart = ImageChops.difference(phone, clip).histogram()[255]
     assert apart < 0.12 * phone.histogram()[255], (apart, phone.histogram()[255])
@@ -151,9 +171,9 @@ def test_the_clip_shows_the_chat_as_the_phone_does(page, studio, stream_clip, mo
 def test_chat_on_the_picture_costs_one_question_a_video_and_one_a_clip(page, stream_clip):
     page.click("#vxChat button[data-v='pic']")
     page.wait_for_function("document.getElementById('vxChatHidden').textContent === 'сховано 3 с'")
-    assert page.asked == ["find", "watch"] and page.locator("#vxChatSrc").is_hidden()
+    assert page.asked == ["find", "watch"] and page.locator("#vxChatSrc button[data-v='pic']").get_attribute("aria-pressed") == "true"
     page.locator("#vxChatHide").evaluate("e => e.click()")
-    assert page.evaluate("Vertical.state().opts.chat") == {"mode": "pic", "all": True}
+    assert page.evaluate("Vertical.state().opts.chat") == {"mode": "pic", "src": "pic", "all": True}
     page.locator("#vxChatHide").evaluate("e => e.click()")
     page.click("#vxChat button[data-v='replies']")
     page.wait_for_function("document.querySelectorAll('#vxChatList input:checked').length >= 2")

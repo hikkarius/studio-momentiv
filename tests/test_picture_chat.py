@@ -113,7 +113,8 @@ def test_a_message_without_a_nick_is_words_only():
 
 def test_clip_keeps_the_picture_settings():
     assert vr.normalize_chat({"mode": "pic", "size": 300, "all": True, "y": 50}) == {"mode": "pic", "size": 100, "all": True, "y": 50.0}
-    assert vr.normalize_chat({"mode": "strip", "src": "pic", "size": 50}) == {"mode": "strip", "src": "pic"}
+    assert vr.normalize_chat({"mode": "strip", "src": "pic", "size": 50}) == {"mode": "strip", "src": "pic", "size": 50}
+    assert vr.normalize_chat({"mode": "strip", "x": 99, "off": True}) == {"mode": "strip", "x": 60.0, "off": True}
     assert vr.normalize_chat({"mode": "replies", "src": "x"}) == {"mode": "replies"}
 
 

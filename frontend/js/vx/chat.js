@@ -1,7 +1,8 @@
 /* vx/chat.js — «Чат» on a stream clip: «Стрічка» (rows running up) and «Репліки» (white cards).
  * Part of the «Вертикальні кліпи» screen: vertical.js builds it in attach() and passes the kit K.
  * The server lays the words out (chat_plate.layout); this draws them on the phone as the render does.
- * Twins of chat_plate.py: place(), schedule(), pop(), stripRows() and the sizes below; picTail(), picRect() ↔ picture_chat.tail(), rect().
+ * On the phone the chat is a window like the others (vx/windows.js moves and resizes it through chatWin): opts.chat x, y, size in %.
+ * Twins of chat_plate.py: place(), spot(), schedule(), pop(), stripRows() and the sizes below; picTail(), picRect() ↔ picture_chat.tail(), rect().
  * The words come from the recording by its link, or Gemini reads them from the picture of a finished video;
  * «З відео» shows the piece of the picture itself (picture_chat.py). */
 window.VxParts = window.VxParts || {};
@@ -15,7 +16,7 @@ VxParts.chat = (K) => {
   const REPLY_SEC = 3.5, REPLY_GAP = 1, POP_SEC = 0.25, OUT_SEC = 0.15;
   const F = { nick: '900 SZpx "VX Rubik Black"', bold: '700 SZpx "VX Rubik"', text: '500 SZpx "VXL rubik"' };
   const font = (kind, size) => F[kind].replace("SZ", size);
-  const chat = () => (st.opts && st.opts.chat) || null;
+  const chat = () => (st.opts && st.opts.chat && !st.opts.chat.off ? st.opts.chat : null);  // off: hidden with its eye, the settings stay
   // what the server said about this clip's chat, by clip and its bounds
   let data = null, dataKey = "", busy = "", busyWhat = "", error = "", linkOpen = false, planMemo = null, show = false;
   const pics = {};
@@ -30,13 +31,21 @@ VxParts.chat = (K) => {
     const h = Math.min(box[3], (PIC.tall * box[2] * sw) / sh), r4 = (v) => Math.round(v * 1e4) / 1e4;
     return [box[0], r4(box[1] + box[3] - h), box[2], r4(h)];
   }
+  const evenAt = (v, w) => 2 * Math.trunc(Math.max(0, Math.min(OW - w, (OW * v) / 100)) / 2);
   /** The enlarged piece of the picture on the phone: [x, w, h] px. */
-  function picRect(box, sw, sh, size) {
+  function picRect(box, sw, sh, size, left) {
     const even = (v) => Math.max(2, Math.round(v / 2) * 2), ratio = (box[3] * sh) / (box[2] * sw);
-    const w = Math.min(OW, even((OW * (size == null ? PIC.size : size)) / 100));
-    return [Math.min(PIC.left, Math.floor((OW - w) / 2)), w, even(w * ratio)];
+    let w = Math.min(OW, even((OW * (size == null ? PIC.size : size)) / 100)), h = even(w * ratio);
+    if (h > OH) { w = even((w * OH) / h); h = OH; }  // a very tall chat
+    return [left == null ? Math.min(PIC.left, Math.floor((OW - w) / 2)) : evenAt(left, w), w, h];
   }
-  function place(mode, sp, cap, hook, y, h = areaH(mode)) {
+  /** [x, w, k] of «Стрічка» / «Репліки»: drawn OW wide, shown k times smaller. */
+  function spot(size, x) {
+    const w = 2 * Math.round((OW * (size == null ? 100 : size)) / 200);
+    return [evenAt(x || 0, w), w, w / OW];
+  }
+  function place(mode, sp, cap, hook, y, h, k = 1) {
+    if (h == null) h = Math.round(areaH(mode) * k);
     if (y != null) return Math.trunc(Math.max(0, Math.min(OH - h, (OH * y) / 100)));
     const at = (role) => { const p = (sp.parts || []).find((q) => q.role === role); return p ? p.dst : null; };
     const game = at("game") || [0, 0, OW, OH], cam = at("cam");
@@ -44,7 +53,7 @@ VxParts.chat = (K) => {
     if (cam) taken.push([cam[1], cam[1] + cam[3]]);
     const lo = 40, hi = Math.trunc(OH * 0.88) - h;
     const want = Math.trunc(Math.max(lo, Math.min(hi, mode !== "replies" ? Math.min(game[1] + game[3], Math.trunc(OH * 0.78)) - h : game[1] + 30)));
-    const top = mode === "strip" ? STRIP.padTop : 0;
+    const top = mode === "strip" ? STRIP.padTop * k : 0;
     for (let step = 0; step < 100; step++) {
       for (const p of mode !== "replies" ? [want - 20 * step, want + 20 * step] : [want + 20 * step, want - 20 * step]) {
         if (p >= lo && p <= hi && taken.every(([a, b]) => p + h <= a || p + top >= b)) return p;
@@ -151,7 +160,7 @@ VxParts.chat = (K) => {
   function picPlace(o, sp) {
     const box = chatBox(), s = st.stream;
     if (!box || !s) return null;
-    const [x, w, h] = picRect(picTail(box, s.w, s.h), s.w, s.h, o.size);
+    const [x, w, h] = picRect(picTail(box, s.w, s.h), s.w, s.h, o.size, o.x);
     return [x, Math.floor(place("pic", sp, ...picCaps(), o.y, h) / 2) * 2, w, h];
   }
   function drawPic(g, v, W, t, o, sp) {
@@ -172,11 +181,12 @@ VxParts.chat = (K) => {
     const o = chat(), sp = curSp();
     if (o && o.mode === "pic") { if (sp) drawPic(g, v, W, t, o, sp); return; }
     if (!o || !data || !sp || !data.messages.length || dataKey !== clipKey()) return;
-    const c = ctx.clip(), [cap, hook] = lookPos(st.opts);
-    const y = place(o.mode, sp, st.opts.style === "none" ? null : cap, st.opts.hook ? hook : null, o.y);
-    const now = Editor.playPos(c, t), len = Editor.playLen(c), k = W / OW;
+    const c = ctx.clip(), [x, , size] = spot(o.size, o.x), y = 0;
+    const now = Editor.playPos(c, t), len = Editor.playLen(c), k = (W / OW) * size;
     g.save();
-    g.scale(k, k);
+    g.scale(W / OW, W / OW);
+    g.translate(x, place(o.mode, sp, ...picCaps(), o.y, null, size));
+    g.scale(size, size);
     g.textBaseline = "alphabetic";
     if (o.mode === "strip") drawStrip(g, data.messages.filter((m) => m.thin), now, y, k);
     else {
@@ -264,7 +274,7 @@ VxParts.chat = (K) => {
   }
   const srcOf = {};
   function setChat(patch, fresh = false) {
-    const o = { ...(chat() || {}), ...patch };
+    const o = { ...(st.opts.chat || {}), ...patch };
     for (const k of Object.keys(o)) if (o[k] == null) delete o[k];
     if (o.mode) st.opts.chat = o; else delete st.opts.chat;
     save();
@@ -273,21 +283,67 @@ VxParts.chat = (K) => {
     K.placeBoxes();
     return load(fresh);
   }
-  /** A tile. «Стрічка» and «Репліки» take the words from the recording when this video has a link to it, else from the picture. */
+  /** «Звідки»: what this clip has, else what the video's clips used last, else unknown. */
+  function srcNow() {
+    if (st.opts.chat) return isPic(st.opts.chat) ? "pic" : "link";
+    const used = ctx.clips().map((c) => c.vertical_opts && c.vertical_opts.chat).filter(Boolean).pop();
+    return srcOf[ctx.pid()] || (used ? (isPic(used) ? "pic" : "link") : "");
+  }
+  /** A tile: how the chat looks. The words come from where «Звідки» says; «Як у відео» is the picture itself. */
   async function pickMode(mode) {
-    if (!mode) return setChat({ mode: null });
     const pid = ctx.pid(), key = clipKey();
-    if (mode !== "pic" && !(chat() && chat().mode !== "pic") && !srcOf[pid]) {
-      try { const d = await ctx.api(url()); srcOf[pid] = d.link || d.suggest ? "link" : "pic"; } catch { srcOf[pid] = "link"; }
+    if (mode !== "pic" && !srcNow()) {
+      try { const d = await ctx.api(url()); srcOf[pid] = d.link || d.suggest ? "link" : "pic"; } catch { srcOf[pid] = "pic"; }
       if (key !== clipKey()) return;
     }
-    const same = chat() && chat().mode === mode;
-    if (same) return;
+    if (chat() && chat().mode === mode) return;
+    const src = mode === "pic" ? "pic" : srcNow(), had = st.opts.chat;
+    srcOf[pid] = src;
     show = mode === "replies";
     loaded = "";
-    await setChat({ mode, ...(mode === "pic" || (chat() && chat().mode !== "pic") ? {} : { src: srcOf[pid] === "pic" ? "pic" : null }) }, true);
+    st.sel = "chat";
+    // the picture and the drawn chat have sizes of their own
+    const own = had && (had.mode === "pic") === (mode === "pic") ? {} : { size: null, x: null, y: null };
+    await setChat({ mode, off: null, src: src === "pic" ? "pic" : null, ...own }, true);
     showFirst();
   }
+  async function pickSrc(v) {
+    if (v === srcNow()) return;
+    srcOf[ctx.pid()] = v;
+    if (!chat()) { paint(); return; }
+    if (v === "link" && chat().mode === "pic") { await fromLink(); return; }
+    show = chat().mode === "replies";
+    loaded = "";
+    await setChat({ src: v === "pic" ? "pic" : null, picks: null }, true);
+  }
+  /** «Із запису стріму» has no picture to cut: the words run as «Стрічка». */
+  const fromLink = () => { loaded = ""; return setChat({ mode: "strip", src: null, picks: null, all: null, size: null, x: null, y: null }, true); };
+
+  // ─── The chat as a window on the phone (vx/windows.js) ───
+  const chatWin = {
+    rect() {
+      const o = chat(), sp = curSp();
+      if (!o || !sp) return null;
+      if (o.mode === "pic") return picPlace(o, sp);
+      if (!data || !data.messages.length || dataKey !== clipKey()) return null;
+      const [x, w, k] = spot(o.size, o.x);
+      return [x, place(o.mode, sp, ...picCaps(), o.y, null, k), w, Math.round(areaH(o.mode) * k)];
+    },
+    /** d: the window in fractions of the phone, while it is dragged. */
+    live(d) {
+      const o = { ...st.opts.chat }, was = this.rect(), size = Math.round(d[2] * 100);
+      if (Math.abs(d[2] * OW - was[2]) > 2) { if (size < 40) return; o.size = size; }
+      o.x = Math.round(d[0] * 1000) / 10; o.y = Math.round(d[1] * 1000) / 10;
+      st.opts.chat = o;
+      st.touchedAt = performance.now();
+      K.renderSel();
+    },
+    keep() { save(); paint(); },
+    reset: () => setChat({ size: null, x: null, y: null }),
+    on: () => !!chat(),
+    toggle() { if (st.opts.chat) { loaded = ""; setChat({ off: chat() ? true : null }); } else pickMode(srcNow() === "link" ? "strip" : "pic"); },
+    says: (size) => (!st.opts.chat ? "немає" : !chat() ? "сховано" : busy && busy === wantKey() ? "шукаю…" : size || ""),
+  };
 
   /** «Репліки» just switched on over a standing picture without any: go to the first one, else nothing seems to change. */
   function showFirst() {
@@ -299,6 +355,9 @@ VxParts.chat = (K) => {
 
   let tick = 0, since = 0;
   function paint() {
+    K.renderSel();
+    const src = srcNow() || "pic";
+    document.querySelectorAll("#vxChatSrc button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === src)));
     const o = chat(), mode = o ? o.mode : "", here = !!data && dataKey === clipKey() && loaded === wantKey(), ofPic = isPic(o);
     document.querySelectorAll("#vxChat button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === mode)));
     $("vxChatMore").hidden = !mode;
@@ -306,8 +365,6 @@ VxParts.chat = (K) => {
     if (!mode) return;
     const wait = !!busy, has = here && !!data.link, mine = has ? data.messages.filter((m) => m.t >= 0) : [];
     const ask = !ofPic && !wait && (linkOpen || (here && !data.link) || (!!error && !has));
-    $("vxChatSrc").hidden = mode === "pic";
-    document.querySelectorAll("#vxChatSrc button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "pic") === ofPic)));
     $("vxChatAsk").hidden = !ask;
     $("vxChatHave").hidden = ofPic || !(wait || (has && !linkOpen));
     $("vxChatOther").hidden = wait;
@@ -330,14 +387,16 @@ VxParts.chat = (K) => {
     }
     if (ofPic) paintPic(o, mode, wait, here, has);
     const ready = !wait && has && mine.length > 0;
+    // what stood on the screen when the clip began is not new
+    const fresh = mine.filter((m) => m.t > 0.5).length, c = ctx.clip(), len = c.end_sec - c.start_sec;
+    $("vxChatQuiet").hidden = !(ready && mode !== "pic" && fresh <= 3 && len > 12);
+    $("vxChatQuiet").textContent = `Чат тут майже мовчить: ${fresh ? `${fresh} ${words(fresh, "нове повідомлення", "нові повідомлення", "нових повідомлень")}` : "нових повідомлень немає"} за ${Math.round(len)} с.${ofPic && pic && pic.box ? " «Як у відео» покаже й ті, що вже були на екрані." : ""}`;
     const at = mode === "pic" && here && curSp() ? picPlace(o, curSp()) : null;
-    $("vxChatPosRow").hidden = !(mode === "pic" ? at : ready);
-    if ((at || (ready && mode !== "pic")) && curSp()) {
-      const y = at ? at[1] : place(mode, curSp(), ...picCaps(), o.y);
-      $("vxChatPos").max = String(Math.floor(100 - (100 * (at ? at[3] : areaH(mode))) / OH));
-      if (document.activeElement !== $("vxChatPos") || o.y == null) $("vxChatPos").value = String(Math.round((100 * y) / OH));
-      $("vxChatPosReset").disabled = o.y == null;
-    }
+    $("vxChatSizeRow").hidden = !(mode === "pic" ? at : ready);
+    const size = o.size == null ? (mode === "pic" ? PIC.size : 100) : o.size;
+    $("vxChatSize").value = String(size);
+    $("vxChatSizeV").value = `${size}%`;
+    $("vxChatSizeReset").disabled = o.size == null && o.x == null && o.y == null;
     const list = $("vxChatList");
     list.hidden = $("vxChatPicks").hidden = !(ready && mode === "replies");
     if (list.hidden) return;
@@ -366,8 +425,6 @@ VxParts.chat = (K) => {
     const c = ctx.clip(), len = c.end_sec - c.start_sec, seen = piece && pic.shown ? pic.shown.reduce((n, [a, b]) => n + b - a, 0) : len;
     const gone = Math.round(len - seen);
     $("vxChatHidden").textContent = o.all || !piece || !pic.shown || gone < 1 ? "" : seen < 0.1 ? "сховано весь час" : `сховано ${gone} с`;
-    $("vxChatSizeRow").hidden = !piece;
-    if (document.activeElement !== $("vxChatSize")) $("vxChatSize").value = String(o.size == null ? PIC.size : o.size);
   }
 
   /** renderStream() calls it: the card follows the clip on the screen. */
@@ -384,10 +441,7 @@ VxParts.chat = (K) => {
     $("vxChat").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) pickMode(b.dataset.v); });
     $("vxChatSrc").addEventListener("click", (e) => {
       const b = e.target.closest("button");
-      if (!b || (b.dataset.v === "pic") === isPic(chat())) return;
-      srcOf[ctx.pid()] = b.dataset.v;
-      show = chat().mode === "replies";
-      setChat({ src: b.dataset.v === "pic" ? "pic" : null, picks: null }, true);
+      if (b) pickSrc(b.dataset.v);
     });
     $("vxChatRead").addEventListener("click", async () => { if (pic.box === undefined && !(await run("find"))) return; if (chat().mode === "pic") watchPic(); else if (pic.box) run("read"); });
     $("vxChatFrame").addEventListener("click", async () => {
@@ -399,8 +453,7 @@ VxParts.chat = (K) => {
     $("vxChatFind").addEventListener("click", () => find($("vxChatUrl").value.trim()));
     $("vxChatUrl").addEventListener("keydown", (e) => { e.stopPropagation(); if (e.key === "Enter") find(e.target.value.trim()); });
     $("vxChatOther").addEventListener("click", () => { linkOpen = true; error = ""; paint(); $("vxChatUrl").value = ""; $("vxChatUrl").focus(); });
-    $("vxChatPos").addEventListener("input", (e) => setChat({ y: +e.target.value }));
-    $("vxChatPosReset").addEventListener("click", () => setChat({ y: null }));
+    $("vxChatSizeReset").addEventListener("click", chatWin.reset);
     $("vxChatAuto").addEventListener("click", () => setChat({ picks: null }));
     $("vxChatList").addEventListener("change", (e) => {
       const id = e.target.dataset.id, on = new Set(picksOf());
@@ -411,5 +464,6 @@ VxParts.chat = (K) => {
       if (e.target.checked && v.paused) v.currentTime = ctx.clip().start_sec + m.t + 0.5;
     });
   }
-  return { drawChat, renderChat, wireChat, chatBox, saveChatBox, chatPicRect: picRect, chatPlace: place, chatSchedule: schedule, chatPop: pop };
+  K.chatWin = chatWin;
+  return { chatSpot: spot, drawChat, renderChat, wireChat, chatBox, saveChatBox, chatPicRect: picRect, chatPlace: place, chatSchedule: schedule, chatPop: pop };
 };

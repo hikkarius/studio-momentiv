@@ -5,7 +5,7 @@ window.VxParts = window.VxParts || {};
 VxParts.stream = (K) => {
   const ctx = K.ctx;
   const G = window.VerticalGeometry;
-  const { st, cleanLook, streamPlan, OW, NICK_STYLES, $, escapeText, OH, handlePoints, LOOK_DEFAULT, uhGo, uh, uhNote, SIZE_KEYS, r4, save, loadPlan, flush } = K;
+  const { st, cleanLook, streamPlan, OW, NICK_STYLES, $, escapeText, uhGo, uh, uhNote, SIZE_KEYS, r4, save, loadPlan, flush } = K;
   // this tab's own state: lookSeq, drag
   const streamOn = () => st.opts && st.opts.frame === "stream" && st.plan && st.plan.layout.kind === "stream" && st.stream;
   /** The webcam frame in effect: this clip's own (opts.stream_cam; false = none) → the video's. */
@@ -63,10 +63,7 @@ VxParts.stream = (K) => {
     g.fillStyle = "#000";
     g.fillRect(0, 0, W, H);
     if (sp.bg) {
-      const s = Math.max(W / vw, H / vh);
-      g.filter = "blur(10px) brightness(0.8)";
-      g.drawImage(v, (W - vw * s) / 2, (H - vh * s) / 2, vw * s, vh * s);
-      g.filter = "none";
+      K.drawBlur(g, v, W, H, vw, vh, 36);  // as dark as in the clip
     }
     for (const p of sp.parts) {
       const [sx, sy, sw, sh] = [p.src[0] * vw, p.src[1] * vh, p.src[2] * vw, p.src[3] * vh];
@@ -75,6 +72,7 @@ VxParts.stream = (K) => {
       g.save();
       if (p.radius) { g.beginPath(); g.roundRect(dx, dy, dw, dh, p.radius * k); g.clip(); }
       if (b) { g.fillStyle = `#${p.color || "FFFFFF"}`; g.fillRect(dx, dy, dw, dh); }
+      if (p.radius && b) { g.beginPath(); g.roundRect(dx + b, dy + b, dw - 2 * b, dh - 2 * b, (p.radius - p.border) * k); g.clip(); }
       g.drawImage(v, sx, sy, sw, sh, dx + b, dy + b, dw - 2 * b, dh - 2 * b);
       g.restore();
       if (p.role === "game" && sp.blur) {
@@ -150,13 +148,12 @@ VxParts.stream = (K) => {
     const own = !!(st.opts && st.opts.stream_cam), off = s && (s.auto === false || (st.opts && st.opts.stream_cam === false));
     const [html, hint] = on && !s ? ["Шукаю…", ""]
       : s && camOf() ? [own ? "<b>✓ Своя рамка</b>" : s.auto === false ? "<b>✓ Вручну</b>" : "<b>✓ Знайдено</b>", ""]
-      : off ? ["<b class=\"no\">Вимкнено</b>", "На телефоні лише гра."]
-      : s ? ["<b class=\"no\">Не знайдено</b>", `${s.note || ""} Натисни «Рамка» і познач вебку на кадрі.`.trim()] : ["", ""];
+      : off ? ["<b class=\"no\">Вимкнено</b>", "На телефоні лише гра. Око в рядку «Вебка» поверне її."]
+      : s ? ["<b class=\"no\">Не знайдено</b>", `${s.note || ""} Натисни «Вибрати на кадрі» і познач вебку.`.trim()] : ["", ""];
     $("vxCamSt").innerHTML = html;
     $("vxCamSt").title = own ? "Ця рамка діє лише в цьому кліпі" : "";
     $("vxCamHint").textContent = hint;
     $("vxCamHint").hidden = !hint;
-    $("vxCamOff").disabled = !camOf();
     renderLook();
     placeBoxes();
     K.renderChat();
@@ -164,69 +161,16 @@ VxParts.stream = (K) => {
 
   /** Sliders and styling controls show the look in effect (the clip's own or the video's). */
   function renderLook() {
-    const lk = look(), hasCam = !!camOf(), pip = lk.layout === "pip";
+    const lk = look(), hasCam = !!camOf();
     $("vxLay").hidden = !hasCam;
-    document.querySelectorAll("#vxLay button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.layout)));
-    $("vxRoundRow").hidden = !hasCam || !pip;
-    $("vxDivRow").hidden = !hasCam || pip;
-    $("vxFrameRow").hidden = !hasCam || (!pip && !lk.divider);
-    $("vxFrameLbl").textContent = pip ? "Рамка" : "Колір";
-    document.querySelectorAll("#vxCamRound button").forEach((b) => b.setAttribute("aria-pressed", String((b.dataset.v === "1") === lk.round)));
-    document.querySelectorAll("#vxCamFrame button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.frame)));
+    document.querySelectorAll("#vxLay button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === (lk.free ? "free" : lk.layout))));
     document.querySelectorAll("#vxNickStyle button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.v === lk.nick_style)));
-    $("vxCamDiv").checked = lk.divider;
     if (document.activeElement !== $("vxNick")) $("vxNick").value = lk.nick;
     $("vxNickStyle").hidden = !($("vxNick").value || "").trim();
     const own = isOwn();
     $("vxLookWho").textContent = own ? "Вигляд лише в цьому кліпі" : "Вигляд спільний для відео";
     $("vxLookDrop").hidden = !own;
-    renderSel();
-  }
-
-  /** Corner handles of a box on the phone; at the phone's edge they move in, past its rounded corners. */
-
-
-  /** The box with handles over the selected picture on the phone (click the webcam or the game). */
-  function renderSel() {
-    const el = $("vxSel");
-    const sp = curSp();
-    const part = sp && st.sel && st.view === "phone" ? sp.parts.find((p) => p.role === st.sel) : null;
-    el.hidden = !part || (!ctx.video().paused && !st.gesture);
-    if (el.hidden) return;
-    const [x, y, w, h] = part.dst;
-    Object.assign(el.style, { left: `${(x / OW) * 100}%`, top: `${(y / OH) * 100}%`, width: `${(w / OW) * 100}%`, height: `${(h / OH) * 100}%` });
-    el.classList.toggle("game", part.role === "game");
-    el.classList.toggle("attop", y <= 0);  // the chip goes under the top handles, never over them
-    for (const [name, hx, hy] of handlePoints(part.dst)) {
-      const i = el.querySelector(`i[data-h="${name}"]`);
-      i.style.left = `calc(${((hx - x) / Math.max(1, w)) * 100}% - 8px)`;
-      i.style.top = `calc(${((hy - y) / Math.max(1, h)) * 100}% - 8px)`;
-    }
-    const lk = look();
-    $("vxSelName").textContent = part.role === "cam" ? (sp.layout === "pip" ? "Вікно з вебкою" : "Вебка") : "Гра";
-    let pct = `${Math.round((part.role === "cam" ? lk.cam_zoom : lk.game_zoom) * 100)}%`;
-    if (part.role === "cam" && (sp.layout === "pip" || sp.layout === "full")) pct = `${Math.round((w / OW) * 100)}% ширини`;
-    else if (part.role === "game" && sp.layout === "full") pct = `${Math.round((part.win[2] / OW) * 100)}% ширини`;
-    else if (part.role === "game" && sp.layout === "pip") {
-      // the window's width against the phone's; the zoom inside it, if any
-      pct = (lk.game_w === null ? "на весь екран" : `${Math.round((part.win[2] / OW) * 100)}% ширини`) + (lk.game_zoom > 1 ? ` · наближення ${Math.round(lk.game_zoom * 100)}%` : "");
-    }
-    $("vxSelPct").textContent = pct;
-  }
-
-  /** «↺» on the box: the selected picture as at first (styling and the other picture stay). */
-  function resetSel() {
-    const d = LOOK_DEFAULT;
-    const sp = curSp();
-    if (sp && sp.layout === "full") {
-      // that window back where the preset puts it; the other stays
-      const fw = { ...(look().full_win || {}) };
-      Object.keys(fw).filter((k) => k.startsWith(st.sel === "cam" ? "cam_" : "game_")).forEach((k) => delete fw[k]);
-      commitLook(st.sel === "cam" ? { cam_zoom: 1, cam_fx: null, cam_fy: null, full_win: fw } : { game_zoom: 1, game_x: 0.5, game_y: 0.5, game_box: null, full_win: fw });
-      return;
-    }
-    if (st.sel === "cam") commitLook({ cam_zoom: 1, cam_fx: null, cam_fy: null, share: d.share, pip_x: d.pip_x, pip_y: d.pip_y, pip_w: d.pip_w });
-    else if (st.sel === "game") commitLook({ game_zoom: 1, game_x: 0.5, game_y: 0.5, game_box: null, game_w: null, game_cx: 0.5, game_cy: 0.5 });
+    K.renderSel();
   }
 
   /** While dragging a slider or a picture: preview only. */
@@ -283,7 +227,7 @@ VxParts.stream = (K) => {
         !(await askConfirm(`${others.length} ${others.length === 1 ? "кліп має" : "кліпів мають"} свій вигляд рамок. Вони теж стануть такими, як цей.`, { ok: "Застосувати до всіх", title: "Замінити їхній вигляд?" }))) return;
     try {
       st.stream = await ctx.api(`/api/projects/${pid}/stream`, {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cam, look: lk }),
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ cam, look: { free: false, wins: null, nick_off: false, ...lk } }),  // keys a look has only when set
       });
       st.streamPid = pid;
       for (const c of others) {
@@ -325,7 +269,19 @@ VxParts.stream = (K) => {
     const chat = st.drag && st.drag.chat ? st.drag.chat : K.chatBox();
     $("vxChatB").hidden = !chat;
     if (chat) { put($("vxChatB"), chat); $("vxChatB").classList.toggle("low", chat[1] < 0.08); }
-    const sp = curSp();
+    const sp = curSp(), extra = (look().wins || {}).extra || [];
+    [...$("vxFed").querySelectorAll(".vx-xb")].forEach((el) => { if (+el.dataset.i >= extra.length) el.remove(); });
+    extra.forEach((w, i) => {
+      let el = $("vxFed").querySelector(`.vx-xb[data-i="${i}"]`);
+      if (!el) {
+        el = $("vxChatB").cloneNode(true);
+        el.removeAttribute("id"); el.classList.add("vx-xb"); el.dataset.i = String(i); el.title = "Що видно в цьому вікні. Тягни рамку або кутики.";
+        el.querySelector("span").textContent = `ВІКНО ${i + 1}`;
+        $("vxCamB").before(el);
+      }
+      el.hidden = false;
+      put(el, w.b); el.classList.toggle("low", w.b[1] < 0.08);
+    });
     const game = sp && sp.parts.find((p) => p.role === "game");
     const whole = !game || (!look().game_box && game.src[2] > 0.99 && game.src[3] > 0.99);
     gb.hidden = whole;
@@ -393,7 +349,7 @@ VxParts.stream = (K) => {
 
   /** The free game frame: h empty = the whole frame moved; else a corner / side ('n','s','w','e' and pairs) dragged, any shape.
    *  box = [x, y, w, h] and the pointer move (dx, dy) are fractions of the whole source frame. Returns the look patch. */
-  function gameFree(box, h, px, py, dx, dy) {
+  function gameFree(box, h, dx, dy) {
     const MIN = 0.06, cl = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     let [x, y, w, hh] = box;
     if (!h) { x = cl(x + dx, 0, 1 - w); y = cl(y + dy, 0, 1 - hh); }
@@ -417,20 +373,27 @@ VxParts.stream = (K) => {
     const onCam = e.target.closest("#vxCamB");
     const onGame = e.target.closest("#vxGameB");
     const onChat = e.target.closest("#vxChatB");
-    if (!onCam && !onGame && !onChat) return;
+    const onExtra = e.target.closest(".vx-xb"), xid = onExtra ? `x${onExtra.dataset.i}` : "";
+    if (!onCam && !onGame && !onChat && !onExtra) return;
     e.preventDefault();
     const x0 = (e.clientX - r.left) / r.width, y0 = (e.clientY - r.top) / r.height;
-    const cam0 = onChat ? [...K.chatBox()] : camOf() ? [...camOf()] : null;  // the webcam and the chat frame are dragged alike
+    const free = look().free ? { wins: K.winsNow() } : null;  // «Моя»: the window takes the shape of its frame
+    if (free) free.d = xid ? free.wins.extra[+onExtra.dataset.i].d : free.wins.game && free.wins.game.d;
+    const cam0 = onExtra ? [...free.wins.extra[+onExtra.dataset.i].b] : onChat ? [...K.chatBox()] : camOf() ? [...camOf()] : null;  // the webcam and the chat frame are dragged alike
     const sp = curSp();
     const game = sp && sp.parts.find((p) => p.role === "game");
-    const mode = onCam || onChat ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
+    const mode = onCam || onChat || onExtra ? (handle ? handle.dataset.h : "move") : (handle ? "g:" + handle.dataset.h : "game");
     const gbEl = $("vxGameB");
     // the game frame as drawn now (whole-frame fractions): the drag changes it by pointer deltas
     const box0 = [parseFloat(gbEl.style.left) / 100, parseFloat(gbEl.style.top) / 100, parseFloat(gbEl.style.width) / 100, parseFloat(gbEl.style.height) / 100];
     const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
     const move = (ev) => {
       const dx = (ev.clientX - r.left) / r.width - x0, dy = (ev.clientY - r.top) / r.height - y0;
-      if (mode === "game" || mode.startsWith("g:")) { liveLook(gameFree(box0, mode === "game" ? "" : mode.slice(2), x0 + dx, y0 + dy, dx, dy)); return; }
+      if (mode === "game" || mode.startsWith("g:")) {
+        const g = gameFree(box0, mode === "game" ? "" : mode.slice(2), dx, dy);
+        liveLook(free ? K.framed("game", g.game_box, free) : g);
+        return;
+      }
       let [x, y, w, h] = cam0;
       if (mode === "move") { x = clamp(x + dx, 0, 1 - w); y = clamp(y + dy, 0, 1 - h); }
       else {
@@ -441,6 +404,7 @@ VxParts.stream = (K) => {
         if (mode.includes("s")) y1 = clamp(y1 + dy, y + 0.04, 1);
         w = x1 - x; h = y1 - y;
       }
+      if (onExtra) { liveLook(K.framed(xid, [x, y, w, h].map(r4), free)); return; }
       st.drag = { [onChat ? "chat" : "cam"]: [x, y, w, h] };
       placeBoxes();
     };
@@ -448,9 +412,11 @@ VxParts.stream = (K) => {
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", up);
       if (mode === "game" || mode.startsWith("g:")) {
-        if (st.live) commitLook({ game_box: st.live.game_box, game_zoom: st.live.game_zoom, game_x: st.live.game_x, game_y: st.live.game_y });
+        if (st.live && free) commitLook(st.live);
+        else if (st.live) commitLook({ game_box: st.live.game_box, game_zoom: st.live.game_zoom, game_x: st.live.game_x, game_y: st.live.game_y });
         return;
       }
+      if (onExtra) { if (st.live) commitLook(st.live); return; }
       const d = st.drag;
       if (d && d.cam) saveStream({ cam: d.cam.map(r4) });
       if (d && d.chat) { st.drag = null; K.saveChatBox(d.chat.map(r4)); }
@@ -460,5 +426,5 @@ VxParts.stream = (K) => {
   }
 
 
-  return { camOf, faceOf, camC, faceC, lookC, fullPt, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag, placeBoxes };
+  return { camOf, faceOf, camC, faceC, lookC, fullPt, streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, drawSource, saveStream, redetect, setView, startDrag, placeBoxes };
 };

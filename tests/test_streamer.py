@@ -695,3 +695,35 @@ def test_webcam_search_does_not_bring_back_a_deleted_video(monkeypatch, tmp_path
     monkeypatch.setattr(streamer, "detect_webcam", lambda p: {"cam": None, "face": None, "w": 1, "h": 1, "note": ""})
     assert job_runner._find_webcam_once("deleted_video", str(src)) is False
     assert not (tmp_path / "out").exists()
+
+
+WINS = {"cam": {"d": [0.1, 0.05, 0.5, 0.2], "z": 1.5, "r": True, "f": "gold"}, "game": {"d": [0, 0.3, 1, 0.5], "c": [0.6, 0.5]},
+        "extra": [{"d": [0.5, 0.75, 0.4, 0.15], "b": [0.5, 0.5, 0.4, 0.4]}]}
+
+
+def test_free_windows_plan():
+    sp = streamer.plan(CAM, FACE, 1920, 1080, {"free": True, "wins": WINS})
+    assert sp["layout"] == "free" and sp["bg"] and [p["role"] for p in sp["parts"]] == ["game", "cam", "extra"]
+    assert sp["parts"][1]["dst"] == [108, 96, 540, 384] and sp["parts"][1]["border"] == streamer.PIP_BORDER
+    # one right on the other over the whole phone: no blurred picture behind, the subtitles on the seam
+    stack = {"cam": {"d": [0, 0, 1, 0.3]}, "game": {"d": [0, 0.3, 1, 0.7]}}
+    sp = streamer.plan(CAM, FACE, 1920, 1080, {"free": True, "wins": stack, "divider": True})
+    assert not sp["bg"] and sp["pos"] == 30.0 and sp["divider"] == [0, 573, 1080, 6]
+    # a hidden webcam is not blurred in the game; all hidden: only the blurred picture
+    off = streamer.plan(CAM, FACE, 1920, 1080, {"free": True, "wins": {**stack, "cam": {"d": [0, 0, 1, 0.3], "off": True}}})
+    assert off["blur"] is None and [p["role"] for p in off["parts"]] == ["game"]
+    # wins without free wait for «Моя»; an old look has neither key
+    lk = streamer.clean_look({"wins": stack})
+    assert "free" not in lk and "wins" in lk and streamer.plan(CAM, FACE, 1920, 1080, lk)["layout"] == "top"
+    assert streamer.clean_look({"free": False, "wins": None}, {"free": True, "wins": stack}) == streamer.LOOK_DEFAULT
+    assert streamer.clean_look({"free": True}) == streamer.LOOK_DEFAULT
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="ffmpeg")
+@pytest.mark.parametrize("wins", [WINS, {"cam": {"d": [0, 0, 1, 0.3]}, "game": {"d": [0, 0.3, 1, 0.7]}}, {"game": {"d": [0, 0, 1, 1], "off": True}, "cam": {"d": [0, 0, 1, 1], "off": True}}])
+def test_render_free_windows_real(tmp_path, wins):
+    src, out = tmp_path / "s.mp4", tmp_path / "o.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=640x360:r=30:d=1", "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True, timeout=60)
+    sp = streamer.plan(CAM, FACE, 640, 360, {"free": True, "wins": wins, "nick": "lebiga"})
+    vr.render_vertical(str(src), 0, 1, str(out), vr.Layout("stream", stream=sp), streamer.nick_ass(None, sp))
+    assert vr.probe_size(str(out)) == (1080, 1920)

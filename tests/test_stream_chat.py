@@ -137,4 +137,4 @@ def test_place_keeps_off_the_subtitles_and_the_webcam():
 
 def test_clip_settings_keep_only_a_known_chat():
     assert "chat" not in vr.normalize_opts({"chat": {"mode": "other"}})
-    assert vr.normalize_opts({"chat": {"mode": "replies", "y": 500, "picks": ["a", 5, ""], "x": 1}})["chat"] == {"mode": "replies", "y": 90.0, "picks": ["a"]}
+    assert vr.normalize_opts({"chat": {"mode": "replies", "y": 500, "picks": ["a", 5, ""], "x": 1}})["chat"] == {"mode": "replies", "x": 1.0, "y": 90.0, "picks": ["a"]}

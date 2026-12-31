@@ -26,7 +26,7 @@ import subtitle_cleaner
 
 log = logging.getLogger("shorts_core")
 
-OUT_W = 1080
+OUT_W, OUT_H = 1080, 1920
 SIZE = 74                    # width of the piece on the phone, % (the author's slider: SIZE_MIN…SIZE_MAX)
 SIZE_MIN, SIZE_MAX = 40, 100
 TALL = 0.72                  # height of the piece : its width at most. A long chat shows its last messages, not half the phone of small letters
@@ -66,13 +66,16 @@ def tail(box: Sequence[float], src_w: int, src_h: int) -> List[float]:
     return [box[0], round(box[1] + box[3] - h, 4), box[2], round(h, 4)]
 
 
-def rect(box: Sequence[float], src_w: int, src_h: int, size: Optional[float] = None) -> Tuple[int, int, int]:
-    """(x, w, h) of the enlarged piece (tail()) on the phone, px."""
+def rect(box: Sequence[float], src_w: int, src_h: int, size: Optional[float] = None, left: Optional[float] = None) -> Tuple[int, int, int]:
+    """(x, w, h) of the enlarged piece (tail()) on the phone, px. size: its width, left: where it starts, % of the phone."""
     even = lambda v: max(2, math.floor(v / 2 + 0.5) * 2)
     ratio = (box[3] * src_h) / (box[2] * src_w)
     w = min(OUT_W, even(OUT_W * (SIZE if size is None else size) / 100))
     h = even(w * ratio)
-    return min(LEFT, (OUT_W - w) // 2), w, h
+    if h > OUT_H:  # a very tall chat
+        w, h = even(w * OUT_H / h), OUT_H
+    x = min(LEFT, (OUT_W - w) // 2) if left is None else 2 * int(max(0, min(OUT_W - w, OUT_W * left / 100)) / 2)
+    return x, w, h
 
 
 # ─── Can it be read? ──────────────────────────────────────────────────────────

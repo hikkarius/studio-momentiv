@@ -2483,3 +2483,38 @@
 @media (min-width: 1401px) { @container rcstage (max-width: 590px) { .rc-stage .ed-speed { display: none; } } }
 @container rcstage (max-width: 520px) { .rc-stage .ed-speed { display: none; } } /* the two answers matter more than the speed */
 .rc-words, #edTabText .ed-w { overflow-wrap: anywhere; } /* «Єссссс…» as one 60-letter word */
+
+/* «Стрім»: the list of windows (vx/windows.js); an open row has its settings right under it */
+#vxSel i { transform: translate(-50%, -50%); }
+#vxSel i[hidden] { display: none; }
+#vxSel i:is([data-h="n"], [data-h="s"]) { width: 22px; height: 8px; border-radius: 4px; }
+#vxSel i:is([data-h="w"], [data-h="e"]) { width: 8px; height: 22px; border-radius: 4px; }
+.vx-lay .m .mine { left: 4px; top: 5px; }
+.vx-wins { display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--ed-line2); border-radius: var(--r-lg); background: var(--ed-panel2); }
+.vx-wrow { display: flex; align-items: center; min-height: 46px; border-top: 1px solid var(--ed-line2); }
+.vx-wrow:first-child { border-top: 0; }
+.vx-wname, .vx-wadd { display: flex; align-items: center; gap: 12px; flex: 1; min-width: 0; min-height: 46px; padding: 0 14px; border: 0; background: none; color: var(--ed-fg); text-align: left; cursor: pointer; }
+.vx-wname { padding-right: 6px; }
+.vx-wadd { flex: none; border-top: 1px solid var(--ed-line2); }
+.vx-wadd[hidden], .vx-wbody[hidden], .vx-wbody [hidden] { display: none; }
+.vx-wins :is(.vx-wname, .vx-wadd) b { font-size: var(--fs-md); font-weight: 600; white-space: nowrap; }
+.vx-wins :is(.vx-wname, .vx-wadd) em { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: right; font-style: normal; font-size: var(--fs-sm); color: var(--ed-muted); }
+.vx-wins :is(.vx-wname, .vx-wadd) .i { flex: none; width: 18px; height: 18px; color: var(--ed-muted); }
+.vx-wname .i:last-child { transition: transform .15s; }
+.vx-wname[aria-expanded="true"] .i:last-child { transform: rotate(180deg); }
+.vx-weye { flex: none; position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin-right: 6px; border: 0; border-radius: var(--r-md); background: none; color: var(--ed-muted); cursor: pointer; }
+.vx-weye .i { width: 18px; height: 18px; }
+.vx-weye[aria-pressed="false"]::after { content: ""; position: absolute; left: 11px; right: 11px; top: 50%; height: 2px; border-radius: 1px; background: currentColor; transform: rotate(-40deg); }
+:is(.vx-wname, .vx-wadd, .vx-weye):hover { background: var(--ed-panel); }
+.vx-wrow.on { background: var(--ed-accent-soft); }
+.vx-wrow.on :is(.vx-wname, .vx-weye):hover { background: none; }
+#editor .vx-wrow.on b, .vx-wrow.on .vx-wname .i:first-child { color: var(--ed-accent-text); }
+.vx-wrow.off b, .vx-wrow.off .vx-wname .i:first-child { opacity: .55; }
+.vx-wbody { display: flex; flex-direction: column; gap: 12px; padding: 12px 14px 14px; border-top: 1px solid var(--ed-line2); }
+.vx-wbody .vx-r > output { flex: none; min-width: 42px; text-align: right; font-size: var(--fs-sm); font-variant-numeric: tabular-nums; color: var(--ed-fg); }
+.vx-pickr { flex-wrap: wrap; }
+.vx-pickr > .vx-camst { width: auto; font-size: var(--fs-sm); white-space: nowrap; }
+.vx-xb { border-color: var(--ed-accent); }
+.vx-xb span { background: var(--ed-accent); color: var(--ed-accent-ink); }
+#vxSel.under .vx-selchip { top: calc(100% + 10px); bottom: auto; }
+#vxSel.above .vx-selchip { top: auto; bottom: calc(100% + 10px); }

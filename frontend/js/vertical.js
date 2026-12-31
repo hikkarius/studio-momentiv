@@ -1607,49 +1607,19 @@ const Vertical = (() => {
   }
 
   // ─── «Стрім: вебка + гра» ──────────────────────────────────────────────────
-  const { OW, LOOK_DEFAULT, SIZE_KEYS, FRAME_COLORS, PIP_BORDER, NICK_STYLES, nickSize, clampN, even, r4, FULL_WIN_RANGES, cleanFullWin, cleanLook, fit, WIN_KEEP, gameWindow, streamPlan, OH, PIP_RADIUS } = window.VerticalGeometry;
+  const { OW, LOOK_DEFAULT, SIZE_KEYS, NICK_STYLES, clampN, even, r4, cleanLook, fit, streamPlan, OH } = window.VerticalGeometry;
 
   // ─── «Стрім: вебка + гра»: frontend/js/vx/stream.js ───
   let cropOf, pix, renderCrop, wireCrop;  // «Обрізка джерела»: frontend/js/vx/crop.js
-  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes;
+  let streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes;
+  let phoneHit, winDown, winWheel, cursorAt, GRIP, renderSel, wireWins;  // the windows on the phone and their list: frontend/js/vx/windows.js
   let drawChat, renderChat, wireChat, chatBox, saveChatBox;  // «Чат» on a stream clip: frontend/js/vx/chat.js
   const HANDLE_IN = 52;
   function handlePoints([px, py, pw, ph]) {
     const cx = (v) => clampN(v, HANDLE_IN, OW - HANDLE_IN), cy = (v) => clampN(v, HANDLE_IN, OH - HANDLE_IN);
     return [["nw", cx(px), cy(py)], ["ne", cx(px + pw), cy(py)], ["sw", cx(px), cy(py + ph)], ["se", cx(px + pw), cy(py + ph)]];
   }
-  // (more of «Стрім: вебка + гра»: frontend/js/vx/stream.js)
-  // ─── Direct manipulation on the phone ──────────────────────────────────────
-  // Click the webcam or the game → a box with handles. A corner: bigger / smaller (the window in «Гра на весь екран»,
-  // the zoom elsewhere); inside: move what is shown; the edge between webcam and game: the webcam's height; the nick: drag it.
-  const HANDLE = 48;  // px of the 1080×1920 phone around a corner handle
-
-  /** What is under the pointer on the phone (1080×1920 coordinates). */
-  function phoneHit(x, y) {
-    const sp = curSp();
-    if (!sp || st.view !== "phone") return null;
-    // grab areas are set in screen pixels, so a small phone does not make the targets tiny
-    const k = OW / Math.max(120, $("vxCanvas").getBoundingClientRect().width);
-    const grab = Math.max(HANDLE, GRAB_PX * k), seamTol = Math.max(30, 12 * k), nickPad = Math.max(10, 8 * k);
-    const cam = sp.parts.find((p) => p.role === "cam"), game = sp.parts.find((p) => p.role === "game");
-    const inside = (r) => r && x >= r[0] && x <= r[0] + r[2] && y >= r[1] && y <= r[1] + r[3];
-    const nk = sp.nick;
-    if (nk && inside([nk.x - nickPad, nk.y - nickPad, nk.w + 2 * nickPad, nk.h + 2 * nickPad])) return { mode: "nick" };
-    const sel = st.sel && sp.parts.find((p) => p.role === st.sel);
-    if (sel) {
-      const [px, py, pw, ph] = sel.dst;
-      for (const [h, hx, hy] of handlePoints(sel.dst)) {
-        if (Math.abs(x - hx) < grab && Math.abs(y - hy) < grab) return { mode: "corner", h, part: sel };
-      }
-    }
-    const free = sp.layout === "pip" || sp.layout === "full";  // pictures are windows: move them, resize by a corner
-    if (cam && sp.layout === "top" && Math.abs(y - cam.dst[3]) < seamTol) return { mode: "seam", part: cam };
-    if (cam && free && inside(cam.dst)) return { mode: "pipmove", part: cam };
-    if (inside(cam && cam.dst)) return { mode: "cam", part: cam };
-    if (inside(game && game.dst)) return { mode: free ? "gamemove" : "game", part: game };
-    return null;
-  }
-  const CURSOR = { seam: "ns-resize", corner: "nwse-resize", pipmove: "move", gamemove: "move", cam: "grab", game: "grab", nick: "move" };
+  // moving and resizing the windows on the phone: frontend/js/vx/windows.js
   function phoneXY(e) {
     const r = $("vxCanvas").getBoundingClientRect();
     return [((e.clientX - r.left) / r.width) * OW, ((e.clientY - r.top) / r.height) * OH];
@@ -1675,8 +1645,7 @@ const Vertical = (() => {
     };
     // [line, which edge of the moved box meets it]: a = its start, m = its middle, b = its end, * = start or end
     const xs = [[OW / 2, "m"], [0, "a"], [OW, "b"]], ys = [[OH / 2, "m"], [0, "a"], [OH, "b"]];
-    if (other) {
-      const [ox, oy, ow, oh] = other;
+    for (const [ox, oy, ow, oh] of !other ? [] : Array.isArray(other[0]) ? other : [other]) {
       xs.push([ox, "*"], [ox + ow, "*"]);
       ys.push([oy, "*"], [oy + oh, "*"]);
     }
@@ -1690,20 +1659,11 @@ const Vertical = (() => {
       + ys.map((v) => `<i class="h" style="top:${(v / OH) * 100}%"></i>`).join("");
   }
 
-  const fullNowOrPip = (sp) => sp.layout === "pip" || sp.layout === "full";
-  /** «Вебка + вся гра»: where both windows are now, as full_win keys (so moving one keeps the other in place). */
-  function fullWinOf(sp) {
-    const cam = sp.parts.find((p) => p.role === "cam"), game = sp.parts.find((p) => p.role === "game");
-    const [wx, wy, ww, wh] = game.win;
-    return { cam_w: cam.dst[2] / OW, cam_x: cam.dst[0] / OW, cam_y: cam.dst[1] / OH,
-      game_w: ww / OW, game_cx: (wx + ww / 2) / OW, game_cy: (wy + wh / 2) / OH };
-  }
-
   function phoneDown(e) {
     if (e.button !== 0) return;
     // a stream's seam, corners and nick keep their grip even under the text; elsewhere the text wins
     const sh = streamOn() ? phoneHit(...phoneXY(e)) : null;
-    const th = sh && ["seam", "corner", "nick"].includes(sh.mode) ? null : textHit(e);
+    const th = sh && GRIP.includes(sh.mode) ? null : textHit(e);
     if (th) { st.sel = null; if (streamOn()) renderSel(); textDown(e, th); return; }
     if (st.tsel) { selectText(null); st.suppressClick = true; return; }
     const sb = splitNow();
@@ -1712,100 +1672,7 @@ const Vertical = (() => {
     if (fitNow()) { fitDown(e); return; }
     if (!streamOn()) return;
     const [x0, y0] = phoneXY(e);
-    const hit = phoneHit(x0, y0);
-    const before = st.sel;
-    if (!hit) { st.sel = null; renderSel(); return; }
-    if (hit.part) st.sel = hit.part.role;
-    const picked = st.sel !== before;  // the first click only selects; a click on the selected picture plays/pauses
-    renderSel();
-    const ph = $("vxPhone");
-    try { ph.setPointerCapture(e.pointerId); } catch (_) { /* pointer already released */ }
-    const sp = curSp(), lk = look(), cam = camC();
-    const p = hit.part;
-    const start = { dst: p ? [...p.dst] : null, src: p ? [...p.src] : null, nick: sp.nick ? [sp.nick.x, sp.nick.y, sp.nick.w, sp.nick.h] : null,
-      zoom: p ? (p.role === "cam" ? lk.cam_zoom : lk.game_zoom) : 1 };
-    if (p) {
-      const [sx, sy, sw, sh] = p.src;
-      start.fx = cam ? (sx + sw / 2 - cam[0]) / cam[2] : 0.5;
-      start.fy = cam ? (sy + sh * 0.45 - cam[1]) / cam[3] : 0.5;
-      start.gx = sx + sw / 2; start.gy = sy + sh / 2;
-    }
-    st.gesture = { moved: false };
-    // «Вебка + вся гра» keeps its windows apart from «Гра на весь екран»: the same moves, written into full_win
-    const fullNow = sp.layout === "full" ? fullWinOf(sp) : null;
-    const liveWin = (patch) => {
-      if (!fullNow) return liveLook(patch);
-      const names = { pip_w: "cam_w", pip_x: "cam_x", pip_y: "cam_y", game_w: "game_w", game_cx: "game_cx", game_cy: "game_cy" };
-      const fw = { ...fullNow };
-      for (const [k, v] of Object.entries(patch)) fw[names[k]] = v;
-      liveLook({ full_win: fw });
-    };
-    const other = p && sp.parts.find((q) => q.role !== p.role);
-    const otherDst = other ? other.dst : null;
-    const move = (ev) => {
-      const [x, y] = phoneXY(ev);
-      const dx = x - x0, dy = y - y0;
-      if (!st.gesture.moved && Math.hypot(dx, dy) < 12) return;
-      st.gesture.moved = true;
-      ph.style.cursor = hit.mode === "cam" || hit.mode === "game" ? "grabbing" : CURSOR[hit.mode];
-      const [px, py, pw, phh] = start.dst || [0, 0, 1, 1];
-      if (hit.mode === "nick") {
-        const [nx, ny, nw, nh] = start.nick;
-        const [sx, sy] = snapRect(clampN(nx + dx, 0, OW - nw), clampN(ny + dy, 0, OH - nh), nw, nh, null, ev.altKey);
-        liveLook({ nick_x: sx / OW, nick_y: sy / OH });
-      } else if (hit.mode === "seam") liveLook({ share: clampN(y / OH, 0.22, 0.6) });
-      else if (hit.mode === "cam") {
-        const [, , sw, sh] = start.src;
-        liveLook({ cam_fx: clampN(start.fx - (dx / pw) * sw / cam[2], 0, 1), cam_fy: clampN(start.fy - (dy / phh) * sh / cam[3], 0, 1) });
-      } else if (hit.mode === "game") {
-        const [, , sw, sh] = start.src;
-        { const [gx, gy] = fullPt([clampN(start.gx - (dx / pw) * sw, 0, 1), clampN(start.gy - (dy / phh) * sh, 0, 1)]); liveLook({ game_x: clampN(gx, 0, 1), game_y: clampN(gy, 0, 1) }); }
-      } else if (hit.mode === "gamemove") {
-        const [wx, wy, ww, wh] = p.win;
-        const [sx, sy] = snapRect(wx + dx, wy + dy, ww, wh, otherDst, ev.altKey);
-        liveWin({ game_w: ww / OW, game_cx: (sx + ww / 2) / OW, game_cy: (sy + wh / 2) / OH });
-      } else if (hit.mode === "corner" && p.role === "game" && fullNowOrPip(sp)) {
-        // the game window grows or shrinks around the opposite corner of what is seen of it
-        const [wx, wy, ww, wh] = p.win;
-        const ax = hit.h.includes("e") ? px : px + pw, ay = hit.h.includes("s") ? py : py + phh;
-        const k = clampN(Math.hypot(x - ax, y - ay) / Math.max(1, Math.hypot(x0 - ax, y0 - ay)), (0.2 * OW) / ww, (4 * OW) / ww);
-        const nx = ax + (wx - ax) * k, ny = ay + (wy - ay) * k;
-        liveWin({ game_w: (ww * k) / OW, game_cx: (nx + ww * k / 2) / OW, game_cy: (ny + wh * k / 2) / OH });
-      } else if (hit.mode === "pipmove") {
-        const [sx, sy] = snapRect(clampN(px + dx, 0, OW - pw), clampN(py + dy, 0, OH - phh), pw, phh, otherDst, ev.altKey);
-        liveWin({ pip_x: sx / OW, pip_y: sy / OH });
-      }
-      else if (hit.mode === "corner" && p.role === "cam" && fullNowOrPip(sp)) {
-        const b = (p.border || 0) * 2, east = hit.h.includes("e"), south = hit.h.includes("s");
-        const ow = clampN(pw + (east ? dx : -dx), OW * 0.25 + b, OW);
-        const oh = b + (ow - b) * (phh - b) / (pw - b);
-        liveWin({ pip_w: (ow - b) / OW, pip_x: clampN(east ? px : px + pw - ow, 0, OW - ow) / OW, pip_y: clampN(south ? py : py + phh - oh, 0, OH - oh) / OH });
-      } else if (hit.mode === "corner") {
-        // a corner pulled away from the middle of the picture zooms in, towards it zooms out
-        const cx = px + pw / 2, cy = py + phh / 2;
-        const z = clampN(start.zoom * Math.hypot(x - cx, y - cy) / Math.max(1, Math.hypot(x0 - cx, y0 - cy)), 1, 3);
-        liveLook({ [p.role === "cam" ? "cam_zoom" : "game_zoom"]: Math.round(z * 100) / 100 });
-      }
-    };
-    const up = () => {
-      ph.removeEventListener("pointermove", move);
-      ph.removeEventListener("pointerup", up);
-      ph.removeEventListener("pointercancel", up);
-      ph.style.cursor = "";
-      showGuides([], []);
-      const moved = st.gesture && st.gesture.moved;
-      st.gesture = null;
-      if (moved || picked) st.suppressClick = true;
-      if (moved) {
-        const lk2 = st.live;
-        st.live = null;
-        if (lk2) commitLook(lk2);
-      }
-      renderSel();
-    };
-    ph.addEventListener("pointermove", move);
-    ph.addEventListener("pointerup", up);
-    ph.addEventListener("pointercancel", up);
+    winDown(e, phoneHit(x0, y0), x0, y0);
   }
 
   // ─── Subtitles and the title on the phone: drag up-down, a corner = size (CapCut-like); the sliders follow ───
@@ -1886,15 +1753,11 @@ const Vertical = (() => {
     if (st.gesture) return;
     const ph = $("vxPhone");
     const sh = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
-    const th = e.buttons === 0 && !(sh && ["seam", "corner", "nick"].includes(sh.mode)) ? textHit(e) : null;
+    const th = e.buttons === 0 && !(sh && GRIP.includes(sh.mode)) ? textHit(e) : null;
     if (th) { ph.style.cursor = th.mode === "size" ? "nwse-resize" : "grab"; return; }
     if (e.buttons === 0 && fitNow()) { ph.style.cursor = fitCornerAt(e) ? "nwse-resize" : "grab"; return; }
     if (e.buttons === 0 && (splitNow() || oneNow())) { ph.style.cursor = "grab"; return; }
-    const hit = streamOn() && e.buttons === 0 ? phoneHit(...phoneXY(e)) : null;
-    let c = hit ? CURSOR[hit.mode] : "";
-    if (hit && hit.mode === "corner") c = hit.h === "nw" || hit.h === "se" ? "nwse-resize" : "nesw-resize";
-    if (hit && (hit.mode === "cam" || hit.mode === "game" || hit.mode === "gamemove") && hit.part.role !== st.sel) c = "pointer";
-    ph.style.cursor = c;
+    ph.style.cursor = cursorAt(sh);
   }
 
   /** Mouse wheel over the webcam or the game: zoom (kept 0.5 s after the last notch). */
@@ -1904,15 +1767,7 @@ const Vertical = (() => {
     if (oneNow()) { e.preventDefault(); oneWheel(e); return; }
     if (fitNow()) { e.preventDefault(); fitWheel(e); return; }
     if (!streamOn()) return;
-    const hit = phoneHit(...phoneXY(e));
-    if (!hit || !hit.part) return;
-    e.preventDefault();
-    st.sel = hit.part.role;
-    const key = hit.part.role === "cam" ? "cam_zoom" : "game_zoom";
-    const lk = look();
-    liveLook({ [key]: clampN(Math.round((lk[key] + (e.deltaY < 0 ? 0.1 : -0.1)) * 100) / 100, 1, 3) });
-    clearTimeout(st.wheelTimer);
-    st.wheelTimer = setTimeout(() => { const l = st.live; st.live = null; if (l) commitLook(l); }, 500);
+    winWheel(e, phoneHit(...phoneXY(e)));
   }
 
   /** Playing: is there anything new to draw? The video has 24-60 pictures a second, the screen may ask 144 times. */
@@ -2138,8 +1993,11 @@ const Vertical = (() => {
     Object.assign(K, { focusAt, renderFocus, setFocus, setFocusList });
     ({ renderFont, wireFont } = VxParts.fonts(K));
     Object.assign(K, { renderFont, wireFont });
-    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes } = VxParts.stream(K));
-    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, renderSel, resetSel, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes });
+    ({ streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes } = VxParts.stream(K));
+    Object.assign(K, { streamOn, look, curSp, sceneAt, scenePlan, drawStream, renderStream, liveLook, undoLook, renderHist, commitLook, afterLook, applyToAll, dropOwn, camOf, faceOf, camC, faceC, lookC, fullPt, drawSource, saveStream, redetect, setView, startDrag, placeBoxes });
+    Object.assign(K, { phoneXY });
+    ({ phoneHit, winDown, winWheel, cursorAt, GRIP, renderSel, wireWins, winsNow: K.winsNow, framed: K.framed } = VxParts.windows(K));
+    Object.assign(K, { renderSel });
     ({ drawChat, renderChat, wireChat, chatBox, saveChatBox } = VxParts.chat(K));
     Object.assign(K, { renderChat, chatBox, saveChatBox });
     wireChat();
@@ -2202,12 +2060,8 @@ const Vertical = (() => {
       const b = e.target.closest("button[data-i]");
       if (b) setFocusList((st.opts.focus || []).filter((_, i) => i !== +b.dataset.i));
     });
-    $("vxLay").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ layout: b.dataset.v }); });
-    $("vxCamRound").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ round: b.dataset.v === "1" }); });
-    $("vxCamFrame").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ frame: b.dataset.v }); });
-    $("vxCamDiv").addEventListener("change", (e) => commitLook({ divider: e.target.checked }));
-    $("vxNick").addEventListener("input", (e) => { $("vxNickStyle").hidden = !e.target.value.trim(); liveLook({ nick: e.target.value }); });
-    $("vxNick").addEventListener("change", (e) => commitLook({ nick: e.target.value }));
+    $("vxNick").addEventListener("input", (e) => { $("vxNickStyle").hidden = !e.target.value.trim(); liveLook({ nick: e.target.value, nick_off: false }); });
+    $("vxNick").addEventListener("change", (e) => commitLook({ nick: e.target.value, nick_off: false }));
     $("vxSmOk").addEventListener("click", closeModal);
     $("vxSmNo").addEventListener("click", modalNotStream);
     $("vxSmFix").addEventListener("click", () => { closeModal(); document.querySelector("#vxTabs button[data-t='frame']")?.click(); setView("frame"); });
@@ -2217,8 +2071,6 @@ const Vertical = (() => {
       if (e.key === "Escape") { e.preventDefault(); if ($("vxStreamModal").dataset.mode === "checking") st.modalSkipped = true; closeModal(); }
     });
     $("vxNickStyle").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) commitLook({ nick_style: b.dataset.v }); });
-    $("vxSelReset").addEventListener("click", (e) => { e.stopPropagation(); resetSel(); });
-    $("vxSelReset").addEventListener("pointerdown", (e) => e.stopPropagation());
     $("vxNick").addEventListener("keydown", (e) => { if (e.key === "Enter") e.target.blur(); e.stopPropagation(); });
     $("vxLookAll").addEventListener("click", applyToAll);
     $("vxLookDrop").addEventListener("click", dropOwn);
@@ -2249,7 +2101,7 @@ const Vertical = (() => {
       });
     }
     $("vxLookReset").addEventListener("click", () => {
-      const d = {};
+      const d = { free: false, wins: null };
       SIZE_KEYS.forEach((k) => { d[k] = LOOK_DEFAULT[k]; });
       commitLook(d);
     });
@@ -2264,12 +2116,7 @@ const Vertical = (() => {
       st.wheelTimer = setTimeout(() => { const l = st.live; st.live = null; if (l) commitLook(l); }, 500);
     }, { passive: false });
     $("vxView").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
-    $("vxCamFind").addEventListener("click", redetect);
-    $("vxCamOff").addEventListener("click", () => saveStream({ cam: null }));
-    $("vxCamMark").addEventListener("click", () => {
-      if (st.stream && !camOf()) saveStream({ cam: [0.02, 0.66, 0.26, 0.3] });
-      setView("frame");
-    });
+    wireWins();
     $("vxFed").addEventListener("pointerdown", startDrag);
     $("vxPos").addEventListener("pointerdown", syncPosMax);
     $("vxPos").addEventListener("input", (e) => { $("vxCap").style.top = `${e.target.value}%`; });
