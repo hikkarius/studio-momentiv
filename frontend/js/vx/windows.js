@@ -416,14 +416,15 @@ VxParts.windows = (K) => {
     $("vxWinPick").addEventListener("click", () => (opened === "cam" ? markCam() : setView("frame")));
     $("vxWinDel").addEventListener("click", () => delWin(opened));
     $("vxWinEye").addEventListener("click", () => eye(opened));
-    // Delete: the added window goes away, the others have only their eye
+    // Delete: the added window goes away (a hidden one too, it is picked only at the right), the others have only their eye
+    const delId = () => st.sel || opened;
     document.addEventListener("keydown", (e) => {
-      if ((e.key !== "Delete" && e.key !== "Backspace") || e.ctrlKey || e.metaKey || e.altKey || !isExtra(st.sel) || st.tsel || !st.opts || st.opts.frame !== "stream") return;
+      if ((e.key !== "Delete" && e.key !== "Backspace") || e.ctrlKey || e.metaKey || e.altKey || !isExtra(delId()) || st.tsel || !st.opts || st.opts.frame !== "stream") return;
       if ($("edVx").hidden || $("editor").hidden || $("vxStream").offsetParent === null || document.querySelector(".ask-dialog")) return;
       const t = e.target;
       if (t.isContentEditable || t.tagName === "TEXTAREA" || t.tagName === "SELECT" || (t.tagName === "INPUT" && t.type !== "range")) return;
       e.preventDefault();
-      delWin(st.sel);
+      delWin(delId());
     });
     $("vxCamFind").addEventListener("click", redetect);
     $("vxCamRound").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) setStyle(opened, { r: b.dataset.v === "1" }); });

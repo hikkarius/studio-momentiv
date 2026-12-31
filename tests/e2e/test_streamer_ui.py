@@ -417,6 +417,11 @@ def test_a_window_with_any_piece_of_a_video_without_a_webcam(page, studio, proje
     assert page.locator("#vxWinTabs [data-w='x0']").count() == 0 and page.locator("#vxWinDel").is_hidden()
     page.keyboard.press("Control+z")
     page.wait_for_selector("#vxWinTabs [data-w='x0']")
+    row(page, "x0")
+    page.keyboard.press("Delete")  # a hidden one
+    page.wait_for_function("!document.querySelector(\"#vxWinTabs [data-w='x0']\")")
+    page.keyboard.press("Control+z")
+    page.wait_for_selector("#vxWinTabs [data-w='x0']")
     row(page, "x0", "weye")
     page.wait_for_function("Vertical.state().stream.parts.length === 2")
     row(page, "x0")

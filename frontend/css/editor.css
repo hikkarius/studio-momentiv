@@ -2513,10 +2513,10 @@
 .vx-wins .vx-ico { flex: none; width: 34px; height: 34px; padding: 0; justify-content: center; }
 #vxWinPick { gap: 6px; }
 .vx-wbody, .vx-wmore { display: flex; flex-direction: column; gap: 12px; }
-.vx-more { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 34px; padding: 0; border: 0; background: none; color: var(--ed-muted); font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
-.vx-more:hover { color: var(--ed-fg); }
-.vx-more .i { width: 16px; height: 16px; transition: transform .15s; }
-.vx-more[aria-expanded="true"] .i { transform: rotate(180deg); }
+.vx-wfold { display: flex; align-items: center; gap: 8px; flex: 1; min-height: 34px; padding: 0; border: 0; background: none; color: var(--ed-muted); font-size: var(--fs-sm); text-align: left; white-space: nowrap; cursor: pointer; }
+.vx-wfold:hover { color: var(--ed-fg); }
+.vx-wfold .i { width: 16px; height: 16px; transition: transform .15s; }
+.vx-wfold[aria-expanded="true"] .i { transform: rotate(180deg); }
 /* the bottom of «Кадр»: a card and a row; in «Стрім» both are one row */
 .vx-end { display: contents; }
 .vx-end[data-f="stream"] { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
